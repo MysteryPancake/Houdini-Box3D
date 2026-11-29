@@ -37,8 +37,19 @@ It only loads in the Houdini version it was built for. For other versions includ
 
 There's a bunch of example scenes you can build, also included in the [Releases](../../releases/latest) section.
 
-1. Run `make_examples.bat --samples` (Linux: `hython tools/examples/make_examples.py --samples`)
-2. Open the `examples` folder. There's a bunch of .hip files you can test.
+### Windows
+
+```shellsession
+make_examples.bat --samples
+```
+
+### Linux
+
+```shellsession
+hython tools/examples/make_examples.py --samples
+```
+
+Then open the `examples` folder. There's a bunch of .hip files you can test.
 
 ## Bullet vs Box3D
 
@@ -57,6 +68,8 @@ Here's some differences you might encounter:
 
 ## Documentation
 
+All nodes come with a help page. You can view it by pressing the `?` icon in the Parameter Editor.
+
 - [Packed objects and constraints](docs/nodes.md)
 - [Point attributes](docs/attributes.md)
 - [Shapes](docs/shapes.md)
@@ -66,15 +79,31 @@ Here's some differences you might encounter:
 
 ## Nodes
 
+### SOP level
+
 | Node | Use |
 |---|---|
-| Box3D Solver | The solver |
-| Box3D Packed Object | Packed geometry as a Box3D object, with Box3D Data's settings on the node |
-| Box3D Solver (SOP) | Like RBD Bullet Solver: geometry (packed or not), constraints, proxy and collision in, simulated out |
-| Box3D Configure (SOP) | Like RBD Configure: packs geometry and sets Box3D Data's settings on a group of pieces, with material presets |
-| Box3D Constraint Properties (SOP) | Like RBD Constraint Properties: sets any Box3D constraint setting on a group of constraints |
-| Box3D Data | Per-object settings, for objects made by other nodes |
-| Box3D Weld / Spherical / Revolute / Prismatic / Distance / Motor / Parallel / Wheel / Filter / Motion Lock Constraint Relationship | Joint types, used with a Constraint Network |
+| Box3D Solver | Equivalent to the RBD Bullet Solver, runs the Box3D solver DOP |
+| Box3D Configure | Equivalent to RBD Configure, used to add Box3D point attributes |
+| Box3D Constraint Properties | Equivalent to RBD Constraint Properties, used to add Box3D constraint attributes |
+
+### DOP level
+
+| Node | Use |
+|---|---|
+| Box3D Solver | Equivalent to the Bullet Solver, used to run a Box3D simulation |
+| Box3D Packed Object | Equivalent to RBD Packed Object, used to import packed points to use with the solver |
+| Box3D Data | Equivalent to Bullet Data, used to store object level data and defaults |
+| Box3D Weld Constraint Relationship | Rigidly connects two bodies, like welding two objects together. |
+| Box3D Spherical Constraint Relationship | Connects two bodies at a point, allowing free rotation, like a ball joint. |
+| Box3D Revolute Constraint Relationship | Allows rotation around a single axis, like a hinge. |
+| Box3D Prismatic Constraint Relationship | Allows translation along a single axis, like a slider. |
+| Box3D Distance Constraint Relationship | Maintains a fixed distance between two bodies, like a rigid rod. |
+| Box3D Motor Constraint Relationship | Drives relative linear or angular movement. |
+| Box3D Parallel Constraint Relationship | Keeps two bodies' local Z axes parallel, like a parallel linkage. |
+| Box3D Wheel Constraint Relationship | Simulates a wheel with suspension and rotation. |
+| Box3D Filter Constraint Relationship | Prevents two connected bodies from colliding. |
+| Box3D Motion Lock Constraint Relationship | Locks selected translational or rotational degrees of freedom. |
 
 ## Building
 
@@ -89,15 +118,36 @@ git clone --recurse-submodules https://github.com/MysteryPancake/Houdini-Box3D
 
 ### Windows
 
-1. Open "Houdini X.Y.Z > Command Line Tools" from the Start menu, or 
-2. Run `build.bat`, or `cmake -S . -B build -G "Visual Studio 17 2022" -A x64`, then `cmake --build build --config Release`.
-3. The DLL is copied to `Documents\houdiniX.Y\dso`.
+```shellsession
+build.bat
+```
+
+Or
+
+```shellsession
+cmake -S . -B build -G "Visual Studio 17 2022" -A x64
+cmake --build build --config Release
+```
+
+The DLL is copied to `Documents\houdiniX.Y\dso`.
 
 ### Linux
 
-1. Run `g++ cmake git mesa-common-dev libglu1-mesa-dev libxi-dev`.<br>For Red Hat, run `gcc-c++ cmake git mesa-libGL-devel mesa-libGLU-devel libXi-devel`, ideally with the gcc version in your Houdini download.
-2. `source /opt/hfsX.Y.ZZZ/houdini_setup`
-3. `./build.sh`
+```shellsession
+g++ cmake git mesa-common-dev libglu1-mesa-dev libxi-dev
+source /opt/hfsX.Y.ZZZ/houdini_setup
+./build.sh
+```
+
+For Red Hat:
+
+```shellsession
+gcc-c++ cmake git mesa-libGL-devel mesa-libGLU-devel libXi-devel
+source /opt/hfsX.Y.ZZZ/houdini_setup
+./build.sh
+```
+
+Ideally with the gcc version in your Houdini download.
 
 The plugin is copied to `~/houdiniX.Y/dso`.
 
@@ -105,10 +155,12 @@ The plugin is copied to `~/houdiniX.Y/dso`.
 
 To build and package the plugin into a zip file inside the build folder:
 
-1. `cd build`
-2. `cpack -G ZIP -C Release` (`-C Release` is only needed on Windows)
+```shellsession
+cd build
+cpack -G ZIP -C Release
+```
 
-This makes `Box3D-Houdini-<version>-<system>.zip`.
+This makes `Box3D-Houdini-<version>-<system>.zip`. `-C Release` is only needed on Windows.
 
 Extract it into `houdiniX.Y/packages` so `Box3D.json` is inside it. It only loads in the Houdini version it was built for.
 
