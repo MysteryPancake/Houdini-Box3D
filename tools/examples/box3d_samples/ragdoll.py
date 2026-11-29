@@ -1,6 +1,8 @@
 """Box3D's Ragdoll samples (samples/sample_ragdoll.cpp): human.c's ragdoll (human.py) dropped on a box, a mesh, a slope,
 or many of them on a mesh."""
 
+import math
+
 from .common import XorShift, Bodies, finish, sample
 from .human import Humans
 from .joints import Z_TO_Y, node
@@ -40,10 +42,8 @@ over and lies still by frame 130.""",
 @sample("Ragdoll", "Mesh", SOURCE, frames=300)
 def mesh(s):
     b = Bodies(s.tag, joint_attribs())
-    b.mesh("grid", """\
-// b3CreateGridMesh( 20, 20, 2 ): a flat 40 x 40 mesh at y = 0, with four walls (box hulls on the same static body).
-grid_mesh("grid", 20, 20, 2.0, {1, 1, 1}, {0, 0, 0});
-""")
+    b.mesh("grid", [b.grid_mesh("grid", 20, 20, 2.0, note="b3CreateGridMesh( 20, 20, 2 ): a flat 40 x 40 mesh at "
+                                "y = 0, with four walls (box hulls on the same static body).")])
     b.stream("walls_x", b.box("walls_x", 20.0, 5.0, 0.1), "static_body({0, 5, -20}, identity);\n"
              "static_body({0, 5, 20}, identity);", cd=(0.55, 0.6, 0.65),
              note="b3MakeTransformedBoxHull( 20, 5, 0.1 ) at z = -20 and 20, on the mesh's body in Box3D")
@@ -76,10 +76,9 @@ def pile(s):
         offset = rng.vec3((-a, -a, -a), (a, a, a))
         people.append(((offset[0], 2.0, offset[2]), i))
     b = Bodies(s.tag, joint_attribs())
-    b.mesh("grid", """\
-// b3CreateGridMesh( 20, 20, 1 ) on a static body at (0, -1, 0): a flat 20 x 20 mesh at y = -1.
-grid_mesh("grid", 20, 20, 1.0, {1, 1, 1}, {0, -1, 0});
-""")
+    b.mesh("grid", [b.grid_mesh("grid", 20, 20, 1.0, offset=(0.0, -1.0, 0.0),
+                                note="b3CreateGridMesh( 20, 20, 1 ) on a static body at (0, -1, 0): a flat 20 x 20 "
+                                     "mesh at y = -1.")])
     crowd = Humans(b, people, friction_torque=10.0, hertz=0.5, damping_ratio=0.7)
     return finish(s, b, about=f"""\
 {count} ragdolls dropped together at random spots within 2 m of the middle, all at 2 m: they land in a
@@ -95,14 +94,12 @@ so their contacts are solved in another order: the heap parts from Box3D's once 
 @sample("Ragdoll", "Incline", SOURCE, frames=480)
 def incline(s):
     b = Bodies(s.tag, joint_attribs())
-    b.mesh("slope", """\
-// b3CreateGridMesh( 4, 4, 2 ) on a static body at (-10, 2, 0) turned -0.2 pi about z: an 8 x 8 slope, 36 degrees.
-grid_mesh_turned("slope", 4, 4, 2.0, {1, 1, 1}, axis_angle({0, 0, 1}, -0.2 * PI), {-10, 2, 0});
-""")
-    b.mesh("floor", """\
-// The same mesh at the origin with the shape's scale 4: a flat 32 x 32 floor at y = 0.
-grid_mesh("floor", 4, 4, 2.0, {4, 4, 4}, {0, 0, 0});
-""")
+    b.mesh("slope", [b.grid_mesh("slope", 4, 4, 2.0, turn=((0.0, 0.0, 1.0), -0.2 * math.pi), offset=(-10.0, 2.0, 0.0),
+                                 note="b3CreateGridMesh( 4, 4, 2 ) on a static body at (-10, 2, 0) turned -0.2 pi "
+                                      "about z: an 8 x 8 slope, 36 degrees.")])
+    b.mesh("floor", [b.grid_mesh("floor", 4, 4, 2.0, scale=4.0,
+                                 note="The same mesh at the origin with the shape's scale 4: a flat 32 x 32 floor at "
+                                      "y = 0.")])
     people = Humans(b, [((-12.0, 6.0, 0.0), 1)], friction_torque=10.0, hertz=2.0, damping_ratio=0.7)
     # Step(): once its time passes 2 s (before step 121, the step that makes frame 123), the joint friction torque
     # drops to 0.5 and the springs to 0.5 Hz.

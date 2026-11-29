@@ -208,10 +208,9 @@ void capsule(string nm; vector a; vector c; float r) {
 addprimattrib(0, "name", "");
 """
 
-# Static triangle meshes (b3CreateMesh and its shape builders in src/mesh.c), for Bodies.mesh. Each builder adds its
-# vertices once, in Box3D's order, and its triangles on them. A triangle is given in Box3D's order: counter-clockwise
-# seen from the side it collides on. Houdini's front faces are clockwise, and the solver flips Houdini's triangles back,
-# so tri() adds (a, c, b).
+# Static triangle meshes built in VEX (b3CreateMesh), for Bodies.mesh; src/mesh.c's shape builders are SOPs
+# (Bodies.grid_mesh, ...). A triangle is given in Box3D's order: counter-clockwise seen from the side it collides on.
+# Houdini's front faces are clockwise, and the solver flips Houdini's triangles back, so tri() adds (a, c, b).
 MESH_FUNCTIONS = """\
 // tri(name, a, b, c): one triangle of the mesh `name` through three point numbers, in Box3D's winding.
 void tri(string nm; int a; int b; int c) { face(nm, array(a, c, b)); }
@@ -228,70 +227,6 @@ function int[] welded(vector p[]; float tol) {
         push(corner, found);
     }
     return corner;
-}
-// b3CreateWaveMesh( xCount, zCount, cellWidth, amplitude, rowFrequency, columnFrequency ), its vertices times s
-// (b3CreateMeshShape's scale), turned by q and moved by o (the static body's rotation and position). Amplitude 0 is
-// b3CreateGridMesh.
-void wave_mesh_turned(string nm; int xc; int zc; float w; float amp; float rowf; float colf; vector s; vector4 q;
-                      vector o) {
-    vector p[];
-    float omega_z = 2.0 * PI * rowf * w, omega_x = 2.0 * PI * colf * w;
-    float x = -0.5 * w * xc;
-    for (int ix = 0; ix <= xc; ++ix) {
-        float row_height = cossin(omega_x * ix)[1];
-        float z = -0.5 * w * zc;
-        for (int iz = 0; iz <= zc; ++iz) {
-            float column_height = cossin(omega_z * iz)[1];
-            push(p, qrotate(q, set(x, amp * row_height * column_height, z) * s) + o);
-            z += w;
-        }
-        x += w;
-    }
-    int v[] = points(p);
-    for (int ix = 0; ix < xc; ++ix) for (int iz = 0; iz < zc; ++iz) {
-        int i1 = iz + (zc + 1) * ix, i2 = i1 + 1, i3 = i2 + zc + 1, i4 = i3 - 1;
-        tri(nm, v[i1], v[i2], v[i3]);
-        tri(nm, v[i3], v[i4], v[i1]);
-    }
-}
-void wave_mesh(string nm; int xc; int zc; float w; float amp; float rowf; float colf; vector s; vector o) {
-    wave_mesh_turned(nm, xc, zc, w, amp, rowf, colf, s, {0, 0, 0, 1}, o);
-}
-void grid_mesh(string nm; int xc; int zc; float w; vector s; vector o) { wave_mesh(nm, xc, zc, w, 0, 0, 0, s, o); }
-void grid_mesh_turned(string nm; int xc; int zc; float w; vector s; vector4 q; vector o) {
-    wave_mesh_turned(nm, xc, zc, w, 0, 0, 0, s, q, o);
-}
-// b3CreateBoxMesh( center, extent ), outward faces; inward 1 is b3CreateHollowBoxMesh (the same triangles reversed).
-// The mesh is then turned by q and moved by o: a static body's rotation and position.
-void box_mesh(string nm; vector center; vector e; int inward; vector4 q; vector o) {
-    vector p[] = array(set(e.x, e.y, e.z), set(-e.x, e.y, e.z), set(-e.x, -e.y, e.z), set(e.x, -e.y, e.z),
-                       set(e.x, e.y, -e.z), set(-e.x, e.y, -e.z), set(-e.x, -e.y, -e.z), set(e.x, -e.y, -e.z));
-    foreach (int i; vector c; p) p[i] = qrotate(q, c + center) + o;
-    int v[] = points(p);
-    int ix[] = array(0, 1, 3, 1, 2, 3,  0, 4, 1, 1, 4, 5,  0, 3, 7, 4, 0, 7,
-                     4, 7, 5, 6, 5, 7,  1, 5, 2, 6, 2, 5,  3, 2, 7, 6, 7, 2);
-    for (int t = 0; t < 12; ++t) {
-        int a = v[ix[3 * t]], b = v[ix[3 * t + 1]], c = v[ix[3 * t + 2]];
-        if (inward) tri(nm, a, c, b); else tri(nm, a, b, c);
-    }
-}
-// b3CreateTorusMesh( radialResolution, tubularResolution, radius, thickness ): about the z axis, moved by o.
-void torus_mesh(string nm; int radial; int tubular; float radius; float thickness; vector o) {
-    vector p[];
-    for (int r = 0; r < radial; ++r) for (int t = 0; t < tubular; ++t) {
-        vector2 cu = cossin(float(t) / tubular * 2.0 * PI), cv = cossin(float(r) / radial * 2.0 * PI);
-        push(p, set((radius + thickness * cv[0]) * cu[0], (radius + thickness * cv[0]) * cu[1], thickness * cv[1]) + o);
-    }
-    int v[] = points(p);
-    for (int r1 = 0; r1 < radial; ++r1) {
-        int r2 = (r1 + 1) % radial;
-        for (int t1 = 0; t1 < tubular; ++t1) {
-            int t2 = (t1 + 1) % tubular;
-            int i1 = r1 * tubular + t1, i2 = r1 * tubular + t2, i3 = r2 * tubular + t2, i4 = r2 * tubular + t1;
-            tri(nm, v[i1], v[i2], v[i3]);
-            tri(nm, v[i3], v[i4], v[i1]);
-        }
-    }
 }
 // hull_points(name, positions): the convex hull of a point set (b3CreateHull), as triangles: every triple of points
 // with all the others on one side. A face with more than three points (within 1e-5 of its plane) is a fan from its
@@ -457,22 +392,28 @@ class Bodies:
         Set by hand (bullet_autofit 0, bullet_radius, bullet_length, bullet_primT), not fitted: AutoFit can pick a
         frame a little off the axis and make it fatter. The geometry is the same capsule, for display."""
         # A polymesh with even rows has no ring on the equator: it is sized so the two rings nearest it are at the
-        # radius (cols a multiple of 4 puts points on the axes), and its halves moved apart so the poles end at h + r.
+        # radius (cols a multiple of 4 puts points on the axes), and its halves moved apart so the poles end at h + r
+        # (a capsule too short for that has its poles pulled in instead).
         rows = 10
         rad = radius / math.cos(math.pi / (2 * (rows - 1)))
-        shift = max(radius + half_length - rad, 0.0)
+        shift = radius + half_length - rad
         sph = create(self.geo, "sphere", f"{tag}_ball")
         _set_type(sph, "polymesh")
-        set_parm(sph, "rad", (rad, rad, rad))
+        set_parm(sph, "rad", (rad, rad if shift > 0.0 else radius + half_length, rad))
         set_parm(sph, "rows", rows)
         set_parm(sph, "cols", 16)
-        stretch = create(self.geo, "attribwrangle", f"{tag}_shape")
-        stretch.setInput(0, sph)
-        set_parm(stretch, "snippet", f"// A capsule of radius {num(radius)}: the ball's halves pulled apart along y, "
-                                     f"the poles at {num(radius + half_length)}.\n"
-                                     f"@P.y = sign(@P.y) * min(abs(@P.y) + {num(shift)}, "
-                                     f"{num(radius + half_length)});")
-        return stretch, "capsule", {"bullet_autofit": 0, "bullet_radius": float(radius),
+        shape = sph
+        if shift > 0.0:
+            for half, group, dy in (("top", "@P.y>0", shift), ("shape", "@P.y<0", -shift)):
+                move = create(self.geo, "xform", f"{tag}_{half}")
+                move.setInput(0, shape)
+                set_parm(move, "group", group)
+                set_menu_token(move, "grouptype", "points")
+                set_parm(move, "t", (0.0, dy, 0.0))
+                shape = move
+        _comment(shape, f"A capsule of radius {num(radius)}: the ball's halves pulled apart along y, the poles at "
+                        f"{num(radius + half_length)}.")
+        return shape, "capsule", {"bullet_autofit": 0, "bullet_radius": float(radius),
                                     "bullet_length": 2.0 * half_length, "bullet_primT": (0.0, 0.0, 0.0)}
 
     def compound(self, tag, boxes):
@@ -525,32 +466,127 @@ class Bodies:
     def cylinder(self, tag, height, radius, y_offset=0.0, sides=12):
         """b3CreateCylinder( height, radius, yOffset, sides ): a prism of `sides` sides along y, from y_offset
         to y_offset + height in the body's frame, collided as its convex hull."""
-        # Its points as b3CreateCylinder makes them: in its order (bottom, top, a side at a time, from +x towards +z)
-        # at b3Sin / b3Cos of each angle, which are not exact. The solver hulls the points in the order given.
-        tube = create(self.geo, "attribwrangle", f"{tag}_shape")
-        set_parm(tube, "class", 0)
-        set_parm(tube, "snippet", VEX_FUNCTIONS + f"""\
-// b3CreateCylinder( {num(height)}, {num(radius)}, {num(y_offset)}, {sides} )
-int sides = {sides};
-float height = {num(height)}, radius = {num(radius)}, y_offset = {num(y_offset)};
-float alpha = 0.0;
-for (int i = 0; i < sides; ++i) {{
-    vector2 cs = cossin(alpha);
-    addpoint(0, set(radius * cs[0], y_offset, radius * cs[1]));
-    addpoint(0, set(radius * cs[0], y_offset + height, radius * cs[1]));
-    alpha += 2.0 * PI / sides;
-}}
-int bottom[], top[];
-for (int i = 0; i < sides; ++i) {{
-    int j = (i + 1) % sides;
-    addprim(0, "poly", 2 * i, 2 * j, 2 * j + 1, 2 * i + 1);
-    push(bottom, 2 * i);
-    insert(top, 0, 2 * i + 1);
-}}
-addprim(0, "poly", bottom);
-addprim(0, "poly", top);
-""")
+        # A capped Tube SOP: b3CreateCylinder's points, a ring from +x, at exact angles (Box3D's b3ComputeCosSin is
+        # within 0.1 degrees of them).
+        tube = create(self.geo, "tube", f"{tag}_shape")
+        set_menu_token(tube, "type", "poly")
+        set_parm(tube, "rad", (radius, radius))
+        set_parm(tube, "height", float(height))
+        set_parm(tube, "rows", 2)
+        set_parm(tube, "cols", int(sides))
+        set_parm(tube, "cap", 1)
+        set_parm(tube, "t", (0.0, y_offset + 0.5 * height, 0.0))
+        _comment(tube, f"b3CreateCylinder( {num(height)}, {num(radius)}, {num(y_offset)}, {sides} )")
         return tube, "convexhull"
+
+    # --- static meshes: src/mesh.c's builders as SOPs, for mesh() -------------------------------
+
+    def _mesh_piece(self, name, sop, note, scale=1.0, turn=None, offset=(0.0, 0.0, 0.0), inward=False):
+        """A mesh builder's last nodes: scaled by `scale` (b3CreateMeshShape's scale), turned by `turn` (axis, radians:
+        b3MakeQuatFromAxisAngle, its axis x, y or z) and moved by `offset` (the static body's rotation and position),
+        reversed if `inward`, its primitives named `name` (one static body). The note goes on the Name SOP."""
+        last = sop
+        if inward:
+            last = create(self.geo, "reverse", f"{name}_inward")
+            last.setInput(0, sop)
+        if scale != 1.0 or turn or any(offset):
+            place = create(self.geo, "xform", f"{name}_placed")
+            place.setInput(0, last)
+            set_parm(place, "scale", float(scale))
+            if turn:
+                axis, angle = turn
+                if sorted(abs(a) for a in axis) != [0.0, 0.0, 1.0]:
+                    raise SetupError(f"{name}: a mesh turns about x, y or z, not {axis}")
+                set_parm(place, "r", tuple(a * box3d_degrees(angle) for a in axis))
+            set_parm(place, "t", tuple(offset))
+            last = place
+        named = create(self.geo, "name", f"{name}_named")
+        named.setInput(0, last)
+        set_parm(named, "name1", name)
+        _comment(named, note)
+        return named
+
+    def _grid(self, name, x_count, z_count, cell):
+        grid = create(self.geo, "grid", f"{name}_grid")
+        set_menu_token(grid, "orient", "zx")
+        set_menu_token(grid, "surftype", "triangles")  # each cell split corner (0, 0) to (1, 1), as Box3D splits it
+        set_parm(grid, "size", (cell * x_count, cell * z_count))
+        set_parm(grid, "cols", int(x_count) + 1)
+        set_parm(grid, "rows", int(z_count) + 1)
+        return grid
+
+    def grid_mesh(self, name, x_count, z_count, cell, note="", **place):
+        """b3CreateGridMesh( xCount, zCount, cellWidth ): a flat triangulated Grid SOP centred on the origin.
+        place: _mesh_piece's scale, turn and offset."""
+        return self._mesh_piece(name, self._grid(name, x_count, z_count, cell), note, **place)
+
+    def wave_mesh(self, name, x_count, z_count, cell, amplitude, row_frequency, column_frequency, note="", **place):
+        """b3CreateWaveMesh( xCount, zCount, cellWidth, amplitude, rowFrequency, columnFrequency ): the grid with
+        each point raised by Box3D's sines of its row and column."""
+        grid = self._grid(name, x_count, z_count, cell)
+        wave = create(self.geo, "attribwrangle", f"{name}_wave")
+        wave.setInput(0, grid)
+        set_parm(wave, "snippet", VEX_FUNCTIONS + f"""\
+// The heights of b3CreateWaveMesh( {x_count}, {z_count}, {num(cell)}, {num(amplitude)}, {num(row_frequency)}, \
+{num(column_frequency)} ): the Grid's points run along x, then z.
+int ix = @ptnum % {int(x_count) + 1}, iz = @ptnum / {int(x_count) + 1};
+float omega_x = 2.0 * PI * {num(column_frequency)} * {num(cell)};
+float omega_z = 2.0 * PI * {num(row_frequency)} * {num(cell)};
+@P.y = {num(amplitude)} * cossin(omega_x * ix)[1] * cossin(omega_z * iz)[1];
+""")
+        return self._mesh_piece(name, wave, note, **place)
+
+    def box_mesh(self, name, centre, extent, inward=False, note="", **place):
+        """b3CreateBoxMesh( center, extent ): a Box SOP of half extents `extent` about `centre`, triangulated;
+        inward is b3CreateHollowBoxMesh (the triangles reversed)."""
+        box = create(self.geo, "box", f"{name}_box")
+        set_parm(box, "size", tuple(2.0 * e for e in extent))
+        set_parm(box, "t", tuple(centre))
+        tris = create(self.geo, "divide", f"{name}_triangles")
+        tris.setInput(0, box)
+        return self._mesh_piece(name, tris, note, inward=inward, **place)
+
+    def torus_mesh(self, name, radial, tubular, radius, thickness, note="", **place):
+        """b3CreateTorusMesh( radialResolution, tubularResolution, radius, thickness ): a triangulated Torus SOP
+        about the z axis, `radial` rings around its tube and `tubular` around the ring."""
+        torus = create(self.geo, "torus", f"{name}_torus")
+        set_menu_token(torus, "type", "poly")
+        set_menu_token(torus, "orient", "z")
+        set_menu_token(torus, "surftype", "triangles")
+        set_parm(torus, "rad", (radius, thickness))
+        set_parm(torus, "rows", int(radial))
+        set_parm(torus, "cols", int(tubular))
+        return self._mesh_piece(name, torus, note, **place)
+
+    def drum_mesh(self, name, radius, half_depth, segments, note="", **place):
+        """A cylinder mesh along z facing inwards, capped at both ends (the Spinner's CreateInwardCylinderMesh): a
+        triangulated Tube SOP of `segments` sides, its caps fans from their centres (PolyFill), reversed."""
+        tube = create(self.geo, "tube", f"{name}_tube")
+        set_menu_token(tube, "type", "poly")
+        set_menu_token(tube, "orient", "z")
+        set_menu_token(tube, "surftype", "triangles")
+        set_parm(tube, "rad", (radius, radius))
+        set_parm(tube, "height", 2.0 * half_depth)
+        set_parm(tube, "rows", 2)
+        set_parm(tube, "cols", int(segments))
+        caps = create(self.geo, "polyfill", f"{name}_caps")
+        caps.setInput(0, tube)
+        set_menu_token(caps, "fillmode", "trifan")
+        return self._mesh_piece(name, caps, note, inward=True, **place)
+
+    def cone_mesh(self, name, height, radius, slices, note="", **place):
+        """An open cone mesh, its base a ring of `slices` points of the radius at y = 0 and its tip `height` above
+        (the Needle Mesh's CreateNeedle): a Tube SOP with no top radius, its tip points fused into one."""
+        tube = create(self.geo, "tube", f"{name}_tube")
+        set_menu_token(tube, "type", "poly")
+        set_parm(tube, "rad", (0.0, radius))  # (top, bottom)
+        set_parm(tube, "height", float(height))
+        set_parm(tube, "rows", 2)
+        set_parm(tube, "cols", int(slices))
+        set_parm(tube, "t", (0.0, 0.5 * height, 0.0))
+        tip = create(self.geo, "fuse", f"{name}_tip")
+        tip.setInput(0, tube)
+        return self._mesh_piece(name, tip, note, **place)
 
     # --- streams ---------------------------------------------------------------------------------
 
@@ -676,12 +712,19 @@ addpointattrib(0, "w", {{0, 0, 0}});
         self.merge.setInput(len(self.merge.inputs()), last)
         return last
 
-    def mesh(self, tag, vex, cd=(0.45, 0.5, 0.55), note="", **defaults):
-        """Static triangle meshes (b3CreateMeshShape on a static body) the VEX builds with points() and tri(),
-        welded() (a triangle soup), grid_mesh(), wave_mesh() (and their _turned forms), box_mesh() and
-        torus_mesh() (MESH_FUNCTIONS), each name
-        one static body of bullet_georep "concave": the solver makes one Box3D mesh of its triangles."""
-        return self.polygons(tag, vex, cd=cd, active=0, note=note, rep="concave", **defaults)
+    def mesh(self, tag, shapes, cd=(0.45, 0.5, 0.55), note="", **defaults):
+        """Static triangle meshes (b3CreateMeshShape on a static body), each name one static body of bullet_georep
+        "concave": the solver makes one Box3D mesh of its triangles. shapes: a list of SOPs from the mesh builders
+        (grid_mesh, wave_mesh, box_mesh, torus_mesh, drum_mesh, cone_mesh), or VEX building other meshes with
+        points() and tri(), welded() (a triangle soup) (MESH_FUNCTIONS)."""
+        if isinstance(shapes, str):
+            return self.polygons(tag, shapes, cd=cd, active=0, note=note, rep="concave", **defaults)
+        source = shapes[0]
+        if len(shapes) > 1:
+            source = create(self.geo, "merge", f"{tag}_meshes")
+            for i, sop in enumerate(shapes):
+                source.setInput(i, sop)
+        return self.polygons(tag, "", cd=cd, active=0, rep="concave", source=source, **defaults)
 
     def mesh_file(self, tag, file_name, scale=1.0, z_up=False, weld=0.0, offset=(0.0, 0.0, 0.0),
                   rotation="{0, 0, 0, 1}", cd=(0.45, 0.5, 0.55), pieces="", path=None, **defaults):
@@ -822,6 +865,20 @@ def _set_type(node, token="poly"):
     p = node.parm("type")
     items = list(p.menuItems())
     p.set(items.index(token) if p.parmTemplate().type() == hou.parmTemplateType.Menu else token)
+
+
+def _comment(node, text):
+    """Shows `text` as the node's comment in the network (a shape's Box3D call, where VEX would have a comment)."""
+    if text:
+        node.setComment(text)
+        node.setGenericFlag(hou.nodeFlag.DisplayComment, True)
+
+
+def box3d_degrees(radians):
+    """The angle b3MakeQuatFromAxisAngle( axis, radians ) turns by, in degrees: its half angle through
+    b3ComputeCosSin, so not exact (VEX axis_angle)."""
+    c, s = cos_sin(0.5 * radians)
+    return math.degrees(2.0 * math.atan2(s, c))
 
 
 # ---------------------------------------------------------------------------

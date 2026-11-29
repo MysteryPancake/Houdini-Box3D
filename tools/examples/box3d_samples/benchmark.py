@@ -199,10 +199,9 @@ def mesh_drop(s):
     spacing = (cells - 2 * border) / grid
     offset = 0.5 * spacing * (1 - grid)
     b = Bodies(s.tag, {"collision_categorybits": -1, "collision_maskbits": -1, "rollingresistance": 0.0})
-    b.mesh("wave", f"""\
-// b3CreateWaveMesh( {cells}, {cells}, 1, 0.5, 0.1, 0.2 ): a {cells} m square wave mesh centred on the origin.
-wave_mesh("wave", {cells}, {cells}, 1.0, 0.5, 0.1, 0.2, {{1, 1, 1}}, {{0, 0, 0}});
-""", collision_categorybits=1)
+    b.mesh("wave", [b.wave_mesh("wave", cells, cells, 1.0, 0.5, 0.1, 0.2,
+                                note=f"b3CreateWaveMesh( {cells}, {cells}, 1, 0.5, 0.1, 0.2 ): a {cells} m square "
+                                     "wave mesh centred on the origin.")], collision_categorybits=1)
     rng = XorShift(3963634789)
     starts = [(rng.vec3(-1.0, 1.0), rng.vec3(-5.0, 5.0)) for _ in range(grid * grid)]
     speeds = create(b.geo, "attribwrangle", "drop_velocities")
@@ -239,30 +238,11 @@ def spinner(s):
     radius, half_depth, y_center, segments = 12.0, 1.0, 12.0, 90
     half_length = 0.5 * radius
     b = Bodies(s.tag, {"enablesleep": 1})
-    b.mesh("drum", f"""\
-// An inward facing cylinder capped on both ends, axis along z: {segments} wall segments, each wall quad two triangles,
-// each cap a fan from its centre. Every triangle faces the axis, which holds the contents in.
-int segments = {segments};
-float radius = {num(radius)}, halfDepth = {num(half_depth)}, yCenter = {num(y_center)};
-vector p[];
-for (int i = 0; i < segments; ++i) {{
-    vector2 cs = cossin(2.0 * PI * i / segments);
-    float x = radius * cs[0], y = radius * cs[1] + yCenter;
-    push(p, set(x, y, -halfDepth));
-    push(p, set(x, y, halfDepth));
-}}
-push(p, set(0.0, yCenter, -halfDepth));
-push(p, set(0.0, yCenter, halfDepth));
-int v[] = points(p);
-int centerNegative = 2 * segments, centerPositive = 2 * segments + 1;
-for (int i = 0; i < segments; ++i) {{
-    int j = (i + 1) % segments;
-    tri("drum", v[2 * i], v[2 * i + 1], v[2 * j + 1]);
-    tri("drum", v[2 * i], v[2 * j + 1], v[2 * j]);
-    tri("drum", v[centerNegative], v[2 * i], v[2 * j]);
-    tri("drum", v[centerPositive], v[2 * j + 1], v[2 * i + 1]);
-}}
-""", note="CreateInwardCylinderMesh( 12, 1, 12, 90 ), friction 0.1", friction=0.1)
+    b.mesh("drum", [b.drum_mesh("drum", radius, half_depth, segments, offset=(0.0, y_center, 0.0),
+                                note=f"CreateInwardCylinderMesh( {num(radius)}, {num(half_depth)}, {num(y_center)}, "
+                                     f"{segments} ), friction 0.1: an inward facing cylinder capped on both ends, axis "
+                                     "along z. Every triangle faces the axis, which holds the contents in.")],
+           friction=0.1)
     b.stream("paddle", b.box("paddle", 0.3, half_length + 0.1, half_depth + 0.1),
              f"body({{0, {num(y_center - half_length)}, 0}}, identity);", cd=(0.9, 0.6, 0.2),
              note="a bar 12.2 m long on a motor at its middle, friction 0, no sleeping", friction=0.0, enablesleep=0)
@@ -397,10 +377,9 @@ def chains(s):
     grid, links, extent = 25, 4, 0.25
     b = Bodies(s.tag, {"enablesleep": 0, "airdensity": 0.0, "windlift": 0.0, "windmaxspeed": 10.0,
                        "wind": (0.0, 0.0, 0.0)})
-    b.mesh("wave", """\
-// b3CreateWaveMesh( 80, 80, 1, 0.5, 0.05, 0.01 ): an 80 m square wave mesh centred on the origin.
-wave_mesh("wave", 80, 80, 1.0, 0.5, 0.05, 0.01, {1, 1, 1}, {0, 0, 0});
-""")
+    b.mesh("wave", [b.wave_mesh("wave", 80, 80, 1.0, 0.5, 0.05, 0.01,
+                                note="b3CreateWaveMesh( 80, 80, 1, 0.5, 0.05, 0.01 ): an 80 m square wave mesh "
+                                     "centred on the origin.")])
     b.stream("links", b.capsule("links", extent, 0.125), f"""\
 // {grid} x {grid} chains 2 m apart, each {links} capsule links hanging down from y = 3.5: the top link static, the
 // others dynamic. Chain c's links are chain<c>_0 (top) to chain<c>_{links - 1}; the bottom one takes the wind.

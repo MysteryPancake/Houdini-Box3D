@@ -171,10 +171,10 @@ def mesh_tile(s):
         for j in range(grid):
             tiles.append(((2.0 * i - grid) * a, f32(rng.float(-0.5, 0.25) * a), (2.0 * j - grid) * a))
     b = Bodies(s.tag, {"fastobject": 0, "rbdbullet_emit": 0})
-    b.mesh("tiles", "// Four box meshes b3CreateBoxMesh( 0, (4, 2, 4) ) on a 2 x 2 grid, each at y = "
-                    "RandomFloatRange( -0.5, 0.25 ) a.\n"
-           + "\n".join(f'box_mesh("tile{k}", {{0, 0, 0}}, {{4, 2, 4}}, 0, {{0, 0, 0, 1}}, {vec(t)});'
-                       for k, t in enumerate(tiles)), cd=(0.55, 0.6, 0.65))
+    b.mesh("tiles", [b.box_mesh(f"tile{k}", (0.0, 0.0, 0.0), (4.0, 2.0, 4.0), offset=t,
+                                note=f"b3CreateBoxMesh( 0, (4, 2, 4) ), tile {k} of a 2 x 2 grid, at y = "
+                                     "RandomFloatRange( -0.5, 0.25 ) a.")
+                     for k, t in enumerate(tiles)], cd=(0.55, 0.6, 0.65))
     launcher(b, [(t[0], t[1] + 0.5 * a, t[2]) for t in tiles], speed=100.0)
     return finish(s, b, about="""\
 A static compound of four box meshes (8 x 4 x 8) at uneven heights, no ground. Balls fired at the

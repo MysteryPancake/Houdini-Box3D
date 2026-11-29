@@ -80,10 +80,9 @@ def _jitter_hull(name, points, base, quat):
 @sample("Issues", "Crash", SOURCE, frames=240)
 def crash(s):
     b = Bodies(s.tag)
-    b.mesh("grid", """\
-// b3CreateGridMesh( 20, 20, 2 ) on a static body at (0, -1, 0): a flat 40 x 40 mesh at y = -1.
-grid_mesh("grid", 20, 20, 2.0, {1, 1, 1}, {0, -1, 0});
-""")
+    b.mesh("grid", [b.grid_mesh("grid", 20, 20, 2.0, offset=(0.0, -1.0, 0.0),
+                                note="b3CreateGridMesh( 20, 20, 2 ) on a static body at (0, -1, 0): a flat 40 x 40 "
+                                     "mesh at y = -1.")])
     b.stream("boxes", b.box("boxes", 0.5, 0.5, 0.5), "body({2, 4, 0}, identity);\nbody({-2, 4, 0}, identity);",
              cd=(0.9, 0.6, 0.2))
     return finish(s, b, about="""\
@@ -338,10 +337,9 @@ def bullet_thin_plate(s):
     b.stream("hull_plate", b.shifted(b.box("hull_plate", 5.0, 0.0125, 0.5), (0.0, -0.0125, 0.0)),
              "static_body({0, 1, -1}, identity);", cd=(0.55, 0.6, 0.65),
              note="a static plate 2.5 cm thick, its top at its body's origin (y = 1)", friction=0.0)
-    b.mesh("mesh_plate", """\
-// The same plate as a box mesh (b3CreateBoxMesh( (0, -0.0125, 0), (5, 0.0125, 0.5) ) on a body at (0, 1, 1)).
-box_mesh("mesh_plate", {0, -0.0125, 0}, {5, 0.0125, 0.5}, 0, {0, 0, 0, 1}, {0, 1, 1});
-""", friction=0.0)
+    b.mesh("mesh_plate", [b.box_mesh("mesh_plate", (0.0, -0.0125, 0.0), (5.0, 0.0125, 0.5), offset=(0.0, 1.0, 1.0),
+                                     note="The same plate as a box mesh (b3CreateBoxMesh( (0, -0.0125, 0), "
+                                          "(5, 0.0125, 0.5) ) on a body at (0, 1, 1)).")], friction=0.0)
     b.stream("bullets", b.sphere("bullets", 0.01), """\
 // One 1 cm sphere over each plate, fired down at 300 m/s and sideways at 30 (fastobject: Box3D's isBullet), and
 // again every 60 frames: rbdbullet_emit 1 on frames 1, 61, 121, ... (Emit RBDs).

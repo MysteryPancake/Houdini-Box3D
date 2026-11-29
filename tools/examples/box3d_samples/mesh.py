@@ -34,10 +34,9 @@ def z_capsule(b):
 @sample("Mesh", "Grid", SOURCE, frames=300)
 def grid(s):
     b = Bodies(s.tag, {"angulardamping": 0.0})
-    b.mesh("grid", """\
-// b3CreateGridMesh( 20, 20, 1 ) with the shape's scale (2, 2, 2): a flat 40 x 40 mesh at y = 0.
-grid_mesh("grid", 20, 20, 1.0, {2, 2, 2}, {0, 0, 0});
-""")
+    b.mesh("grid", [b.grid_mesh("grid", 20, 20, 1.0, scale=2.0,
+                                note="b3CreateGridMesh( 20, 20, 1 ) with the shape's scale (2, 2, 2): a flat 40 x 40 "
+                                     "mesh at y = 0.")])
     at = "{0.1, 1, -0.1}"
     falling_shape(b, "cylinder", [
         ("sphere", b.sphere("sphere", 0.5), f"body({at}, identity);", "radius 0.5", {"rollingresistance": 0.05}),
@@ -59,10 +58,9 @@ the bodies object picks a sphere, a capsule, a box or the cylinder, as the sampl
 @sample("Mesh", "Big Box", SOURCE, frames=300)
 def big_box(s):
     b = Bodies(s.tag)
-    b.mesh("slab", """\
-// b3CreateBoxMesh( (0, -1, 0), (50, 1, 50) ): a closed box mesh 100 x 2 x 100 whose top is at y = 0.
-box_mesh("slab", {0, -1, 0}, {50, 1, 50}, 0, {0, 0, 0, 1}, {0, 0, 0});
-""", friction=0.5)
+    b.mesh("slab", [b.box_mesh("slab", (0.0, -1.0, 0.0), (50.0, 1.0, 50.0),
+                               note="b3CreateBoxMesh( (0, -1, 0), (50, 1, 50) ): a closed box mesh 100 x 2 x 100 "
+                                    "whose top is at y = 0.")], friction=0.5)
     at = "{0.5, 0, 0}"
     falling_shape(b, "cylinder", [
         ("sphere", b.sphere("sphere", 0.5), f"body({at}, identity);", "radius 0.5, its centre on the mesh",
@@ -85,11 +83,11 @@ small 32-sided cylinder stands still: a flat hull on large mesh triangles. The s
 def box(s):
     b = Bodies(s.tag)
     b.ground(20.0)
-    b.mesh("box_mesh", """\
-// b3CreateBoxMesh( (0, 1, 0), (1, 1, 1) ) on a static body at (0, -1, 0) turned 45 degrees about y: a 2 m box
-// mesh half sunk in the ground, its top at y = 1.
-box_mesh("box_mesh", {0, 1, 0}, {1, 1, 1}, 0, axis_angle({0, 1, 0}, 0.25 * PI), {0, -1, 0});
-""")
+    b.mesh("box_mesh", [b.box_mesh("box_mesh", (0.0, 1.0, 0.0), (1.0, 1.0, 1.0), turn=((0.0, 1.0, 0.0), 0.25 * math.pi),
+                                   offset=(0.0, -1.0, 0.0),
+                                   note="b3CreateBoxMesh( (0, 1, 0), (1, 1, 1) ) on a static body at (0, -1, 0) "
+                                        "turned 45 degrees about y: a 2 m box mesh half sunk in the ground, its top "
+                                        "at y = 1.")])
     falling_shape(b, "box", [
         ("sphere", b.sphere("sphere", 0.5), "body({0, 1.5, 0}, identity);", "radius 0.5", {}),
         ("capsule", b.capsule("capsule", 0.5, 0.1), "body({0, 1.5, 0}, along_x(identity));",
@@ -138,10 +136,9 @@ is at the origin. The weld is a Fuse SOP (voxels_welded). The OBJ is copied to e
 @sample("Mesh", "Hollow Box", SOURCE, frames=300)
 def hollow_box(s):
     b = Bodies(s.tag, {"gravityscale": 1.0, "enablesleep": 1})
-    b.mesh("room", """\
-// b3CreateHollowBoxMesh( (0, 0, 0), (10, 10, 10) ): a 20 m box mesh facing inwards.
-box_mesh("room", {0, 0, 0}, {10, 10, 10}, 1, {0, 0, 0, 1}, {0, 0, 0});
-""", cd=(0.55, 0.6, 0.65))
+    b.mesh("room", [b.box_mesh("room", (0.0, 0.0, 0.0), (10.0, 10.0, 10.0), inward=True,
+                               note="b3CreateHollowBoxMesh( (0, 0, 0), (10, 10, 10) ): a 20 m box mesh facing "
+                                    "inwards.")], cd=(0.55, 0.6, 0.65))
     b.stream("cylinders", b.cylinder("cylinders", 1.0, 0.25, 0.0, 8), """\
 // Six cylinders, one against each wall, some sunk into it: the floor's starts 0.2 below it.
 vector at[] = array({0, -10.2, 0}, {0, 9.2, 0}, {-9.8, 0, 0}, {9.8, 0, 0}, {0, 0, -9.8}, {0, 0, 9.8});

@@ -86,7 +86,7 @@ Wedge, Triangle vs Hull, Hull Ghost Manifold, Sphere Ghost Manifold, Ghost Oracl
 | Box | built | `Humans` (`human.py`) on a ground box; the calf is two capsule parts, the foot at half density |
 | Mesh | built | A ragdoll on a grid mesh, its bones on parallel joints to the world (the kinematic anchors) |
 | Pile | built | 20 ragdolls on a grid mesh, their spots from `XorShift(42)` |
-| Incline | built | A ragdoll on a slope (`grid_mesh_turned`); its friction and spring drop at 2 s: keyed relationship node parameters |
+| Incline | built | A ragdoll on a slope (`grid_mesh` with a `turn`); its friction and spring drop at 2 s: keyed relationship node parameters |
 | Pose | no | Compiled out (`#if 0`) |
 
 ## Replay (`sample_replay.cpp`)

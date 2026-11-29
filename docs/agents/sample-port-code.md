@@ -14,18 +14,25 @@ The modules and helpers that build the sample ports. The plan, output layout and
     numbers; `b3DefaultWorldDef`'s gravity and contact tuning; friction mixing
     geometric mean and bounce mixing maximum (Box3D's default callbacks); Bounding Box Inertia off.
   * `Bodies`: the geometry object of a sample's bodies. Shapes in Box3D's terms: `box(hx, hy, hz)` (half extents),
-    `sphere(r)` (a Sphere primitive, a true sphere), `capsule(h, r)` (along y; VEX `along_x` turns it to Box3D's x; set
-    by hand with `bullet_autofit` 0, as AutoFit can tilt it), `cylinder(height, radius, y_offset, sides)`
-    (`b3CreateCylinder`'s points in its order, at its approximate sines, collided as their hull),
+    `sphere(r)` (a Sphere primitive, a true sphere), `capsule(h, r)` (along y, a polymesh sphere whose halves two
+    Transform SOPs move apart; VEX `along_x` turns it to Box3D's x; set by hand with `bullet_autofit` 0, as AutoFit can
+    tilt it), `cylinder(height, radius, y_offset, sides)` (a capped Tube SOP: `b3CreateCylinder`'s points at exact
+    angles, where Box3D's approximate sines are within 0.1 degrees; collided as their hull),
     `shifted(shape, offset, rotate)` (a shape off its body's origin: `b3MakeOffsetBoxHull`, a capsule along z). `stream`
     copies a shape onto the bodies its VEX makes (`body(p, q)`, `static_body(p, q)`), each packed with its pivot at the
     point, so the point is Box3D's body origin; `polygons` packs per-name polygons into hull bodies (`points` adds a
     body's points, `face` a polygon on their numbers; `prism`, `hull_points`: `b3CreateHull` of a point set;
     `capsule(name, a, c, r)`: a capsule's polygons that fit back exactly as a `bullet_georep` capsule); `mesh`
-    makes static `concave` bodies from `MESH_FUNCTIONS` (`tri` in Box3D's winding, `welded` for a triangle soup,
-    `grid_mesh`, `wave_mesh` (`_turned` for a turned body), `box_mesh`, `torus_mesh`: `src/mesh.c`'s builders, each adding Box3D's vertices once, in
-    its order). Faces share their points: a mesh's triangles share vertices and edges as Box3D's do, and a hull's faces
-    are one connected piece (the Box3D Solver SOP re-assembles separate faces into a body of many hulls).
+    makes static `concave` bodies from a list of SOPs, or from VEX with `MESH_FUNCTIONS` (`tri` in Box3D's winding,
+    `welded` for a triangle soup). The SOPs come from `src/mesh.c`'s builders made of Houdini's own nodes:
+    `grid_mesh` and `wave_mesh` (a triangulated Grid SOP, its cells split along the diagonal Box3D uses; the wave's
+    heights a wrangle with Box3D's sines), `box_mesh` (a Box SOP through Divide; `inward` reversed, for
+    `b3CreateHollowBoxMesh`), `torus_mesh` (a Torus SOP), and the samples' own `drum_mesh` (Tube and PolyFill) and
+    `cone_mesh` (a Tube with no top radius, fused at the tip). Each takes the body's `scale`, `turn` (axis and angle,
+    as `b3MakeQuatFromAxisAngle` turns, about x, y or z) and `offset`, and ends in a Name SOP that names it as one body
+    and shows its Box3D call as the node's comment. Faces share their points: a mesh's triangles share vertices and
+    edges as Box3D's do, and a hull's faces are one connected piece (the Box3D Solver SOP re-assembles separate faces
+    into a body of many hulls).
     `ground(extent)` is `AddGroundBox`. Every point carries `BOX3D_MATERIAL` (Box3D's shape material defaults) and the
     sample's own attributes with their defaults, so no stream is filled in with 0 by the Merge; a stream's defaults
     must be among them.

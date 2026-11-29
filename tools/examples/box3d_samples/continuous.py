@@ -1,6 +1,6 @@
 """Box3D's Continuous samples (samples/sample_continuous.cpp): fast bodies against thin and static shapes."""
 
-from .common import Bodies, Every, XorShift, create, finish, num, random_vec3, sample, set_parm, vec
+from .common import Bodies, Every, XorShift, create, finish, num, random_vec3, sample, set_menu_token, set_parm, vec
 
 SOURCE = "sample_continuous.cpp"
 
@@ -78,26 +78,12 @@ onto a low wall. Its ends sweep fast, but it must not pass through the wall or t
 @sample("Continuous", "Needle Mesh", SOURCE, frames=180)
 def needle_mesh(s):
     b = Bodies(s.tag)
-    b.mesh("needles", """\
-// NeedleMesh::CreateNeedle( height, 0.1, center, 8 ): an open cone of 8 triangles, its tip `height` up.
-void needle(string nm; float height; float radius; vector center; int slices) {
-    vector v[] = array(set(0, height, 0) + center);
-    float alpha = 0.0;
-    for (int i = 1; i <= slices; ++i) {
-        vector2 cs = cossin(alpha);
-        push(v, set(radius * cs[0], 0, radius * cs[1]) + center);
-        alpha += 2.0 * PI / slices;
-    }
-    int q[] = points(v);
-    int i1 = slices;
-    for (int i = 0; i < slices; ++i) { tri(nm, q[0], q[i + 1], q[i1]); i1 = i + 1; }
-}
-// Four needles of slightly different heights: one static mesh each.
-needle("needle1", 0.99, 0.1, {0.2, 0, 0.2}, 8);
-needle("needle2", 1.01, 0.1, {0.2, 0, -0.2}, 8);
-needle("needle3", 0.98, 0.1, {-0.2, 0, -0.2}, 8);
-needle("needle4", 1.02, 0.1, {-0.2, 0, 0.2}, 8);
-""", cd=(0.55, 0.6, 0.65))
+    # Four needles of slightly different heights: one static mesh each.
+    needles = [(0.99, (0.2, 0.0, 0.2)), (1.01, (0.2, 0.0, -0.2)), (0.98, (-0.2, 0.0, -0.2)), (1.02, (-0.2, 0.0, 0.2))]
+    b.mesh("needles", [b.cone_mesh(f"needle{i + 1}", height, 0.1, 8, offset=centre,
+                                   note=f"NeedleMesh::CreateNeedle( {num(height)}, 0.1, {vec(centre)}, 8 ): an open "
+                                        "cone of 8 triangles, its tip that high.")
+                       for i, (height, centre) in enumerate(needles)], cd=(0.55, 0.6, 0.65))
     b.stream("plate", b.box("plate", 0.3, 0.01, 0.3), """\
 int pt = body({0, 5, 0}, identity);
 setpointattrib(0, "v", pt, {0, -10, 0});
@@ -120,10 +106,8 @@ def _mesh_drop(s, rough):
     extent = 0.5 * count * cell
     b = Bodies(s.tag, {"collision_categorybits": -1, "collision_maskbits": -1})
     wave = f"{count}, {count}, {num(cell)}, {num(amplitude)}, {num(row_f)}, {num(column_f)}"
-    b.mesh("wave", f"""\
-// CreateMeshDropMesh: b3CreateWaveMesh( {wave} ).
-wave_mesh("wave", {wave}, {{1, 1, 1}}, {{0, 0, 0}});
-""", collision_categorybits=1)
+    b.mesh("wave", [b.wave_mesh("wave", count, count, cell, amplitude, row_f, column_f,
+                                note=f"CreateMeshDropMesh: b3CreateWaveMesh( {wave} ).")], collision_categorybits=1)
     b.stream("walls_x", b.box("walls_x", extent, 1.0, 0.1), f"""\
 // CreateMeshDropGround's walls (box hulls on the mesh's static body): along x at z = +-{num(extent)}.
 static_body({{0, 1, {num(-extent)}}}, identity);
@@ -192,23 +176,14 @@ def rough_mesh_drop(s):
 def hump_mesh(s):
     b = Bodies(s.tag)
     b.ground(20.0)
-    b.mesh("hump", """\
-// HumpMesh::CreateHump( 8 ): four triangles over an 8 x 16 patch, its middle row raised 0.4.
-float w = 8.0;
-vector v[];
-float x = -0.5 * w;
-for (int ix = 0; ix <= 1; ++ix) {
-    float z = -w;
-    for (int iz = 0; iz <= 2; ++iz) { push(v, set(x, iz == 1 ? 0.05 * w : 0.0, z)); z += w; }
-    x += w;
-}
-int q[] = points(v);
-for (int iz = 0; iz < 2; ++iz) {
-    int i1 = iz, i2 = i1 + 1, i3 = i2 + 3, i4 = i3 - 1;
-    tri("hump", q[i1], q[i2], q[i3]);
-    tri("hump", q[i3], q[i4], q[i1]);
-}
-""", cd=(0.55, 0.6, 0.65))
+    hump = b.grid_mesh("hump", 1, 2, 8.0, note="HumpMesh::CreateHump( 8 ): four triangles over an 8 x 16 patch, "
+                                               "its middle row raised 0.4.")
+    ridge = create(b.geo, "xform", "hump_ridge")
+    ridge.setInput(0, hump)
+    set_parm(ridge, "group", "@P.z==0")
+    set_menu_token(ridge, "grouptype", "points")
+    set_parm(ridge, "t", (0.0, 0.4, 0.0))
+    b.mesh("hump", [ridge], cd=(0.55, 0.6, 0.65))
     b.stream("plate", b.box("plate", 0.5, 0.05, 1.0), """\
 int pt = body({0, 5, 0}, identity);
 setpointattrib(0, "v", pt, {0, -50, 0});
@@ -242,10 +217,9 @@ fast-body test, though they hit nothing. They should keep spinning in place.""",
 def stall(s):
     b = Bodies(s.tag, {"fastobject": 0, "rbdbullet_emit": 0})
     b.ground(500.0)
-    b.mesh("torus", """\
-// b3CreateTorusMesh( 200, 200, 2, 1 ) at y = 2: 80000 triangles, the ring standing in the xy plane.
-torus_mesh("torus", 200, 200, 2.0, 1.0, {0, 2, 0});
-""", cd=(0.55, 0.6, 0.65))
+    b.mesh("torus", [b.torus_mesh("torus", 200, 200, 2.0, 1.0, offset=(0.0, 2.0, 0.0),
+                                  note="b3CreateTorusMesh( 200, 200, 2, 1 ) at y = 2: 80000 triangles, the ring "
+                                       "standing in the xy plane.")], cd=(0.55, 0.6, 0.65))
     b.polygons("rock", """\
 // b3CreateRock( 0.25 ): the hull of 10 points on a Fibonacci lattice, the body at (0, 1, -10).
 int n = 10;
