@@ -6,13 +6,13 @@ Houdini wrapper for [Box3D](https://github.com/erincatto/box3d), one of the fast
 
 Currently Box3D runs 5-30x faster than Bullet. Run the [benchmarks](#benchmarking) to see for yourself!
 
-## Why use Box3D?
+## Why this exists
 
-The Bullet solver is painfully slow and ancient compared to any modern physics engine. I wanted to try something faster.
+The Bullet solver is painfully slow compared to any modern physics engine. I wanted to try something faster.
 
-My choice was split between [Jolt](https://github.com/jrouwe/joltphysics) or [Box3D](https://github.com/erincatto/box3d), two great physics engines designed for games.
+Between [Jolt](https://github.com/jrouwe/joltphysics) and [Box3D](https://github.com/erincatto/box3d), I chose Box3D because it [runs faster than Jolt](https://www.reddit.com/r/godot/comments/1vaxt8q/box3d_extension_for_godot_box3d_vs_jolt_vs_godot/) in most benchmarks.
 
-I chose Box3D because it [runs faster than Jolt](https://www.reddit.com/r/godot/comments/1vaxt8q/box3d_extension_for_godot_box3d_vs_jolt_vs_godot/) in most benchmarks. It's also a new rigid body solver, so it has room to improve.
+It's also a new rigid body solver, so it has room for new features and further improvement.
 
 ## Installing
 
