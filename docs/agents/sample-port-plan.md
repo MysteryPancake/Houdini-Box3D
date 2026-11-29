@@ -31,8 +31,10 @@ ported ones **built** in place of their verdict.
   `concave` packed shape (`Bodies.parts`: capsule and sphere parts by `bullet_georep`, a part's density by
   `densityscale`); a scripted step is keyed parameters, a
   SOP Solver writing point attributes, or pieces appearing at a frame; an explosion is starting `v` / `w`
-  (`Bodies.explode`); wind is drag (`airresist` / `targetv`); `fixedRotation` has no attribute (a large
-  `inertialtensorstiffness`, or Motion Lock's Lock Tilt for two axes). Per-triangle mesh materials are named pieces
+  (`Bodies.explode`); a baked static compound is a static body per child; a sample where nothing moves until you
+  Shift-click in its window fires the app's balls by Emit RBDs (`launcher` in `compound.py`); wind is drag
+  (`airresist` / `targetv`); `fixedRotation` has no attribute (a large `inertialtensorstiffness`, or Motion Lock's
+  Lock Tilt for two axes). Per-triangle mesh materials are named pieces
   of the mesh with their own `friction` / `tangentvelocity` ([piece-settings.md](piece-settings.md)): Box3D sets them
   by built-triangle number, which a program linked with Box3D maps back to the source's faces (Conveyor Mesh).
 * Readouts the samples draw (energy, ghost counts, hashes, profile counters) are not reproduced. The sticky note says

@@ -109,8 +109,8 @@ unverified: [status.md](status.md), [status-areas.md](status-areas.md). Index an
   Left, in order:
   1. The ragdoll's other scenes (`human.py`): Rain, the Determinism scenes, Far Ragdolls and Mesh / Reflection
      (`building.obj`: `mesh_file`).
-  2. Multi-shape bodies (`Bodies.parts`, capsule and sphere parts included) and per-material meshes: Compound,
-     Falling Trees, Village (benchmark), Gear Lift, Ghost, Conveyor Mesh; then the wind approximations.
+  2. Multi-shape bodies (`Bodies.parts`, capsule and sphere parts included) and per-material meshes:
+     Falling Trees, Village (benchmark), Gear Lift, Ghost; then the wind approximations.
 * A moving `concave` body packed as one fragment by another attribute is one hull: `collectFragmentPiece` treats a
   fragment as one piece, where a static mesh's pieces go by primitive `name` inside it
   ([piece-settings.md](piece-settings.md)).

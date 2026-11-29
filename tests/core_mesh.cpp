@@ -362,12 +362,12 @@ int main()
 			mw.setVelocityByHandle( rc, push, still );
 			for ( int i = 0; i < 60; ++i )
 				mw.step( 1.0f / 60.0f );
-			double p[3];
+			double cubePos[3];
 			float q[4];
-			CHECK( mw.getTransformByHandle( lc, p, q ) );
-			left = p[0] + 5.0;
-			CHECK( mw.getTransformByHandle( rc, p, q ) );
-			right = p[0] + 5.0;
+			CHECK( mw.getTransformByHandle( lc, cubePos, q ) );
+			left = cubePos[0] + 5.0;
+			CHECK( mw.getTransformByHandle( rc, cubePos, q ) );
+			right = cubePos[0] + 5.0;
 		};
 		double left = 0, right = 0;
 		slide( 1.0f, true, left, right );

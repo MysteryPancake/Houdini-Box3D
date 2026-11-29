@@ -86,11 +86,11 @@ All **no**: they show queries or narrow-phase tools, not a simulation.
 
 | Sample | Verdict | What it uses / why |
 |---|---|---|
-| Simple | work | Baked compound of hulls on a dynamic body: `Bodies.parts`; Contact Recycle Distance |
-| Spheres | work | A static baked compound of spheres on the ground body: one static sphere body per sphere |
-| Hulls | work | Compound of box hulls: `Bodies.compound` |
-| Tile Floor | work | Static compound of tiles: one static box piece per tile |
-| Mesh Tile | work | Static compound of box meshes: static `concave` pieces |
+| Simple | built | A static compound of one offset box hull: a static box off its body's origin; Contact Recycle Distance 0 |
+| Spheres | built | A static compound of spheres: one static sphere body per sphere (`pscale`); the app's Shift-click balls (`launcher`) |
+| Hulls | built | A static compound of turned box hulls: one static hull body per box; the app's Shift-click balls (`launcher`) |
+| Tile Floor | built | Static compound of 2500 tiles: one static box piece per tile, a ball dropped on them |
+| Mesh Tile | built | Static compound of box meshes: static `concave` pieces; the app's Shift-click balls (`launcher`) |
 | Village | no | Keyboard character mover and compound queries |
 
 ## Continuous (`sample_continuous.cpp`)
