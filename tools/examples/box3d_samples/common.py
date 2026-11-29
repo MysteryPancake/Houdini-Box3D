@@ -122,6 +122,50 @@ def vex_literal(value):
     raise SetupError(f"no VEX type for the attribute default {value!r}")
 
 
+RANDOM_FUNCTIONS = """\
+// The samples' random numbers (shared/utils.h) as Box3D computes them, to the bit: XorShift32 on `seed`, which each
+// call moves on (VEX passes it by reference). VEX ints are 32 bits, and shrz is C's unsigned right shift. A seed
+// above 2^31 is written as its signed 32-bit value (vex_seed). random_quat needs cossin (VEX_FUNCTIONS).
+int random_int(int seed) {
+    seed ^= shl(seed, 13);
+    seed ^= shrz(seed, 17);
+    seed ^= shl(seed, 5);
+    return seed & 32767;  // RandomInt: x % ( RAND_LIMIT + 1 )
+}
+// RandomIntRange( lo, hi ): lo to hi, both included.
+int random_int_range(int seed; int lo; int hi) { return lo + random_int(seed) % (hi - lo + 1); }
+// RandomFloatRange( lo, hi ).
+float random_float_range(int seed; float lo; float hi) {
+    float r = random_int(seed);
+    r /= 32767.0;
+    return (hi - lo) * r + lo;
+}
+// RandomVec3( lo, hi ) (RandomVec3Uniform: a float for both): x, then y, then z.
+vector random_vec3(int seed; vector lo; vector hi) {
+    float x = random_float_range(seed, lo.x, hi.x);
+    float y = random_float_range(seed, lo.y, hi.y);
+    float z = random_float_range(seed, lo.z, hi.z);
+    return set(x, y, z);
+}
+// RandomQuat(): Shoemake's uniform rotation, its angles through b3ComputeCosSin.
+vector4 random_quat(int seed) {
+    float u1 = random_float_range(seed, 0.0, 1.0);
+    float u2 = random_float_range(seed, 0.0, 2.0 * 3.14159265359);
+    float u3 = random_float_range(seed, 0.0, 2.0 * 3.14159265359);
+    float a = sqrt(1.0 - u1), b = sqrt(u1);
+    vector2 cs2 = cossin(u2), cs3 = cossin(u3);
+    vector4 q;
+    q.x = a * cs2[1]; q.y = a * cs2[0]; q.z = b * cs3[1]; q.w = b * cs3[0];
+    return q;
+}
+"""
+
+
+def vex_seed(seed):
+    """A g_randomSeed as the VEX int that holds its 32 bits (RANDOM_FUNCTIONS)."""
+    return seed - (1 << 32) if seed >= 1 << 31 else seed
+
+
 VEX_FUNCTIONS = """\
 // b3ComputeCosSin( radians ): Box3D's (cos, sin), a rational approximation normalised to length 1. Not exact (40
 // degrees through b3MakeQuatFromAxisAngle is 40.149), so the samples' rotations use it to start where Box3D's do.
@@ -148,7 +192,7 @@ vector4 axis_angle(vector axis; float angle) {
 }
 // Box3D capsules here run along the body's x; Houdini's run along y. This turns one built along y to x.
 vector4 along_x(vector4 q) { return qmultiply(q, quaternion(radians(-90.0), {0, 0, 1})); }
-"""
+""" + RANDOM_FUNCTIONS
 
 
 POLYGON_FUNCTIONS = """\
@@ -1215,6 +1259,15 @@ class XorShift:
         self.state = x
         return (hi - lo) * ((x % 32768) / 32767.0) + lo
 
+    def int_range(self, lo, hi):
+        """RandomIntRange( lo, hi ): lo to hi, both included."""
+        x = self.state
+        x ^= (x << 13) & 0xFFFFFFFF
+        x ^= x >> 17
+        x ^= (x << 5) & 0xFFFFFFFF
+        self.state = x
+        return lo + (x % 32768) % (hi - lo + 1)
+
     def vec3(self, lo, hi):
         """RandomVec3( lo, hi ), or RandomVec3Uniform when lo and hi are numbers."""
         lo3 = lo if isinstance(lo, (tuple, list)) else (lo, lo, lo)
@@ -1236,25 +1289,21 @@ class XorShift:
 def wind_step(speed, frames, lag, about):
     """A step script (finish(step=...)) writing `wind` on every point as Wind's and Chains' Step() make it: speed
     (a VEX expression) along x times its direction plus m_noise, which starts at 0 and each step moves 0.05 of the way
-    to a new RandomVec3( -0.3, 0.3 ) of the samples' generator (listed in the VEX, which cannot run the generator).
-    lag: the step that makes frame F takes Step() call F - lag; before call 1 there is no wind. about: the VEX comment
-    heading it."""
-    rng, noise, values = XorShift(), (0.0, 0.0, 0.0), []
-    for _ in range(frames):
-        values.append(noise)
-        rand = rng.vec3(-0.3, 0.3)
-        noise = tuple(0.95 * n + 0.05 * r for n, r in zip(noise, rand))
-    rows = [", ".join("{%s, %s, %s}" % tuple(f"{c:.7g}" for c in n) for n in values[i:i + 4])
-            for i in range(0, frames, 4)]
-    rows = ",\n    ".join(rows)
+    to a new RandomVec3( -0.3, 0.3 ) of the samples' generator (VEX_FUNCTIONS' random_vec3, run from the first call
+    each frame).
+    lag: the step that makes frame F takes Step() call F - lag; before call 1 there is no wind. frames: the noise
+    stops changing after that many calls. about: the VEX comment heading it."""
     return f"""{about.strip()}
-// m_noise before each Step() call, from Box3D's random numbers:
-vector noise[] = array(
-    {rows});
+{VEX_FUNCTIONS}
+// m_noise before this Step() call: 0 before the first, then each call moves it 0.05 of the way (b3Lerp) to a new
+// RandomVec3( -0.3, 0.3 ) of Box3D's random numbers, from RAND_SEED.
 float speed = {speed};
 vector direction = speed == 0.0 ? {{0, 0, 0}} : set(sign(speed), 0, 0);
-int call = int(rint(@Frame)) - {lag};
-v@wind = call < 1 ? {{0, 0, 0}} : abs(speed) * (direction + noise[min(call, len(noise)) - 1]);
+int call = int(rint(@Frame)) - {lag}, seed = 12345;
+vector noise = 0;
+for (int i = 1; i < min(call, {frames}); ++i)
+    noise = (1.0 - 0.05) * noise + 0.05 * random_vec3(seed, {{-0.3, -0.3, -0.3}}, {{0.3, 0.3, 0.3}});
+v@wind = call < 1 ? {{0, 0, 0}} : abs(speed) * (direction + noise);
 """
 
 

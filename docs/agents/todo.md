@@ -109,7 +109,8 @@ unverified: [status.md](status.md), [status-areas.md](status-areas.md). Index an
   Left, in order:
   1. The ragdoll's other scene (`human.py`): Rain.
   2. Multi-shape bodies (`Bodies.parts`, capsule and sphere parts included) and per-material meshes:
-     Falling Trees, Village (benchmark), Gear Lift, Ghost.
+     Village (benchmark), Gear Lift.
+  3. A body walked by setting its velocity each step: s&box Ghost Collisions.
 * A moving `concave` body packed as one fragment by another attribute is one hull: `collectFragmentPiece` treats a
   fragment as one piece, where a static mesh's pieces go by primitive `name` inside it
   ([piece-settings.md](piece-settings.md)).
@@ -119,7 +120,10 @@ unverified: [status.md](status.md), [status-areas.md](status-areas.md). Index an
 * Box3D Solver SOP:
   * Emit RBDs (`b3d_solver_emit.py`): untested with Global Substeps and
     Deforming pieces (whose Packed Object reads the whole SOP every step, which would drop the emitted pieces), and
-    its cost on many pieces. Replicate RBDs is untested with Emit RBDs on.
+    its cost on many pieces. Replicate RBDs is untested with Emit RBDs on. A piece in the input on the Start Frame
+    that later leaves the input stays in the Geometry output: unmoved where it was emitted, and after it dies where
+    it was not (`remove_deleted_*` checks the current input). Benchmark / Destruction keeps its first batch in the
+    input for this.
   * Break Thresholds (`b3d_solver_breaks.py`): `angle` matches Bullet's for a freely spinning piece, and `torque` is
     Bullet's quantity (the force's moment about the first piece's centre, `bullet_joint_feedback`), so the Torque
     Threshold breaks on the same frames (`solver_sop_break_angle_torque_bullet`, INFO). A Hard (all) line reads only

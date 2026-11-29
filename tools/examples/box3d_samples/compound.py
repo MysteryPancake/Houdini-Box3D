@@ -129,17 +129,16 @@ Balls fired at them glance off or stop against them and drop away.""",
 
 @sample("Compound", "Tile Floor", SOURCE, frames=180)
 def tile_floor(s):
-    rng = XorShift()
     a, grid = 4.0, 50
-    heights = [rng.float(-0.5, 0.25) * a for _ in range(grid * grid)]  # i outer, j inner, as the sample's loops
     b = Bodies(s.tag)
     b.stream("tiles", b.box("tiles", a, 0.5 * a, a), f"""\
 // A 50 x 50 grid of 8 x 4 x 8 boxes on a static body at (-2, 1, -3): tile (i, j) at ((2i - 50) a, y, (2j - 50) a),
-// a = 4, y = RandomFloatRange( -0.5, 0.25 ) a, the sample's random numbers in its order.
-float y[] = array({", ".join(num(f32(v)) for v in heights)});
-for (int i = 0; i < {grid}; ++i) for (int j = 0; j < {grid}; ++j)
-    static_body(set((2.0 * i - {grid}) * {num(a)} - 2.0, y[{grid} * i + j] + 1.0, (2.0 * j - {grid}) * {num(a)} - 3.0),
-                identity);
+// a = 4, y = RandomFloatRange( -0.5, 0.25 ) a, the samples' generator in the sample's order (i outer, j inner).
+int seed = 12345;
+for (int i = 0; i < {grid}; ++i) for (int j = 0; j < {grid}; ++j) {{
+    float y = random_float_range(seed, -0.5, 0.25) * {num(a)};
+    static_body(set((2.0 * i - {grid}) * {num(a)} - 2.0, y + 1.0, (2.0 * j - {grid}) * {num(a)} - 3.0), identity);
+}}
 """, cd=(0.55, 0.6, 0.65), note="2500 static boxes: a floor of tiles at uneven heights")
     b.stream("ball", b.sphere("ball", 0.25), "body({3, 12, 0}, identity);", cd=(0.85, 0.45, 0.3))
     return finish(s, b, about="""\

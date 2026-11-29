@@ -19,19 +19,19 @@ numbers the port does not reproduce.
 | Candy Cups | built | One hull from a point set (`Bodies.hull`), many copies |
 | Explosion | built | `b3World_Explode` on hull cylinders over a walled grid mesh, the Explode button before the first frame: starting `v` / `w` (`Bodies.explode`, its `explosionScale` 2 the Shape Scale) |
 | Height Field | no | Ray and shape casts over a height field; nothing moves |
-| Falling Trees | work | Trees of several transformed hulls: `Bodies.parts`; wave mesh or height field ground |
-| Mesh Drop | built | Boxes on a static wave mesh, starting velocities from `XorShift` |
+| Falling Trees | built | 50 trees of 22 cylinder hulls each (`Bodies.parts`) toppling onto a wave mesh, their `v` from the hulls' centre of mass; the Height Field checkbox and finer grids dropped |
+| Mesh Drop | built | Boxes on a static wave mesh, starting velocities from `random_vec3` |
 | Village | work | One baked static compound (tiles, wave meshes, capsule and sphere props): separate static pieces; bodies dropped on it; the cast curtain (queries) dropped |
 | Sensor | no | Sensor shapes and events, custom filter callback |
 | Washer | built | Kinematic drum of 40 hulls spun at a constant rate: an animated `concave` piece |
 | Large World | built | Static floor boxes, a sphere dropped every few steps: the debug build's sizes (`STATIC_FLOOR_*` in `benchmark.py`), spheres emitted (`emit`) |
 | Hull | no | Hull build timing, no simulation |
 | Chains | built | Capsule chains (spherical joints, springs, friction motors) on a wave mesh; Box3D's wind on the last link (`airdensity`, `windlift`, `windmaxspeed`), its noise a step script writing `wind` (`wind_step`) |
-| Destruction | work | A box grid blown apart and respawned periodically: starting `v`, `dead` and new pieces by frame (`step_script`) |
+| Destruction | built | A 20 x 20 x 20 box grid, half its cells empty (`random_int_range`), exploded as made (`Bodies.explode`) and replaced every 140 steps: Emit RBDs and `life` (Enable Aging) |
 | Junkyard | built | Kinematic cylinder pushed round a circle (`SetTargetTransform`) through 10584 rocks (`rock_points`): an animated stream |
 | Convex Pile | built | Hulls of 32 random points (`complex_hull_points`) |
 | Spinner | built | Inward cylinder mesh, paddle on a revolute motor to the mesh's body |
-| Sleep | work | Pyramids woken by a filter joint made and destroyed when asleep: `step_script` writing `awake` |
+| Sleep | built | Ten pyramids, the first asleep one woken each step: `step_script` writing `awake` where the sample makes and destroys a filter joint (a pyramid sleeps a step sooner each round) |
 | SAT vs GJK | no | Only with `BOX3D_INTERNAL_BENCHMARKS`; collision timing, no simulation |
 
 ## Bodies (`sample_bodies.cpp`)
@@ -102,7 +102,7 @@ All **no**: they show queries or narrow-phase tools, not a simulation.
 | Spinning Stick | built | Fast spinning stick, its spin the sample's first `RandomVec3` (`random_vec3`) |
 | Bullet vs Stack | built | A `fastobject` sphere fired into a stack by key: emitted at a frame with its `v` (`emit`) |
 | Needle Mesh | built | A thin plate thrown onto four needle meshes (open cones) |
-| Mesh Drop | built | `mesh_drop.c`'s 1024 bodies on a walled wave mesh: one generation, a fixed seed (`XorShift`), the Shape menu; readouts dropped |
+| Mesh Drop | built | `mesh_drop.c`'s 1024 bodies on a walled wave mesh: one generation, a fixed seed (`random_vec3`), the Shape menu; readouts dropped |
 | Rough Mesh Drop | built | Same, rough mesh |
 | Hump Mesh | built | A thin plate thrown onto the ridge of a custom mesh |
 | Is Fast | built | Long boxes spinning in the air under the fast-body test (its capsule option is off) |
@@ -114,7 +114,7 @@ All **no**: they show queries or narrow-phase tools, not a simulation.
 | Sample | Verdict | What it uses / why |
 |---|---|---|
 | Falling Ragdolls | built | `Humans` groups on grid and torus meshes; the hash check dropped |
-| Wave Pile | built | Spheres, capsules, boxes and rocks (`rock_points`) on a wave height field (`height_field`), jitter and rotations from `XorShift` (`quat`); the hash check dropped |
+| Wave Pile | built | Spheres, capsules, boxes and rocks (`rock_points`) on a wave height field (`height_field`), jitter and rotations from `random_vec3` and `random_quat`; the hash check dropped |
 | Query Spawn | no | Spawn points come from world queries during the run |
 | Mesh Drop | built | `stability.c`'s thin boxes on a wave mesh (`thin_box_drop`, as Benchmark's); the hash check dropped |
 
@@ -123,8 +123,8 @@ All **no**: they show queries or narrow-phase tools, not a simulation.
 | Sample | Verdict | What it uses / why |
 |---|---|---|
 | Sensor Visit | no | Sensor events destroy what enters |
-| Hit | work | Hit events: Add Impact Data records Impacts instead of markers |
-| Move | work | Move events coloured by sleep: colour by the written-back `awake` after the solver |
+| Hit | built | A welded tower of capsule parts (`capsule_shape`); hit events as Impacts (Add Impact Data, Impact Min Speed 1), the first 32 records kept by a Solver SOP (`_hit_markers`) |
+| Move | built | A pole spun about its foot; move events as its colour by the written-back `awake`, a SOP Solver after the Box3D Solver (`_after_step`) |
 | Joint | built | Distance, prismatic, revolute and weld joints with Break Force / Torque (Breakable); motor and wheel compiled out |
 | Contact | no | Keyboard player absorbing bodies on contact begin events |
 | Persistent Contact | no | Contact begin / end events and contact data |

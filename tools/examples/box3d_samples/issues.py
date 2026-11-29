@@ -449,3 +449,53 @@ The sample removes the last pair when it fires; here they fall on. Its count of 
 dropped: watch for a sphere below its plate before x = 5.""",
                   try_="fire faster: v in bullets_points (Box3D's Max Linear Speed of 400 m/s caps it).",
                   emit=True)
+
+
+@sample("Issues", "Static Load", SOURCE, frames=240)
+def static_load(s):
+    b = Bodies(s.tag, {"enabled": 1, "awake": 1})
+    drop = b.slider("drop_height", "Drop Height", 3.0, 0.0, 10.0,
+                    help_text="How far above the plate box A starts, as the sample's slider. Restart to see it.")
+    b.toggle("sleep_b", "B Asleep", True,
+                       "On: plate B is put to sleep as A is dropped, as a settled game object would be (the sample's "
+                       "checkbox). Restart to see it.")
+    b.stream("wall", b.box("wall", 0.25, 4.0, 3.0), "static_body({-4.25, 4, 0}, identity);", cd=(0.55, 0.6, 0.65),
+             note="the wall: a static body (the weld to it lives in the game's code)")
+    b.stream("table", b.box("table", 4.0, 1.0, 2.0), "static_body({0, 2, 0}, identity);", cd=(0.35, 0.36, 0.38),
+             note="C: the static table top, 8 x 2 x 4, its top at y = 3")
+    b.stream("plate", b.box("plate", 1.5, 0.15, 1.0), "body({1.5, 3.15, 0}, identity);", cd=(0.4, 0.65, 0.9),
+             note="B: a plate 3 x 0.3 x 2 resting on the table, density 1000")
+    b.stream("box", b.box("box", 1.0, 1.0, 1.0), f"""\
+// A: a 2 m box Drop Height above the plate, left out of the simulation (enabled 0) until the sample's DropA()
+// makes it, after 10 steps (step_script).
+int pt = body(set(1.5, 3.3 + {drop} + 1.0, 0.0), identity);
+setpointattrib(0, "enabled", pt, 0);
+""", cd=(0.9, 0.6, 0.2), note="A: a 2 m box, density 1000 (8000 kg)")
+    dop, frames = finish(s, b, about="""\
+The load a static table feels. Plate B (1800 kg) rests on table C, which a game welds to a wall; after
+10 steps box A (8000 kg) drops 3 m onto it, and B is put to sleep just before, as a settled game object
+would be. A lands on B, which wakes, and both come to rest on C. The sample plots the force on C and
+of A on B: the impact spike, then the resting weight (98 kN).""",
+                         ported="""\
+A is in the scene from the start but disabled (enabled 0); step_script (in the DOP network, a SOP
+Solver before the Box3D Solver) enables it and puts B to sleep (awake 0, when B Asleep is on) before the
+step after frame 11, as the sample's DropA() after its 10th step. Box3D's hit events and the contact
+impulses the sample sums are Impacts (the pieces' Add Impact Data, Impact Min Speed 1 for Box3D's hit
+threshold): each record's impulse is a manifold point's normal impulse for the step, once for each body.
+The plots, the Pause On Impact and Drop Again buttons and the Include B checkbox are dropped. Against
+Box3D (the sample stepped by a program linked with Box3D) the bodies match to the micrometre until A
+lands on frame 59, where A's records sum to Box3D's impulse of A on B (75439 N s). A lands flat, a tie
+between contact points that the box hull's vertex order breaks: A comes to rest 0.24 m from where
+Box3D's does (Box3D's own, its boxes built from the same points in another order, 0.3 m away) and all
+are asleep on frame 165 (Box3D's 171).""",
+                         try_="raise Drop Height on the bodies object's Sample tab: a harder landing, bigger impulses in "
+                              "the pieces' Impacts data (the Details View or the Geometry Spreadsheet).",
+                         solver={"impactminspeed": 1.0},
+                         step=f"""\
+// DropA(), after the sample's 10th step: A joins the simulation and B is put to sleep.
+if (int(@Frame) == 12) {{
+    if (s@name == "box0") i@enabled = 1;
+    if (s@name == "plate0" && chi("/obj/{s.tag}_bodies/sleep_b")) i@awake = 0;
+}}""")
+    dop.node("pieces").parm("addimpact").set(1)
+    return dop, frames

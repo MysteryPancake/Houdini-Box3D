@@ -2,7 +2,7 @@
 run, without the hash they print."""
 
 from .benchmark import MESH_DROP_ATTRIBS, thin_box_drop, wave_drop_mesh
-from .common import VEX_FUNCTIONS, Bodies, XorShift, finish, height_field, num, rock_points, sample, vec
+from .common import VEX_FUNCTIONS, Bodies, finish, height_field, num, rock_points, sample
 from .human import Humans
 from .ragdoll import RAGDOLL_PORTED, RAGDOLL_TRY, joint_attribs
 
@@ -69,16 +69,7 @@ def wave_pile(s):
 int column = int(rint(@P.x + {num(0.5 * extent)})), row = int(rint(@P.z + {num(0.5 * extent)}));
 @height = cossin(2.0 * PI * 0.08 * row)[1] * cossin(2.0 * PI * 0.06 * column)[1];
 """)
-    # Each body's jitter (RandomVec3Uniform( -0.3, 0.3 )) then RandomQuat(), from g_randomSeed 52977.
-    rng = XorShift(52977)
-    spots = []
-    for layer in range(WAVE_PILE_LAYERS):
-        for i in range(WAVE_PILE_GRID):
-            for j in range(WAVE_PILE_GRID):
-                jitter = rng.vec3(-0.3, 0.3)
-                p = (spacing * (i - 0.5 * (WAVE_PILE_GRID - 1)) + jitter[0], 2.5 + 1.6 * layer + 0.3 * jitter[1],
-                     spacing * (j - 0.5 * (WAVE_PILE_GRID - 1)) + jitter[2])
-                spots.append((p, rng.quat()))
+    body_count = WAVE_PILE_LAYERS * WAVE_PILE_GRID * WAVE_PILE_GRID
     b = Bodies(s.tag, {"rollingresistance": 0.3})
     shapes = [("spheres", b.sphere("spheres", 0.5), "a sphere of radius 0.5", (0.8, 0.3, 0.4)),
               ("capsules", b.capsule("capsules", 0.3, 0.35), "b3Capsule { (0, -0.3, 0), (0, 0.3, 0), 0.35 }",
@@ -86,18 +77,26 @@ int column = int(rint(@P.x + {num(0.5 * extent)})), row = int(rint(@P.z + {num(0
               ("boxes", b.box("boxes", 0.45, 0.3, 0.55), "b3MakeBoxHull( 0.45, 0.3, 0.55 )", (0.9, 0.6, 0.2)),
               ("rocks", b.hull("rocks", rock_points(0.55)), "b3CreateRock( 0.55 )", (0.6, 0.55, 0.5))]
     for k, (tag, shape, note, cd) in enumerate(shapes):
-        mine = spots[k::4]
-        points = ", ".join(vec(p) for p, _ in mine)
-        quats = ", ".join("{" + ", ".join(num(c) for c in q) + "}" for _, q in mine)
         b.stream(tag, shape, f"""\
-// Bodies {k}, {k + 4}, {k + 8}, ... of the pile (the sample's index % 4 picks the shape), at their jittered spots
-// and random rotations from Box3D's random numbers (listed: computed in Python).
-vector p[] = array({points});
-vector4 q[] = array({quats});
-for (int i = 0; i < len(p); ++i) body(p[i], q[i]);
+// Bodies {k}, {k + 4}, {k + 8}, ... of the pile (the sample's index % 4 picks the shape): {WAVE_PILE_LAYERS} layers
+// of a {WAVE_PILE_GRID} x {WAVE_PILE_GRID} grid {num(spacing)} apart, each body jittered by RandomVec3Uniform( -0.3,
+// 0.3 ) and turned by RandomQuat(), the samples' generator from g_randomSeed 52977, run through every body.
+int seed = 52977, index = 0;
+for (int layer = 0; layer < {WAVE_PILE_LAYERS}; ++layer)
+    for (int i = 0; i < {WAVE_PILE_GRID}; ++i)
+        for (int j = 0; j < {WAVE_PILE_GRID}; ++j) {{
+            vector jitter = random_vec3(seed, {{-0.3, -0.3, -0.3}}, {{0.3, 0.3, 0.3}});
+            vector p = set({num(spacing)} * (i - 0.5 * {WAVE_PILE_GRID - 1}) + jitter.x,
+                           2.5 + 1.6 * layer + 0.3 * jitter.y,
+                           {num(spacing)} * (j - 0.5 * {WAVE_PILE_GRID - 1}) + jitter.z);
+            vector4 q = random_quat(seed);
+            if (index % 4 == {k})
+                body(p, q);
+            ++index;
+        }}
 """, cd=cd, note=f"{note}, rolling resistance 0.3")
     return finish(s, b, about=f"""\
-{len(spots)} bodies (spheres, capsules, boxes and rocks in turn) dropped in {WAVE_PILE_LAYERS} jittered layers of \
+{body_count} bodies (spheres, capsules, boxes and rocks in turn) dropped in {WAVE_PILE_LAYERS} jittered layers of \
 {WAVE_PILE_GRID} x {WAVE_PILE_GRID} onto a
 20 m wave height field, each turned at random. Rolling resistance 0.3 lets the pile come to rest
 quickly. The sample is a determinism check: once every body sleeps it hashes their transforms.""",

@@ -56,15 +56,22 @@ The modules and helpers that build the sample ports. The plan, output layout and
     `polygons(pack_by=...)` packs bodies by another attribute, so `name` can name the pieces inside). A hull's points come from a program
     linked with Box3D when Box3D builds them (GMod Wheel
     Stack), printed to full precision: `num` writes 9 significant digits, and rounded points can change a hull's faces.
-  * `box_impulse`: the velocity a `b3Body_ApplyLinearImpulse` before the first step gives a box; `XorShift` (`vec3`,
-    `quat`: `RandomQuat`) and `random_vec3`: the samples' random numbers (`shared/utils.h`), computed in Python (VEX
-    has no bit shifts);
+  * The samples' random numbers (`shared/utils.h`), two ways. In VEX, `RANDOM_FUNCTIONS` (in `VEX_FUNCTIONS`):
+    `random_int`, `random_int_range`, `random_float_range`, `random_vec3`, `random_quat`, XorShift32 with `shl` /
+    `shrz` on a seed each call moves on, equal to Box3D's to the bit (VEX ints are 32 bits; `vex_seed` writes a seed
+    above 2^31); a stream that only places bodies runs it itself (Mesh Drop, Tile Floor, Wave Pile, Conveyor Circuit,
+    Destruction). In Python, `XorShift` (`vec3`, `quat`, `int_range`) and `random_vec3`, where the builder needs the
+    numbers itself (a launcher's targets, hull corners, ragdoll spots);
+  * `box_impulse`: the velocity a `b3Body_ApplyLinearImpulse` before the first step gives a box;
     `complex_hull_points` (`b3CreateComplexHull`), `rock_points` (`b3CreateRock`), `cos_sin` and `f32`, for points a
     builder lists.
   * `finish(step=vex)`: `step_script`, a sample's `Step()` before `b3World_Step` (a SOP Solver ahead of the Box3D
     Solver in a Multiple Solver; a changed `v` / `w` is an edit). `Bodies.slider` / `toggle` / `menu`: a sample's GUI controls, read by the streams' VEX.
-    `wind_step`: the step script writing `wind` as Wind's and Chains' `Step()` do, their noise from `XorShift` listed in
-    it; its `lag` is whether the sample applies the wind before its world step (Chains) or after it, for the next (Wind).
+    `wind_step`: the step script writing `wind` as Wind's and Chains' `Step()` do, their noise from `random_vec3`, run
+    from the first call each frame; its `lag` is whether the sample applies the wind before its world step (Chains) or after it, for the next (Wind).
+  * `events.py`'s `_after_step`: `step_script` with the Multiple Solver's order turned round, for what a `Step()` reads
+    from the step just taken (Move colours by the written-back `awake`); `_hit_markers`: an object keeping a run's
+    first Impacts records (DOP Import Records in a Solver SOP), as Hit keeps its first hit events.
   * `finish(keys=...)` (`key_parm`): a relationship node's parameter keyed, each key held until the next, for a key the
     sample's `Step()` presses (Driving's throttle and steering). Its operation menu (`parmop_<name>`) goes to Set
     Always: at Set Initial, as the nodes start, the joint keeps the first frame's value.

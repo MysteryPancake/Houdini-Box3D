@@ -24,7 +24,7 @@ The plan: [sample-port-plan.md](sample-port-plan.md).
 | Thin Wall Push Out | built | Mover whose velocity is zeroed every step (`step_script`); Motion Lock; no gravity; Start X a slider |
 | Rolling Deck | built | Kinematic deck rolled by `SetTargetTransform`: an animated stream; Deck Recycling a toggle (`Bodies.toggle`) |
 | Turning Platform | built | Kinematic platform at a constant spin: an animated stream; Platform Recycling a toggle |
-| Static Load | work | Hit threshold and contact impulse readouts: Add Impact Data shows the impulses |
+| Static Load | built | A box dropped onto a plate put to sleep on a static table: `enabled` and `awake` written by `step_script`; the impulses as Impacts (Add Impact Data); plots dropped |
 | Translation Locked Platform | built | A sphere of set `mass` on a platform held by a Motion Lock (Sample::LockMotion); the scene at 50 fps, the sample's rate |
 | Bullet Thin Plate | built | `fastobject` spheres against a thin plate hull and mesh, a pair a second (`emit`); earlier pairs kept |
 

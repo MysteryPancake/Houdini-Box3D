@@ -5,7 +5,7 @@ kinematic bodies as animated pieces. Each is the C++ loop in VEX, at the sizes B
 import math
 
 from .common import (MESH_FUNCTIONS, POLYGON_FUNCTIONS, VEX_FUNCTIONS, Bodies, XorShift, complex_hull_points, cos_sin,
-                     create, f32, finish, num, rock_points, sample, set_parm, vec, wind_step)
+                     create, f32, finish, num, rock_points, sample, set_parm, vec, vex_seed, wind_step)
 from .joints import node
 
 SOURCE = "sample_benchmark.cpp"
@@ -197,31 +197,20 @@ def thin_box_drop(b, grid, first, spacing):
     """The thin boxes CreateMeshDropBenchmark and stability.c's CreateMeshDrop throw onto their wave mesh: a grid x
     grid square `spacing` apart from `first` along x and z, 5 m up, each with random starting velocities. They collide
     with the mesh only (collision_categorybits 2, collision_maskbits 1)."""
-    rng = XorShift(3963634789)
-    starts = [(rng.vec3(-1.0, 1.0), rng.vec3(-5.0, 5.0)) for _ in range(grid * grid)]
-    speeds = create(b.geo, "attribwrangle", "drop_velocities")
-    set_parm(speeds, "class", 0)
-    set_parm(speeds, "snippet", f"""\
-// The starting velocities: per body RandomVec3Uniform( -1, 1 ) then ( -5, 5 ), the samples' XorShift32 from seed
-// 3963634789 (the g_randomSeed both mesh drops set), computed in Python by box3d_samples.common.XorShift.
-v[]@drop_v = array({", ".join(vec(v) for v, _ in starts)});
-v[]@drop_w = array({", ".join(vec(w) for _, w in starts)});
-""")
-    boxes = b.stream("boxes", b.box("boxes", 0.02, 0.2, 0.04), f"""\
-// A {grid} x {grid} grid {num(spacing)} m apart over the mesh, 5 m up, each with its starting velocities from
-// input 1.
-vector vs[] = detail(1, "drop_v"), ws[] = detail(1, "drop_w");
-int index = 0;
+    b.stream("boxes", b.box("boxes", 0.02, 0.2, 0.04), f"""\
+// A {grid} x {grid} grid {num(spacing)} m apart over the mesh, 5 m up, each with random starting velocities: per body
+// RandomVec3Uniform( -1, 1 ) then ( -5, 5 ), the samples' generator from seed 3963634789 (the g_randomSeed both mesh
+// drops set).
+int seed = {vex_seed(3963634789)}, index = 0;
 for (int i = 0; i < {grid}; ++i) for (int j = 0; j < {grid}; ++j) {{
     int pt = body(set({num(first)} + {num(spacing)} * i, 5.0, {num(first)} + {num(spacing)} * j), identity);
-    setpointattrib(0, "v", pt, vs[index]);
-    setpointattrib(0, "w", pt, ws[index]);
+    setpointattrib(0, "v", pt, random_vec3(seed, {{-1, -1, -1}}, {{1, 1, 1}}));
+    setpointattrib(0, "w", pt, random_vec3(seed, {{-5, -5, -5}}, {{5, 5, 5}}));
     setpointattrib(0, "Cd", pt, hsvtorgb(set(index / {float(grid * grid)}, 0.55, 0.95)));
     index += 1;
 }}
 """, note="b3MakeBoxHull( 0.02, 0.2, 0.04 ), rolling resistance 0.1", rollingresistance=0.1, collision_categorybits=2,
-                     collision_maskbits=1)
-    boxes.inputs()[1].setInput(1, speeds)
+             collision_maskbits=1)
 
 
 def wave_drop_mesh(b, cells):
@@ -247,6 +236,57 @@ def mesh_drop(s):
 {grid * grid} thin boxes thrown down from 5 m with random velocities onto a {cells} m wave mesh. They do not
 collide with each other, only with the mesh: a test of many small bodies against one large mesh. None
 should fall through it (below y = -1).""")
+
+
+TREE_COUNT = 50  # CreateTrees' bodyCount in the release build (BENCHMARK_DEBUG 0)
+
+
+@sample("Benchmark", "Falling Trees", SOURCE, frames=600)
+def falling_trees(s):
+    # CreateTrees100: a tree is 22 six-sided cylinders stacked up one body, each 0.95 the radius of the one below.
+    hulls, y, r, length = [], 1.0, 0.75, 1.5
+    for _ in range(22):
+        hulls.append((length + 2.0 * r, r, y - r))
+        y += length + 2.0 * r
+        r *= 0.95
+    # b3Body_ApplyMassFromShapes: the hulls' centre of mass, on the body's y axis (a hexagonal prism's volume is
+    # 3 sqrt(3) / 2 r^2 h, at its middle).
+    volume = sum(h * rad * rad for h, rad, _ in hulls)
+    centre_y = sum(h * rad * rad * (y0 + 0.5 * h) for h, rad, y0 in hulls) / volume
+    b = Bodies(s.tag, {"sleepthreshold": 0.05})
+    b.mesh("ground", [b.wave_mesh("ground", 150, 200, 1.0, 0.4, 0.05, 0.1,
+                                  note="b3CreateWaveMesh( 150, 200, 1, 0.4, 0.05, 0.1 ): a 150 x 200 m wave mesh, "
+                                       "0.4 m high")])
+    shape = b.parts("trees", [(f"hull{i}", b.cylinder(f"trees_hull{i}", h, rad, y0, 6))
+                              for i, (h, rad, y0) in enumerate(hulls)])
+    b.stream("trees", shape, f"""\
+// {TREE_COUNT} trees in a row along z, 3 m apart from z = -70, each standing on its body's origin 1 m up and
+// already falling: spun about z at 0.25 to 0.5 rad/s, every other one the other way, its base at rest (v is
+// the spin times the centre of mass's {num(centre_y)} m above the origin).
+float spin = -0.5;
+for (int i = 0; i < {TREE_COUNT}; ++i) {{
+    int pt = body(set(0.0, 1.0, -70.0 + 3.0 * i), identity);
+    float w = (0.5 + 0.5 * i / {TREE_COUNT}.0) * spin;
+    setpointattrib(0, "w", pt, set(0.0, 0.0, w));
+    setpointattrib(0, "v", pt, set(-w * {num(centre_y)}, 0.0, 0.0));
+    spin = -spin;
+}}
+""", cd=(0.45, 0.7, 0.35), note="22 hulls b3CreateCylinder( l + 2r, r, y - r, 6 ) on one body, density 1, "
+                                "friction 0.9, rolling resistance 0.05, sleep threshold 0.2",
+             density=1.0, friction=0.9, rollingresistance=0.05, sleepthreshold=0.2)
+    return finish(s, b, about=f"""\
+{TREE_COUNT} trees, each a stack of 22 six-sided cylinders on one body (54 m tall, thinner towards the top),
+in a row on a wave mesh, already toppling sideways about their bases, every other one the other way and
+the later ones faster. They crash down across the mesh and roll to a stop: many hulls per body, and long
+bodies touching a mesh over many triangles.""",
+                  ported="""\
+each tree is the 22 hulls as named pieces of one packed shape (bullet_georep concave: Bodies.parts). The
+sample's Height Field checkbox (the same waves as a height field) and its 50 and 25 cm grids are left
+out: this is its starting 100 cm wave mesh. Against Box3D (the sample stepped by a program linked with
+Box3D) the trees fall the same way to within 1 mm for the first second; as they land a few roll off
+differently, so at rest half are within 5 cm of Box3D's and the furthest 2.2 m away. All are asleep
+on frame 524 (Box3D's on 402).""",
+                  try_="give the trees more spin: the 0.5 in trees_points.")
 
 
 @sample("Benchmark", "Spinner", SOURCE, frames=600)
@@ -478,6 +518,67 @@ program linked with Box3D) within 1 mm/s and 1% of the spin; the middle cylinder
                        "slider goes to 2000), move the Centre up into the grid, or add a Falloff.")
 
 
+
+DESTRUCTION_GRID = 20  # m_gridCount in the release build (m_small false)
+DESTRUCTION_EXTENT = 2.5  # m_extent
+DESTRUCTION_EVERY = 140  # spawnStep
+
+
+@sample("Benchmark", "Destruction", SOURCE, frames=600)
+def destruction(s):
+    n, every = DESTRUCTION_GRID, DESTRUCTION_EVERY
+    a = DESTRUCTION_EXTENT / n
+    rng = XorShift()  # the first batch's size, for the note
+    first_count = sum(rng.int_range(1, 2) != 1 for _ in range(n ** 3))
+    b = Bodies(s.tag, {"rbdbullet_emit": 0, "life": 1.0e6})
+    b.mesh("ground", [b.grid_mesh("ground", 40, 40, 1.0, note="b3CreateGridMesh( 40, 40, 1 ): a flat 40 x 40 mesh at "
+                                                             "y = 0")])
+    b.stream("boxes", b.box("boxes", 0.8 * a, 0.8 * a, 0.8 * a), f"""\
+// Spawn(): a {n} x {n} x {n} grid of boxes {num(2 * a)} m apart standing on the mesh, each cell left empty where
+// RandomIntRange( 1, 2 ) is 1, made again every {every} steps with new cells: the samples' generator runs on through
+// every spawn, so batch b starts {n ** 3} b numbers in. The first batch is the scene's bodies, here on every frame
+// (rbdbullet_emit 0: the solver makes them once, and drops their pieces from its output once they die); the next are
+// added on frames {1 + every}, {1 + 2 * every}, ... where Emit RBDs makes them (rbdbullet_emit 1). A batch lives
+// {every} steps (life), so the last batch is gone as the next is made, as the sample's DestroyBodies().
+void spawn(int batch; int emit) {{
+    int seed = 12345;
+    for (int skip = 0; skip < batch * {n ** 3}; ++skip)
+        random_int(seed);
+    for (int i = 0; i < {n}; ++i)
+        for (int j = 0; j < {n}; ++j)
+            for (int k = 0; k < {n}; ++k) {{
+                if (random_int_range(seed, 1, 2) == 1)
+                    continue;
+                vector p = set(2.0 * i - {n} + 1.0, 2.0 * j + 1.0, 2.0 * k - {n} + 1.0) * {num(a)};
+                setpointattrib(0, "rbdbullet_emit", body(p, {{0, 0, 0, 1}}), emit);
+            }}
+}}
+int frame = int(@Frame) - 1;
+spawn(0, 0);
+if (frame > 0 && frame % {every} == 0)
+    spawn(frame / {every}, 1);
+""", cd=(0.9, 0.6, 0.2), note=f"b3MakeBoxHull( {num(0.8 * a)} ): boxes 0.2 m across, a new batch every {every} frames",
+             life=(every - 0.5) / 60.0)
+    b.explode((0.0, 2.0 * DESTRUCTION_EXTENT, 0.0), DESTRUCTION_EXTENT, 0.5 * DESTRUCTION_EXTENT, 1000.0)
+    return finish(s, b, about=f"""\
+A {DESTRUCTION_EXTENT * 2:g} m cube of {first_count} small boxes (a {n} x {n} x {n} grid with about half its
+cells empty) standing on a grid mesh, blown apart as it is made by an explosion 5 m up, over its top: full
+strength within 2.5 m, fading to nothing 1.25 m further. Every {every} steps the boxes are removed and a new
+cube, with other cells empty, is made and blown up again: Box3D's benchmark of making, exploding and removing
+thousands of bodies at once.""",
+                  ported=f"""\
+the first batch is the scene's bodies; the later ones are emitted by the Box3D Solver SOP's Emit RBDs
+(their boxes' rbdbullet_emit 1 on their frame). Every batch is removed by the solver's aging (Enable
+Aging, Output tab): a box's life is {every} steps less half of one, so a batch dies as the next is made. The
+explosion is the explode wrangle in the bodies object, giving each batch's boxes the push b3World_Explode
+gives them as they are made. The spawn and destroy timings the sample prints are dropped. Against Box3D
+(the sample stepped by a program linked with Box3D) each batch has the same boxes and the same pushes, to
+0.01 mm/s; the boxes follow Box3D's to 3 cm for the first 10 frames of a batch, then part from it as
+thousands of them collide (after a second, half are within 15 to 35 cm of Box3D's).""",
+                  try_="the Explosion settings on the bodies object's Sample tab: more Impulse per Area, or the "
+                       "Centre lower, into the cube.",
+                  emit=True, solver={"enableaging": 1})
+
 # shared/benchmarks.c's Static Floor sizes in the debug build (BENCHMARK_DEBUG): the release build's floor is
 # 1000 x 1000 boxes (a million static bodies), its spheres 100, one every 5 steps.
 STATIC_FLOOR_CELL_SIZE, STATIC_FLOOR_GRID, STATIC_FLOOR_SPHERES, STATIC_FLOOR_DROP_INTERVAL = 10.0, 32, 16, 8
@@ -528,3 +629,58 @@ to rest on its box at y = 0.75.""",
                   try_=f"a larger floor: STATIC_FLOOR_GRID in benchmark.py ({grid} now), and see how the solve time "
                        "changes with the static count.",
                   emit=True)
+
+
+SLEEP_PYRAMIDS = 10  # SLEEP_PYRAMID_COUNT
+SLEEP_BASE = 20  # CreateSleep's baseCount in the release build (BENCHMARK_DEBUG 0)
+
+
+@sample("Benchmark", "Sleep", SOURCE, frames=900)
+def sleep(s):
+    per_pyramid = SLEEP_BASE * (SLEEP_BASE + 1) // 2
+    base_width = float(SLEEP_BASE)  # 2 * extent * baseCount, extent 0.5
+    pitch = base_width + 4.0
+    span = pitch * (SLEEP_PYRAMIDS - 1)
+    b = Bodies(s.tag, {"awake": 1, "sleepthreshold": 0.05})
+    b.stream("ground", b.box("ground", 0.5 * span + base_width, 1.0, 4.0), "static_body({0, -1, 0}, identity);",
+             cd=(0.35, 0.36, 0.38), note=f"b3MakeBoxHull( {num(0.5 * span + base_width)}, 1, 4 ) at (0, -1, 0): "
+                                         "a long ground under the row of pyramids")
+    b.stream("boxes", b.box("boxes", 0.5, 0.5, 0.5), f"""\
+// CreateSleepPyramid: {SLEEP_PYRAMIDS} pyramids of unit boxes in a row along x, {SLEEP_BASE} on the bottom row
+// ({per_pyramid} bodies each), {num(pitch)} m apart. Each pyramid's first box (bottom left) is its body A.
+for (int k = 0; k < {SLEEP_PYRAMIDS}; ++k) {{
+    float centre_x = {num(-0.5 * span)} + k * {num(pitch)} - {num(0.5 * base_width)};
+    for (int i = 0; i < {SLEEP_BASE}; ++i)
+        for (int j = i; j < {SLEEP_BASE}; ++j)
+            body(set((i + 1.0) * 0.5 + (j - i) + centre_x, (2.0 * i + 1.0) * 0.5, 0.0), identity);
+}}
+""", cd=(0.9, 0.6, 0.2), note="sleep threshold 1 m/s", sleepthreshold=1.0)
+    return finish(s, b, about=f"""\
+A stress test of waking and sleeping: {SLEEP_PYRAMIDS} pyramids of {per_pyramid} unit boxes in a row, each its
+own island once it settles. Every step the sample wakes the first pyramid it finds asleep (by its bottom
+left box), so as soon as a pyramid falls asleep it is woken again and has to settle back to sleep. All ten
+fall asleep together after half a second, then are woken one a step, and so on round: watch the boxes'
+awake attribute in the Geometry Spreadsheet.""",
+                  ported="""\
+the sample wakes a pyramid by making a filter joint between its bottom left box and the box above it
+and destroying it at once (which also makes Box3D split the island again). Here step_script (in the DOP
+network, a SOP Solver before the Box3D Solver) sets awake 1 on that box, which wakes its island the same
+way, before the step, as StepSleep does. Against Box3D (the sample stepped by a program linked with
+Box3D) every pyramid falls asleep on frame 31 and the wakes come in the same order, but a pyramid woken
+here sleeps again a step sooner: 290 wakes in 900 frames against Box3D's 281. Box3D woken by
+b3Body_SetAwake instead of the joint does the same as here, wake for wake. The boxes stay within 3 mm
+of Box3D's.""",
+                  try_="watch the step time in the Performance Monitor as pyramids sleep and wake.",
+                  step=f"""\
+// StepSleep: the first pyramid whose body A (its first box) the last step left asleep is woken, one per step.
+if (startswith(s@name, "boxes")) {{
+    int index = atoi(s@name[5:]);
+    if (index % {per_pyramid} == 0) {{
+        int first = -1;
+        for (int k = 0; k < {SLEEP_PYRAMIDS} && first < 0; ++k) {{
+            int a = findattribval(0, "point", "name", sprintf("boxes%d", k * {per_pyramid}));
+            if (point(0, "awake", a) == 0) first = k;
+        }}
+        if (first == index / {per_pyramid}) i@awake = 1;
+    }}
+}}""")

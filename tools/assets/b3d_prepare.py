@@ -84,7 +84,7 @@ COLLISION_PREFIX = "static"  # Bullet's Output Prefix for assembled colliders
 # those of every group with a piece that leaves its group alone (`__allows`, below).
 # Points with neither attribute keep whatever they had (the solver's defaults when missing).
 COLLISION_IGNORED_FN = """\
-int bit(int k) { return (int)pow(2.0, (float)k); }
+int bit(int k) { return shl(1, k); }
 // The bits of the groups in `used` that `ignore` matches.
 int ignoredBits(string ignore; string used[])
 {

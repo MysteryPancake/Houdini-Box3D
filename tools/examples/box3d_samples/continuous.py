@@ -1,6 +1,6 @@
 """Box3D's Continuous samples (samples/sample_continuous.cpp): fast bodies against thin and static shapes."""
 
-from .common import Bodies, Every, XorShift, create, finish, num, random_vec3, sample, set_menu_token, set_parm, vec
+from .common import Bodies, Every, create, finish, num, random_vec3, sample, set_menu_token, set_parm, vec, vex_seed
 
 SOURCE = "sample_continuous.cpp"
 
@@ -95,7 +95,7 @@ if (int(@Frame) == {launch}) {{
 }}
 """, cd=(0.85, 0.45, 0.3), note=f"fired on frame {launch}, density 10000", density=10000.0, fastobject=1,
              rbdbullet_emit=1)
-    return finish(s, b, about=f"""A heavy sphere fired at 500 m/s (fastobject on: Box3D's isBullet) into a column of 10 boxes standing in
+    return finish(s, b, about="""A heavy sphere fired at 500 m/s (fastobject on: Box3D's isBullet) into a column of 10 boxes standing in
 front of a wall. Without continuous collision it would pass through the stack in one step; here it
 stops on the box in its path, which the wall holds, and bounces back out across the ground while the
 column rocks and its top box falls off. The speed is capped at Max Linear Speed (400 m/s, Box3D's
@@ -152,25 +152,16 @@ static_body({{{num(-extent)}, 1, 0}}, identity);
 static_body({{{num(extent)}, 1, 0}}, identity);
 """, cd=(0.55, 0.6, 0.65), collision_categorybits=1)
 
-    rng = XorShift(MESH_DROP_SEED)
-    starts = [(rng.vec3(-1.0, 1.0), rng.vec3(-5.0, 5.0)) for _ in range(MESH_DROP_GRID * MESH_DROP_GRID)]
-    speeds = create(b.geo, "attribwrangle", "drop_velocities")
-    set_parm(speeds, "class", 0)
-    set_parm(speeds, "snippet", f"""\
-// CreateMeshDropBodies' starting velocities: per body RandomVec3Uniform( -1, 1 ) then ( -5, 5 ), XorShift32 from seed
-// {MESH_DROP_SEED} (mesh_drop.c's RandomFloatRange), computed in Python by box3d_samples.common.XorShift.
-v[]@drop_v = array({", ".join(vec(v) for v, _ in starts)});
-v[]@drop_w = array({", ".join(vec(w) for _, w in starts)});
-""")
     grid = f"""\
-// A {MESH_DROP_GRID} x {MESH_DROP_GRID} grid 0.5 apart, 5 m up, each with its starting velocities from input 1. They
-// collide with the mesh and walls only (collision_categorybits 2, collision_maskbits 1: the sample's Collide off).
-vector vs[] = detail(1, "drop_v"), ws[] = detail(1, "drop_w");
-int index = 0;
+// A {MESH_DROP_GRID} x {MESH_DROP_GRID} grid 0.5 apart, 5 m up, each with random starting velocities:
+// CreateMeshDropBodies' per body RandomVec3Uniform( -1, 1 ) then ( -5, 5 ), from seed {MESH_DROP_SEED} (mesh_drop.c's RandomFloatRange, the
+// samples' generator). They collide with the mesh and walls only (collision_categorybits 2, collision_maskbits 1:
+// the sample's Collide off).
+int seed = {vex_seed(MESH_DROP_SEED)}, index = 0;
 for (int i = 0; i < {MESH_DROP_GRID}; ++i) for (int j = 0; j < {MESH_DROP_GRID}; ++j) {{
     int pt = body(set(0.5 * (i - 0.5 * {MESH_DROP_GRID}), 5.0, 0.5 * (j - 0.5 * {MESH_DROP_GRID})), identity);
-    setpointattrib(0, "v", pt, vs[index]);
-    setpointattrib(0, "w", pt, ws[index]);
+    setpointattrib(0, "v", pt, random_vec3(seed, {{-1, -1, -1}}, {{1, 1, 1}}));
+    setpointattrib(0, "w", pt, random_vec3(seed, {{-5, -5, -5}}, {{5, 5, 5}}));
     setpointattrib(0, "Cd", pt, hsvtorgb(set(index / {float(MESH_DROP_GRID * MESH_DROP_GRID)}, 0.55, 0.95)));
     index += 1;
 }}
@@ -183,7 +174,6 @@ for (int i = 0; i < {MESH_DROP_GRID}; ++i) for (int j = 0; j < {MESH_DROP_GRID};
     for token, shape, note, rolling in shapes:
         copy = b.stream(token, shape, grid, note=note, merged=False, rollingresistance=rolling,
                         collision_categorybits=2, collision_maskbits=1)
-        copy.inputs()[1].setInput(1, speeds)
         streams.append((token, token.capitalize(), copy))
     b.choice("shape", "Shape", streams, default=0)
     ground = "rough wave mesh, its bumps about 20 cm across" if rough else "wave mesh"

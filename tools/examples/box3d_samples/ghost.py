@@ -4,7 +4,7 @@ import math
 
 import hou
 
-from .common import Bodies, XorShift, cache_geometry, finish, sample
+from .common import Bodies, cache_geometry, finish, sample
 
 SOURCE = "sample_ghost.cpp"
 B3_PI = 3.14159265359
@@ -270,33 +270,29 @@ def conveyor_circuit(s):
     b = Bodies(s.tag, {"tangentvelocity": (0.0, 0.0, 0.0), "enablesleep": 1, "rbdbullet_emit": 0})
     b.ground(30.0)
     b.mesh_file("circuit", "", path=path, friction=0.2)
-    # SpawnBody every 15 steps up to 120 bodies: box, capsule, sphere, cylinder in turn, each at GetSpawnPosition
-    # (3 m along the loop, 1.2 above it, a random lateral offset) with RandomQuat, from the samples' generator.
-    rng = XorShift()
     spawn = track.centre(3.0)
-    kinds = {"boxes": [], "capsules": [], "spheres": [], "cylinders": []}
-    order = ["boxes", "capsules", "spheres", "cylinders"]
-    for i in range(120):
-        lateral = rng.float(-0.6, 0.6)
-        q = rng.quat()
-        p = (spawn[0], spawn[1] + 1.2, spawn[2] + lateral)
-        kinds[order[i % 4]].append((15 * (i + 1) + 1, p, q))
     shapes = {"boxes": b.box("boxes", 0.4, 0.15, 0.25), "capsules": b.capsule("capsules", 0.3, 0.15),
               "spheres": b.sphere("spheres", 0.25), "cylinders": b.cylinder("cylinders", 0.4, 0.25, -0.2, 16)}
     colours = {"boxes": (0.9, 0.6, 0.2), "capsules": (0.3, 0.7, 0.9), "spheres": (0.8, 0.3, 0.4),
                "cylinders": (0.5, 0.8, 0.4)}
-    for kind, spawns in kinds.items():
-        frames = ", ".join(str(f) for f, _, _ in spawns)
-        points = ", ".join("{%r, %r, %r}" % p for _, p, _ in spawns)
-        quats = ", ".join("{%r, %r, %r, %r}" % q for _, _, q in spawns)
-        turn = "along_x(q[i])" if kind == "capsules" else "q[i]"
+    for k, kind in enumerate(shapes):
+        turn = "along_x(q)" if kind == "capsules" else "q"
         b.stream(kind, shapes[kind], f"""\
-// Each body appears on its spawn frame, where Emit RBDs makes it (rbdbullet_emit 1).
-int frames[] = array({frames});
-vector p[] = array({points});
-vector4 q[] = array({quats});
-foreach (int i; int f; frames)
-    if (int(@Frame) == f) body(p[i], {turn});
+// SpawnBody every 15 steps up to 120 bodies: box, capsule, sphere, cylinder in turn (this stream: every fourth from
+// body {k}), each at GetSpawnPosition (3 m along the loop, 1.2 above it, RandomFloatRange( -0.6, 0.6 ) to the side)
+// turned by RandomQuat(), from the samples' generator. Body n appears on frame 15 (n + 1) + 1, where Emit RBDs makes
+// it (rbdbullet_emit 1).
+int frame = int(@Frame) - 1, n = frame / 15 - 1;
+if (frame % 15 == 0 && n >= 0 && n < 120 && n % 4 == {k}) {{
+    int seed = 12345;
+    float lateral;
+    vector4 q;
+    for (int i = 0; i <= n; ++i) {{
+        lateral = random_float_range(seed, -0.6, 0.6);
+        q = random_quat(seed);
+    }}
+    body(set({spawn[0]!r}, {spawn[1]!r} + 1.2, {spawn[2]!r} + lateral), {turn});
+}}
 """, cd=colours[kind], friction=0.6, rollingresistance=0.3, enablesleep=0, rbdbullet_emit=1)
     return finish(s, b, about=f"""\
 A closed conveyor loop as one static triangle mesh ({tri_count} triangles): a belt channel with rails that
