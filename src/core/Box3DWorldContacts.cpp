@@ -293,6 +293,61 @@ int Box3DWorld::getContactsByHandle( BodyHandle h, std::vector<ContactPoint>& ou
 	return static_cast<int>( out.size() );
 }
 
+int Box3DWorld::manifoldPointsByHandle( BodyHandle h, std::vector<ManifoldPointInfo>& out ) const
+{
+	if ( !h )
+		return 0;
+	const b3BodyId id = b3LoadBodyId( h );
+	if ( !b3Body_IsValid( id ) )
+		return 0;
+	thread_local std::vector<b3ContactData> data;
+	const int n = fetchContacts( id, data );
+	const size_t before = out.size();
+	void* const userData = b3Body_GetUserData( id );
+	for ( int i = 0; i < n; ++i )
+	{
+		const b3ContactData& cd = data[static_cast<size_t>( i )];
+		const uint64_t contact = ( static_cast<uint64_t>( static_cast<uint32_t>( cd.contactId.index1 ) ) << 32 ) |
+								 static_cast<uint64_t>( cd.contactId.generation );
+		const b3BodyId a = b3Shape_GetBody( cd.shapeIdA );
+		const b3BodyId b = b3Shape_GetBody( cd.shapeIdB );
+		const bool thisIsA = sameBody( a, id );
+		const b3BodyId other = thisIsA ? b : a;
+		const b3Pos centerA = b3Body_GetWorldCenter( a ); // anchors are relative to A's centre of mass
+		const float sgn = thisIsA ? 1.0f : -1.0f;		  // the manifold normal points from A to B
+		ManifoldPointInfo info;
+		info.body = h;
+		info.other = b3StoreBodyId( other );
+		info.shape = b3StoreShapeId( thisIsA ? cd.shapeIdA : cd.shapeIdB );
+		info.otherShape = b3StoreShapeId( thisIsA ? cd.shapeIdB : cd.shapeIdA );
+		info.userData = userData;
+		info.otherUserData = b3Body_GetUserData( other );
+		info.contact = contact;
+		for ( int m = 0; m < cd.manifoldCount; ++m )
+		{
+			const b3Manifold& man = cd.manifolds[m];
+			info.manifold = m;
+			info.normal[0] = sgn * man.normal.x;
+			info.normal[1] = sgn * man.normal.y;
+			info.normal[2] = sgn * man.normal.z;
+			for ( int k = 0; k < man.pointCount; ++k )
+			{
+				const b3ManifoldPoint& mp = man.points[k];
+				info.pos[0] = static_cast<double>( centerA.x ) + static_cast<double>( mp.anchorA.x );
+				info.pos[1] = static_cast<double>( centerA.y ) + static_cast<double>( mp.anchorA.y );
+				info.pos[2] = static_cast<double>( centerA.z ) + static_cast<double>( mp.anchorA.z );
+				info.separation = mp.separation;
+				info.impulse = mp.totalNormalImpulse > 0.0f ? mp.totalNormalImpulse : 0.0f;
+				info.triangle = mp.triangleIndex;
+				info.feature = static_cast<int>( mp.triangleFeature );
+				info.persisted = mp.persisted;
+				out.push_back( info );
+			}
+		}
+	}
+	return static_cast<int>( out.size() - before );
+}
+
 void Box3DWorld::enableContactImpulseEvents( bool on )
 {
 	if ( isValid() )

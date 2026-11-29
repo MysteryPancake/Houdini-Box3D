@@ -51,8 +51,10 @@ during the step (`Box3DWorld::assertCount()` delta, reported by a scope guard in
 
 ## Not supported on purpose
 
-* Box3D's mover and pogo joints and character-mover queries (game character tools), and explosions (Houdini's
-  Force DOPs already do this). Box3D's wind is supported: [motion-limits.md](motion-limits.md).
+* Box3D's game tools, which Houdini is not used for: sensors (trigger zones, `isSensor` and sensor events) and the
+  character mover (mover and pogo joints, `b3World_CollideMover`, `b3SolvePlanes`). The samples that need them stay
+  unported.
+* Explosions: Houdini's Force DOPs already do this. Box3D's wind is supported: [motion-limits.md](motion-limits.md).
 * Bullet's collision padding (`bullet_collision_margin`, `bullet_adjust_geometry`, `bullet_shrink_amount`) is ignored:
   Box3D collides the exact shapes with speculative contacts.
 * Bullet's solver tuning (ERP, CFM, split impulse, iterations, solve tolerance, randomized order) is not mapped; Box3D's
@@ -80,10 +82,11 @@ are simple folders, each a one-folder switcher with `PRM_SpareData::groupTypeSim
 builder uses one kind, except `subfolder()`: a simple folder inside a tab (`<prefix>sub<index>`), counted as one
 parameter of the tab. The solver uses tabs by subject, laid out like the Box3D Solver SOP's (same tab order and folder
 names): Solver (time scale, Substeps, Constraint Iterations; simple folders Contacts, Sleeping, Aging), Forces
-(gravity; folders Force DOPs, Bounce / Friction, Glue), Visualization (folder Geometry: Export Collision Shapes),
-Advanced (folders Stability, Mass & Inertia, Ground: Box Size, and Performance) and Output (folder Impact Data); its guide
+(gravity; folders Force DOPs, Bounce / Friction, Glue), Visualization (folder Geometry: Export Collision Shapes,
+Export Contact Points), Advanced (folders Stability, Mass & Inertia, Ground: Box Size, and Performance) and Output
+(folder Impact Data); its guide
 parameters are a plain list on Houdini's own Guide Options tab (so the solver's tabs sit inside Data Options). Box3D
 Data and the joint nodes use simple folders: Box3D Data's are Shape, Body, Material, CCD & Contacts (CCD Threshold,
-Fast Object, Contact Recycling, Add Impact Data) and Sleep (Allow Sleeping, Start Asleep, Sleep Threshold). A
+Fast Object, Contact Recycling, Add Impact Data), Sleep (Allow Sleeping, Start Asleep, Sleep Threshold) and Wind. A
 function-local static, because Houdini keeps pointers into it. Menu tokens are "0", "1", ... in item order (read as
 ints).

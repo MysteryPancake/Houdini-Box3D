@@ -73,6 +73,41 @@ def test_solver_sop_impacts():
                    f"{merged} point(s) (expected {counts[24]})")]
 
 
+def test_solver_sop_contacts():
+    """With Show Contact Points on (the Visualization tab), a box resting on the ground leaves its contact points in
+    the guide: on the ground, N pointing from the box down into it, separation about 0 and some impulse; each drawn
+    with a Normal Length line. Turned off by an expression on frame 31 (no reset), the data is gone that frame."""
+    pieces, _ = packed_boxes("sop_contact_pieces", [{"size": (1, 1, 1), "center": (0, 1, 0)}])
+    ground, _ = packed_boxes("sop_contact_ground", [GROUND])
+    sop = solver_sop("sop_contact", geometry=pieces, collision=ground)
+    sop.parm("exportcontacts").setExpression("$F <= 30", hou.exprLanguage.Hscript)
+    imported = sop.node("import_contacts")
+    drawn = sop.node("draw_contacts")
+
+    def sample(s, f):
+        if f < 30 or imported is None or drawn is None:
+            return None
+        geo = imported.geometry()
+        return geo.freeze() if geo is not None else None, len(drawn.geometry().prims()) if f == 30 else 0
+
+    got = play(sop, 31, sample)
+    geo, lines = got[30] if got.get(30) else (None, 0)
+    points = list(geo.points()) if geo is not None else []
+    attribs = all(geo.findPointAttrib(n) is not None for n in ("N", "separation", "impulse", "persisted", "piece"))        if geo is not None else False
+    on_ground = [p for p in points if abs(p.position()[1]) < 0.05] if attribs else []
+    down = all(p.attribValue("N")[1] < -0.9 for p in on_ground)
+    touching = all(abs(p.attribValue("separation")) < 0.05 for p in on_ground)
+    pushed = sum(p.attribValue("impulse") for p in on_ground)
+    pieces_ok = all(p.attribValue("piece") == 0 for p in on_ground)
+    after = got[31][0] if got.get(31) else None
+    off = len(after.points()) if after is not None else 0
+    ok = attribs and len(on_ground) >= 4 and down and touching and pushed > 0 and pieces_ok and         lines == len(points) and off == 0
+    return [Result("solver_sop_contacts", Result.PASS if ok else Result.FAIL,
+                   f"frame 30: {len(points)} point(s), {len(on_ground)} on the ground (expected >= 4), attributes "
+                   f"{attribs}, N down {down}, touching {touching}, impulse {pushed:.4g} (> 0), piece 0 {pieces_ok}, "
+                   f"{lines} line(s); off on frame 31: {off} point(s) (expected 0)")]
+
+
 def test_solver_sop_forces():
     """A POP Force inside the FORCES subnet (the asset's dive target and an editable node, so the
     asset stays locked) wired to PRESOLVE pushes a
@@ -632,11 +667,11 @@ def test_solver_sop_layout():
     """The Solver SOP's tabs and folders, in RBD Bullet Solver's order: Setup, Properties, Collision, Forces,
     Constraints, Visualization, Advanced, Output (no Misc); Collision Geometry's header checkbox is Enable Collision Geometry, which sits just before it
     (as RBD Bullet Solver's); the Pieces tab is Shape, Body, Material, CCD & Contacts, Sleep (Start
-    Asleep first), Override Attributes (Override Attributes from SOP); the Solver tab holds Cache Simulation
+    Asleep first), Wind, Override Attributes (Override Attributes from SOP); the Solver tab holds Cache Simulation
     (label hidden, joined to Cache Memory) after Solve on Creation Frame, Emit RBDs and Replicate RBDs and ends with Contacts and Sleeping
     (the solver's Allow Sleeping); Advanced ends with a Constraints folder holding a closed folder per joint type;
     the Output tab has Impact Data, Attributes (Aging) and Attribute Transfer;
-    Visualization is the Visualize Geometries folder (Geometry, Ground, Collision Geometry) then the Inspector folder; no Detach Faces; every collapsible folder open but Impact Data,
+    Visualization is the Visualize Geometries folder (Geometry, Ground, Collision Geometry, ..., Contact Points) then the Inspector folder; no Detach Faces; every collapsible folder open but Impact Data,
     Sleeping and the joint folders."""
     sop = solver_sop("sop_layout")
     entries = sop.parmTemplateGroup().entries()
@@ -663,7 +698,7 @@ def test_solver_sop_layout():
     expect("Collision Geometry group_type", coll.tags().get("group_type") if coll else None, "collapsible")
     pieces_tab = by_path.get(("Properties",))
     expect("Pieces tab folders", [pt.label() for pt in pieces_tab.parmTemplates()] if pieces_tab else None,
-           ["Shape", "Body", "Material", "CCD & Contacts", "Sleep", "Override Attributes"])
+           ["Shape", "Body", "Material", "CCD & Contacts", "Sleep", "Wind", "Override Attributes"])
     override = by_path.get(("Properties", "Override Attributes"))
     expect("Override Attributes from SOP", [pt.name() for pt in override.parmTemplates()] if override else None,
            ["overwritefromsop", "overwriteattributes"])
@@ -739,9 +774,11 @@ def test_solver_sop_layout():
            ["visualizegeometries", "b3dsop_visualize_geometries", "b3dsop_inspector"])
     visualize = by_path.get(("Visualization", "Visualize Geometries"))
     expect("Visualize Geometries folders", [pt.label() for pt in visualize.parmTemplates()] if visualize else None,
-           ["Geometry", "Ground", "Collision Geometry", "Show Constraints", "Constraint Geometry", "Impact Data"])
+           ["Geometry", "Ground", "Collision Geometry", "Show Constraints", "Constraint Geometry", "Impact Data",
+            "Contact Points"])
     for label, names in (("Geometry", ["exportshapes", "shapecolor"]), ("Ground", ["showground", "shadeground"]),
-                         ("Collision Geometry", ["showcollision", "showcollisionshapes", "collisioncolor"])):
+                         ("Collision Geometry", ["showcollision", "showcollisionshapes", "collisioncolor"]),
+                         ("Contact Points", ["exportcontacts", "contactnormallength"])):
         sub_folder = by_path.get(("Visualization", "Visualize Geometries", label))
         expect(f"Visualize Geometries / {label}", [pt.name() for pt in sub_folder.parmTemplates()] if sub_folder
                else None, names)
@@ -1375,6 +1412,7 @@ TESTS = {
     "solver_sop_animated_setting": test_solver_sop_animated_setting,
     "solver_sop_fast_transform": test_solver_sop_fast_transform,
     "solver_sop_impacts": test_solver_sop_impacts,
+    "solver_sop_contacts": test_solver_sop_contacts,
     "solver_sop_forces": test_solver_sop_forces,
     "solver_sop_pop_drag_bullet": test_solver_sop_pop_drag_bullet,
     "solver_sop_layout": test_solver_sop_layout,

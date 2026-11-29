@@ -93,6 +93,11 @@ FALSE_COLOR_ATTRIB = "customattrib"  # the attribute False Color Mode Custom col
 SHOW_GUIDES = "showconstraintguides"  # the constraint lines as thick wires (off: plain lines, as RBD Bullet Solver's)
 GUIDE_RADIUS = "showconstraintguidesradius"  # the constraint lines' radius in the guide, times each type's Guide Scale
 SHOW_IMPACTS = "showimpacts"  # Visualization: the impact points in the guide (off)
+# Contact points: the solver's Export Contact Points (moved to the Visualization tab as Show Contact Points) writes the
+# last step's manifold points as each object's CONTACTS_DATA geometry; the guide draws a line along each one's push.
+CONTACTS_TOGGLE = "exportcontacts"
+CONTACTS_DATA = "Box3DContacts"
+CONTACT_NORMAL_LENGTH = "contactnormallength"  # Visualization: the length of those lines
 ADD_GRAVITY = "addgravity"  # Forces: Gravity times 0 when off, RBD Bullet Solver's toggle
 COLLISION_COLOR = "collisioncolor"  # Visualization: their colour, RBD Bullet Solver's blue
 GUIDE_GEO = "GUIDE_GEO"  # the node the asset's Guide Geometry property names (as RBD Bullet Solver)

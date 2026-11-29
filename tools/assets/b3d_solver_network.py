@@ -39,6 +39,9 @@ from b3d_solver_common import (
     FALSE_COLOR_MODE,
     FALSE_COLOR_ATTRIB,
     SHOW_IMPACTS,
+    CONTACTS_TOGGLE,
+    CONTACTS_DATA,
+    CONTACT_NORMAL_LENGTH,
     SHOW_GUIDES,
     GUIDE_RADIUS,
     COLLISION_COLOR,
@@ -240,6 +243,26 @@ v@P *= s;
 foreach (string n; {"position", "v", "impulse"})
     if (haspointattrib(0, n)) setpointattrib(0, n, i@ptnum, s, "mult");
 """
+
+# Contact points: their lengths and impulses back to the input's units (P by the Transform before it).
+UNSCALE_CONTACTS_VEX = """\
+float s = chf("scale");
+f@separation *= s;
+f@impulse *= s;
+"""
+
+# Contact points in the guide: red where the point pushed this step, yellow where it is only speculative (no impulse),
+# each with a line the Normal Length long in the direction it pushes its piece (against N, which points from the
+# piece into what it touches).
+CONTACTS_DRAW_VEX = f'''\
+v@Cd = f@impulse > 0 ? {{1, 0.1, 0}} : {{1, 0.85, 0}};
+float len = chf("../{CONTACT_NORMAL_LENGTH}");
+if (len > 0) {{
+    int q = addpoint(0, v@P - v@N * len);
+    setpointattrib(0, "Cd", q, v@Cd);
+    addprim(0, "polyline", @ptnum, q);
+}}
+'''
 
 # Collision shapes: the Box3DShapes polylines (white, dimmed by body state) tinted by Shape Color.
 SHAPES_TINT_VEX = f'''\
@@ -889,6 +912,28 @@ def build_network(sub):
                                              hou.exprLanguage.Hscript)
     cshapes_out = before_start(sub, dopnet, "switchif_beforestart_collision_shapes", show_cshapes, no_shapes)
 
+    # The contact points (Show Contact Points): the pieces' Box3DContacts data, written while the toggle is on. The
+    # collider's bodies are static or kinematic, so their contacts are on the pieces' object.
+    import_contacts = create(sub, "dopimport", "import_contacts")
+    import_contacts.parm("doppath").set("../dopnet")
+    import_contacts.parm("objpattern").set("pieces")
+    set_menu(import_contacts, "importstyle", FETCH_GEOMETRY)
+    set_named(import_contacts, "geodatapath", CONTACTS_DATA)
+    set_toggles(import_contacts, POINTS_TOGGLES)
+    contacts_unscaled = scale_xform(sub, "unscale_contacts", import_contacts, inverse=True)
+    contacts_unscaled = scale_wrangle(sub, "unscale_contact_values", contacts_unscaled, UNSCALE_CONTACTS_VEX,
+                                      inverse=True)
+    draw_contacts = create(sub, "attribwrangle", "draw_contacts")
+    draw_contacts.setInput(0, contacts_unscaled)
+    draw_contacts.parm("class").set("point")
+    draw_contacts.parm("snippet").set(CONTACTS_DRAW_VEX)
+    show_contacts = create(sub, "switch", "switch_show_contacts")
+    show_contacts.setInput(0, no_shapes)
+    show_contacts.setInput(1, draw_contacts)
+    show_contacts.parm("input").setExpression(f'ch("../{VISUALIZE}") && ch("../{CONTACTS_TOGGLE}")',
+                                              hou.exprLanguage.Hscript)
+    contacts_out = before_start(sub, dopnet, "switchif_beforestart_contacts", show_contacts, no_shapes)
+
     # The constraint lines (RBD Bullet Solver's Show Constraints) with False Color Mode, and the impact points (Show
     # Impacts), each cooked only while its toggle is on.
     fc_value = create(sub, "attribwrangle", "false_color_value")
@@ -978,6 +1023,7 @@ def build_network(sub):
     guide.setInput(3, cshapes_out)
     guide.setInput(4, con_guide_out)
     guide.setInput(5, impacts_guide_out)
+    guide.setInput(6, contacts_out)
     wire = create(sub, ["attribcreate::2.0", "attribcreate"], "guide_wireframe")
     wire.setInput(0, guide)
     wire.parm("name1").set("gl_wireframe")

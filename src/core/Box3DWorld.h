@@ -192,6 +192,28 @@ struct ContactPoint
 	float impulse = 0.0f;		   // total normal impulse over the step (N*s), > 0
 };
 
+// One manifold point of a body's contacts after a step, touching or
+// speculative (manifoldPointsByHandle).
+struct ManifoldPointInfo
+{
+	BodyHandle body = 0, other = 0; // the body asked about, the one it touches
+	// The point's shape on this body and on the other, as shapeKeysByHandle
+	// lists them.
+	uint64_t shape = 0, otherShape = 0;
+	void *userData = nullptr, *otherUserData = nullptr; // of the bodies
+	uint64_t contact = 0;								// which contact the point is in, unique while it lasts
+	// World space: the anchor Box3D computed before the step's solve, from
+	// the first body's centre of mass after it.
+	double pos[3] = { 0, 0, 0 };
+	float normal[3] = { 0, 1, 0 }; // from this body into the other
+	float separation = 0.0f;	   // negative when penetrating
+	float impulse = 0.0f;		   // total normal impulse over the step (N*s); 0 if it did not push
+	int manifold = 0;			   // its manifold in the contact (a mesh or height field can have several)
+	int triangle = -1;			   // the mesh or height field triangle, -1 for none
+	int feature = 0;			   // Box3D's b3TriangleFeature of that triangle
+	bool persisted = false;		   // the point was there in the step before
+};
+
 // One manifold point that carried impulse in the last step, with both of its
 // bodies (getContactImpulseEvents).
 struct ContactImpulse
@@ -757,6 +779,12 @@ public:
 							std::vector<Approach>& out ) const;
 	// A body's bounds (its shapes' boxes together). False for no shapes.
 	bool boundsByHandle( BodyHandle h, double lo[3], double hi[3] ) const;
+
+	// Every manifold point of the body's contacts in the last step, speculative
+	// ones included, appended to `out` (not cleared); returns how many were
+	// added. A contact is listed by both of its bodies: `contact` tells them
+	// apart.
+	int manifoldPointsByHandle( BodyHandle h, std::vector<ManifoldPointInfo>& out ) const;
 
 	// The total normal impulse (N*s) of the body's contacts in the last step,
 	// leaving out those with the `skipCount` bodies at `skip` (a body's glued

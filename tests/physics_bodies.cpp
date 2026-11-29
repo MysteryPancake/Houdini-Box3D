@@ -369,6 +369,33 @@ void testCollisionFiltering()
 		}
 	CHECK( sawD1 );
 
+	// manifold points: the same contact from d1's side points down into the
+	// ground, touching, and both bodies list it under one contact key
+	std::vector<ManifoldPointInfo> mps, groundMps;
+	CHECK( fw.manifoldPointsByHandle( d1, mps ) > 0 );
+	CHECK( fw.manifoldPointsByHandle( gh, groundMps ) > 0 );
+	bool sawGround = false;
+	for ( const ManifoldPointInfo& m : mps )
+		if ( m.other == gh )
+		{
+			sawGround = true;
+			CHECK( m.body == d1 && m.normal[1] < -0.9f );
+			CHECK( std::fabs( m.separation ) < 0.05f && m.impulse >= 0.0f && m.triangle == -1 );
+			CHECK( std::fabs( m.pos[1] ) < 0.1 );
+			bool keyed = false;
+			for ( const ManifoldPointInfo& g : groundMps )
+				keyed = keyed || ( g.other == d1 && g.contact == m.contact );
+			CHECK( keyed );
+		}
+	CHECK( sawGround );
+	// the contact has the same points from either side
+	int fromD1Side = 0, fromGroundSide = 0;
+	for ( const ManifoldPointInfo& m : mps )
+		fromD1Side += m.other == gh ? 1 : 0;
+	for ( const ManifoldPointInfo& g : groundMps )
+		fromGroundSide += g.other == d1 ? 1 : 0;
+	CHECK( fromD1Side == fromGroundSide );
+
 	// the lighter call adds up the same impulses, and leaves out the bodies it is
 	// told to
 	float total = 0.0f, fromD1 = 0.0f;

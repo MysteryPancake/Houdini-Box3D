@@ -182,6 +182,10 @@ const SIM_DopDescription* SIM_SolverBox3D::getDescription()
 					 "(for the Box3D Solver SOP's Show Collision Shapes). Costs "
 					 "time every step. Show Collision Shapes and Shape Color are "
 					 "on the Guide Options tab." )
+			.toggle( "exportcontacts", "Export Contact Points", false,
+					 "Write each step's contact points as data on the objects, "
+					 "for the Box3D Solver SOP's Show Contact Points. Costs time "
+					 "every step." )
 			.tab( "Advanced" )
 			.subfolder( "Stability" )
 			.toggle( "enablewarmstarting", "Warm Starting", true,
@@ -659,6 +663,16 @@ SIM_Solver::SIM_Result SIM_SolverBox3D::solveObjectsSubclass( SIM_Engine& engine
 	{
 		UT_PerfMonAutoSolveEvent perf( this, "Post-Solve}/{Recording Impacts" );
 		recordImpacts( *st, objects, engine.getSimulationTime() );
+	}
+	// The contact points name their pieces by point number: before the deletions.
+	if ( getExportContacts() )
+	{
+		UT_PerfMonAutoSolveEvent perf( this, "Post-Solve}/{Exporting Contact Points" );
+		exportContactPoints( *st, objects );
+	}
+	else
+	{
+		removeContactPoints( objects );
 	}
 	{
 		UT_PerfMonAutoSolveEvent perf( this, "Post-Solve}/{Updating Points" );

@@ -92,7 +92,10 @@ and forces: [solver-sop.md](solver-sop.md). Index and rules: [CLAUDE.md](../../C
   takes `constraint_guide_radius` (point `guide_radius` = `GUIDE_RADIUS` x the type's `<name>_guidescale`, by
   `constraint_name` against `<name>_dataname`) -> `constraint_guide_wire` (PolyWire) instead (the wire is far slower
   than the plain lines on a large network). The impact points (`color_impacts`, a Color SOP, the `IMPACTS` records)
-  are two more guide inputs behind `SHOW_CONSTRAINTS` / `SHOW_IMPACTS` switches. The collider's shapes are a second
+  are two more guide inputs behind `SHOW_CONSTRAINTS` / `SHOW_IMPACTS` switches. Contact points: `import_contacts`
+  (the pieces object's `CONTACTS_DATA`) -> `unscale_contacts` / `unscale_contact_values` (`UNSCALE_CONTACTS_VEX`) ->
+  `draw_contacts` (`CONTACTS_DRAW_VEX`: red if it pushed, yellow if speculative, a line against `N`) ->
+  `switch_show_contacts` -> `switchif_beforestart_contacts`; the inner `exportcontacts` is on only while it is drawn. The collider's shapes are a second
   import (`import_collision_shapes`, `tint_collision_shapes` with `COLLISION_COLOR`, `SHOW_COLLISION_SHAPES` behind
   `usecollisions`), also merged; the inner solver's `exportshapes` is an expression on either toggle. The external
   collision geometry joins it as in RBD Bullet Solver's guide: DOP Import of the `collision` object

@@ -1,13 +1,332 @@
-"""Box3D's Ghost samples (samples/sample_ghost.cpp): Conveyor Circuit."""
+"""Box3D's Ghost samples (samples/sample_ghost.cpp): the probe samples (Crest Ladder, Hub Peak, Saddle Vertex,
+Diagonal Roll) and Conveyor Circuit."""
 
 import math
 
 import hou
 
-from .common import Bodies, cache_geometry, finish, sample
+from .common import Bodies, cache_geometry, finish, num, sample
 
 SOURCE = "sample_ghost.cpp"
 B3_PI = 3.14159265359
+
+# --- GhostSample's probes and ground meshes ---------------------------------------------------------------------------
+
+# The Probe combo (s_probeShapeNames): box and cylinder slide without friction, sphere and capsule roll.
+PROBES = [("box", "Box"), ("cylinder", "Cylinder"), ("sphere", "Sphere"), ("capsule", "Capsule")]
+PROBE_COLOURS = {"box": (0.9, 0.6, 0.2), "cylinder": (0.5, 0.75, 0.45), "sphere": (0.85, 0.45, 0.3),
+                 "capsule": (0.4, 0.65, 0.9)}
+
+PROBE_VEX = """\
+// GhostSample::CreateProbe( shape, p, d, yaw_degrees, speed ): a body moving at speed along the horizontal direction
+// d, turned about y to face it (b3MakeQuatFromAxisAngle); a box or cylinder also turned by the yaw, a sphere or capsule
+// given the spin that rolls it at that speed.
+vector4 heading = axis_angle({0, 1, 0}, atan2(-d.z, d.x));
+vector4 q = ROLLER ? heading : qmultiply(heading, axis_angle({0, 1, 0}, yaw_degrees * PI / 180.0));
+int pt = body(p, q);
+setpointattrib(0, "v", pt, speed * d);
+if (ROLLER) setpointattrib(0, "w", pt, speed / RADIUS * cross({0, 1, 0}, d));
+"""
+
+
+def probe(b, place, default="box", after=""):
+    """The sample's probe, its shape the Probe menu on the bodies object (a stream per shape, Bodies.choice). place:
+    VEX setting `p`, `d`, `yaw_degrees` and `speed` for CreateProbe (RADIUS is the shape's GetProbeRadius); after: VEX
+    run once the probe's point `pt` (turned by `q`) is made. Contact recycling and sleeping off, as CreateProbe makes
+    it."""
+    shapes = {
+        "box": (b.box("box", 0.4, 0.2, 0.4), "b3MakeBoxHull( 0.4, 0.2, 0.4 )"),
+        "cylinder": (b.cylinder("cylinder", 0.4, 0.4, -0.2, 16),
+                     "b3CreateCylinder( 0.4, 0.4, -0.2, 16 ): centred on the body's origin"),
+        "sphere": (b.sphere("sphere", 0.25), "radius 0.25"),
+        # Turned +90 degrees about x: the capsule's first end (its -y) goes to -z, as Box3D's (0, 0, -0.4).
+        "capsule": (b.shifted(b.capsule("capsule", 0.4, 0.2), (0.0, 0.0, 0.0), rotate=(90.0, 0.0, 0.0)),
+                    "b3Capsule { (0, 0, -0.4), (0, 0, 0.4), 0.2 }: across the way it rolls"),
+    }
+    streams = []
+    for token, label in PROBES:
+        roller = token in ("sphere", "capsule")
+        radius = 0.25 if token == "sphere" else 0.2
+        shape, note = shapes[token]
+        vex = (f"#define ROLLER {int(roller)}\n#define RADIUS {num(radius)}\n" + place.strip() + "\n" + PROBE_VEX
+               + after)
+        streams.append((token, label, b.stream(token, shape, vex, cd=PROBE_COLOURS[token], note=note, merged=False,
+                                               friction=0.6 if roller else 0.0, contactrecycling=0, enablesleep=0)))
+    b.choice("probe", "Probe", streams, default=[t for t, _ in PROBES].index(default))
+
+
+def probe_bodies(s):
+    """The bodies object of a probe sample: the attributes CreateProbe sets, with Box3D's defaults for the mesh."""
+    return Bodies(s.tag, {"contactrecycling": 1, "enablesleep": 1})
+
+
+# AddGrid's triangles over the vertices `q` (points(p)) of an xs by zs grid, vertex (i, j) at q[i * len(zs) + j], rows
+# along x: a cell's diagonal from (i, j) to (i + 1, j + 1) (Along +x+z), from (i, j + 1) to (i + 1, j) (Along +x-z) or
+# the two in turn (Alternate), by `mode` (the Diagonals combo).
+GRID_TRIANGLES = """\
+int stride = len(zs);
+for (int i = 0; i < len(xs) - 1; ++i) for (int j = 0; j < stride - 1; ++j) {
+    int a = q[i * stride + j], b = q[i * stride + j + 1], c = q[(i + 1) * stride + j + 1], d = q[(i + 1) * stride + j];
+    if (mode == 0 || (mode == 2 && ((i + j) & 1) == 0)) { tri("ground", a, b, c); tri("ground", c, d, a); }
+    else { tri("ground", a, b, d); tri("ground", b, c, d); }
+}
+"""
+
+# AddUpTriangle over a list of corner triples `corners` of the vertices `p` (points `q`): each wound to face up.
+UP_TRIANGLES = """\
+for (int t = 0; t < len(corners); t += 3) {
+    int a = corners[t], b = corners[t + 1], c = corners[t + 2];
+    if (cross(p[b] - p[a], p[c] - p[a]).y < 0.0) tri("ground", q[a], q[c], q[b]);
+    else tri("ground", q[a], q[b], q[c]);
+}
+"""
+
+DIAGONALS = [("forward", "Along +x+z"), ("backward", "Along +x-z"), ("alternate", "Alternate")]
+
+
+def next_units(count, state=12345):
+    """NextUnit( state ) `count` times from the samples' fixed seed: the jitter of a fan's angles (Hub Peak, Saddle
+    Vertex). Exact: a 24-bit integer over 2^24."""
+    units = []
+    for _ in range(count):
+        state = (1664525 * state + 1013904223) & 0xFFFFFFFF
+        units.append((state >> 8) / 16777216.0)
+    return units
+
+
+GHOST_PORTED = ("the ghost-manifold counts, energy loss and vertical-velocity plot the sample draws are not "
+                "reproduced; the solver's Export Contact Points (Visualization tab) writes every contact point as "
+                "Box3DContacts data")
+PROBE_TRY = "Probe on the bodies object's Sample tab picks a box, cylinder, sphere or capsule; restart the simulation."
+
+
+@sample("Ghost", "Crest Ladder", SOURCE, frames=870)
+def crest_ladder(s):
+    b = probe_bodies(s)
+    cell = b.slider("cell_size", "Cell Size", 0.25, 0.1, 1.0, "The mesh's cell size along x and z (m).")
+    mode = b.menu("diagonals", "Diagonals", DIAGONALS, default=2, help_text="Which way each grid cell is split.")
+    b.mesh("ground", f"""\
+// CrestLadder::BuildGround: roof ridges of crest angles 1 to 20 degrees, each 1.5 up and 1.5 down, 2.5 of flat between,
+// 5 of flat before and after, 4 wide: a grid of AddGrid's whose rows meet every corner.
+float cell = {cell};
+int mode = {mode};
+float angles[] = array(1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 8.0, 12.0, 20.0);
+float cx[] = array(0.0), cy[] = array(0.0);
+float x = 5.0;
+foreach (float angle; angles) {{
+    float rise = 1.5 * tan(0.5 * angle * PI / 180.0);
+    push(cx, x); push(cy, 0.0);
+    push(cx, x + 1.5); push(cy, rise);
+    push(cx, x + 3.0); push(cy, 0.0);
+    x += 3.0 + 2.5;
+}}
+push(cx, x + 5.0); push(cy, 0.0);
+float xs[], ys[];
+for (int k = 0; k + 1 < len(cx); ++k) {{
+    int count = max(1, int(ceil((cx[k + 1] - cx[k]) / cell - 0.001)));
+    for (int n = 0; n < count; ++n) {{
+        float t = float(n) / float(count);
+        push(xs, cx[k] + t * (cx[k + 1] - cx[k]));
+        push(ys, cy[k] + t * (cy[k + 1] - cy[k]));
+    }}
+}}
+push(xs, cx[-1]); push(ys, cy[-1]);
+int zcount = max(1, int(ceil(4.0 / cell - 0.001)));
+float zs[];
+for (int n = 0; n <= zcount; ++n) push(zs, -2.0 + 4.0 * float(n) / float(zcount));
+vector p[];
+for (int n = 0; n < len(xs); ++n) foreach (float z; zs) push(p, set(xs[n], ys[n], z));
+int q[] = points(p);
+""" + GRID_TRIANGLES)
+    speed = b.slider("speed", "Speed", 4.0, 0.5, 15.0, "The probe's starting speed (m/s).")
+    yaw = b.slider("yaw", "Yaw", 0.0, 0.0, 45.0, "A box or cylinder's turn about y from the way it moves (degrees).")
+    probe(b, f"""\
+// Launch: at x = 2, just above the flat lead-in, moving along +x.
+vector p = set(2.0, RADIUS + 0.01, 0.0), d = {{1, 0, 0}};
+float yaw_degrees = {yaw}, speed = {speed};
+""")
+    return finish(s, b, about="""\
+A probe slid along a triangle mesh over nine roof ridges whose crest angles run 1, 2, 3, 4, 5, 6, 8, 12
+and 20 degrees, with flat runs between. The angles straddle the cutoffs where engines that keep one convex
+flag per edge stop smoothing the crest (about 5 degrees in Jolt and PhysX); Box3D stores each edge's
+angle. The default box slides without friction at 4 m/s, so any energy lost or any hop at a crest is the
+collision with the ridge, not friction.""",
+                  ported=f"""\
+the box follows Box3D's (the sample stepped by a program linked with Box3D) to 4 cm through frame
+300 and 0.3 m by frame 600, ending at nearly the same speed (3.42 m/s against 3.38); past the 12 and 20
+degree crests it starts turning about y in both, the other way here. The run ends at x = 56.5, where the
+sample launches the probe again; {GHOST_PORTED}.""",
+                  try_=PROBE_TRY + " Diagonals and Cell Size rebuild the mesh.")
+
+
+@sample("Ghost", "Hub Peak", SOURCE, frames=180)
+def hub_peak(s):
+    b = probe_bodies(s)
+    hub = b.menu("hub", "Hub", [("peak", "Peak"), ("pit", "Pit"), ("saddle", "Saddle")],
+                 help_text="A cone up, a cone down, or three ridges and three valleys.")
+    fan = b.menu("fan", "Fan", [("6", "6"), ("12", "12"), ("24", "24"), ("48", "48")], default=1,
+                 help_text="How many triangles share the apex.")
+    slope = b.slider("slope", "Slope", 10.0, 1.0, 20.0, "The cone's slope (degrees).")
+    jitter = b.slider("jitter", "Jitter", 0.3, 0.0, 0.45, "How unevenly the spokes are spaced.")
+    units = ", ".join(num(u) for u in next_units(48))
+    b.mesh("ground", f"""\
+// HubPeak::BuildGround: a cone of radius 3 in a flat disc of radius 10, rings 1 apart, every ring the same `fan`
+// spokes, their angles jittered by NextUnit from a fixed seed (so slivers meet at the apex); AddUpTriangle winds each
+// triangle to face up.
+int fans[] = array(6, 12, 24, 48);
+int n = fans[{fan}], hub = {hub};
+float slope = tan({slope} * PI / 180.0), jitter = {jitter};
+float units[] = array({units});
+float angles[];
+for (int i = 0; i < n; ++i) push(angles, 2.0 * PI * (float(i) + jitter * (units[i] - 0.5)) / float(n));
+vector p[];
+for (int k = 0; k <= 10; ++k) for (int i = 0; i < (k ? n : 1); ++i) {{
+    float r = k, angle = k ? angles[i] : 0.0, h = 0.0;
+    if (r < 3.0) {{
+        if (hub == 0) h = slope * (3.0 - r);
+        else if (hub == 1) h = -slope * (3.0 - r);
+        else h = slope * r * (1.0 - r / 3.0) * cos(3.0 * angle);
+    }}
+    push(p, set(r * cos(angle), h, r * sin(angle)));
+}}
+int q[] = points(p);
+int corners[];
+for (int i = 0; i < n; ++i) push(corners, array(0, 1 + i, 1 + (i + 1) % n));
+for (int k = 1; k < 10; ++k) {{
+    int inner = 1 + (k - 1) * n, outer = inner + n;
+    for (int i = 0; i < n; ++i) {{
+        int a = inner + i, b = inner + (i + 1) % n, c = outer + (i + 1) % n, d = outer + i;
+        if ((i + k) & 1) push(corners, array(a, b, c, a, c, d));
+        else push(corners, array(a, b, d, b, c, d));
+    }}
+}}
+""" + UP_TRIANGLES)
+    heading = b.menu("heading", "Heading", [(str(45 * i), f"{45 * i} deg") for i in range(8)],
+                     help_text="Which way the probe crosses the apex: the sample tries the eight in turn.")
+    speed = b.slider("speed", "Speed", 5.0, 0.5, 15.0, "The probe's starting speed (m/s).")
+    yaw = b.slider("yaw", "Yaw", 0.0, 0.0, 45.0, "A box or cylinder's turn about y from the way it moves (degrees).")
+    offset = b.slider("offset", "Offset", 0.0, 0.0, 0.5, "How far the probe's path passes beside the apex (m).")
+    probe(b, f"""\
+// Launch: 6.5 from the apex, heading through it (plus Offset to the side), just above the flat disc.
+float angle = {heading} * 2.0 * PI / 8.0;
+vector d = set(cos(angle), 0.0, sin(angle));
+vector p = -6.5 * d + {offset} * set(-d.z, 0.0, d.x);
+p.y = RADIUS + 0.01;
+float yaw_degrees = {yaw}, speed = {speed};
+""")
+    return finish(s, b, about="""\
+A cone apex shared by 6 to 48 triangles at uneven angles, so some triangles near the apex are slivers.
+Every spoke is a crest whose angle shrinks as the fan grows, and the apex is a vertex many triangles
+claim: where engines differ most. The default box slides without friction at 5 m/s over a 10 degree peak
+of 12 triangles, through the apex, and off the far side.""",
+                  ported=f"""\
+the box follows Box3D's (the sample stepped by a program linked with Box3D) to 5 cm through frame 120
+and leaves the peak at the same speed (4.54 m/s), drifting 0.34 m to the side by frame 180 against
+Box3D's 0.40. The sample crosses along eight headings in turn, relaunching after each; here Heading
+picks one, and the run ends where the sample's does. {GHOST_PORTED}.""",
+                  try_=PROBE_TRY + " Hub (Pit, Saddle), Fan, Slope and Jitter rebuild the mesh.")
+
+
+@sample("Ghost", "Saddle Vertex", SOURCE, frames=240)
+def saddle_vertex(s):
+    b = probe_bodies(s)
+    spokes = b.menu("spokes", "Spokes", [("4", "4"), ("6", "6"), ("8", "8"), ("12", "12")], default=1,
+                    help_text="How many spokes meet at the hub, ridges and gullies in turn.")
+    slope = b.slider("slope", "Slope", 20.0, 5.0, 30.0, "How steeply the fan falls from the hub (degrees).")
+    gully = b.slider("gully", "Gully", 12.0, 0.0, 40.0, "How much steeper the gullies are than the ridges (degrees).")
+    jitter = b.slider("jitter", "Jitter", 0.0, 0.0, 0.45, "How unevenly the spokes are spaced.")
+    units = ", ".join(num(u) for u in next_units(12))
+    hub = f"1.5 * tan(({slope} + {gully}) * PI / 180.0)"
+    b.mesh("ground", f"""\
+// SaddleVertex::BuildGround: one fan of radius 1.5 about a hub, its spokes ridges (even) and gullies (odd); the lowest
+// gully end at y = 0. AddUpTriangle winds each triangle to face up.
+int counts[] = array(4, 6, 8, 12);
+int n = counts[{spokes}];
+float slope = {slope}, gully = {gully}, jitter = {jitter};
+float units[] = array({units});
+float hub = {hub};
+vector p[] = array(set(0.0, hub, 0.0));
+for (int i = 0; i < n; ++i) {{
+    float angle = 2.0 * PI * (float(i) + jitter * (units[i] - 0.5)) / float(n);
+    float elevation = (i & 1) ? -(slope + gully) : gully - slope;
+    push(p, set(1.5 * cos(angle), hub + 1.5 * tan(elevation * PI / 180.0), 1.5 * sin(angle)));
+}}
+int q[] = points(p);
+int corners[];
+for (int i = 0; i < n; ++i) push(corners, array(0, 1 + i, 1 + (i + 1) % n));
+""" + UP_TRIANGLES)
+    upright = b.toggle("upright", "Upright", help_text="Stand a capsule on its end and a box or cylinder on its side.")
+    drop = b.slider("drop_height", "Drop Height", 1.0, 0.0, 2.0, "How far above the hub the probe starts (m).")
+    offset = b.slider("offset", "Offset", 0.0, 0.0, 0.5, "How far beside the hub the probe starts, along x (m).")
+    yaw = b.slider("yaw", "Yaw", 0.0, 0.0, 45.0, "A box or cylinder's turn about y (degrees).")
+    probe(b, f"""\
+// Launch: dropped from rest over the hub.
+vector p = set({offset}, {hub} + 0.5 + {drop}, 0.0), d = {{1, 0, 0}};
+float yaw_degrees = {yaw}, speed = 0.0;
+""", default="sphere", after=f"""\
+// Upright: turned a quarter turn about x first (b3Body_SetTransform after the body is made).
+if ({upright}) setpointattrib(0, "orient", pt, qmultiply(axis_angle({{1, 0, 0}}, 0.5 * PI), q));
+""")
+    return finish(s, b, about="""\
+A single fan whose spokes are ridges and gullies in turn, so the hub where they meet is a saddle-like
+vertex: every triangle has a concave gully edge, yet every spoke runs downhill. A sphere dropped on the
+hub should come to rest on it, held by the vertex: Box3D tests a normal there against the whole fan, not
+only the edges of the triangle that reports it. Gullies much steeper than the slope lift the ridges above
+the hub and leave no direction that holds it.""",
+                  ported="""\
+the sphere comes to rest on the hub at Box3D's height (1.1923, the sample stepped by a program linked
+with Box3D). The sample drops the probe again every 240 steps and counts held, fell through or rolled
+off; here it is dropped once. The cone of normals and the outcome counts it draws are not reproduced.""",
+                  try_="Gully at 40 (restart the simulation): the ridges rise above the hub and the sphere rolls off "
+                       "down a gully, as in Box3D. "
+                       + PROBE_TRY)
+
+
+@sample("Ghost", "Diagonal Roll", SOURCE, frames=630)
+def diagonal_roll(s):
+    b = probe_bodies(s)
+    wave = b.toggle("wave", "Wave", default=True, help_text="Raise the grid into crests along x + z.")
+    amplitude = b.slider("amplitude", "Amplitude", 0.1, 0.0, 0.5, "The crests' height (m).")
+    wavelength = b.slider("wavelength", "Wavelength", 6.0, 1.0, 10.0, "The distance between crests (m).")
+    cell = b.slider("cell_size", "Cell Size", 0.25, 0.2, 1.0, "The mesh's cell size (m).")
+    mode = b.menu("diagonals", "Diagonals", DIAGONALS, default=1, help_text="Which way each grid cell is split.")
+    height = (f"({wave} ? {amplitude} * sin(2.0 * PI * (x + z) / (sqrt(2.0) * {wavelength})) : 0.0)")
+    b.mesh("ground", f"""\
+// DiagonalRoll::BuildGround: a 40 x 40 grid (AddGrid) with a vertex at the origin, raised into gentle crests along
+// x + z = constant.
+float cell = {cell};
+int mode = {mode};
+int half = max(1, int(20.0 / cell + 0.5));
+float xs[];
+for (int i = 0; i <= 2 * half; ++i) push(xs, -20.0 + 40.0 * float(i) / float(2 * half));
+float zs[] = xs;
+vector p[];
+foreach (float x; xs) foreach (float z; zs) push(p, set(x, {height}, z));
+int q[] = points(p);
+""" + GRID_TRIANGLES)
+    speed = b.slider("speed", "Speed", 5.0, 0.5, 15.0, "The probe's starting speed (m/s).")
+    heading = b.slider("heading", "Heading", 45.0, 0.0, 45.0, "The probe's heading from +x towards +z (degrees).")
+    offset = b.slider("offset", "Offset", 0.0, 0.0, 0.5, "How far beside the line through the origin it runs (m).")
+    probe(b, f"""\
+// Launch: 25 back from the origin along the heading (plus Offset to the side), just above the mesh.
+float angle = {heading} * PI / 180.0;
+vector d = set(cos(angle), 0.0, sin(angle));
+vector p = -25.0 * d + {offset} * set(-d.z, 0.0, d.x);
+float x = p.x, z = p.z;
+p.y = {height} + RADIUS + 0.01;
+float yaw_degrees = 0.0, speed = {speed};
+""", default="sphere")
+    return finish(s, b, about="""\
+A long run through grid vertices: at the default 45 degree heading the sphere's path crosses a vertex in
+every cell and runs along the cells' diagonals, over gentle crests. It should roll straight along the
+heading line at about 5 m/s; any sideways drift or hop is the collision with the triangles' edges and
+vertices.""",
+                  ported=f"""\
+the sphere follows Box3D's (the sample stepped by a program linked with Box3D) to 6 cm over the first
+47 m (frame 600), both within 3 cm of the heading line. The run ends after 50 m, where the sample
+launches the probe again; {GHOST_PORTED}.""",
+                  try_="Diagonals at Along +x+z, Wave off, or a probe of another shape (restart the simulation). "
+                       + PROBE_TRY)
 
 
 class ConveyorCircuitTrack:

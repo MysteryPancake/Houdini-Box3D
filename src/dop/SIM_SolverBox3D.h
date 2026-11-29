@@ -76,6 +76,8 @@ public:
 
 	GETSET_DATA_FUNCS_B( "exportshapes",
 						 ExportShapes ); // every body's collision shapes as data
+	GETSET_DATA_FUNCS_B( "exportcontacts",
+						 ExportContacts ); // the last step's contact points as data
 	GETSET_DATA_FUNCS_B( "compoundids",
 						 CompoundIds ); // compound_id on the glued pieces
 	GETSET_DATA_FUNCS_B( "gluecompound",

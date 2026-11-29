@@ -126,6 +126,8 @@ from b3d_solver_common import (  # noqa: E402
     FALSE_COLOR_MODE,
     FALSE_COLOR_ATTRIB,
     SHOW_IMPACTS,
+    CONTACTS_TOGGLE,
+    CONTACT_NORMAL_LENGTH,
     VISUALIZE,
     SHOW_GUIDES,
     GUIDE_RADIUS,
@@ -453,6 +455,7 @@ def build(out_path, packed_hda=None):
     else:
         warn(f"no {GROUND_SIZE} on the solver: no Size in Ground Collision")
     shapes = take((SHAPES_TOGGLE,))
+    contacts = take((CONTACTS_TOGGLE,))
     tabs = [(label, drop_templates(contents, set())) for label, contents in tabs]  # folders left empty go
     # The Advanced tab is regrouped by name: its DOP folders come apart.
     tabs = [(label, flatten_folders(contents) if label == "Advanced" else contents) for label, contents in tabs]
@@ -563,7 +566,7 @@ def build(out_path, packed_hda=None):
         links.append((overrides, OVERWRITE_FROM_SOP, OVERWRITE_FROM_SOP))
         links.append((sub.relativePathTo(pieces), OVERWRITE_ATTRIBS, OVERWRITE_ATTRIBS))
     output_items = output_tab(impact, speed, aging)
-    vis_items = visualization_tab(shapes)
+    vis_items = visualization_tab(shapes, contacts)
     for i, (label, contents) in enumerate(ordered):
         contents = {"Pieces": pieces_items, "Output": output_items, "Visualization": vis_items,
                     "Collision": contents, "Constraints": contents}.get(
@@ -616,6 +619,12 @@ def build(out_path, packed_hda=None):
     else:
         export.setExpression(f'ch("../../{VISUALIZE}") && (ch("../../{SHAPES_TOGGLE}") || ch("../../{SHOW_COLLISION_SHAPES}"))',
                              hou.exprLanguage.Hscript)
+    # The contact points are written only while they are drawn.
+    export = asset.node("dopnet/box3d_solver").parm(CONTACTS_TOGGLE)
+    if export is None:
+        warn(f"dopnet/box3d_solver has no {CONTACTS_TOGGLE}: the contact points are not drawn")
+    else:
+        export.setExpression(f'ch("../../{VISUALIZE}") && ch("../../{CONTACTS_TOGGLE}")', hou.exprLanguage.Hscript)
     finish_ground(asset)
     finish_constraints(asset, constraint_links)
     finish_false_color(asset)
@@ -680,10 +689,12 @@ def output_tab(impact, speed, aging):
     return items
 
 
-def visualization_tab(shapes):
+def visualization_tab(shapes, contacts):
     """The Visualization tab's contents, laid out as RBD Bullet Solver's: a Visualize Geometries folder holding
     Geometry (the solver's Export Collision Shapes as Show Collision Shape, and Shape Color), Ground and Collision
-    Geometry (Show Geometry, Show Collision Shape and Color for the collider), then the Inspector folder."""
+    Geometry (Show Geometry, Show Collision Shape and Color for the collider), Constraint Geometry, Impact Data and
+    Contact Points (the solver's Export Contact Points as Show Contact Points, and Normal Length), then the Inspector
+    folder."""
     if not shapes:
         warn(f"no {SHAPES_TOGGLE} on the solver: Show Collision Shape is not on the Visualization tab")
         return []
@@ -743,12 +754,28 @@ def visualization_tab(shapes):
         help="Draws the impact points in the viewport. Needs Add Impact Data on the Output tab.")
     impacts.setConditional(hou.parmCondType.DisableWhen, "{ addimpact == 0 }")
     impact_folder = collapsible("b3dsop_vis_impact_data", "Impact Data", [impacts])
+    contact_items = []
+    if contacts:
+        show_contacts = contacts[0].clone()
+        show_contacts.setLabel("Show Contact Points")
+        show_contacts.setHelp("Draws every contact point of the last step: red where it pushed, yellow where it is only "
+                              "speculative. Costs time every step.")
+        normal_length = hou.FloatParmTemplate(
+            CONTACT_NORMAL_LENGTH, "Normal Length", 1, default_value=(0.1,), min=0.0, max=1.0,
+            help="Length of the line drawn at each contact point, in the direction it pushes its piece. 0 draws "
+                 "points only.")
+        normal_length.setConditional(hou.parmCondType.DisableWhen, f"{{ {CONTACTS_TOGGLE} == 0 }}")
+        contact_items = [show_contacts, normal_length]
+    else:
+        warn(f"no {CONTACTS_TOGGLE} on the solver: Show Contact Points is not on the Visualization tab")
     # Visualize Geometries has Visualize Geometries as its header checkbox (the toggle just before the folder). Its
     # folders grey out while it is off, added to each folder's own Disable When.
     inner = [collapsible("b3dsop_vis_geometry", "Geometry", [show, color]),
              ground_visualization(),
              collapsible("b3dsop_vis_collision_geometry", "Collision Geometry", [geo, cshapes, ccolor]),
              constraint_folder, impact_folder]
+    if contact_items:
+        inner.append(collapsible("b3dsop_vis_contact_points", "Contact Points", contact_items))
     for folder in inner:
         own = folder.conditionals().get(hou.parmCondType.DisableWhen, "")
         folder.setConditional(hou.parmCondType.DisableWhen, f"{own} {{ {VISUALIZE} == 0 }}".strip())

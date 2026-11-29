@@ -1,7 +1,8 @@
 # Box3D Solver SOP asset: network
 
-The SOP's inner DOP network, inputs, collision, ground, forces, input preparation and outputs. Its parameters, tabs,
-break thresholds and viewer state: [solver-sop-ui.md](solver-sop-ui.md). The Packed Object it contains:
+The SOP's inner DOP network, inputs, collision, ground, forces, input preparation and outputs. Its parameters, tabs and
+viewer state: [solver-sop-ui.md](solver-sop-ui.md). Its break thresholds:
+[solver-sop-constraints.md](solver-sop-constraints.md). The Packed Object it contains:
 [assets.md](assets.md). Index and rules: [CLAUDE.md](../../CLAUDE.md).
 
 ## Box3D Solver SOP asset

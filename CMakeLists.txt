@@ -228,6 +228,7 @@ add_library(Box3DDOP SHARED
     src/sync/Box3DForces.cpp
     src/sync/Box3DMotion.cpp
     src/sync/Box3DGuide.cpp
+    src/sync/Box3DContactExport.cpp
     src/sync/Box3DSourceSync.cpp
     src/sync/Box3DCompoundSync.h
     src/sync/Box3DCompoundInternal.h

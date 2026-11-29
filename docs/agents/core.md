@@ -42,7 +42,9 @@ velocities in one call) / `applyForceByHandle` (external forces, per step, see b
 caller re-adds shapes and applies the mass), `wakeByHandle`, `setTargetTransformByHandle` (kinematic: Box3D sets the
 velocity that reaches the pose in `timeStep`; it remains until cleared) and `getContactsByHandle` (one `ContactPoint`
 per manifold point with `totalNormalImpulse > 0`; position = A's world centre of mass + `anchorA`; normal flipped to
-point from this body into the other). `getContactImpulseEvents` gives the same points for every awake contact at once
+point from this body into the other). `manifoldPointsByHandle` gives every manifold point of the body's contacts,
+speculative ones too (`ManifoldPointInfo`: separation, impulse 0 when it did not push, manifold, triangle and feature,
+`persisted`, both shapes and user data, and a `contact` key both bodies report alike). `getContactImpulseEvents` gives the same points for every awake contact at once
 (the fork's impulse events, on with `enableContactImpulseEvents`); `getContactImpulseSums` gives them as one
 `ContactImpulseSum` per body pair (the points of a contact are adjacent, so runs of the same two bodies are added).
 `contactImpulsesByShape` sums the same impulses per shape in creation order (Box3D lists a body's shapes newest first,

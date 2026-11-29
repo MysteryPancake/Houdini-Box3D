@@ -65,7 +65,8 @@ Load only the file for the area you are changing.
 | [docs/agents/assets.md](docs/agents/assets.md) | The digital assets' shared notes and the Box3D Packed Object |
 | [docs/agents/solver-sop.md](docs/agents/solver-sop.md) | Solver SOP: inner DOP network, collision, ground, forces |
 | [docs/agents/solver-sop-io.md](docs/agents/solver-sop-io.md) | Solver SOP: input preparation, outputs, World Scale, guide |
-| [docs/agents/solver-sop-ui.md](docs/agents/solver-sop-ui.md) | Solver SOP: parameter tabs, joint settings, Break Thresholds, viewer state |
+| [docs/agents/solver-sop-ui.md](docs/agents/solver-sop-ui.md) | Solver SOP: parameter tabs, Visualization, Output, viewer state |
+| [docs/agents/solver-sop-constraints.md](docs/agents/solver-sop-constraints.md) | Solver SOP: joint settings, Break Thresholds, constraint attribute updates |
 | [docs/agents/constraint-properties.md](docs/agents/constraint-properties.md) | Box3D Constraint Properties asset |
 | [docs/agents/configure.md](docs/agents/configure.md) | Box3D Configure asset |
 | [docs/agents/status.md](docs/agents/status.md), [status-areas.md](docs/agents/status-areas.md) | Unverified |

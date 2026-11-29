@@ -24,9 +24,9 @@ Of the 207 live samples: **84 portable now**, **66 with a workaround**, **57 not
 ported ones **built** in place of their verdict.
 
 * Not portable, by reason: no simulation, only queries or geometry tools (Collision, Manifold, Geometry, Tree, Replay,
-  query benchmarks, mesh and hull viewers); character movers or keyboard control (Character, Village, Contact, Raycast
-  Vehicle); sensors and contact begin / end events (no output for them, [todo.md](todo.md)); world queries during the run
-  (Query Spawn).
+  query benchmarks, mesh and hull viewers); sensors and the character mover (not supported on purpose:
+  [reference.md](reference.md)); keyboard control (Character, Village, Contact, Raycast Vehicle); contact begin / end
+  events (no output for them, [todo.md](todo.md)); world queries during the run (Query Spawn).
 * The common workarounds: a kinematic body is an animated piece; a body of several shapes is named pieces of one
   `concave` packed shape (`Bodies.parts`: capsule and sphere parts by `bullet_georep`, a part's density by
   `densityscale`); a scripted step is keyed parameters, a

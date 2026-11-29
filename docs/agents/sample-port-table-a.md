@@ -137,15 +137,16 @@ Capsule Mass).
 
 ## Ghost (`sample_ghost.cpp`, `shared/ghost_collisions.c`)
 
-All **work** but Conveyor Circuit (**built**): the probes roll over custom meshes as in Box3D, but the
-ghost-contact counts (contact data) and the probes' resets are not reproduced.
+The probe samples are **built**: the probes cross custom meshes (VEX) as in Box3D, the Probe combo and sliders on the
+Sample tab (`ghost.py`'s `probe`), one run each; the ghost-manifold counts, energy readouts and the probes'
+relaunches are not reproduced (the contact points are available: Export Contact Points, [solver.md](solver.md)). Fine Mesh Load and Scenarios are **work**.
 
 | Sample | What it uses |
 |---|---|
-| Crest Ladder | Probes over a stepped crest mesh |
-| Hub Peak | Probes rolling off a mesh peak |
-| Saddle Vertex | Probe over a saddle vertex, reset by GUI |
-| Diagonal Roll | Probe rolling across diagonal triangle edges |
+| Crest Ladder | **built**: a probe sliding over nine crest angles of a grid mesh |
+| Hub Peak | **built**: a probe across a fan apex (peak, pit or saddle); the Heading menu picks one of the eight runs |
+| Saddle Vertex | **built**: a probe dropped once on a ridge and gully fan's hub |
+| Diagonal Roll | **built**: a sphere rolling 50 m through grid vertices over gentle crests |
 | Fine Mesh Load | Boxes and capsules resting on a fine mesh; profile readout dropped |
 | Scenarios | `ghost_collisions.c` scenarios, one scene each |
 | Conveyor Circuit | **built**: the generated track as one static mesh whose pieces carry the belt materials (`friction`, `tangentvelocity`); bodies by Emit RBDs; Box3D's recycling of fallen bodies dropped |

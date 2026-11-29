@@ -2,6 +2,7 @@
 
 How the project is built, tested and packaged. The digital assets' own notes are in [assets.md](assets.md),
 [solver-sop.md](solver-sop.md), [solver-sop-ui.md](solver-sop-ui.md),
+[solver-sop-constraints.md](solver-sop-constraints.md),
 [constraint-properties.md](constraint-properties.md) and [configure.md](configure.md). Index and rules:
 [CLAUDE.md](../../CLAUDE.md).
 

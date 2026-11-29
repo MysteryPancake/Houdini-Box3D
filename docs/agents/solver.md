@@ -39,6 +39,7 @@ expandCompoundMoves  Glue as One Body: a move event per piece of a moved compoun
 writeResultsBack   awake dynamic bodies (move events): P / orient / v / w / packed transform / awake
 jointsAfterStep    broken joints, feedback and live frames onto the networks (joint-networks.md, joint-live-frames.md)
 recordImpacts      Add Impact Data -> SIM_Impacts (only on steps with an impact)
+exportContactPoints  Export Contact Points -> each object's Box3DContacts (removeContactPoints when off)
 writePointAttrs    queued point writes: bullet_autofit_valid = 1, computed mass, rest attributes
 ageObjects         Enable Aging only
 deleteDeadPoints   `dead` points
@@ -52,9 +53,10 @@ unbalanced braces. Pre-Solve: Rebuilding World, Updating Bodies, Updating Collid
 Constraints. Stepping Simulation: Applying Forces, Compound Motion, Glue Hits, Compound Bridges, Collecting Contacts
 (the per-step contacts for Recording Impacts) and Box3D Step, the measured `world.step` (`stepWorld`), so Box3D's time
 shows apart from the plugin's own stages. Post-Solve: Exporting Simulation Results, Updating Constraint States,
-Recording Impacts, Updating Points, and Exporting Collision Shapes (Export Collision Shapes on). Sub-stages nest one
-level deeper, written out the same way (opening an event inside another does not nest them): Updating Bodies has
-Checking Changes, Reading Points, Planning Shapes, Checking Unchanged Points and Applying to Box3D (`syncObject`,
+Recording Impacts, Exporting Contact Points, Updating Points and Exporting Collision Shapes (the two exports with their
+toggles on). Sub-stages nest one level deeper, written out the same way (opening an event inside another does not nest
+them): Updating Bodies has Checking Changes, Reading Points, Planning Shapes, Checking Unchanged Points and Applying to
+Box3D (`syncObject`,
 which gets the solver from `StepProgress::solver`); Exporting Simulation Results has Compound Pieces and Writing Back;
 Updating Constraint States has Advancing Glue and Writing Joints (`jointsAfterStep`); Updating Points has Writing
 Attributes, Aging and Deleting Dead Points. Opened only on the solve thread. Box3D's own per-part step timing
@@ -65,6 +67,17 @@ the solver node's, so the parts would count the step twice (a negative event can
 built by `buildCollisionGuide` from the live world (`bodyShapeOutlines`: hulls, spheres, capsules), each body placed at
 the pose the displayed frame's geometry shows, so cached frames draw where the pieces were. Open polylines with `Cd`,
 dimmed for sleeping and static / kinematic bodies. The mutex is only tried: a guide asked for mid-step is skipped.
+
+**Export Contact Points** (`exportcontacts`, Visualization tab; `Box3DContactExport.cpp`). Each step, after Recording
+Impacts and before the point deletions (`piece` is a point number), every object's `kContactsDataName` (`Box3DContacts`)
+geometry is rewritten as one point per manifold point of the last Box3D step (`manifoldPointsByHandle`, speculative
+points included): `N` from the piece into what it touches, `separation`, `impulse`, `persisted`, `manifold`, `triangle`,
+`feature`, `piece`, `otherobjid`, `otherpiece` (point numbers, -1 for the ground or an agent's rig transform; a
+compound's side is the piece whose shape the point is on). Only live dynamic bodies and compound bodies are walked
+(every contact has one), so a collider's contacts land on the pieces' object; a contact both bodies list is written once
+(`contact` key). P is 64-bit. An object with no bodies, and every object while the toggle is off
+(`removeContactPoints`), has the data removed if it carries any, whoever wrote it (a cached frame a rebuilt world starts
+from). With Substeps only the last Box3D step's points are there.
 
 **Export Collision Shapes** (`exportshapes`, Visualization tab; `exportCollisionShapes` in `Box3DGuide.cpp`). The
 guide's lines (`drawObjectShapes`) as world-space open polylines in a `SIM_GeometryCopy` named `kShapesDataName`

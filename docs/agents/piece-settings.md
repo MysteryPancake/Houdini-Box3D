@@ -46,5 +46,3 @@ carries them per triangle. The core side: [core.md](core.md), "Shape overrides".
 * Explicit per-piece sizes (`bullet_autofit` 0 with `bullet_prim*` on a piece): Bullet has none and no sample needs
   them. Body-local space is `(p - pivot) * S` (`packedPointsToBodyLocal`), so a piece turned by `bullet_primR` under a
   non-uniform packed scale would be sheared.
-* Sensor pieces: Box3D's `isSensor` would be cheap per shape, but nothing reports sensor events yet
-  ([todo.md](todo.md), "Sticky collisions").

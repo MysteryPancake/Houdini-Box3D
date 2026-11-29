@@ -89,6 +89,9 @@ The modules and helpers that build the sample ports. The plan, output layout and
     built about the origin in float (the sample's offsets from its base are floats too).
   * `benchmark.py`'s `thin_box_drop` and `wave_drop_mesh`: the thin boxes and wave mesh of `CreateMeshDropBenchmark`
     and `stability.c`'s `CreateMeshDrop` (Benchmark, Determinism and World's mesh drops).
+  * `ghost.py`'s `probe`: `GhostSample::CreateProbe`, a stream per Probe combo shape (`Bodies.choice`) placed by the
+    sample's VEX; `GRID_TRIANGLES` and `UP_TRIANGLES` are `AddGrid`'s and `AddUpTriangle`'s triangles for mesh VEX,
+    `next_units` the samples' `NextUnit` jitter.
   * `network_sop` takes a VEX string calling `joint(...)` in place of lines, for thousands of joints (Joint Grid).
   * `human.py`: `shared/human.c`'s ragdoll. `Humans(bodies, [(position, groupIndex)], frictionTorque, hertz,
     dampingRatio)` makes a stream per bone for every person; `nodes()` / `lines()` are its joints for `finish`,
