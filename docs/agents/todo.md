@@ -109,7 +109,7 @@ unverified: [status.md](status.md), [status-areas.md](status-areas.md). Index an
   Left, in order:
   1. The ragdoll's other scene (`human.py`): Rain.
   2. Multi-shape bodies (`Bodies.parts`, capsule and sphere parts included) and per-material meshes:
-     Village (benchmark), Gear Lift.
+     Village (benchmark).
   3. A body walked by setting its velocity each step: s&box Ghost Collisions.
 * A moving `concave` body packed as one fragment by another attribute is one hull: `collectFragmentPiece` treats a
   fragment as one piece, where a static mesh's pieces go by primitive `name` inside it

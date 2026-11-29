@@ -56,7 +56,7 @@ The plan: [sample-port-plan.md](sample-port-plan.md).
 | Locked Joints | built | Six joint types on boxes also held by motion locks: the lock checkboxes are the lock node's parameters, the Rotation menu at free |
 | Motion Lock Joint | built | Motion lock joint; the key impulse as a starting `v` / `w` (Try) |
 | Driving | built | Car on a wave height field (`height_field`): the keyboard is keyed Spin Speed and Target Steering Angle (`finish(keys=...)`); the Wheels menu (`choice`) |
-| Gear Lift | work | Gears of offset boxes on revolute motors, a prismatic lift, rocks, custom mesh: `Bodies.parts` |
+| Gear Lift | built | Two gears of 35 hulls each (disks, axle, tapered teeth: named pieces of one `concave` shape) on revolute motors, a gate on two capsule chains and a prismatic joint, rocks (`rock_points`); the stairwell a VEX mesh, its caps earcut's triangles as the sample makes them (`STAIRWELL_CAPS`) |
 
 ## Manifold (`sample_manifold.cpp`)
 

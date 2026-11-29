@@ -4,8 +4,8 @@ sample's sliders and checkboxes, live in Houdini as they are in the sample app."
 
 import math
 
-from .common import (VEX_FUNCTIONS, Bodies, box_impulse, finish, height_field, motion_locks, num, sample,
-                     vec)
+from .common import (POLYGON_FUNCTIONS, VEX_FUNCTIONS, Bodies, box_impulse, cos_sin, create, finish, height_field,
+                     motion_locks, num, rock_points, sample, set_parm, vec)
 
 SOURCE = "sample_joint.cpp"
 
@@ -525,6 +525,192 @@ world (0.5 Hz) keeps the chassis upright. Here the car drives off along x, turns
                   lines=lines, statics=[field],
                   keys={("rear_wheels", "spin_speed"): [(1, 0.0), (60, speed), (420, 0.0)],
                         ("front_wheels", "target_steering_angle"): [(1, 0.0), (180, -45.0), (252, 0.0)]})
+
+
+# Gear Lift's stairwell: GearLift::CreateMesh's silhouette, a closed loop in xy extruded from z = -2 to 2, and the
+# triangles mapbox::earcut makes of it for the end caps (corner numbers of the loop, as the sample's build gets them).
+STAIRWELL = [(-11.3, -0.2167), (9.3375, -0.2167), (9.3375, 7.1917), (8.8083, 7.1917), (8.8083, 0.3125),
+             (0.3417, 0.3125), (0.3417, 0.8417), (-0.1875, 0.8417), (-0.1875, 1.3708), (-0.7167, 1.3708),
+             (-0.7167, 1.9), (-1.2458, 1.9), (-1.2458, 2.4292), (-1.775, 2.4292), (-1.775, 2.9583),
+             (-2.3042, 2.9583), (-2.3042, 3.4875), (-2.8333, 3.4875), (-2.8333, 4.0167), (-3.3625, 4.0167),
+             (-3.3625, 4.5458), (-3.8917, 4.5458), (-3.8917, 5.075), (-4.4208, 5.075), (-4.4208, 5.6042),
+             (-4.95, 5.6042), (-4.95, 6.1333), (-5.4792, 6.1333), (-5.4792, 6.6625), (-6.0083, 6.6625),
+             (-6.0083, 7.1917), (-11.3, 7.1917)]
+STAIRWELL_CAPS = [30, 31, 0, 1, 2, 3, 5, 6, 7, 7, 8, 9, 9, 10, 11, 11, 12, 13, 13, 14, 15, 15, 16, 17, 17, 18, 19, 19,
+                  20, 21, 21, 22, 23, 23, 24, 25, 25, 26, 27, 27, 28, 29, 29, 30, 0, 1, 3, 4, 5, 7, 9, 9, 11, 13, 15,
+                  17, 19, 21, 23, 25, 27, 29, 0, 0, 1, 4, 9, 13, 15, 15, 19, 21, 21, 25, 27, 0, 4, 5, 9, 15, 21, 21,
+                  27, 0, 0, 5, 9, 9, 21, 0]
+
+GEAR = dict(radius=1.0, half_depth=0.125, z=1.5, axle_radius=0.2, tooth_half_width=0.11, tooth_half_height=0.09,
+            tooth_radius=0.03, sides=24, axle_sides=12)
+GEAR_LINKS, LINK_HALF, DOOR_HALF_HEIGHT = 40, 0.07, 1.5
+
+
+def _gear_shape(b, tag, tooth_centre_radius):
+    """GearLift::BuildGearBody's shapes in the body's frame, as named pieces of one packed shape (concave): a disk at
+    each depth and the axle between them (MakeZCylinder: rings at exact angles), and a ring of 16 tapered teeth at
+    each depth (AddTeeth: turned by b3MakeQuatFromAxisAngle, its angles at b3ComputeCosSin)."""
+    g = GEAR
+    build = create(b.geo, "attribwrangle", f"{tag}_shape")
+    set_parm(build, "class", 0)
+    set_parm(build, "snippet", VEX_FUNCTIONS + POLYGON_FUNCTIONS + f"""\
+// MakeZCylinder( radius, zMin, zMax, sides ): a ring at each end along z, from +x.
+void zcylinder(string nm; float r; float z0; float z1; int sides) {{
+    vector p[];
+    for (int i = 0; i < sides; ++i) {{ float a = 2.0 * PI * i / sides; push(p, set(r * cos(a), r * sin(a), z0)); }}
+    for (int i = 0; i < sides; ++i) {{ float a = 2.0 * PI * i / sides; push(p, set(r * cos(a), r * sin(a), z1)); }}
+    prism(nm, p);
+}}
+// AddTeeth( centerRadius, zCenter ): 16 teeth, each 2 x {num(g["tooth_half_width"])} deep radially, its base
+// 2 x {num(g["tooth_half_height"])} wide and its tip 2 x {num(g["tooth_half_height"] - g["tooth_radius"])}.
+void teeth(string side; float centre_radius; float zc) {{
+    float hx = {num(g["tooth_half_width"])}, hz = {num(g["half_depth"])};
+    float base = {num(g["tooth_half_height"])}, tip = {num(g["tooth_half_height"] - g["tooth_radius"])};
+    for (int i = 0; i < 16; ++i) {{
+        vector4 q = axis_angle({{0, 0, 1}}, i * (2.0 * PI / 16.0));
+        vector centre = qrotate(q, set(centre_radius, 0, 0));
+        centre.z = zc;
+        vector local[] = array(set(-hx, -base, -hz), set(-hx, base, -hz), set(-hx, base, hz), set(-hx, -base, hz),
+                               set(hx, -tip, -hz), set(hx, tip, -hz), set(hx, tip, hz), set(hx, -tip, hz));
+        vector p[];
+        foreach (vector l; local) push(p, centre + qrotate(q, l));
+        prism(sprintf("tooth_%s%d", side, i), p);
+    }}
+}}
+float z = {num(g["z"])}, hd = {num(g["half_depth"])};
+zcylinder("disk_near", {num(g["radius"])}, -z - hd, -z + hd, {g["sides"]});
+zcylinder("disk_far", {num(g["radius"])}, z - hd, z + hd, {g["sides"]});
+zcylinder("axle", {num(g["axle_radius"])}, -z, z, {g["axle_sides"]});
+teeth("near", {num(tooth_centre_radius)}, -z);
+teeth("far", {num(tooth_centre_radius)}, z);
+""")
+    named = create(b.geo, "attribwrangle", f"{tag}_parts")
+    named.setInput(0, build)
+    set_parm(named, "class", 1)  # primitives
+    set_parm(named, "snippet", "f@densityscale = 1.0;")
+    return named, "concave"
+
+
+GEAR_LIFT_PORTED = """\
+the stairwell's mesh (the silhouette extruded, its caps the triangles earcut makes in the sample) and its
+back wall are two static bodies where Box3D puts both shapes on one; the gears' disks, axle and 32 teeth
+are named pieces of one packed shape. The sample's Motor checkbox and Max Torque and Speed sliders are
+the driver_shaft node's Enable Motor, Max Motor Torque and Motor Speed. The gears turn as Box3D's do to
+0.1 degrees, and the gate follows Box3D's to within 15 cm (both stop it 6.5 m up). The rocks start where
+Box3D's do and part ways as they tumble: by frame 900, 14 have rolled past the gate in Box3D, 22 here."""
+
+
+@sample("Joints", "Gear Lift", SOURCE, frames=900)
+def gear_lift(s):
+    g = GEAR
+    b = Bodies(s.tag)
+    b.ground(20.0)
+    loop = ", ".join(f"{{{num(x)}, {num(y)}, 0}}" for x, y in STAIRWELL)
+    b.mesh("stairwell", f"""\
+// GearLift::CreateMesh: the silhouette of a stairwell, a closed loop in xy, extruded from z = -2 to 2: a point at
+// each depth per loop corner (corner i: points 2i at z = -2, 2i + 1 at z = 2). The solid is inside the loop.
+vector loop[] = array({loop});  // (x, y, 0)
+int n = len(loop);
+vector p[];
+foreach (vector c; loop) {{ push(p, set(c.x, c.y, -2.0)); push(p, set(c.x, c.y, 2.0)); }}
+int q[] = points(p);
+// The side walls: two triangles per loop edge, facing out of the solid.
+for (int i = 0; i < n; ++i) {{
+    int j = (i + 1) % n;
+    tri("stairwell", q[2 * i], q[2 * j], q[2 * j + 1]);
+    tri("stairwell", q[2 * i], q[2 * j + 1], q[2 * i + 1]);
+}}
+// The end caps: earcut's triangles of the loop, each wound (PushCap) so the z = 2 cap faces +z and the z = -2 cap -z.
+int caps[] = array({", ".join(str(i) for i in STAIRWELL_CAPS)});
+for (int k = 0; k < len(caps); k += 3) {{
+    int r0 = caps[k], r1 = caps[k + 1], r2 = caps[k + 2];
+    vector a = loop[r0], e1 = loop[r1] - a, e2 = loop[r2] - a;
+    int positive = e1.x * e2.y - e1.y * e2.x > 0.0;
+    if (positive) {{ tri("stairwell", q[2 * r0 + 1], q[2 * r1 + 1], q[2 * r2 + 1]);
+                    tri("stairwell", q[2 * r0], q[2 * r2], q[2 * r1]); }}
+    else {{ tri("stairwell", q[2 * r0 + 1], q[2 * r2 + 1], q[2 * r1 + 1]);
+           tri("stairwell", q[2 * r0], q[2 * r1], q[2 * r2]); }}
+}}
+""", cd=(0.56, 0.74, 0.56), note="the stairwell: a static triangle mesh (b3CreateMeshShape on a static body at the "
+                                 "origin)")
+    xs, ys = [x for x, _ in STAIRWELL], [y for _, y in STAIRWELL]
+    half = (0.5 * (max(xs) - min(xs)), 0.5 * (max(ys) - min(ys)), 0.05)
+    centre = (0.5 * (max(xs) + min(xs)), 0.5 * (max(ys) + min(ys)), -2.05)
+    b.stream("back_wall", b.box("back_wall", *half), f"static_body({vec(centre)}, identity);", cd=(0.56, 0.74, 0.56),
+             note="the back wall: a 0.1 m box behind the far side of the stairwell over its whole extent (in Box3D an "
+                  "offset box hull on the stairwell's body)")
+    driver_at, follower_at = (-4.25, 9.75, 0.0), (-2.25, 10.75, 0.0)
+    gears = [("driver", driver_at, g["radius"] + g["tooth_half_height"], "driven by its motor"),
+             ("follower", follower_at, g["radius"] + g["tooth_half_width"], "turned by the driver")]
+    for tag, at, tooth, what in gears:
+        b.stream(tag, _gear_shape(b, tag, tooth), f"body({vec(at)}, identity);", cd=(0.55, 0.27, 0.07),
+                 note=f"the {tag} gear, {what}: a disk and 16 teeth at z = -1.5 and 1.5 and an axle between them, "
+                      "friction 0.1", friction=0.1)
+    attach = (follower_at[0] + g["radius"] + 2.0 * g["tooth_half_width"] + g["tooth_radius"], follower_at[1])
+    door_at = (attach[0], attach[1] - (2.0 * GEAR_LINKS * LINK_HALF + DOOR_HALF_HEIGHT), 0.0)
+    b.stream("links", b.capsule("links", LINK_HALF, 0.05), f"""\
+// Two chains of {GEAR_LINKS} capsule links hanging from the follower's rim at x = {num(attach[0])}, one at each gear's
+// depth (links0 to links{GEAR_LINKS - 1} at z = -1.5, then z = 1.5), the first link's top at y = {num(attach[1])}.
+float depths[] = array(-{num(g["z"])}, {num(g["z"])});
+foreach (float z; depths)
+    for (int i = 0; i < {GEAR_LINKS}; ++i)
+        body(set({num(attach[0])}, {num(attach[1] - LINK_HALF)} - {num(2.0 * LINK_HALF)} * i, z), identity);
+""", cd=(0.69, 0.77, 0.87), note="b3Capsule { (0, -0.07, 0), (0, 0.07, 0), 0.05 }")
+    b.stream("door", b.box("door", 0.05, DOOR_HALF_HEIGHT, 1.95), f"body({vec(door_at)}, identity);",
+             cd=(0.0, 0.55, 0.55), note="the gate: b3MakeBoxHull( 0.05, 1.5, 1.95 ), half the default density, "
+                                        "friction 0.1", density=500.0, friction=0.1)
+    b.stream("rocks", b.hull("rocks", rock_points(0.3), "b3CreateRock( 0.3 )"), """\
+// CreateDebris: 120 rocks behind the gate on the stairs, 12 columns 0.3 m apart from x = -5, each 10 rocks 0.2 m apart
+// up from 6.5 - 0.25 i. Box3D's random numbers from RAND_SEED, in the sample's order: the rock's z, its rotation, then
+// its colour.
+vector colours[] = array({0.502, 0.502, 0.502}, {0.863, 0.863, 0.863}, {0.827, 0.827, 0.827}, {0.467, 0.533, 0.6},
+                         {0.663, 0.663, 0.663});
+int seed = 12345;
+float x = -5.0;
+for (int i = 0; i < 12; ++i) {
+    float y = 6.5 - 0.25 * i;
+    for (int j = 0; j < 10; ++j) {
+        float z = random_float_range(seed, -1.65, 0.35);
+        int pt = body(set(x, y, z), random_quat(seed));
+        setpointattrib(0, "Cd", pt, colours[random_int_range(seed, 0, 4)]);
+        y += 0.2;
+    }
+    x += 0.3;
+}
+""", cd=(0.5, 0.5, 0.5), note="rolling resistance 0.3", rollingresistance=0.3)
+    c, sn = cos_sin(0.125 * math.pi)
+    turn45 = (0.0, 0.0, sn, c)  # b3MakeQuatFromAxisAngle( z, 0.25 pi ): the follower shaft's frame on the world
+    lines = [("", driver_at, "driver0", driver_at, "driver_shaft"),
+             ("", follower_at, "follower0", follower_at, "follower_shaft", turn45, (0.0, 0.0, 0.0, 1.0))]
+    for k, z in enumerate((-g["z"], g["z"])):
+        for i in range(GEAR_LINKS):
+            pivot = (attach[0], attach[1] - 2.0 * LINK_HALF * i, z)
+            above = "follower0" if i == 0 else f"links{k * GEAR_LINKS + i - 1}"
+            lines.append((above, pivot, f"links{k * GEAR_LINKS + i}", pivot, "chain_links"))
+        pivot = (door_at[0], door_at[1] + DOOR_HALF_HEIGHT, z)
+        lines.append((f"links{k * GEAR_LINKS + GEAR_LINKS - 1}", pivot, "door0", pivot, "door_hinges"))
+    lines.append(("", door_at, "door0", door_at, "gate_slide", X_TO_Y))
+    return finish(s, b, about="""\
+A gear train lifting a gate. The driver gear's motor (at most 30000 N m) turns it at -0.3 rad/s; its
+teeth turn the follower the other way, and the follower winds up two chains of 40 capsule links hanging
+from its rim, which lift the gate on a prismatic joint. The follower's revolute limit (-54 to 144
+degrees, from where it starts at -45) stops the train after about 12 s, with the gate 3 m up. 120
+rocks dropped on the stairs behind the gate settle on the steps; as it rises a few roll on under it,
+down into the basin. The chains' and hinges' revolute joints and the gate's prismatic joint have
+friction motors.""",
+                  ported=GEAR_LIFT_PORTED,
+                  try_=TRY_NODE.format(node="driver_shaft", what="Motor Speed (-17.2 degrees/s, the sample's -0.3 "
+                                                                 "rad/s; 17.2 lowers a raised gate) or Max Motor "
+                                                                 "Torque, or turn Enable Motor off"),
+                  joints=[node("revolute", "driver_shaft", enable_motor=1, max_motor_torque=30000.0,
+                               motor_speed=math.degrees(-0.3)),
+                          node("revolute", "follower_shaft", enable_motor=1, max_motor_torque=0.5, enable_limit=1,
+                               lower_angle=-54.0, upper_angle=144.0),
+                          node("revolute", "chain_links", enable_motor=1, max_motor_torque=0.05),
+                          node("revolute", "door_hinges", enable_motor=1, max_motor_torque=50.0),
+                          node("prismatic", "gate_slide", collide_connected=1, enable_motor=1,
+                               max_motor_force=200.0)],
+                  lines=lines)
 
 
 def vec4(q):
