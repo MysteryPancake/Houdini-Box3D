@@ -4,17 +4,15 @@
 
 Houdini wrapper for [Box3D](https://github.com/erincatto/box3d), one of the fastest rigid body solvers currently available.
 
-My goal is keeping Box3D's great performance preserved in Houdini as much as possible.
+Currently Box3D runs 5-30x faster than Bullet. Run the [benchmarks](#benchmarks) to see for yourself!
 
 ## Why use Box3D?
 
-I'm sick of using the Bullet solver. It's from 2012, so it's slow and ancient. I wanted to use something faster.
+The Bullet solver is painfully slow and ancient compared to any modern physics engine. I wanted to try something faster.
 
-I was split between [Jolt](https://github.com/jrouwe/joltphysics) and [Box3D](https://github.com/erincatto/box3d), two great physics engines designed for games.
+My choice was split between [Jolt](https://github.com/jrouwe/joltphysics) or [Box3D](https://github.com/erincatto/box3d), two great physics engines designed for games.
 
-I chose Box3D because it [runs faster than Jolt in most benchmarks](https://www.reddit.com/r/godot/comments/1vaxt8q/box3d_extension_for_godot_box3d_vs_jolt_vs_godot/). It's also a new rigid body solver, so it has room to improve further.
-
-Currently Box3D runs 5-30x faster than Bullet. Run the [benchmarks](#benchmarks) to see for yourself!
+I chose Box3D because it [runs faster than Jolt in most benchmarks](https://www.reddit.com/r/godot/comments/1vaxt8q/box3d_extension_for_godot_box3d_vs_jolt_vs_godot/). It's also a new rigid body solver, so it has room to improve.
 
 ## Installing
 
@@ -33,7 +31,7 @@ It only loads in the Houdini version it was built for. For other versions includ
 >
 > This isn't normally how I develop software, I just wanted to try it.
 >
-> If you find any bugs, please report them in the [Issues](https://github.com/MysteryPancake/Houdini-Box3D/issues/new) section.
+> If you find any bugs, please report them [here](https://github.com/MysteryPancake/Houdini-Box3D/issues/new).
 
 ## Examples
 
@@ -102,7 +100,7 @@ git clone --recurse-submodules https://github.com/MysteryPancake/Houdini-Box3D
 
 The plugin is copied to `~/houdiniX.Y/dso`.
 
-### Packaging
+## Packaging
 
 To build and package the plugin into a zip file inside the build folder:
 
@@ -117,13 +115,13 @@ The zip includes the Box3D Packed Object, Box3D Configure and Box3D Solver SOP n
 
 To test the package, remove the copies the build put in `houdiniX.Y/dso` and `otls` folders.
 
-### Testing
+## Testing
 
 For testing, use the "Debug" build instead of the "Release" build.
 
 Debug builds print lots of stuff to the console, which can lag Houdini.
 
-#### Houdini tests
+### Houdini tests
 
 Use `test.bat --list` to get a list of tests. By default it runs everything, which is slow.
 
@@ -131,19 +129,19 @@ Use `test.bat --list` to get a list of tests. By default it runs everything, whi
 test.bat test1 test2 test3
 ```
 
-#### C++ tests (no Houdini)
+### C++ tests (no Houdini)
 
 ```shellsession
 ctest --test-dir build -C Release.
 ```
 
-#### Python tests (no Houdini)
+### Python tests (no Houdini)
 
 ```shellsession
 python -I tests/python/test_harness.py
 ```
 
-### Benchmarks
+## Benchmarks
 
 Use `hython tests/houdini/bench.py --list` to get a list of benchmarks. By default it runs everything, which is slow.
 
