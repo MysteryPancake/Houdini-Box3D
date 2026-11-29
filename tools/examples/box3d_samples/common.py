@@ -727,17 +727,28 @@ addpointattrib(0, "w", {{0, 0, 0}});
         return self.polygons(tag, "", cd=cd, active=0, rep="concave", source=source, **defaults)
 
     def mesh_file(self, tag, file_name, scale=1.0, z_up=False, weld=0.0, offset=(0.0, 0.0, 0.0),
-                  rotation="{0, 0, 0, 1}", cd=(0.45, 0.5, 0.55), pieces="", path=None, **defaults):
+                  rotation="{0, 0, 0, 1}", cd=(0.45, 0.5, 0.55), pieces="", path=None, mirror=None, **defaults):
         """A static triangle mesh read from one of Box3D's mesh files (extern/box3d/data/meshes, copied to
         examples/cache), as the samples' LoadTempMesh reads it: positions times scale, (y, z, x) for a z-up file,
         turned by rotation (a VEX quaternion, as the body's rotation) and moved by offset. weld: b3MeshDef's
         weldTolerance, a Fuse of the points within it (Box3D's weldVertices). pieces: VEX over the primitives,
         before the move (the file's own space, `rotation` defined), setting s@name per piece and the pieces'
         own attributes (friction, tangentvelocity, ...): per-triangle materials of the one mesh. path: a geometry
-        the builder wrote (cache_geometry) in place of a Box3D mesh file, its primitives already named as pieces."""
+        the builder wrote (cache_geometry) in place of a Box3D mesh file, its primitives already named as pieces.
+        Box3D's loader keeps only a file's triangles: a Blast drops its other faces, so `pieces` counts triangles
+        as Box3D numbers them (its materialIndices). mirror: the names of three toggles (toggle()), each a scale of
+        -1 along its axis when on (the mesh shape's scale, in the body's axes); an odd number on reverses the faces,
+        as Box3D does for a reflecting scale."""
         read = create(self.geo, "file", f"{tag}_file")
         set_parm(read, "file", path or cached_mesh_file(file_name))
         last = read
+        if path is None and _has_non_triangles(file_name):
+            blast = create(self.geo, "blast", f"{tag}_triangles")
+            blast.setInput(0, last)
+            set_parm(blast, "group", "@intrinsic:vertexcount!=3")
+            set_parm(blast, "grouptype", 4)  # primitives
+            _comment(blast, "Box3D's OBJ loader (samples/mesh_loader.cpp) skips every face but triangles.")
+            last = blast
         if pieces:
             split = create(self.geo, "attribwrangle", f"{tag}_pieces")
             split.setInput(0, last)
@@ -747,10 +758,24 @@ addpointattrib(0, "w", {{0, 0, 0}});
         place = create(self.geo, "attribwrangle", f"{tag}_placed")
         place.setInput(0, last)
         axes = "set(@P.y, @P.z, @P.x)" if z_up else "@P"
+        flip, flip_note = "", ""
+        if mirror:
+            flip = " * set(" + ", ".join(f'chi("../{name}") ? -1 : 1' for name in mirror) + ")"
+            flip_note = "// The mesh shape's scale: -1 along each axis whose mirror toggle (Sample tab) is on.\n"
         set_parm(place, "snippet", VEX_FUNCTIONS + f"// LoadTempMesh( \"{file_name}\", scale {num(scale)}, zUp "
-                                   f"{int(z_up)} )\nvector4 rotation = {rotation};\n"
-                                   f"@P = qrotate(rotation, {axes} * {num(scale)}) + {vec(offset)};")
+                                   f"{int(z_up)} )\nvector4 rotation = {rotation};\n{flip_note}"
+                                   f"@P = qrotate(rotation, {axes} * {num(scale)}{flip}) + {vec(offset)};")
         last = place
+        if mirror:
+            reverse = create(self.geo, "reverse", f"{tag}_reversed")
+            reverse.setInput(0, last)
+            reflected = create(self.geo, "switch", f"{tag}_reflected")
+            reflected.setInput(0, last)
+            reflected.setInput(1, reverse)
+            reflected.parm("input").setExpression("(" + " + ".join(f'ch("../{name}")' for name in mirror) + ") % 2")
+            _comment(reflected, "An odd number of mirrored axes turns the faces inside out: reversed back, as Box3D "
+                                "reverses a mesh shape's triangles when its scale reflects.")
+            last = reflected
         if weld > 0.0:
             fuse = create(self.geo, "fuse", f"{tag}_welded")
             fuse.setInput(0, last)
@@ -1147,6 +1172,12 @@ def complex_hull_points(radius):
 
 
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
+
+
+def _has_non_triangles(file_name):
+    """Whether one of Box3D's mesh files has a face of other than three points."""
+    with open(os.path.join(REPO, "extern", "box3d", "data", "meshes", file_name), encoding="utf-8") as f:
+        return any(line.startswith("f ") and len(line.split()) != 4 for line in f)
 
 
 def cached_mesh_file(file_name):

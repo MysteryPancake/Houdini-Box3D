@@ -48,9 +48,12 @@ The modules and helpers that build the sample ports. The plan, output layout and
     hulls on one moving body: named pieces of one packed shape, `concave`; `Bodies.parts` for any hulls, capsules and
     spheres, with a density scale per part), `Bodies.mesh_file` (a mesh from
     `extern/box3d/data/meshes`, copied to `examples/cache` and read `$HIP`-relative, as `LoadTempMesh` reads it, its
-    `weldTolerance` a Fuse; `rotation` turns it as its body, `pieces` VEX names its primitives as pieces with their
-    own materials, `path` reads a geometry the builder wrote with `cache_geometry` instead; `polygons(pack_by=...)`
-    packs bodies by another attribute, so `name` can name the pieces inside). A hull's points come from a program
+    `weldTolerance` a Fuse; only its triangles, as Box3D's loader skips other faces (a Blast, when the file has
+    any), so `pieces` VEX numbers triangles as Box3D's `materialIndices` do; `rotation` turns it as its body,
+    `mirror` names three Sample-tab toggles that each scale it by -1 along an axis (a Switch to a Reverse SOP on
+    an odd count, as Box3D reverses a reflected mesh's triangles), `pieces` VEX names its primitives as pieces
+    with their own materials, `path` reads a geometry the builder wrote with `cache_geometry` instead;
+    `polygons(pack_by=...)` packs bodies by another attribute, so `name` can name the pieces inside). A hull's points come from a program
     linked with Box3D when Box3D builds them (GMod Wheel
     Stack), printed to full precision: `num` writes 9 significant digits, and rounded points can change a hull's faces.
   * `box_impulse`: the velocity a `b3Body_ApplyLinearImpulse` before the first step gives a box; `XorShift` and

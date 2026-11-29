@@ -13,8 +13,8 @@ The plan: [sample-port-plan.md](sample-port-plan.md).
 | Hull Crash | no | Hull building from point sets, no simulation |
 | Thin Slab Hull | no | Hull building, no simulation |
 | Convex Jitter | built | Custom hulls at rest, rolling resistance |
-| s&box mover | now | `building.obj` (`obj_mesh`), height field, platform mesh; `fixedrotation` bodies |
-| Capsule Mesh | now | `fixedrotation` capsules on a mesh |
+| s&box mover | built | A `fixedrotation` box on a platform mesh (VEX) over a flat height field (`height_field`) |
+| Capsule Mesh | built | A `fixedrotation` capsule beside `building.obj` (`mesh_file`: its triangles only, as Box3D's loader) |
 | s&box Ghost Collisions | work | A body walked back and forth by setting its velocity each step: drag towards a keyed `targetv`; `fixedrotation` |
 | GMod Wheel Stack | built | Stacked hull wheels (`hull`, its 64 points from Box3D at full precision); contact tuning on the solver |
 | Restitution Overshoot | built | Box bouncing; readout dropped |
@@ -25,7 +25,7 @@ The plan: [sample-port-plan.md](sample-port-plan.md).
 | Rolling Deck | built | Kinematic deck rolled by `SetTargetTransform`: an animated stream; Deck Recycling a toggle (`Bodies.toggle`) |
 | Turning Platform | built | Kinematic platform at a constant spin: an animated stream; Platform Recycling a toggle |
 | Static Load | work | Hit threshold and contact impulse readouts: Add Impact Data shows the impulses |
-| Translation Locked Platform | work | Translation locked through mass data: Motion Lock (position locks) |
+| Translation Locked Platform | built | A sphere of set `mass` on a platform held by a Motion Lock (Sample::LockMotion); the scene at 50 fps, the sample's rate |
 | Bullet Thin Plate | built | `fastobject` spheres against a thin plate hull and mesh, a pair a second (`emit`); earlier pairs kept |
 
 ## Vehicle (`sample_issues.cpp`)
@@ -71,7 +71,7 @@ Wedge, Triangle vs Hull, Hull Ghost Manifold, Sphere Ghost Manifold, Ghost Oracl
 | Grid | built | A body dropped on a grid mesh: the Shape menu (`choice`); the mesh scale slider dropped |
 | Big Box | built | A body on a large box mesh: the Shape menu (`choice`); the mesh scale slider dropped |
 | Box | built | A body on a box mesh turned 45 degrees: the Shape menu (`choice`) |
-| Reflection | work | Mirrored mesh: a Transform SOP scale of -1 and Reverse before `concave` |
+| Reflection | built | `building.obj` and its mirror (`mesh_file(mirror=...)`: the scale and a Reverse), per-triangle materials as pieces, 20 `Humans` |
 | Height Field | no | Ray and shape casts over a height field; its bodies are compiled out (`#if 0`) |
 | Viewer | no | Mesh tree viewer, no simulation |
 | Creation Benchmark | no | Mesh build timing |

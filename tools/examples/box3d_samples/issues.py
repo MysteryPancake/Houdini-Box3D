@@ -2,7 +2,9 @@
 
 import math
 
-from .common import Bodies, Every, finish, height_field, num, sample, vec
+import hou
+
+from .common import Bodies, Every, finish, height_field, motion_locks, num, sample, vec
 from .joints import node
 
 SOURCE = "sample_issues.cpp"
@@ -127,6 +129,60 @@ def convex_jitter(s):
     return finish(s, b, about="""\
 Two hulls from a game's level: a crate made of 18 points, nearly a box, resting on a static hull of
 16 points. The crate used to jitter on it; it should settle and sleep.""")
+
+
+@sample("Issues", "s&box mover", SOURCE, frames=240)
+def sbox_mover(s):
+    field = height_field(s.tag, 40, 40, (0.5, 1.0, 0.5), origin=(-10.0, 0.0, -10.0))
+    b = Bodies(s.tag, {"fixedrotation": 0, "contactrecycling": 1})
+    b.mesh("platform", """\
+// b3CreatePlatformMesh( (0, 0.5, 0), 1, 2, 5 ) on a static body at the origin: a frustum 1 m high, 2 m across its
+// top and 5 m across its base, sitting on the height field.
+float ht = 1.0, hb = 2.5, hy = 0.5;
+vector c = {0, 0.5, 0};
+int p[] = points(array(set(ht, hy, ht) + c, set(-ht, hy, ht) + c, set(-hb, -hy, hb) + c, set(hb, -hy, hb) + c,
+                       set(ht, hy, -ht) + c, set(-ht, hy, -ht) + c, set(-hb, -hy, -hb) + c, set(hb, -hy, -hb) + c));
+int idx[] = array(0, 1, 3, 1, 2, 3, 0, 4, 1, 1, 4, 5, 0, 3, 7, 4, 0, 7,
+                  4, 7, 5, 6, 5, 7, 1, 5, 2, 6, 2, 5, 3, 2, 7, 6, 7, 2);
+for (int i = 0; i < len(idx); i += 3) tri("platform", p[idx[i]], p[idx[i + 1]], p[idx[i + 2]]);
+""", cd=(0.55, 0.6, 0.65))
+    b.stream("mover", b.box("mover", 0.25, 1.0, 0.25), "body({0, 3.5, 0}, identity);", cd=(0.9, 0.6, 0.2),
+             note="b3MakeBoxHull( 0.25, 1, 0.25 ): a player-sized box that cannot turn and recycles no contacts",
+             fixedrotation=1, contactrecycling=0)
+    return finish(s, b, about="""\
+A player body from the s&box game (a 2 m tall box that cannot turn, with contact recycling off) dropped
+onto a platform mesh (a frustum 1 m high, 2 m across its top) standing on a flat height field. It lands on
+the platform's top and stands there. The sample is for dragging the body over the platform's edges with
+the mouse, where it once caught.""",
+                  ported="the height field is a HeightField SOP on a Static Object (the collider0 node); the "
+                         "sample's unused grid mesh is left out. It follows Box3D (a program linked with Box3D) to "
+                         "1 mm on the platform, but stands 4 mm higher on the height field.",
+                  try_="walk it off the edge: v {3, 0, 0} in mover_points. It slides off the top, down the slope "
+                       "and stops on the field at x 3.1, as in Box3D.",
+                  statics=[field])
+
+
+@sample("Issues", "Capsule Mesh", SOURCE, frames=240)
+def capsule_mesh(s):
+    b = Bodies(s.tag, {"fixedrotation": 0, "contactrecycling": 1, "enablesleep": 1})
+    b.stream("ground", b.box("ground", 50.0, 0.1, 50.0), "static_body({0, 0, 0}, identity);", cd=(0.35, 0.36, 0.38),
+             note="b3MakeBoxHull( 50, 0.1, 50 ): a static slab, its top at y = 0.1")
+    b.mesh_file("building", "building.obj", weld=0.002, offset=(0.0, 0.1, 0.0))
+    b.stream("capsule", b.capsule("capsule", 0.5, 0.3), "body({0, 4, 10}, identity);", cd=(0.85, 0.3, 0.85),
+             note="b3Capsule { (0, -0.5, 0), (0, 0.5, 0), 0.3 }: upright, never turning or sleeping, friction 0.3",
+             fixedrotation=1, enablesleep=0, contactrecycling=0, friction=0.3)
+    return finish(s, b, about="""\
+A player controller's body, an upright capsule that cannot turn and never sleeps, dropped beside a
+building mesh (building.obj) on a slab. It lands and stands. The sample is for dragging it into the
+building with the mouse, where a capsule once caught on the mesh.
+Box3D's OBJ loader reads only the file's triangles, so the building's quads and larger faces (1808 of
+its 2289 faces) are not part of the mesh, as in Box3D.""",
+                  ported="the building is building.obj read by a File SOP, its other faces dropped "
+                         "(building_triangles) and its points welded within 2 mm (building_welded), as Box3D's "
+                         "loader does. The OBJ is copied to examples/cache. It follows Box3D (a program linked with "
+                         "Box3D) to 1 mm, dropped and walked in.",
+                  try_="walk it in: v {0, 0, -6} in capsule_points. It slides into the building's front and stops "
+                       "against it at z 4.82, as in Box3D.")
 
 
 @sample("Issues", "GMod Wheel Stack", SOURCE, frames=600)
@@ -329,6 +385,41 @@ the platform is an animated piece (active 0, animated 1) turned by 0.12 rad/s ti
 contactrecycling is the sample's enableContactRecycling. The readouts (radius, slide) are dropped.""",
                   try_="turn Platform Recycling on (the bodies object's Sample tab) and restart: the orange box "
                        "drifts 0.4 m outwards in 20 s, as in Box3D; the blue one stays.")
+
+
+@sample("Issues", "Translation Locked Platform", SOURCE, frames=150)
+def translation_locked_platform(s):
+    hou.setFps(50)  # context->hertz = 50: one Box3D step a frame
+    half_height, radius, platform_y = 0.05, 0.5, 2.0
+    b = Bodies(s.tag, {"density": 2.5, "gravityscale": 1.0, "enablesleep": 0, "computemass": 1, "mass": 0.0})
+    b.ground(20.0)
+    b.stream("platforms", b.box("platforms", 2.0, half_height, 0.5), f"""\
+// Two 1 kg platforms 0.1 m thick at y = {num(platform_y)} without gravity: the left one static, the right one
+// dynamic and held by a motion lock (its position, and its tilt about x and y: it can turn only about z).
+static_body(set(-3, {num(platform_y)}, 0), identity);
+body(set(3, {num(platform_y)}, 0), identity);
+""", cd=(0.55, 0.6, 0.65), note="density 2.5 (1 kg)", gravityscale=0.0)
+    b.stream("spheres", b.sphere("spheres", radius), f"""\
+// A 10 kg sphere 0.1 m above each platform.
+for (int i = 0; i < 2; ++i) body(set(i == 0 ? -3 : 3, {num(platform_y + half_height + radius + 0.1)}, 0), identity);
+""", cd=(0.9, 0.6, 0.2), note="mass 10 (b3Body_SetMassData; the inertia scaled with it)", computemass=0,
+             mass=10.0)
+    return finish(s, b, about=f"""\
+Two 10 kg spheres dropped onto 1 kg platforms 0.1 m thick: the left platform is static, the right one
+dynamic, its position locked and its tilt about x and y locked, free to turn only about z. Resting on
+top, a centre is {num(platform_y + half_height + radius)} m up. The left sphere rests there; the right one
+settles at 2.539, 1.1 cm into its platform, which sags 2 mm under it: a mass ratio of 10 against a body
+held only by a joint is soft. Both as in Box3D.""",
+                  ported="""\
+Sample::LockMotion's motion lock (linear x, y and z, e_spinZ) is a Box3D Motion Lock with
+Lock X / Y / Z and Lock Angular XY. The sample runs at 50 Hz: the scene is at 50 fps, one Box3D step
+a frame, with gravity -20. The gap readouts are dropped: compare the spheres' P.y. It follows Box3D
+(a program linked with Box3D) to 1 mm.""",
+                  try_="raise the spheres' mass in spheres_points (100, 1000).",
+                  gravity=(0.0, -20.0, 0.0),
+                  joints=[("box3d_motionlockconrel", "lock_platform",
+                           {"lock_x": 1, "lock_y": 1, "lock_z": 1, "lock_angular_xy": 1}, "motionlock")],
+                  lines=motion_locks([("platforms1", (3.0, platform_y, 0.0))]))
 
 
 @sample("Issues", "Bullet Thin Plate", SOURCE, frames=240)

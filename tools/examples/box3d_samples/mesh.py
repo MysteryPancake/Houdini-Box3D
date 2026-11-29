@@ -3,6 +3,7 @@
 import math
 
 from .common import Bodies, finish, sample, vec
+from .human import Humans, capsule_shape
 
 SOURCE = "sample_mesh.cpp"
 
@@ -229,3 +230,56 @@ should stay inside, settle and go to sleep.""",
 the sample's readouts (manifolds, speed, offset from the centre, steps to sleep) are dropped:
 select the ball to see its position and whether it sleeps. Its Kick button is a starting v.""",
                   try_="kick it: setpointattrib(0, \"v\", 0, {6, 7, 3.9}); in ball_points.")
+
+
+# MeshReflection's three surface materials: CreateMeshData gives triangle k of building.obj material k % 3.
+BUILDING_MATERIALS = """\
+// b3ShapeDef materials[3], by CreateMeshData's materialIndices: the k-th triangle of the file (its other faces
+// dropped) has material k % 3. Each material is a piece of the mesh with its own friction and bounce.
+int slot = @primnum % 3;
+s@name = sprintf("material%d", slot);
+f@friction = slot == 0 ? 0.6 : (slot == 1 ? 0.0 : 0.2);
+f@bounce = slot == 0 ? 0.0 : (slot == 1 ? 0.95 : 0.2);
+"""
+
+
+@sample("Mesh", "Reflection", SOURCE, frames=480)
+def reflection(s):
+    b = Bodies(s.tag, {"collision_groupindex": 0})
+    mirror = [f"mirror_{axis}" for axis in "xyz"]
+    for name, axis in zip(mirror, "XYZ"):
+        b.toggle(name, f"Mirror {axis}", default=(axis == "X"),
+                 help_text=f"Scale the right building by -1 along {axis}, as the sample's Neg {axis} / Pos {axis} "
+                           "buttons (restart to see it).")
+    b.mesh("grid", [b.grid_mesh("grid", 20, 20, 2.0, note="b3CreateGridMesh( 20, 20, 2 ): a flat 40 x 40 mesh at "
+                                                          "y = 0.")])
+    b.mesh_file("building", "building.obj", weld=0.002, offset=(-10.0, 0.0, 0.0), pieces=BUILDING_MATERIALS)
+    b.mesh_file("mirrored", "building.obj", weld=0.002, offset=(10.0, 0.0, 0.0), pieces=BUILDING_MATERIALS,
+                mirror=mirror, cd=(0.5, 0.45, 0.55))
+    b.stream("sphere", b.sphere("sphere", 0.5), "body({6, 15, 0}, identity);", cd=COLOURS["sphere"],
+             rollingresistance=0.2)
+    b.stream("capsule", capsule_shape(b, "capsule", (-0.5, 0.5, 0.0), (0.5, 0.0, 0.0), 0.25),
+             "body({9, 15, 0}, identity);", cd=COLOURS["capsule"],
+             note="b3Capsule { (-0.5, 0.5, 0), (0.5, 0, 0), 0.25 }", rollingresistance=0.2)
+    b.stream("box", b.box("box", 0.25, 0.5, 0.75), "body({12, 15, 0}, identity);", cd=COLOURS["box"],
+             rollingresistance=0.2)
+    people = Humans(b, [((-14.0 + 1.5 * i, 8.0, 0.0), i) for i in range(20)], friction_torque=5.0, hertz=1.0,
+                    damping_ratio=0.7)
+    return finish(s, b, about="""\
+Two copies of a building mesh (building.obj) on a grid mesh: the left one as it is, the right one
+reflected by a mesh scale of (-1, 1, 1), whose triangles Box3D reverses so they still face out. Each
+triangle has one of three surfaces in turn: friction 0.6; friction 0 with bounce 0.95; friction 0.2 with
+bounce 0.2. A row of 20 ragdolls drops across both buildings, and a sphere, a capsule and a box onto the
+right one. Box3D's OBJ loader reads only the file's triangles, which leaves out the building's quads and
+larger faces (1808 of its 2289): the roofs and most walls are open, and the bodies drop through them
+onto the grid inside, in Box3D too.""",
+                  ported="""\
+the reflection is the mesh_file's placement (its scale times -1 along each mirrored axis) and a Reverse
+SOP (mirrored_reflected), as Box3D turns a reflected mesh's faces back out. Each surface is a piece of
+the mesh (material0 to material2, BUILDING_MATERIALS) with its own friction and bounce. The ragdolls
+are human.c's (human.py); the readout of the surface a body touches is dropped. Against Box3D (a
+program linked with Box3D) the sphere, capsule and box come to rest within 1 cm of Box3D's; of three
+ragdolls checked, two do and one lies 0.3 m off (their contacts are solved in another order).""",
+                  try_="turn Mirror X / Y / Z on the bodies object's Sample tab on and off and restart: the right "
+                       "building flips; with Mirror Y on it is upside down under the grid.",
+                  joints=people.nodes(), lines=people.lines())
