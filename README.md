@@ -18,11 +18,7 @@ I chose Box3D because it [runs faster than Jolt in most benchmarks](https://www.
 
 You can download a prebuilt Windows package in the [Releases](../../releases/latest) section.
 
-To install it, put it in your Houdini packages folder:
-
-```shellsession
-C:/Users/Username/Documents/houdiniX.Y/packages
-```
+To install it, put it in your Houdini packages folder: `C:/Users/<username>/Documents/houdiniX.Y/packages`
 
 It only loads in the Houdini version it was built for. For other versions including Linux, see [Building](#building).
 
