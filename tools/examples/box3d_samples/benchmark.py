@@ -425,3 +425,90 @@ to 0.01 mm through frame 600.""",
                   joints=[node("spherical", "links", enable_spring=1, stiffness=1.0, damping_ratio=0.7,
                                enable_motor=1, max_motor_torque=1.0)],
                   lines=[joints], step=step)
+
+
+@sample("Benchmark", "Explosion", SOURCE, frames=300)
+def explosion(s):
+    n = 16
+    b = Bodies(s.tag)
+    b.mesh("ground", [b.grid_mesh("ground", 40, 40, 1.0, note="b3CreateGridMesh( 40, 40, 1 ): a flat 40 x 40 mesh at "
+                                  "y = 0, walled by four box hulls on the same static body.")])
+    b.stream("walls_x", b.box("walls_x", 20.0, 1.0, 0.1), "static_body({0, 1, -20}, identity);\n"
+             "static_body({0, 1, 20}, identity);", cd=(0.55, 0.6, 0.65),
+             note="b3MakeTransformedBoxHull( 20, 1, 0.1 ) at z = -20 and 20, on the mesh's body in Box3D")
+    b.stream("walls_z", b.box("walls_z", 0.1, 1.0, 20.0), "static_body({-20, 1, 0}, identity);\n"
+             "static_body({20, 1, 0}, identity);", cd=(0.55, 0.6, 0.65))
+    b.stream("cylinders", b.cylinder("cylinders", 0.5, 0.2, 0.0, 15), f"""\
+// A {2 * n + 1} x {2 * n + 1} grid of upright cylinders 1 m apart, standing on the mesh.
+for (int i = -{n}; i <= {n}; ++i)
+    for (int k = -{n}; k <= {n}; ++k)
+        body(set(i, 0.0, k), identity);
+""", cd=(0.9, 0.6, 0.2), note="b3CreateCylinder( 0.5, 0.2, 0, 15 ): 15 sides, which Box3D picks over 16 to avoid "
+                              "manifold degeneracies")
+    b.explode((0.0, -4.0, 0.0), 16.0, 0.0, 1000.0, shape_scale=2.0)
+    return finish(s, b, about=f"""\
+{(2 * n + 1) ** 2} small cylinders (hulls of 15 sides) standing in a grid on a walled grid mesh, blown upward by
+an explosion 4 m under the middle of the floor: every cylinder within 16 m of it gets a push of 1000 N s per
+square metre it shows the blast, twice over (each shape's explosionScale is 2), away from the blast through
+its nearest point. The middle ones fly highest; they rain back down and scatter against the walls.""",
+                  ported="""\
+the sample waits for its Explode button; here it goes off before the first frame (the explode wrangle in
+the bodies object gives each cylinder the push b3World_Explode would, from its polygons: Box3D's hull
+mass, nearest point and projected area). The cylinders stand at rest on the floor, as when the button
+is pressed. The Magnitude slider is Impulse per Area. The pushes are Box3D's (the sample stepped by a
+program linked with Box3D) within 1 mm/s and 1% of the spin; the middle cylinders follow Box3D's to
+2 mm, and the others part from it as they hit each other in the air, landing up to 1 m away.""",
+                  try_="the Explosion settings on the bodies object's Sample tab: raise Impulse per Area (the "
+                       "slider goes to 2000), move the Centre up into the grid, or add a Falloff.")
+
+
+# shared/benchmarks.c's Static Floor sizes in the debug build (BENCHMARK_DEBUG): the release build's floor is
+# 1000 x 1000 boxes (a million static bodies), its spheres 100, one every 5 steps.
+STATIC_FLOOR_CELL_SIZE, STATIC_FLOOR_GRID, STATIC_FLOOR_SPHERES, STATIC_FLOOR_DROP_INTERVAL = 10.0, 32, 16, 8
+
+
+@sample("Benchmark", "Large World", SOURCE, frames=300)
+def large_world(s):
+    cell, grid, spheres, interval = STATIC_FLOOR_CELL_SIZE, STATIC_FLOOR_GRID, STATIC_FLOOR_SPHERES, \
+        STATIC_FLOOR_DROP_INTERVAL
+    half_span = 0.5 * cell * grid
+    side = math.ceil(math.sqrt(spheres))
+    inset = 0.1 * 2.0 * half_span
+    usable = 2.0 * half_span - 2.0 * inset
+    drops = []
+    for k in range(spheres):
+        x = -half_span + inset + (k % side + 0.5) * (usable / side)
+        z = -half_span + inset + (k // side + 0.5) * (usable / side)
+        # StepLargeWorld before step number interval * (k + 1): made after that many steps, the frame after them.
+        drops.append((interval * (k + 1) + 1, (x, 1.5, z)))
+    b = Bodies(s.tag, {"rbdbullet_emit": 0})
+    b.stream("floor", b.box("floor", 0.5 * cell, 0.25, 0.5 * cell), f"""\
+// A {grid} x {grid} floor of static boxes, a body each, {num(cell)} m square and 0.5 m thick, their middles at y = 0.
+for (int i = 0; i < {grid}; ++i)
+    for (int j = 0; j < {grid}; ++j)
+        static_body(set({num(-half_span)} + (i + 0.5) * {num(cell)}, 0.0, {num(-half_span)} + (j + 0.5) * {num(cell)}),
+                    identity);
+""", cd=(0.55, 0.6, 0.65), note="invokeContactCreation on each (the solver's statics act so)")
+    frames = ", ".join(str(f) for f, _ in drops)
+    points = ", ".join(vec(p) for _, p in drops)
+    b.stream("spheres", b.sphere("spheres", 0.5), f"""\
+// StepLargeWorld: a sphere every {interval} steps, {spheres} in all, on a {side} x {side} grid over the floor's
+// inner 80%, 1.5 m up. Each appears on its frame, where Emit RBDs makes it (rbdbullet_emit 1).
+int frames[] = array({frames});
+vector at[] = array({points});
+foreach (int i; int f; frames)
+    if (int(@Frame) == f) body(at[i], identity);
+""", cd=(0.85, 0.45, 0.3), rbdbullet_emit=1)
+    return finish(s, b, about=f"""\
+A floor of {grid * grid} static boxes, a body each ({grid} x {grid}, {num(cell)} m square), with a sphere dropped
+onto it every {interval} steps until there are {spheres}. Box3D's benchmark of a broad phase filled with static
+shapes once (every one asks for contacts when made, invokeContactCreation) and then seeing only a few moving
+bodies each step. Each sphere falls 1 m and comes to rest on its box.""",
+                  ported=f"""\
+the floor and the drops are the sample's debug-build sizes ({grid} x {grid} boxes, {spheres} spheres every
+{interval} steps); its release build has a million floor boxes and 100 spheres, one every 5 steps.
+The Box3D Solver SOP's Emit RBDs makes each sphere on the frame after StepLargeWorld adds it; each comes
+to rest on its box at y = 0.75.""",
+                  try_=f"a larger floor: STATIC_FLOOR_GRID in benchmark.py ({grid} now), and see how the solve time "
+                       "changes with the static count.",
+                  emit=True)

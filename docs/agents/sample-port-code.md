@@ -72,8 +72,10 @@ The modules and helpers that build the sample ports. The plan, output layout and
     changes every step (Wind Flap's `target_angle`, by `@Frame`).
   * A `Step()` that sets something after `Sample::Step()` (the world step) sets it for the next step: Wind and Wind Flap
     lag one frame more than Chains, whose `Step()` sets it first.
-  * `Bodies.explode`: `b3World_Explode` before the first step, a wrangle (`EXPLODE_VEX`) adding each box, sphere or
-    capsule body's push to its `v` / `w` (Box3D's to float rounding); its settings are on the Sample tab.
+  * `Bodies.explode`: `b3World_Explode` before the first step, a wrangle (`EXPLODE_VEX`) adding each box, sphere,
+    capsule or hull body's push to its `v` / `w` (Box3D's to float rounding); its settings are on the Sample tab,
+    `shape_scale` (Shape Scale) every shape's `explosionScale`. A hull's mass, inertia, nearest point and projected area
+    come from its polygons in an Unpack of the bodies, each polygon named for its body (Attribute Promote).
   * `network_sop` takes a VEX string calling `joint(...)` in place of lines, for thousands of joints (Joint Grid).
   * `human.py`: `shared/human.c`'s ragdoll. `Humans(bodies, [(position, groupIndex)], frictionTorque, hertz,
     dampingRatio)` makes a stream per bone for every person; `nodes()` / `lines()` are its joints for `finish`,

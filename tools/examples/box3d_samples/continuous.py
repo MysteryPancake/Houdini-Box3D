@@ -75,6 +75,40 @@ onto a low wall. Its ends sweep fast, but it must not pass through the wall or t
                   try_="other spins: change w in stick_points.")
 
 
+@sample("Continuous", "Bullet vs Stack", SOURCE, frames=240)
+def bullet_vs_stack(s):
+    launch = 61
+    b = Bodies(s.tag, {"fastobject": 0, "rbdbullet_emit": 0})
+    b.ground(50.0)
+    b.stream("wall", b.box("wall", 0.1, 5.0, 10.0), "static_body({-1, 4, 0}, identity);", cd=(0.55, 0.6, 0.65),
+             note="b3MakeTransformedBoxHull( 0.1, 5, 10 ) at (-1, 5, 0) on a static body at (0, -1, 0): a wall "
+                  "behind the stack")
+    b.stream("boxes", b.box("boxes", 0.5, 0.5, 0.5), """// A column of 10 unit boxes, 0.1 m apart: they drop onto each other and settle.
+for (int row = 0; row < 10; ++row)
+    body(set(0.0, 0.5 + 1.1 * row, 0.0), identity);
+""", cd=(0.9, 0.6, 0.2))
+    b.stream("bullet", b.sphere("bullet", 0.25), f"""// Launch(): a 0.25 m sphere at ten times the density, fired along -x at 500 m/s (fastobject: Box3D's isBullet).
+// Only on frame {launch}, where Emit RBDs makes it (rbdbullet_emit 1).
+if (int(@Frame) == {launch}) {{
+    int pt = body({{20.5, 5.5, 0}}, identity);
+    setpointattrib(0, "v", pt, {{-500, 0, 0}});
+}}
+""", cd=(0.85, 0.45, 0.3), note=f"fired on frame {launch}, density 10000", density=10000.0, fastobject=1,
+             rbdbullet_emit=1)
+    return finish(s, b, about=f"""A heavy sphere fired at 500 m/s (fastobject on: Box3D's isBullet) into a column of 10 boxes standing in
+front of a wall. Without continuous collision it would pass through the stack in one step; here it
+stops on the box in its path, which the wall holds, and bounces back out across the ground while the
+column rocks and its top box falls off. The speed is capped at Max Linear Speed (400 m/s, Box3D's
+default).""",
+                  ported=f"""the sample fires the sphere on its Launch button (or L), removing the last one. Here Emit RBDs fires it
+once, on frame {launch}, after the stack has settled. The stack and the sphere follow Box3D's (the sample
+stepped by a program linked with Box3D, firing after 60 steps) to 1 mm through the hit, and the sphere's
+rebound to 1 mm through frame 240; the top box falls off 0.5 m from where Box3D's lands.""",
+                  try_=f"fire it on another frame ({launch} in bullet_points), lower its density, or set fastobject "
+                       "0 and watch it pass through.",
+                  emit=True)
+
+
 @sample("Continuous", "Needle Mesh", SOURCE, frames=180)
 def needle_mesh(s):
     b = Bodies(s.tag)

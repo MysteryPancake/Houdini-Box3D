@@ -70,7 +70,9 @@ inputs (Geometry, Constraints, Proxy, Collision) and four outputs (Geometry, Con
   past the largest when the pieces have ids), ConstraintGeometry (`EMIT_CONSTRAINTS_VEX`: constraints whose two points
   name a piece emitted this step) and EmittedGeometry / EmittedProxy, the render pieces as they were when emitted (from the `EMIT_GEOMETRY`
   / `EMIT_PROXY` nulls; SOP Geometry DOPs `emitted_*` attach the creation frame's), each skipping what is already
-  there. Each solver has an Enable Solver in `emission_before` (Multiple Solver input 1, before PRESOLVE: Solve on
+  there. Those nulls take the current frame's input (`names_now_*`, `emit_now_*`), not the Start Frame's that the
+  outputs move (`at_start_*`): a piece that enters the input on a later frame is drawn, as Bullet's (the late piece of
+  `solver_sop_emit_bullet`). Each solver has an Enable Solver in `emission_before` (Multiple Solver input 1, before PRESOLVE: Solve on
   Creation Frame on) and in `emission_after` (after Add Active Age: off), as Bullet's pre- and post-solve emission.
   The Geometry / Proxy outputs merge the non-emitting render pieces with the stored ones (`switch_emit_*`) before
   `remove_deleted_*`. As Bullet's, Overwrite with SOP, Enable Attribute Update and the breaks' Update from Input are

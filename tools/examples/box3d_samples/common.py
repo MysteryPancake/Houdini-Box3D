@@ -261,10 +261,11 @@ void hull_points(string nm; vector p[]) {
 
 
 EXPLODE_VEX = """\
-// b3World_Explode before the first step: each dynamic body (active 1) of one box, sphere or capsule shape
+// b3World_Explode before the first step: each dynamic body (active 1) of one box, sphere, capsule or hull shape
 // (bullet_georep) gets the push Box3D's explosion gives it, added to its v and w. The shape is sized as the solver
 // sizes it: with AutoFit the packed geometry's bounds (a box is the bounds, a sphere their half width, a capsule along
-// y within them), without it bullet_primS / bullet_radius / bullet_length about bullet_primT. Unscaled bodies.
+// y within them), without it bullet_primS / bullet_radius / bullet_length about bullet_primT. A hull (convexhull) is
+// its polygons, read from the unpacked bodies (input 1, each polygon named for its body). Unscaled bodies.
 // The Explosion controls are on the bodies object's Sample tab.
 
 // The body's attributes, read with point(), not @ bindings: a binding would add the ones a body lacks (mass,
@@ -281,7 +282,99 @@ vector prim_s = point(0, "bullet_primS", @ptnum), prim_t = point(0, "bullet_prim
 string rep = point(0, "bullet_georep", @ptnum);
 if (!chi("../explode") || active == 0) return;
 vector centre = chv("../explode_centre");
-float radius = ch("../explode_radius"), falloff = ch("../explode_falloff"), per_area = ch("../explode_impulse");
+float radius = ch("../explode_radius"), falloff = ch("../explode_falloff");
+float per_area = ch("../explode_impulse") * ch("../explode_scale");
+
+if (rep == "convexhull") {
+    // The hull's polygons in world space, the same body as Box3D's frame: everything below is world space.
+    string body = point(0, "name", @ptnum);
+    int faces[] = findattribval(1, "prim", "name", body);
+    if (len(faces) == 0) {
+        warning("explode: %s has no polygons in the unpacked bodies: not pushed", body);
+        return;
+    }
+    // b3ComputeHullMass: the volume, centroid and inertia of the fans from a point inside (o), per tetrahedron
+    // (o, a, b, c) its volume det / 6, first moment det / 24 (a + b + c), second moment det / 120 (aa' + bb' + cc' +
+    // ss'), s = a + b + c, relative to o.
+    vector o = 0;
+    int count = 0;
+    foreach (int f; faces) foreach (int pt; primpoints(1, f)) { o += point(1, "P", pt); count++; }
+    o /= count;
+    float volume = 0.0;
+    vector first = 0;
+    matrix3 second = 0;
+    foreach (int f; faces) {
+        int pts[] = primpoints(1, f);
+        vector a = point(1, "P", pts[0]) - o;
+        for (int k = 1; k + 1 < len(pts); ++k) {
+            vector b = point(1, "P", pts[k]) - o, c = point(1, "P", pts[k + 1]) - o, s = a + b + c;
+            float det = dot(a, cross(b, c));
+            volume += det / 6.0;
+            first += det / 24.0 * s;
+            second += det / 120.0 * (outerproduct(a, a) + outerproduct(b, b) + outerproduct(c, c) + outerproduct(s, s));
+        }
+    }
+    if (volume < 0.0) { volume = -volume; first = -first; second = -second; }  // the faces wound the other way
+    vector offset = first / volume;
+    vector com = o + offset;
+    float m = density * volume;
+    matrix3 moment = density * second - m * outerproduct(offset, offset);  // about the centre of mass
+    matrix3 unit = ident();
+    float diagonal = getcomp(moment, 0, 0) + getcomp(moment, 1, 1) + getcomp(moment, 2, 2);
+    matrix3 inertia = unit * diagonal - moment;
+    if (computemass == 0) {  // a set mass: the inertia scaled with it
+        inertia *= mass / m;
+        m = mass;
+    }
+
+    // b3ShapeDistance from the explosion: 0 inside the hull (every face's plane has it on the centre's side), else
+    // the nearest point of the nearest face (its plane's foot when that is inside the face, else the nearest edge).
+    int inside = 1;
+    float best = 1e30;
+    vector closest = com;
+    foreach (int f; faces) {
+        int pts[] = primpoints(1, f);
+        vector p[];
+        foreach (int pt; pts) { vector q = point(1, "P", pt); push(p, q); }
+        int n = len(p);
+        vector nrm = normalize(cross(p[1] - p[0], p[2] - p[0]));
+        if (dot(nrm, centre - p[0]) * dot(nrm, com - p[0]) < 0.0) inside = 0;
+        vector foot = centre - dot(centre - p[0], nrm) * nrm;
+        int within = 1;
+        for (int k = 0; k < n; ++k)
+            if (dot(cross(p[(k + 1) % n] - p[k], foot - p[k]), nrm) < 0.0) within = 0;
+        if (within) {
+            if (distance(centre, foot) < best) { best = distance(centre, foot); closest = foot; }
+        } else {
+            for (int k = 0; k < n; ++k) {
+                vector e = p[(k + 1) % n] - p[k];
+                vector q = p[k] + clamp(dot(centre - p[k], e) / dot(e, e), 0.0, 1.0) * e;
+                if (distance(centre, q) < best) { best = distance(centre, q); closest = q; }
+            }
+        }
+    }
+    float gap = inside ? 0.0 : best;
+    if (inside) closest = com;
+    if (gap > radius + falloff) return;
+    vector dir = closest - centre;
+    dir = length2(dir) > 100.0 * 1.4210855e-14 ? normalize(dir) : {1, 0, 0};
+
+    // b3ComputeHullProjectedArea: the area of the faces turned toward the push, along it (half of all faces' |n.d|
+    // for a closed hull).
+    float area = 0.0;
+    foreach (int f; faces) {
+        int pts[] = primpoints(1, f);
+        vector a = point(1, "P", pts[0]), fan = 0;
+        for (int k = 1; k + 1 < len(pts); ++k)
+            fan += 0.5 * cross(point(1, "P", pts[k]) - a, point(1, "P", pts[k + 1]) - a);
+        area += 0.5 * abs(dot(fan, dir));
+    }
+    float scale = (gap > radius && falloff > 0.0) ? clamp((radius + falloff - gap) / falloff, 0.0, 1.0) : 1.0;
+    vector impulse = per_area * area * scale * dir;
+    v@v += impulse / m;
+    v@w += cross(closest - com, impulse) * invert(inertia);
+    return;
+}
 
 int pr = pointprims(0, @ptnum)[0];
 matrix xform = primintrinsic(0, "packedfulltransform", pr);
@@ -847,13 +940,14 @@ addpointattrib(0, "w", {{0, 0, 0}});
                                                  default_value=default, help=help_text or None)])
         return f'chi("../{name}")'
 
-    def explode(self, centre, radius, falloff, impulse_per_area):
+    def explode(self, centre, radius, falloff, impulse_per_area, shape_scale=1.0):
         """b3World_Explode( b3ExplosionDef ) before the first step: a wrangle after the bodies' merge adds the push
-        to each dynamic box, sphere and capsule body's v and w (EXPLODE_VEX). Its settings are on the Sample tab."""
-        self.explosion = (centre, radius, falloff, impulse_per_area)
+        to each dynamic box, sphere, capsule and hull body's v and w (EXPLODE_VEX). Its settings are on the Sample tab.
+        shape_scale: every shape's b3ShapeDef::explosionScale."""
+        self.explosion = (centre, radius, falloff, impulse_per_area, shape_scale)
 
     def _explosion(self, source):
-        centre, radius, falloff, impulse_per_area = self.explosion
+        centre, radius, falloff, impulse_per_area, shape_scale = self.explosion
         folder = hou.FolderParmTemplate("explosion", "Explosion", [
             hou.ToggleParmTemplate("explode", "Explode at Start", default_value=True,
                                    help="Push the bodies apart before the first frame, as the sample's Explode."),
@@ -864,11 +958,24 @@ addpointattrib(0, "w", {{0, 0, 0}});
                                   help="Beyond the radius the push fades to nothing over this distance."),
             hou.FloatParmTemplate("explode_impulse", "Impulse per Area", 1, default_value=(impulse_per_area,),
                                   min=0.0, max=100000.0,
-                                  help="Push on each square metre of a body facing the explosion.")],
+                                  help="Push on each square metre of a body facing the explosion."),
+            hou.FloatParmTemplate("explode_scale", "Shape Scale", 1, default_value=(shape_scale,), min=0.0,
+                                  help="Every shape's explosionScale in Box3D: a multiplier on its push.")],
             folder_type=hou.folderType.Simple)
         self._sample_parms([folder])
+        # The hulls' polygons in world space, each named for its body (Unpack leaves the name on the points).
+        unpack = create(self.geo, "unpack", "explode_unpacked")
+        unpack.setInput(0, source)
+        set_parm(unpack, "transfer_attributes", "name")
+        named = create(self.geo, "attribpromote", "explode_faces_named")
+        named.setInput(0, unpack)
+        set_parm(named, "inname", "name")
+        set_menu_token(named, "inclass", "point")
+        set_menu_token(named, "outclass", "primitive")
+        set_menu_token(named, "method", "first")
         wrangle = create(self.geo, "attribwrangle", "explode")
         wrangle.setInput(0, source)
+        wrangle.setInput(1, named)
         set_parm(wrangle, "snippet", EXPLODE_VEX)
         return wrangle
 

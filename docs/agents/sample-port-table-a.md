@@ -17,14 +17,14 @@ numbers the port does not reproduce.
 | Joint Grid | built | Spheres joined in a grid by spherical joints (`network_sop` VEX) |
 | Falling Boxes | built | Box hulls falling on a ground box |
 | Candy Cups | built | One hull from a point set (`Bodies.hull`), many copies |
-| Explosion | work | `b3World_Explode` on boxes and cylinders over a grid mesh: starting `v` / `w` (`Bodies.explode`, which needs hulls) |
+| Explosion | built | `b3World_Explode` on hull cylinders over a walled grid mesh, the Explode button before the first frame: starting `v` / `w` (`Bodies.explode`, its `explosionScale` 2 the Shape Scale) |
 | Height Field | no | Ray and shape casts over a height field; nothing moves |
 | Falling Trees | work | Trees of several transformed hulls: `Bodies.parts`; wave mesh or height field ground |
 | Mesh Drop | built | Boxes on a static wave mesh, starting velocities from `XorShift` |
 | Village | work | One baked static compound (tiles, wave meshes, capsule and sphere props): separate static pieces; bodies dropped on it; the cast curtain (queries) dropped |
 | Sensor | no | Sensor shapes and events, custom filter callback |
 | Washer | built | Kinematic drum of 40 hulls spun at a constant rate: an animated `concave` piece |
-| Large World | work | A million static floor boxes, a sphere dropped every few steps: a smaller floor, spheres emitted (`emit`) |
+| Large World | built | Static floor boxes, a sphere dropped every few steps: the debug build's sizes (`STATIC_FLOOR_*` in `benchmark.py`), spheres emitted (`emit`) |
 | Hull | no | Hull build timing, no simulation |
 | Chains | built | Capsule chains (spherical joints, springs, friction motors) on a wave mesh; Box3D's wind on the last link (`airdensity`, `windlift`, `windmaxspeed`), its noise a step script writing `wind` (`wind_step`) |
 | Destruction | work | A box grid blown apart and respawned periodically: starting `v`, `dead` and new pieces by frame (`step_script`) |
@@ -100,7 +100,7 @@ All **no**: they show queries or narrow-phase tools, not a simulation.
 | Thin Wall | built | Fast sphere, capsule and box against a thin wall (`v`, `w`) |
 | Bounce House | built | Ball bouncing inside four static walls (hulls of one body: four static boxes), `bounce`, no gravity |
 | Spinning Stick | built | Fast spinning stick, its spin the sample's first `RandomVec3` (`random_vec3`) |
-| Bullet vs Stack | work | A `fastobject` sphere fired into a stack by key: emitted at a frame with its `v` (`emit`) |
+| Bullet vs Stack | built | A `fastobject` sphere fired into a stack by key: emitted at a frame with its `v` (`emit`) |
 | Needle Mesh | built | A thin plate thrown onto four needle meshes (open cones) |
 | Mesh Drop | built | `mesh_drop.c`'s 1024 bodies on a walled wave mesh: one generation, a fixed seed (`XorShift`), the Shape menu; readouts dropped |
 | Rough Mesh Drop | built | Same, rough mesh |
@@ -113,7 +113,7 @@ All **no**: they show queries or narrow-phase tools, not a simulation.
 
 | Sample | Verdict | What it uses / why |
 |---|---|---|
-| Falling Ragdolls | work | `Humans` groups on grid and torus meshes; the hash check dropped |
+| Falling Ragdolls | built | `Humans` groups on grid and torus meshes; the hash check dropped |
 | Wave Pile | work | Mixed shapes and rocks on a wave height field; the hash check dropped |
 | Query Spawn | no | Spawn points come from world queries during the run |
 | Mesh Drop | work | Shapes on a mesh; the hash check dropped |

@@ -157,13 +157,16 @@ def emit_constraints(sub, src, flags):
     return _switch(sub, "switch_emit_constraints", src, rename)
 
 
-def emit_render(sub, named, flags, kind):
+def emit_render(sub, named, current, flags, kind):
     """For the Geometry (kind "geometry") or Proxy ("proxy") output: the emitting render pieces of this step, renamed,
-    as the null the DOP network stores them from, and in place of `named` (behind a Switch on Emit RBDs) the other
-    render pieces with the stored ones. Returns the switch."""
+    as the null the DOP network stores them from, and in place of `named` (the render pieces as of the Start Frame,
+    behind a Switch on Emit RBDs) the other render pieces with the stored ones. The emitting ones come from `current`
+    (the render pieces of this frame), as RBD Bullet Solver's: a piece that enters the input after the Start Frame is
+    drawn, and one that moves is drawn where it was emitted. Returns the switch."""
     null_name, data = RENDER[kind]
     flagged = _wrangle(sub, f"emit_flag_{kind}", [named, flags], RENDER_FLAG_VEX, run_over="primitive")
-    emitting = _blast(sub, f"emit_keep_{kind}", flagged, f"@{RENDER_FLAG}=1", "prims", keep=True)
+    flagged_now = _wrangle(sub, f"emit_now_{kind}", [current, flags], RENDER_FLAG_VEX, run_over="primitive")
+    emitting = _blast(sub, f"emit_keep_{kind}", flagged_now, f"@{RENDER_FLAG}=1", "prims", keep=True)
     renamed = _wrangle(sub, f"rename_emit_{kind}", [emitting], RENAME_RENDER_VEX, run_over="primitive")
     clean = create(sub, "attribdelete", f"emit_attrib_{kind}")
     clean.setInput(0, renamed)

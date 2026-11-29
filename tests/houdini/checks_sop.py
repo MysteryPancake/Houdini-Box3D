@@ -1041,7 +1041,8 @@ def test_solver_sop_emit_bullet():
     point names every frame (a copy per frame, `<name>_<frame * 100>`, the non-emitting box once), the same number of
     constraints and positions within 0.05; an emitted copy keeps its `v`. The Geometry output has one piece per point
     (Bullet's has one more with Solve on Creation Frame, so that is not compared). With a Proxy input too, the Geometry
-    and Proxy outputs of Box3D have one piece per point, each Geometry piece where its point is."""
+    and Proxy outputs of Box3D have one piece per point, each Geometry piece where its point is. A piece in the input
+    on a later frame only is drawn from then on, where Bullet's is."""
     pieces, names = packed_boxes("sop_emit_pieces", [
         {"size": (1, 1, 1), "center": (0, 5, 0), "attrs": {"v": (30, 0, 0), "rbdbullet_emit": 1}},
         {"size": (1, 1, 1), "center": (0, 6, 0), "attrs": {"v": (30, 0, 0), "rbdbullet_emit": 1}},
@@ -1097,6 +1098,34 @@ def test_solver_sop_emit_bullet():
         mover.parm("snippet").set(f'if (s@name != "{kept}") @P.x += 3 * @Frame;')
         display(mover)
         moving.append(mover.path())
+
+    # A piece that is in the input on frame 3 only (rbdbullet_emit 1), beside one that is always there (0): Bullet
+    # draws it from then on, so the Geometry output must too (it is not in the input as of the Start Frame, which the
+    # output moves). Each frame's Geometry pieces, by position, as Bullet's.
+    late_pieces, (stays, late) = packed_boxes("sop_emit_late_pieces", [
+        {"size": (1, 1, 1), "center": (0, 5, 0), "attrs": {"rbdbullet_emit": 0}},
+        {"size": (1, 1, 1), "center": (3, 5, 0), "attrs": {"v": (2, 0, 0), "rbdbullet_emit": 1}}])
+    src = hou.node(late_pieces)
+    only_then = src.parent().createNode("attribwrangle", "late_on_frame_3")
+    only_then.setInput(0, src)
+    only_then.parm("class").set(2)  # points
+    only_then.parm("snippet").set(f'if (s@name == "{late}" && int(@Frame) != 3) removepoint(0, @ptnum);')
+    display(only_then)
+
+    def drawn(s, f):
+        return sorted(tuple(round(c, 3) for c in pr.points()[0].position()) for pr in s.geometry(0).prims())
+
+    got = {}
+    for kind, sop in _both_sops("sop_emit_late", geometry=only_then.path()).items():
+        set_parm(sop, ["useemission"], 1)
+        got[kind] = play(sop, 6, drawn)
+    differ = [f for f in range(1, 7) if len(got["box3d"][f]) != len(got["bullet"][f])
+              or any(max(abs(a - b) for a, b in zip(p, q)) > 0.01 for p, q in zip(got["box3d"][f], got["bullet"][f]))]
+    results.append(Result("solver_sop_emit_bullet", Result.FAIL if differ or len(got["box3d"][6]) != 2 else Result.PASS,
+                          "a piece in the input on frame 3 only: Geometry pieces differ from Bullet's on frames "
+                          f"{differ}; "
+                          f"Box3D's on frame 6: {got['box3d'][6]}"
+                          + (f", Bullet's: {got['bullet'][6]}" if differ else "")))
 
     def constraint_names(s, f):
         g = s.geometry(1)

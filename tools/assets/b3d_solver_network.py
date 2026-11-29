@@ -771,9 +771,11 @@ def build_network(sub):
     pieces_out = []
     for name, src in (("transform_geometry", scaled[GEO]), ("transform_proxy", sim_source)):
         kind = name[len('transform_'):]
+        current = prepare_input(sub, src, f"names_now_{kind}", pack=False)
         src = rest_source(sub, dopnet, src, kind)
-        # Emit RBDs: the emitting render pieces are the ones the simulation stored when each was emitted.
-        named = emit_render(sub, prepare_input(sub, src, f"names_{kind}", pack=False), emit_flags, kind)
+        # Emit RBDs: the emitting render pieces are the ones the simulation stored when each was emitted, from the
+        # input of that frame.
+        named = emit_render(sub, prepare_input(sub, src, f"names_{kind}", pack=False), current, emit_flags, kind)
         named = replicate_render(sub, named, replicas, kind)  # a render piece per copy
         removed = create(sub, "attribwrangle", f"remove_deleted_{name[len('transform_'):]}")
         removed.setInput(0, named)
