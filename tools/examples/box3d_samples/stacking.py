@@ -57,7 +57,7 @@ for (int i = 0; i < 30; ++i) {
 
 @sample("Stacking", "Capsule Stack", SOURCE, frames=300)
 def capsule_stack(s):
-    b = Bodies(s.tag, {"inertialtensorstiffness": 1.0})
+    b = Bodies(s.tag, {"fixedrotation": 0})
     b.ground(40.0)
     b.stream("capsules", b.capsule("capsules", 1.0, 0.5), """\
 // 20 capsules lying along x, one above the other.
@@ -68,16 +68,17 @@ for (int i = 0; i < 20; ++i) {
     y += 2.0 * r;
 }
 """, cd=(0.4, 0.65, 0.9), note="b3Capsule { (-1, 0, 0), (1, 0, 0), 0.5 }: built along y, turned to x",
-             inertialtensorstiffness=1.0e4)
+             fixedrotation=1)
     lines = motion_locks([(f"capsules{i}", (0.0, 0.75 + i, 0.0)) for i in range(20)])
     return finish(s, b, about="""\
 20 capsules stacked one on another. Each is held in the xy plane and cannot turn: Sample::LockMotion
 with linearZ and e_fixedRotation.""", ported="""\
-a Box3D Motion Lock to the world locks z, as the sample's joint does. Box3D's fixed rotation is a zero
-inverse inertia, which has no attribute here: in its place the lock's Lock Tilt holds two axes and
-inertialtensorstiffness 1e4 (10000 times as hard to turn) the spin about z.""", try_="set inertialtensorstiffness to 1 in capsules_points: the stack rolls apart.",
+a Box3D Motion Lock to the world locks z, as the sample's joint does; e_fixedRotation is the
+fixedrotation point attribute.""",
+                  try_="set fixedrotation to 0 in capsules_points: the stack still stands, as each capsule rests along a "
+                       "line on the one below, but they settle a little off level and the top 0.09 lower.",
                   joints=[("box3d_motionlockconrel", "lock_plane",
-                           {"lock_x": 0, "lock_y": 0, "lock_z": 1, "lock_angular_xy": 1}, "motionlock")],
+                           {"lock_x": 0, "lock_y": 0, "lock_z": 1, "lock_angular_xy": 0}, "motionlock")],
                   lines=lines)
 
 

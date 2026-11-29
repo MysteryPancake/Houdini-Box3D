@@ -48,6 +48,66 @@ void testFastRotation()
 	std::printf( "fast rotation checks done\n" );
 }
 
+// Fixed rotation (b3BodyDef::fixedRotation): a box dropped tilted onto the
+// ground topples flat when free and keeps its tilt when fixed.
+void testFixedRotation()
+{
+	using namespace b3dop;
+	KeyedWorld rw;
+	CHECK( rw.create( WorldSettings() ) );
+	BodySettings ground;
+	ground.type = BodySettings::Type::Static;
+	ShapeSpec slab;
+	slab.halfExtents[0] = 20.0f;
+	slab.halfExtents[1] = 0.5f;
+	slab.halfExtents[2] = 20.0f;
+	const double pg[3] = { 0, -0.5, 0 };
+	const BodyHandle g = rw.createBody( ground, pg, qIdentity );
+	CHECK( rw.createShape( g, ground, slab ) );
+
+	ShapeSpec cube;
+	cube.halfExtents[0] = cube.halfExtents[1] = cube.halfExtents[2] = 0.5f;
+	const float half = 0.5f * 30.0f * kDegToRad;
+	const float tilt[4] = { 0, 0, std::sin( half ), std::cos( half ) }; // 30 degrees about z
+	BodySettings free;
+	BodySettings fixed;
+	fixed.props.fixedRotation = true;
+	const double pa[3] = { -3, 1.5, 0 }, pb[3] = { 3, 1.5, 0 };
+	const BodyHandle a = rw.createBody( free, pa, tilt ), b = rw.createBody( fixed, pb, tilt );
+	CHECK( rw.createShape( a, free, cube ) && rw.createShape( b, fixed, cube ) );
+	CHECK( !rw.fixedRotationByHandle( a ) && rw.fixedRotationByHandle( b ) );
+	// A mass override (as the solver applies for `density` and
+	// `inertialtensorstiffness`) keeps the flag.
+	CHECK( rw.applyMassByHandle( b, 1000.0f, true, 1.0f ) && rw.fixedRotationByHandle( b ) );
+
+	const float v0[3] = { 0, 0, 0 }, spin[3] = { 0, 5, 0 };
+	CHECK( rw.setVelocityByHandle( b, v0, spin ) ); // Box3D ignores the spin
+	for ( int i = 0; i < 120; ++i )
+		rw.step( 1.0f / 60.0f );
+
+	double p[3];
+	float qa[4], qb[4], lin[3], ang[3];
+	CHECK( rw.getTransformByHandle( a, p, qa ) && rw.getTransformByHandle( b, p, qb ) );
+	const float tiltA = 2.0f * std::asin( std::fabs( qa[2] ) ) / kDegToRad;
+	const float tiltB = 2.0f * std::asin( std::fabs( qb[2] ) ) / kDegToRad;
+	std::printf( "fixed rotation: free box tilt %.2f deg, fixed box tilt %.2f deg, fixed box y %.3f\n", tiltA, tiltB,
+				 p[1] );
+	CHECK( tiltA < 1.0f || tiltA > 89.0f ); // toppled onto a face
+	CHECK( std::fabs( tiltB - 30.0f ) < 0.01f );
+	// It rests on its lowest corner: half the box's diagonal in the xy plane.
+	const double corner = 0.5 * ( std::cos( 2.0 * half ) + std::sin( 2.0 * half ) );
+	CHECK( std::fabs( p[1] - corner ) < 0.05 );
+	CHECK( rw.getVelocityByHandle( b, lin, ang ) && ang[0] == 0.0f && ang[1] == 0.0f && ang[2] == 0.0f );
+
+	// live: turning it off lets the body spin
+	rw.setFixedRotationByHandle( b, false );
+	CHECK( !rw.fixedRotationByHandle( b ) );
+	CHECK( rw.setVelocityByHandle( b, v0, spin ) );
+	rw.step( 1.0f / 60.0f );
+	CHECK( rw.getVelocityByHandle( b, lin, ang ) && std::fabs( ang[1] ) > 1.0f );
+	std::printf( "fixed rotation checks done\n" );
+}
+
 // BodyProps::operator==. The solver detects changes with it, so a field it
 // forgets would never be noticed: change each one alone and expect a
 // difference.
@@ -124,6 +184,7 @@ void testBodyPropsEquality()
 		[]( BodyProps& p ) { p.enabled = !p.enabled; },
 		[]( BodyProps& p ) { p.fastObject = !p.fastObject; },
 		[]( BodyProps& p ) { p.fastRotation = !p.fastRotation; },
+		[]( BodyProps& p ) { p.fixedRotation = !p.fixedRotation; },
 		[]( BodyProps& p ) { p.sleepThreshold += 1.0f; },
 		[]( BodyProps& p ) { p.ccdThreshold += 1.0f; },
 		[]( BodyProps& p ) { p.filter.category = 1; },
@@ -159,8 +220,8 @@ void testBodyPropsEquality()
 	CHECK( ca == cb );
 	cb.customInertia = false;
 	CHECK( cb == base ); // a tensor left behind while off is no difference
-	// 24 independent edits: one per scalar, and the filter members one by one
-	CHECK( edits.size() == 24 );
+	// 25 independent edits: one per scalar, and the filter members one by one
+	CHECK( edits.size() == 25 );
 	std::printf( "BodyProps comparison checks done\n" );
 }
 

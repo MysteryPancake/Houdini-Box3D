@@ -20,7 +20,7 @@ verdict for every sample: [sample-port-table-a.md](sample-port-table-a.md) (Benc
 
 ## Verdicts
 
-Of the 207 live samples: **81 portable now**, **68 with a workaround**, **58 not portable**. The tables mark the
+Of the 207 live samples: **83 portable now**, **66 with a workaround**, **58 not portable**. The tables mark the
 ported ones **built** in place of their verdict.
 
 * Not portable, by reason: no simulation, only queries or geometry tools (Collision, Manifold, Geometry, Tree, Replay,
@@ -33,8 +33,7 @@ ported ones **built** in place of their verdict.
   SOP Solver writing point attributes, or pieces appearing at a frame; an explosion is starting `v` / `w`
   (`Bodies.explode`); a baked static compound is a static body per child; a sample where nothing moves until you
   Shift-click in its window fires the app's balls by Emit RBDs (`launcher` in `compound.py`); wind is drag
-  (`airresist` / `targetv`); `fixedRotation` has no attribute (a large `inertialtensorstiffness`, or Motion Lock's
-  Lock Tilt for two axes). Per-triangle mesh materials are named pieces
+  (`airresist` / `targetv`). Per-triangle mesh materials are named pieces
   of the mesh with their own `friction` / `tangentvelocity` ([piece-settings.md](piece-settings.md)): Box3D sets them
   by built-triangle number, which a program linked with Box3D maps back to the source's faces (Conveyor Mesh).
 * Readouts the samples draw (energy, ghost counts, hashes, profile counters) are not reproduced. The sticky note says
@@ -72,8 +71,9 @@ Sticky notes state only what that comparison showed.
 * Bodies: static -> `active 0`; kinematic -> an animated piece (`active 0`, `animated 1`,
   a stream whose VEX poses it by `@Time`: the pose at T is Box3D's after the step ending at T); dynamic -> `active 1`. `linearVelocity` /
   `angularVelocity` -> `v` / `w`; `gravityScale`, `linearDamping`, `angularDamping`, `enableSleep`, `isAwake`,
-  `isEnabled`, `allowFastRotation`, `enableContactRecycling` -> `gravityscale`, `lineardamping`, `angulardamping`,
-  `enablesleep`, `awake`, `enabled`, `fastrotation`, `contactrecycling`; `isBullet` -> `fastobject`;
+  `isEnabled`, `allowFastRotation`, `fixedRotation`, `enableContactRecycling` -> `gravityscale`, `lineardamping`,
+  `angulardamping`, `enablesleep`, `awake`, `enabled`, `fastrotation`, `fixedrotation`, `contactrecycling`; `isBullet`
+  -> `fastobject`;
   `safetyFactor` -> `ccdthreshold`. Box3D's default density is `BOX3D_MATERIAL`'s.
 * Materials: `friction`, `restitution`, `rollingResistance`, `tangentVelocity` -> `friction`, `bounce`,
   `rollingresistance`, `tangentvelocity`. Filters: `categoryBits`, `maskBits`, `groupIndex` -> `collision_categorybits`,

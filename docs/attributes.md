@@ -32,6 +32,7 @@ All are optional except `P`. A missing one uses the Box3D Data value. Every step
 | `ccdthreshold` | float | How far it may move in one step, as a fraction of its thinnest size, before fast-motion collision is used |
 | `fastobject` | int | Nonzero = can't pass through other moving bodies |
 | `fastrotation` | int | Nonzero = no spin speed limit (round pieces only) |
+| `fixedrotation` | int | Nonzero = never turns. It still moves and collides, but keeps its orientation, animated pieces too |
 | `contactrecycling` | int | `0` = never recycle this body's contacts |
 | `collision_categorybits`, `collision_maskbits`, `collision_groupindex` | int | Collision filtering (below) |
 | `bullet_georep` | string | Collision shape (see [Shapes](shapes.md)) |

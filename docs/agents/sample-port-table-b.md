@@ -13,9 +13,9 @@ The plan: [sample-port-plan.md](sample-port-plan.md).
 | Hull Crash | no | Hull building from point sets, no simulation |
 | Thin Slab Hull | no | Hull building, no simulation |
 | Convex Jitter | built | Custom hulls at rest, rolling resistance |
-| s&box mover | work | `building.obj` (`obj_mesh`), height field, platform mesh; `fixedRotation` bodies (see Fixed Rotation) |
-| Capsule Mesh | work | `fixedRotation` capsules on a mesh |
-| s&box Ghost Collisions | work | A body walked back and forth by setting its velocity each step: drag towards a keyed `targetv`; `fixedRotation`; speculative contact off has no setting |
+| s&box mover | now | `building.obj` (`obj_mesh`), height field, platform mesh; `fixedrotation` bodies |
+| Capsule Mesh | now | `fixedrotation` capsules on a mesh |
+| s&box Ghost Collisions | work | A body walked back and forth by setting its velocity each step: drag towards a keyed `targetv`; `fixedrotation` |
 | GMod Wheel Stack | built | Stacked hull wheels (`hull`, its 64 points from Box3D at full precision); contact tuning on the solver |
 | Restitution Overshoot | built | Box bouncing; readout dropped |
 | Slide Twist Off Center Shape | built | Offset box spinning while it slides |
@@ -140,14 +140,14 @@ are dropped.
 
 ## Stacking (`sample_stacking.cpp`)
 
-All **built** (Capsule Stack with its workaround): boxes, spheres, capsules, cylinders and hulls on a ground box; a
+All **built**: boxes, spheres, capsules, cylinders and hulls on a ground box; a
 starting push is the first piece's `v`, samples held in a plane use Motion Lock.
 
 | Sample | What it uses |
 |---|---|
 | Card House | Thin boxes, friction, rolling resistance |
 | Sphere Stack | Spheres |
-| Capsule Stack | Capsules held in a plane with `fixedRotation` (see Fixed Rotation): Motion Lock plus the workaround |
+| Capsule Stack | Capsules held in a plane (Motion Lock) that cannot turn (`fixedrotation`) |
 | Single Box | One box |
 | Cylinder | Rolling cylinder (`cylinder`) |
 | Cylinder Stack | Stacked cylinders |

@@ -301,6 +301,9 @@ def extra_folders():
         ("Motion", [
             (T("fastrotation", "Fast Rotation", default_value=False,
                help="No spin speed limit. For round pieces such as wheels."), "i"),
+            (T("fixedrotation", "Fixed Rotation", default_value=False,
+               help="The pieces never turn: they still move and collide, but keep their orientation. Animated "
+                    "pieces with it on do not turn either."), "i"),
         ]),
         # RBD Configure's Speed Limit folder: the same names, labels, defaults and ranges (-1: no limit).
         ("Speed Limit", [

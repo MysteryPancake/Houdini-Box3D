@@ -338,6 +338,7 @@ BodyHandle Box3DWorld::createBody( const BodySettings& body, const double positi
 	def.isEnabled = p.enabled;
 	def.isBullet = p.fastObject;
 	def.allowFastRotation = p.fastRotation;
+	def.fixedRotation = p.fixedRotation;
 	def.enableContactRecycling = p.contactRecycling;
 	if ( p.sleepThreshold >= 0.0f && std::isfinite( p.sleepThreshold ) )
 		def.sleepThreshold = p.sleepThreshold;
@@ -515,6 +516,17 @@ void Box3DWorld::setFastRotationByHandle( BodyHandle h, bool flag )
 bool Box3DWorld::fastRotationByHandle( BodyHandle h ) const
 {
 	return h && b3Body_IsFastRotationAllowed( b3LoadBodyId( h ) );
+}
+
+void Box3DWorld::setFixedRotationByHandle( BodyHandle h, bool flag )
+{
+	if ( h )
+		b3Body_SetFixedRotation( b3LoadBodyId( h ), flag ); // no-op when unchanged
+}
+
+bool Box3DWorld::fixedRotationByHandle( BodyHandle h ) const
+{
+	return h && b3Body_IsFixedRotation( b3LoadBodyId( h ) );
 }
 
 void Box3DWorld::setBulletByHandle( BodyHandle h, bool flag )

@@ -34,7 +34,8 @@ for doc in docs:
     text = doc.read_text(encoding="utf-8")
     rel = doc.relative_to(root)
     for target in re.findall(r"\]\(([^)#\s]+)(?:#[^)]*)?\)", text):
-        if re.match(r"[a-z]+:", target) or target == "../../releases":  # URLs, and GitHub's Releases page
+        # URLs, and GitHub's Releases pages (../../releases, ../../releases/latest)
+        if re.match(r"[a-z]+:", target) or re.fullmatch(r"\.\./\.\./releases(/.*)?", target):
             continue
         if not (doc.parent / target).exists():
             problems.append(f"{rel}: broken link {target}")
@@ -55,7 +56,8 @@ for name in code_names:
     if name not in user_words:
         problems.append(f"point attribute `{name}` (Box3DAttribNames.h) is not documented in README.md or docs/*.md")
 
-for p in sorted(set(problems)):
+problems = sorted(set(problems))
+for p in problems:
     print(p)
 print(f"checked {len(docs)} files, {len(problems)} problem(s)")
 sys.exit(1 if problems else 0)

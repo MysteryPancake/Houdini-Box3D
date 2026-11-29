@@ -700,6 +700,7 @@ const TestCase kTests[] = {
 	{ "handle_build", testHandleBuild },
 	{ "mid_sim_changes", testMidSimChanges },
 	{ "fast_rotation", testFastRotation },
+	{ "fixed_rotation", testFixedRotation },
 	{ "body_props_equality", testBodyPropsEquality },
 	{ "body_props_sanitize", testBodyPropsSanitize },
 	{ "ccd_threshold", testCcdThreshold },

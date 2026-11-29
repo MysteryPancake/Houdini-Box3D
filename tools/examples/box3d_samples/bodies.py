@@ -2,7 +2,7 @@
 
 import math
 
-from .common import (POLYGON_FUNCTIONS, VEX_FUNCTIONS, Bodies, cos_sin, create, f32, finish, motion_locks, num,
+from .common import (POLYGON_FUNCTIONS, VEX_FUNCTIONS, Bodies, cos_sin, create, f32, finish, num,
                      sample, set_parm, vec)
 from .joints import node
 
@@ -299,7 +299,7 @@ end time, and the solver sets the same target velocity. Its path is the sample's
 
 @sample("Bodies", "Fixed Rotation", SOURCE, frames=300)
 def fixed_rotation(s):
-    b = Bodies(s.tag, {"gravityscale": 1.0, "enablesleep": 1, "inertialtensorstiffness": 1.0})
+    b = Bodies(s.tag, {"gravityscale": 1.0, "enablesleep": 1, "fixedrotation": 0})
     b.ground(20.0)
     # b3Capsule { (0, 0, 0), (0, 1, 0), r }: from the body origin up 1, so the capsule sits 0.5 above its point.
     b.stream("post", b.shifted(b.capsule("post", 0.5, 0.3), (0.0, 0.5, 0.0)), "static_body({0, 0.5, 0}, identity);",
@@ -307,19 +307,14 @@ def fixed_rotation(s):
     b.stream("fixed", b.shifted(b.capsule("fixed", 0.5, 0.2), (0.0, 0.5, 0.0)), """\
 // A capsule of radius 0.2 started 0.3 from the post's axis, overlapping it: the contacts push it out.
 body({0.3, 0.5, 0}, identity);
-""", cd=(0.9, 0.6, 0.2), note="no gravity, never sleeps, cannot turn (Lock Tilt and inertialtensorstiffness 1e4)",
-             gravityscale=0.0, enablesleep=0, inertialtensorstiffness=1.0e4)
+""", cd=(0.9, 0.6, 0.2), note="no gravity, never sleeps, cannot turn (fixedrotation 1)",
+             gravityscale=0.0, enablesleep=0, fixedrotation=1)
     return finish(s, b, about="""\
 A body that cannot turn (fixedRotation: a zero inverse inertia) started overlapping a static post. It is
 pushed out sideways without turning until it just touches the post (within half a second), and stays
 there: no gravity, no sleeping.""",
-                  ported="""\
-fixedRotation has no attribute. In its place a Box3D Motion Lock to the world with only Lock Tilt on holds
-the tilt about x and z, and inertialtensorstiffness 1e4 (10000 times as hard to turn) the spin about y.""",
-                  try_="turn Lock Tilt off on lock_rotation and set inertialtensorstiffness to 1 in fixed_points.",
-                  joints=[("box3d_motionlockconrel", "lock_rotation",
-                           {"lock_x": 0, "lock_y": 0, "lock_z": 0, "lock_angular_xy": 1}, "motionlock")],
-                  lines=motion_locks([("fixed0", (0.3, 0.5, 0.0))]))
+                  ported="fixedRotation is the fixedrotation point attribute.",
+                  try_="set fixedrotation to 0 in fixed_points: the capsule turns as it is pushed out.")
 
 
 def _ring_band(count=24, radius=1.0):

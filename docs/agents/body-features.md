@@ -29,6 +29,10 @@ is updated: [bodies.md](bodies.md). Index and rules: [CLAUDE.md](../../CLAUDE.md
 * **CCD threshold** (`ccdthreshold`) -> `b3BodyDef::safetyFactor` (Box3D's name; negatives keep the default).
 * **Fast rotation** (`fastrotation`) -> `allowFastRotation`; without it Box3D caps spin at `B3_MAX_ROTATION` per Box3D
   step (the DOP step over Substeps).
+* **Fixed rotation** (`fixedrotation`) -> `b3BodyDef::fixedRotation`, live through `b3Body_SetFixedRotation`: a zero
+  inverse inertia and the angular velocity held at zero, kept through `b3Body_SetMassData`. Box3D also zeroes the spin
+  a kinematic target asks for, so an animated piece with it on keeps its orientation. Body-level for Glue as One Body
+  (`sameBodyLevel`). Box3D's own; Bullet has no such attribute.
 * **Collision filtering** (`collision_categorybits`, `collision_maskbits` read as `GA_ROHandleID` so `-1` means every bit;
   `collision_groupindex`) -> the shapes' filter. Affector bodies use the defaults. Bullet's `collisiongroup` /
   `collisionignore` names become these bits in the Box3D Solver SOP (`collision_names` in `b3d_prepare.py`, a subnet

@@ -38,7 +38,7 @@ as RBD Configure's); each Box3D Data folder and Constraints in an entry is an op
   `inpointgroup` / `inprimgroup`, as RBD Configure, so patterns (`piece*`, `@name=piece0`) work; empty is every piece.
   The Group button picks primitives in the viewport (RBD Configure's `selectGroupParm` call).
 * Settings Box3D Data has no parameter for (`extra_folders`): Initial State (`v`, `w` in degrees per second written as
-  radians, `enabled`, `deforming`), Motion (`fastrotation`), Speed Limit (RBD Configure's: `speedmin`, `speedmax`,
+  radians, `enabled`, `deforming`), Motion (`fastrotation`, `fixedrotation`), Speed Limit (RBD Configure's: `speedmin`, `speedmax`,
   `spinmin`, `spinmax`, `accelmax`, `angaccelmax`, -1 for none), Collision Filtering (`collision_categorybits` /
   `collision_maskbits` / `collision_groupindex`, and the string `collisiongroup` / `collisionignore`, kind `s`, which the
   Solver SOP's `collision_names` subnet turns into the integers). The hand-set shape and Rotational Stiffness are

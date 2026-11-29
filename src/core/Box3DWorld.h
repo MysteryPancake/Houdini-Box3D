@@ -281,6 +281,9 @@ struct BodyProps
 	// `fastrotation`: no angular speed cap (B3_MAX_ROTATION per step); round
 	// bodies only
 	bool fastRotation = false;
+	// `fixedrotation`: the body never turns (zero inverse inertia, angular
+	// velocity held at zero); it still moves and collides
+	bool fixedRotation = false;
 	float sleepThreshold = 0.05f; // m/s
 	float ccdThreshold =
 		// `ccdthreshold` (Box3D safetyFactor): continuous collision once a step's
@@ -321,7 +324,7 @@ struct BodyProps
 			   sameFloat( tangentVelocity[2], o.tangentVelocity[2] ) && sameFloat( linearDamping, o.linearDamping ) &&
 			   sameFloat( angularDamping, o.angularDamping ) && sameFloat( gravityScale, o.gravityScale ) &&
 			   contactRecycling == o.contactRecycling && enableSleep == o.enableSleep && enabled == o.enabled &&
-			   fastObject == o.fastObject && fastRotation == o.fastRotation &&
+			   fastObject == o.fastObject && fastRotation == o.fastRotation && fixedRotation == o.fixedRotation &&
 			   sameFloat( sleepThreshold, o.sleepThreshold ) && sameFloat( ccdThreshold, o.ccdThreshold ) &&
 			   filter == o.filter;
 	}
@@ -602,6 +605,9 @@ public:
 								  bool enableSleep ); // the world switch applies on top
 	void setBulletByHandle( BodyHandle h, bool flag );
 	void setFastRotationByHandle( BodyHandle h, bool flag );
+	// On: the body's inverse inertia is zero and its angular velocity is held at
+	// zero. Box3D keeps the flag through mass changes.
+	void setFixedRotationByHandle( BodyHandle h, bool flag );
 	// Box3D copies a body's recycling flag into each contact when the contact is
 	// made, so on its own a change only reaches new contacts. For an awake
 	// dynamic body the existing ones are dropped too (disable + enable, velocity
@@ -867,6 +873,7 @@ public:
 	bool isSleepEnabledByHandle( BodyHandle h ) const;
 	bool isEnabledByHandle( BodyHandle h ) const;
 	bool fastRotationByHandle( BodyHandle h ) const;
+	bool fixedRotationByHandle( BodyHandle h ) const;
 	float sleepThresholdByHandle( BodyHandle h ) const;
 	float ccdThresholdByHandle( BodyHandle h ) const;
 	float massByHandle( BodyHandle h ) const;

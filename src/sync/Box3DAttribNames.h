@@ -58,6 +58,7 @@
 	X( dead, "dead", I )                                                                                               \
 	X( contactRecycling, "contactrecycling", I )                                                                       \
 	X( fastRotation, "fastrotation", I )                                                                               \
+	X( fixedRotation, "fixedrotation", I ) /* nonzero = the body never turns */                                        \
 	X( rollingResistance, "rollingresistance", F )                                                                     \
 	X( tangentVelocity, "tangentvelocity", V3 )
 

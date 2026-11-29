@@ -636,11 +636,11 @@ inline void symmetricEigen3( const double a[6], double values[3], double vectors
 				const double t =
 					( theta >= 0.0 ? 1.0 : -1.0 ) / ( std::fabs( theta ) + std::sqrt( theta * theta + 1.0 ) );
 				const double c = 1.0 / std::sqrt( t * t + 1.0 ), sn = t * c;
-				for ( int k = 0; k < 3; ++k ) // m = m J
+				for ( auto& row : m ) // m = m J
 				{
-					const double mkp = m[k][p], mkq = m[k][q];
-					m[k][p] = c * mkp - sn * mkq;
-					m[k][q] = sn * mkp + c * mkq;
+					const double mkp = row[p], mkq = row[q];
+					row[p] = c * mkp - sn * mkq;
+					row[q] = sn * mkp + c * mkq;
 				}
 				for ( int k = 0; k < 3; ++k ) // m = J^T m
 				{
@@ -648,11 +648,11 @@ inline void symmetricEigen3( const double a[6], double values[3], double vectors
 					m[p][k] = c * mpk - sn * mqk;
 					m[q][k] = sn * mpk + c * mqk;
 				}
-				for ( int k = 0; k < 3; ++k )
+				for ( auto& row : v )
 				{
-					const double vkp = v[k][p], vkq = v[k][q];
-					v[k][p] = c * vkp - sn * vkq;
-					v[k][q] = sn * vkp + c * vkq;
+					const double vkp = row[p], vkq = row[q];
+					row[p] = c * vkp - sn * vkq;
+					row[q] = sn * vkp + c * vkq;
 				}
 			}
 	}

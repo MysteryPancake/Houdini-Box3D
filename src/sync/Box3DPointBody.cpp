@@ -80,6 +80,8 @@ b3dop::BodyProps readDynamicProps( const b3dop::BodySettings& node, const PointA
 		p.fastObject = a.fastObject.get( off ) != 0;
 	if ( a.fastRotation.isValid() )
 		p.fastRotation = a.fastRotation.get( off ) != 0;
+	if ( a.fixedRotation.isValid() )
+		p.fixedRotation = a.fixedRotation.get( off ) != 0;
 	if ( a.contactRecycling.isValid() )
 		p.contactRecycling = a.contactRecycling.get( off ) != 0;
 	if ( a.collisionCategory.isValid() )
@@ -307,6 +309,7 @@ unsigned applyPropChanges( b3dop::Box3DWorld& world, Box3DBodyMirror& e, const b
 	apply( p.ccdThreshold != o.ccdThreshold, [&] { world.setCcdThresholdByHandle( h, p.ccdThreshold ); } );
 	apply( p.sleepThreshold != o.sleepThreshold, [&] { world.setSleepThresholdByHandle( h, p.sleepThreshold ); } );
 	apply( p.fastRotation != o.fastRotation, [&] { world.setFastRotationByHandle( h, p.fastRotation ); } );
+	apply( p.fixedRotation != o.fixedRotation, [&] { world.setFixedRotationByHandle( h, p.fixedRotation ); } );
 	apply( p.fastObject != o.fastObject, [&] { world.setBulletByHandle( h, p.fastObject ); } );
 	apply( p.rollingResistance != o.rollingResistance ||
 			   !std::equal( p.tangentVelocity, p.tangentVelocity + 3, o.tangentVelocity ),

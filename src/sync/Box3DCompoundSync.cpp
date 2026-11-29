@@ -120,7 +120,8 @@ bool sameBodyLevel( const b3dop::BodyProps& a, const b3dop::BodyProps& b )
 	return sameFloat( a.linearDamping, b.linearDamping ) && sameFloat( a.angularDamping, b.angularDamping ) &&
 		   sameFloat( a.gravityScale, b.gravityScale ) && sameFloat( a.sleepThreshold, b.sleepThreshold ) &&
 		   sameFloat( a.ccdThreshold, b.ccdThreshold ) && a.contactRecycling == b.contactRecycling &&
-		   a.enableSleep == b.enableSleep && a.fastObject == b.fastObject && a.fastRotation == b.fastRotation;
+		   a.enableSleep == b.enableSleep && a.fastObject == b.fastObject && a.fastRotation == b.fastRotation &&
+		   a.fixedRotation == b.fixedRotation;
 }
 
 } // namespace compoundsync

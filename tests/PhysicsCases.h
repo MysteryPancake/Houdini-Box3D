@@ -25,6 +25,7 @@ void testMirroredPacked();
 void testEstimatedBytes();
 void testMixHash();
 void testFastRotation();
+void testFixedRotation();
 void testBodyPropsEquality();
 void testBodyPropsSanitize();
 void testCcdThreshold();

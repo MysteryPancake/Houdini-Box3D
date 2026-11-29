@@ -412,7 +412,7 @@ a 10 kg ball drops onto it.""",
 LOCKED_JOINTS_PORTED = """\
 the sample's lock checkboxes are the locks node's Lock X, Y and Z (live), its Rotation menu at free. Spin z
 is Lock Angular XY on that node; spin x or y needs the lock lines' orient turned so their z is along that
-axis (as Thin Wall Push Out's), and fixed rotation has no attribute (see Fixed Rotation). The force and
+axis (as Thin Wall Push Out's), and fixed is fixedrotation 1 in boxes_points (see Fixed Rotation). The force and
 torque thresholds the sample sets are not read by it, so Breakable stays off. The L key's impulse: Try."""
 
 
