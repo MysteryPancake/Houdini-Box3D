@@ -690,7 +690,7 @@ void testPrimitiveOverrides()
 	std::printf( "primitive-override checks done\n" );
 }
 
-// The shared hull cache: across worlds, budget hints, eviction.
+// The shared hull cache: across worlds, the vertex budget ladder, eviction.
 void testHullCache()
 {
 	using namespace b3dop;
@@ -722,18 +722,32 @@ void testHullCache()
 		const float q[4] = { 0, 0, 0, 1 };
 		CHECK( b.addBody( 1, BodySettings(), p, q ) && b.addHullShape( 1, first ) );
 
-		// Budget hint: the first hull of a group tries the full budget and fails,
-		// the next one of the group starts at the budget that worked.
-		const uint64_t group = 0x5eed;
+		// The vertex budget ladder: the dense sphere fails at the full budget and
+		// gets a smaller one. A hull built after it still tries the full budget
+		// (a hull depends on its own points only), so a 40-sided prism keeps all
+		// of its 80 corners.
 		int att = Box3DWorld::hullBuildAttempts();
-		CHECK( b.createHullWithKey( 0x1001, sphere.data(), 2000, nullptr, group ) != 0 );
-		const int firstAttempts = Box3DWorld::hullBuildAttempts() - att;
-		std::vector<float> scaled = sphere;
-		for ( float& v : scaled )
-			v *= 2.0f;
+		CHECK( b.createHullWithKey( 0x1001, sphere.data(), 2000 ) != 0 );
+		CHECK( Box3DWorld::hullBuildAttempts() - att >= 2 );
+		std::vector<float> prism;
+		for ( int i = 0; i < 40; ++i )
+		{
+			const float a = 6.2831853f * static_cast<float>( i ) / 40.0f;
+			for ( const float y : { -1.0f, 1.0f } )
+			{
+				prism.push_back( std::cos( a ) );
+				prism.push_back( y );
+				prism.push_back( std::sin( a ) );
+			}
+		}
 		att = Box3DWorld::hullBuildAttempts();
-		CHECK( b.createHullWithKey( 0x1002, scaled.data(), 2000, nullptr, group ) != 0 );
-		CHECK( firstAttempts >= 2 && Box3DWorld::hullBuildAttempts() - att == 1 );
+		const HullId prismHull = b.createHullWithKey( 0x1002, prism.data(), 80 );
+		CHECK( prismHull != 0 && Box3DWorld::hullBuildAttempts() - att == 1 );
+		const double p3[3] = { 6, 2, 0 };
+		CHECK( b.addBody( 3, BodySettings(), p3, q ) && b.addHullShape( 3, prismHull ) );
+		std::vector<Box3DWorld::ShapeOutline> prismOutline;
+		CHECK( b.bodyShapeOutlines( b.bodyHandle( 3 ), prismOutline ) && prismOutline.size() == 1 &&
+			   prismOutline[0].verts.size() == 80 * 3 );
 
 		// Eviction: past the budget, least recently used entries go; held hulls
 		// stay usable.

@@ -85,7 +85,8 @@ is updated: [bodies.md](bodies.md). Index and rules: [CLAUDE.md](../../CLAUDE.md
   cost, so a frame's time grows with the manifold points in contact. A glued piece run in a compound gets its records
   too ([glue-compound.md](glue-compound.md)).
 * **Dead** (`dead`): never stamped, so the body goes. With Reap Dead Points the point is queued as a `Box3DDeletion`;
-  `deleteDeadPoints` resolves all queued points before deleting any, then bumps data ids and forces a scan.
+  `deleteDeadPoints` resolves all queued points before deleting any, then bumps data ids and forces a scan. A packed
+  point goes with its primitive, a loose point alone; a polygon's point (which aging can mark dead) is kept.
 * **Aging** (solver Enable Aging): `age += dt` on every point (not on the creation frame without Solve On Creation
   Frame), and with a `life` attribute `dead = 1` once `age > life`, a life of 0 or less included (no `life` never
   dies), as RBD Bullet Solver (`solver_sop_aging_bullet`) and, for a positive life, POP (`aging_vs_pop*`). Reap Dead

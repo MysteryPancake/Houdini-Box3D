@@ -111,8 +111,10 @@ unverified: [status.md](status.md), [status-areas.md](status-areas.md). Index an
      (`building.obj`: `mesh_file`).
   2. Multi-shape bodies (`Bodies.parts`, capsule and sphere parts included) and per-material meshes: Compound,
      Falling Trees, Village (benchmark), Gear Lift, Ghost, Conveyor Mesh; then the wind approximations.
-* Per-piece surface material, collision filter and explicit sizes, and per-triangle materials on static meshes:
-  not started, planned in [piece-settings-plan.md](piece-settings-plan.md).
+* Per-piece surface material and collision filter, and per-triangle materials on static meshes: not started,
+  planned in [piece-settings-plan.md](piece-settings-plan.md).
+* Shape rebuilds skip a change to `densityscale` alone: `shapeSignature` leaves out the density scale (fixed with
+  [piece-settings-plan.md](piece-settings-plan.md), phase 2).
 * Force DOPs: parallel evaluation of circle / sphere sampled forces (the resolver has only the point call).
 * Sticky collisions. Box3D's contact begin / end and sensor events: Houdini has no output for them (Bullet has none), so
   nothing reads them beyond Impacts. Sensors (trigger zones) would be the useful part.
@@ -151,9 +153,6 @@ Features to add in the fork. Once one exists, the wrapper maps it and the entry 
 * **Level landings.** A box landing flat at speed tips up to about a degree, where Bullet's stays level (status.md):
   the manifold's points are solved in order. Alternating the order each pass, or solving a face contact's points
   together, would keep it level.
-* **Per-slot surface materials.** `b3Shape_SetSurfaceMaterial` and its friction / restitution setters change only a
-  mesh's first material; a `b3Shape_SetSurfaceMaterialAt` would let body-wide changes reach per-triangle materials
-  ([piece-settings-plan.md](piece-settings-plan.md), phase 3).
 * **Wide cones.** `b3SphericalJoint_SetConeLimit` and `SetConeLimits` assert each angle is at most 90°: Cone Twist's
   wider cones need that lifted.
 
@@ -162,8 +161,7 @@ Workarounds in the wrapper that the engine could own, roughly by value:
 * **A hull build that always succeeds.** `b3CreateHull` fails when the vertex, face or edge limits are exceeded, or
   the hull is thin (thinner than the larger of `B3_LINEAR_SLOP` and 0.1% of its largest extent), so
   `createHullWithKey` retries smaller vertex budgets (a triangulated hull hits the half-edge limit well below the
-  vertex limit), `fitShapeOriented` and `hullCentroid` use the same ladder (`kHullBudgets`), and a per-group hint
-  remembers the budget that worked. Wanted: simplify until it fits, or say which limit failed.
+  vertex limit), and `fitShapeOriented` and `hullCentroid` use the same ladder (`kHullBudgets`). Wanted: simplify until it fits, or say which limit failed.
 * **Mass overrides that persist.** Houdini's point is the centre of mass. `applyMassByHandle` therefore moves the
   centre to the body origin (parallel axis theorem by hand), scales the inertia or installs an explicit one with
   `b3Body_SetMassData`, and must run again after every shape change or type change, before the next step. Wanted: a

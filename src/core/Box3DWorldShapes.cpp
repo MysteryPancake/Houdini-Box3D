@@ -108,7 +108,8 @@ bool Box3DWorld::createHullShape( BodyHandle h, const BodySettings& body, HullId
 
 int Box3DWorld::copyShapesByHandle( BodyHandle src, BodyHandle dst, const float center[3], const float rotXYZW[4] )
 {
-	if ( !src || !dst || src == dst || !center || !rotXYZW || !finite3( center ) || !finite3( rotXYZW ) )
+	if ( !src || !dst || src == dst || !center || !rotXYZW || !finite3( center ) || !finite3( rotXYZW ) ||
+		 !std::isfinite( rotXYZW[3] ) )
 		return -1;
 	const b3BodyId from = b3LoadBodyId( src ), to = b3LoadBodyId( dst );
 	std::vector<b3ShapeId> shapes;

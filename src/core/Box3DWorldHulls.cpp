@@ -64,8 +64,7 @@ HullId Box3DWorld::findHull( HullId key, float* outVolume ) const
 	return key;
 }
 
-HullId Box3DWorld::createHullWithKey( HullId key, const float* xyz, int pointCount, float* outVolume,
-									  uint64_t budgetGroup )
+HullId Box3DWorld::createHullWithKey( HullId key, const float* xyz, int pointCount, float* outVolume )
 {
 	if ( outVolume )
 		*outVolume = 0.0f;
@@ -77,21 +76,20 @@ HullId Box3DWorld::createHullWithKey( HullId key, const float* xyz, int pointCou
 	if ( !loadPoints( xyz, pointCount, pts ) )
 		return 0;
 
-	// The group's last working budget is tried first.
+	// Every build walks the whole ladder from the largest budget, so the hull is
+	// a function of its points alone: no other piece, nor the order the threads
+	// build them in, decides how many vertices it keeps.
 	HullLibrary& lib = HullLibrary::instance();
 	if ( lib.knownFailure( key ) )
 		return 0;
-	const int hint = lib.budgetHint( budgetGroup );
-	int budget = 0, tries = 0;
-	b3HullData* hull = createHullLadder( pts, hint, budget, tries );
+	int tries = 0;
+	b3HullData* hull = createHullLadder( pts, tries );
 	lib.attempts.fetch_add( tries, std::memory_order_relaxed );
 	if ( !hull )
 	{
 		lib.noteFailure( key );
 		return 0;
 	}
-	if ( budget != hint )
-		lib.setBudgetHint( budgetGroup, budget );
 	lib.builds.fetch_add( 1, std::memory_order_relaxed );
 
 	if ( !( hull->volume > 1e-9f ) || !std::isfinite( hull->volume ) )
@@ -112,8 +110,8 @@ bool Box3DWorld::hullCentroid( const float* xyz, int count, double out[3] )
 	std::vector<b3Vec3> pts;
 	if ( !xyz || count < 4 || !loadPoints( xyz, count, pts ) )
 		return false;
-	int budget = 0, tries = 0;
-	b3HullData* hull = createHullLadder( pts, 0, budget, tries );
+	int tries = 0;
+	b3HullData* hull = createHullLadder( pts, tries );
 	if ( !hull )
 		return false;
 	const b3MassData md = b3ComputeHullMass( hull, 1.0f );
@@ -146,8 +144,8 @@ bool fitOrientedUncached( ShapeType type, const float* xyz, int count, ShapeSpec
 		return false;
 	// Only the hull's directions are used, so a reduced budget is fine (the
 	// extents are measured over every point).
-	int budget = 0, tries = 0;
-	b3HullData* hull = createHullLadder( pts, 0, budget, tries );
+	int tries = 0;
+	b3HullData* hull = createHullLadder( pts, tries );
 	if ( !hull )
 		return fitShapeToPoints( type, xyz, count, out );
 

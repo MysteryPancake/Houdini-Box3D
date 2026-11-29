@@ -35,6 +35,7 @@
 #include <initializer_list>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace
@@ -435,7 +436,8 @@ using EntriesByNetwork = std::unordered_map<uint64_t, std::vector<Box3DJointEntr
 
 // Joints over their force / torque threshold: read their local frames (a next
 // constraint may start from them), then destroy them. Read the events before
-// destroying anything.
+// destroying anything. With Substeps > 1 the force ones were destroyed after
+// the step they broke in (breakJointsInStep): only their bookkeeping is left.
 int breakJoints( Box3DSharedState& st, EntriesByNetwork& brokeIn )
 {
 	b3dop::Box3DWorld& world = st.world;
@@ -444,6 +446,7 @@ int breakJoints( Box3DSharedState& st, EntriesByNetwork& brokeIn )
 		events = st.brokenThisFrame;
 	else
 		world.brokenJoints( events );
+	const size_t destroyedEarlier = st.brokenCollected ? events.size() : 0;
 	// Glue bonds over their strength (advanceGlue).
 	events.insert( events.end(), st.glueBroken.begin(), st.glueBroken.end() );
 	st.glueBroken.clear();
@@ -453,12 +456,16 @@ int breakJoints( Box3DSharedState& st, EntriesByNetwork& brokeIn )
 		st.touchGlueBonds();
 	}
 	int broke = 0;
-	for ( void* p : events )
+	std::unordered_set<const Box3DJointEntry*> done; // a bond can be in the events twice
+	for ( size_t i = 0; i < events.size(); ++i )
 	{
-		Box3DJointEntry* e = static_cast<Box3DJointEntry*>( p );
-		if ( !e || !e->handle )
+		Box3DJointEntry* e = static_cast<Box3DJointEntry*>( events[i] );
+		if ( !e || !done.insert( e ).second )
 			continue;
-		destroyBrokenJoint( world, *e );
+		if ( e->handle )
+			destroyBrokenJoint( world, *e );
+		else if ( i >= destroyedEarlier || !e->broken )
+			continue; // broken in an earlier frame, or never made
 		// A bond is taken out of the glue lists; any other joint changes what is
 		// tied to what, so they are made again.
 		if ( inGlueGraph( *e ) && e->glueIndex >= 0 )
@@ -873,6 +880,21 @@ bool writeNetworkResults( const b3dop::Box3DWorld& world, const Box3DSharedState
 }
 
 } // namespace
+
+void breakJointsInStep( Box3DSharedState& st )
+{
+	b3dop::Box3DWorld& world = st.world;
+	std::vector<void*>& events = st.stepBroken;
+	world.brokenJoints( events );
+	for ( void* p : events )
+	{
+		Box3DJointEntry* e = static_cast<Box3DJointEntry*>( p );
+		if ( !e || !e->handle )
+			continue; // already broken this frame
+		destroyBrokenJoint( world, *e );
+		st.brokenThisFrame.push_back( e );
+	}
+}
 
 int jointsAfterStep( Box3DSharedState& st, SIM_ObjectArray& objects )
 {

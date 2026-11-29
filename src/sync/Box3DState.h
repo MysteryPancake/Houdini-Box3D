@@ -216,9 +216,9 @@ struct Box3DSharedState
 	// DOP step, not Time Scale-adjusted), 0 when aging is off.
 	float constraintAgeDt = 0.0f;
 	// Joints that went over their threshold in any of this frame's Box3D steps
-	// (Substeps > 1): Box3D clears its joint events every step, so the last
-	// step's would otherwise be all breakJoints saw. Used only when
-	// brokenCollected is set.
+	// (Substeps > 1), each destroyed right after the step it broke in
+	// (breakJointsInStep) and listed once, for jointsAfterStep to mark broken.
+	// Used only when brokenCollected is set.
 	std::vector<void*> brokenThisFrame;
 	bool brokenCollected = false;
 	// Glue (syncJoints, collectGlueHits, advanceGlue in Box3DJointSync.cpp): the

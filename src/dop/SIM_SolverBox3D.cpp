@@ -558,7 +558,6 @@ SIM_Solver::SIM_Result SIM_SolverBox3D::solveObjectsSubclass( SIM_Engine& engine
 		st->hitsCollected = collectHits;
 		std::unordered_map<b3dop::BodyHandle, size_t>& slot = st->moveSlots;
 		std::vector<b3dop::BodyMove>& events = st->stepEvents;
-		std::vector<void*>& broken = st->stepBroken;
 		slot.clear();
 		ForceStats forceStats;
 		PointForceCarry carry;
@@ -602,10 +601,10 @@ SIM_Solver::SIM_Result SIM_SolverBox3D::solveObjectsSubclass( SIM_Engine& engine
 					UT_PerfMonAutoSolveEvent e( this, "Stepping Simulation}/{Compound Bridges" );
 					pruneCompoundBridges( *st );
 				}
-				// Joint events are cleared by the next step too: keep every joint that
-				// went over its threshold (once each).
-				st->world.brokenJoints( broken );
-				st->brokenThisFrame.insert( st->brokenThisFrame.end(), broken.begin(), broken.end() );
+				// Joint events are cleared by the next step too, and a joint over its
+				// threshold must not hold through the frame's later steps: it is
+				// destroyed now and kept for jointsAfterStep (once each).
+				breakJointsInStep( *st );
 				// This step's contacts are impacts too (their impulses add up over
 				// the frame).
 				if ( collectImpactHits )
@@ -617,13 +616,6 @@ SIM_Solver::SIM_Result SIM_SolverBox3D::solveObjectsSubclass( SIM_Engine& engine
 			// Box3D clears its move events every step, so merge them: the last
 			// event of a body is its final pose (and its fell-asleep flag).
 			mergeMoveEvents( *st, events, slot, mayRepeat );
-		}
-		// Once each, in the order Box3D gave them.
-		{
-			std::unordered_set<void*> seen;
-			std::vector<void*>& b = st->brokenThisFrame;
-			b.erase( std::remove_if( b.begin(), b.end(), [&]( void* p ) { return !seen.insert( p ).second; } ),
-					 b.end() );
 		}
 		warnCount( objects, forceStats.nonFinite, kNonFiniteForce );
 	}

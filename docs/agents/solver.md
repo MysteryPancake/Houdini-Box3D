@@ -12,7 +12,8 @@ is Box3D's own `subStepCount`: each pass is a smaller time step for the contact 
 at the same positions (Box3D runs one solve and one relax per pass). Not to be confused with `restitutionIterations`.
 Kinematic targets (`setTargetTransformByHandle`) and the Glue impact decay use the whole frame's `stepDt`, so they
 hold for any Substeps. Box3D clears its move, joint and hit events at the start of every step, so each is merged after
-every Box3D step: moves by body, joints over their force / torque threshold into `brokenThisFrame` (broken once, in
+every Box3D step: moves by body, joints over their force / torque threshold destroyed right after the step they broke
+in (`breakJointsInStep`, so later steps run without them) and listed in `brokenThisFrame` (marked broken once, in
 Updating Constraint States), and hit pairs into `hitPairs` when Impact Min Speed is on (`hitsCollected`). Glue's hits
 (`glueHitsFromEvents`) and Impacts read Box3D's contact impulse events after every Box3D step (`collectImpacts`,
 `impactsCollected`, appended; the world makes them only while some object has Add Impact Data or there are glued

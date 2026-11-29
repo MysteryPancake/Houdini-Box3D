@@ -682,12 +682,11 @@ const char* const kHullFallbackNote = "a piece could not be hulled (flat, < 4 po
 
 // A hull of body-local points, cached under `key` (by content when 0), else a
 // box fitted to the points. fill(pts) produces the points; with a key it is
-// only called when the hull is not cached yet. `budgetGroup`: hulls of one
-// source share their vertex budget (Box3DWorld). False if there are no usable
+// only called when the hull is not cached yet. False if there are no usable
 // points.
 template <class Fill>
-bool pieceFromPoints( b3dop::Box3DWorld& world, uint64_t key, uint64_t budgetGroup, const Fill& fill,
-					  std::vector<float>& pts, Piece& out, const char*& note )
+bool pieceFromPoints( b3dop::Box3DWorld& world, uint64_t key, const Fill& fill, std::vector<float>& pts, Piece& out,
+					  const char*& note )
 {
 	float vol = 0.0f;
 	b3dop::HullId h = key ? world.findHull( key, &vol ) : 0;
@@ -695,8 +694,7 @@ bool pieceFromPoints( b3dop::Box3DWorld& world, uint64_t key, uint64_t budgetGro
 	{
 		fill( pts );
 		const int n = static_cast<int>( pts.size() / 3 );
-		h = key ? world.createHullWithKey( key, pts.data(), n, &vol, budgetGroup )
-				: world.createHull( pts.data(), n, &vol );
+		h = key ? world.createHullWithKey( key, pts.data(), n, &vol ) : world.createHull( pts.data(), n, &vol );
 		if ( !h )
 		{
 			// Fewer than 4 points, flat, or too complex to hull: fall back to the
@@ -970,8 +968,7 @@ BuiltShapes buildShapes( b3dop::Box3DWorld& world, ShapeSources& src, b3dop::Sha
 				return;
 			}
 			if ( pieceFromPoints(
-					 world, key, b3dop::mixHash( sourceHash, kind ),
-					 [&]( std::vector<float>& dst ) { toBodyLocal( from, dst ); }, pts, pc, out.note ) )
+					 world, key, [&]( std::vector<float>& dst ) { toBodyLocal( from, dst ); }, pts, pc, out.note ) )
 				add( pc );
 		};
 		if ( mergeAll )
@@ -1117,7 +1114,7 @@ BuiltShapes buildWholeObjectShapes( b3dop::Box3DWorld& world, const GU_Detail* g
 			return;
 		}
 		if ( pieceFromPoints(
-				 world, 0, 0,
+				 world, 0,
 				 [&]( std::vector<float>& dst ) {
 					 dst.clear();
 					 for ( const NamedPiece* np : from )

@@ -540,8 +540,9 @@ public:
 	// `inverseInertia` (null: none; xx yy zz xy xz yz) replaces the computed
 	// inertia of a dynamic body with the inverse of that tensor, about the
 	// centre of mass (which moves to the origin, so pass comAtOrigin), before
-	// inertiaScale. False if it was given but unusable (not positive definite,
-	// not finite) and the computed inertia stayed; true otherwise.
+	// inertiaScale. False if it was given but not applied (not positive
+	// definite, not finite, or a density that is negative or not finite, which
+	// applies nothing); true otherwise.
 	bool applyMassByHandle( BodyHandle h, float density, bool comAtOrigin, float inertiaScale,
 							bool setShapeDensity = true, const float* inverseInertia = nullptr );
 	// inertiaOff (optional): the off-diagonal terms xy, xz, yz.
@@ -785,12 +786,10 @@ public:
 
 	// Caller-supplied key (packed instances of one source): findHull first, build
 	// only on a miss. One key must always mean the same points; 0 is not allowed.
-	// `budgetGroup` (optional, e.g. the source's hash) remembers which vertex
-	// budget worked, so the next hull of the group skips the attempts that are
-	// bound to fail.
+	// The hull depends on its points alone (every build tries the vertex budgets
+	// from the largest down), whatever was built before it.
 	HullId findHull( HullId key, float* outVolume = nullptr ) const;
-	HullId createHullWithKey( HullId key, const float* xyz, int pointCount, float* outVolume = nullptr,
-							  uint64_t budgetGroup = 0 );
+	HullId createHullWithKey( HullId key, const float* xyz, int pointCount, float* outVolume = nullptr );
 	// lets go of the hulls this world holds (the shared cache keeps them)
 	void pruneHulls();
 

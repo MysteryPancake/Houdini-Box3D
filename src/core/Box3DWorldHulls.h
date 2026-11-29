@@ -71,25 +71,6 @@ public:
 		return out;
 	}
 
-	// The vertex budget that last worked for a group (0: none yet).
-	int budgetHint( uint64_t group )
-	{
-		if ( !group )
-			return 0;
-		std::lock_guard<std::mutex> lock( myMutex );
-		auto it = myHints.find( group );
-		return it == myHints.end() ? 0 : it->second;
-	}
-	void setBudgetHint( uint64_t group, int budget )
-	{
-		if ( !group )
-			return;
-		std::lock_guard<std::mutex> lock( myMutex );
-		if ( myHints.size() > 65536 )
-			myHints.clear();
-		myHints[group] = budget;
-	}
-
 	// Keys whose points cannot be hulled (flat, too complex): a key always means
 	// the same points, so they are not tried again.
 	bool knownFailure( HullId key )
@@ -149,7 +130,6 @@ private:
 
 	std::mutex myMutex;
 	std::unordered_map<HullId, Entry> myEntries;
-	std::unordered_map<uint64_t, int> myHints;
 	static constexpr size_t kMaxFailedKeys = 65536;
 	std::unordered_set<HullId> myFailed;
 	size_t myBytes = 0;
@@ -237,24 +217,16 @@ inline bool loadPoints( const float* xyz, int count, std::vector<b3Vec3>& pts )
 // fails whenever the maximum did.
 inline constexpr int kHullBudgets[] = { B3_MAX_HULL_VERTICES, 44, 32, 16, 8 };
 
-// The hull with the largest budget that works, skipping budgets above
-// `maxBudget` (0: none skipped). `usedBudget` is the budget that worked,
-// `tries` the b3CreateHull calls made. Null if none works.
-inline b3HullData* createHullLadder( const std::vector<b3Vec3>& pts, int maxBudget, int& usedBudget, int& tries )
+// The hull with the largest budget that works; `tries` is the b3CreateHull
+// calls made. Null if none works.
+inline b3HullData* createHullLadder( const std::vector<b3Vec3>& pts, int& tries )
 {
-	usedBudget = 0;
 	tries = 0;
 	for ( const int budget : kHullBudgets )
 	{
-		if ( maxBudget && budget > maxBudget )
-			continue;
 		++tries;
-		b3HullData* hull = b3CreateHull( pts.data(), static_cast<int>( pts.size() ), budget );
-		if ( hull )
-		{
-			usedBudget = budget;
+		if ( b3HullData* hull = b3CreateHull( pts.data(), static_cast<int>( pts.size() ), budget ) )
 			return hull;
-		}
 	}
 	return nullptr;
 }

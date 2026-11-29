@@ -113,6 +113,12 @@ void reaimJoints( Box3DSharedState& st );
 // (b3dop::coneTwistMotorTorque), and wakes the joint's bodies when it turns it.
 void driveJointMotors( Box3DSharedState& st );
 
+// Substeps > 1, after each Box3D step of the frame: the joints that
+// went over their force / torque threshold in it (Box3D's joint events) are
+// destroyed now, so the frame's later steps run without them, and kept in
+// st.brokenThisFrame for jointsAfterStep to mark broken.
+void breakJointsInStep( Box3DSharedState& st );
+
 // After the step: joints over their force / torque threshold are destroyed and
 // marked broken (`broken` primitive group, or switched to their
 // next_constraint_name), and the live frames and feedback attributes are

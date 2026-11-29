@@ -387,8 +387,10 @@ void deleteDeadPoints( Box3DSharedState& st, SIM_ObjectArray& objects )
 				GA_Primitive* prim = GAisValid( vtx ) ? gdp->getPrimitive( gdp->vertexPrimitive( vtx ) ) : nullptr;
 				if ( prim && GU_PrimPacked::isPackedPrimitive( *prim ) )
 					gdp->destroyPrimitive( *prim, true ); // and its point
+				else if ( !prim )
+					gdp->destroyPointOffset( off ); // a loose point (a particle)
 				else
-					gdp->destroyPointOffset( off, GA_Detail::GA_DESTROY_DEGENERATE );
+					continue; // a polygon's point: never simulated, and deleting it would cut the polygon
 				deleted = true;
 			}
 			if ( deleted )

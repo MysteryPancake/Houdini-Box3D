@@ -619,19 +619,21 @@ void syncAgentBodies( Box3DSharedState& st, Box3DObjectSync& os, int objectId, c
 
 // One array of the agent point: `values` for every transform, `per` floats
 // each.
-void setArray( GU_Detail* gdp, GA_Offset off, const char* name, const std::vector<float>& values )
+// The attribute written (the caller bumps its data id), or null.
+GA_Attribute* setArray( GU_Detail* gdp, GA_Offset off, const char* name, const std::vector<float>& values )
 {
 	GA_Attribute* attr = gdp->findFloatArray( GA_ATTRIB_POINT, name );
 	if ( !attr )
 		attr = gdp->addFloatArray( GA_ATTRIB_POINT, name, 1 );
 	if ( !attr )
-		return;
+		return nullptr;
 	GA_RWHandleFA h( attr );
 	UT_Fpreal32Array array;
 	array.setSize( static_cast<exint>( values.size() ) );
 	for ( size_t i = 0; i < values.size(); ++i )
 		array( static_cast<exint>( i ) ) = values[i];
 	h.set( off, array );
+	return attr;
 }
 
 namespace
@@ -662,26 +664,34 @@ UT_Matrix3D rotationPart( const UT_Matrix4D& m )
 // P / orient, as the agent's own space follows it; every other body's transform
 // is placed in that space, and a transform without a body keeps its local
 // transform under its parent. Bullet does the same (checked against it).
-void writeAgentPose( GU_Detail* gdp, const Box3DObjectSync& os, const Box3DAgentRecord& r )
+// What it wrote, for the caller to bump the data ids of: kPosedPoint (P and
+// `orient`), kPosedAgent (the agent primitive's transforms).
+enum : unsigned
+{
+	kPosedPoint = 1,
+	kPosedAgent = 2
+};
+
+unsigned writeAgentPose( GU_Detail* gdp, const Box3DObjectSync& os, const Box3DAgentRecord& r )
 {
 	const auto restIt = os.agentRestWorld.find( r.agentId );
 	if ( restIt == os.agentRestWorld.end() )
-		return;
+		return 0;
 	GA_Primitive* gp = gdp->getPrimitive( static_cast<GA_Offset>( r.primOff ) );
 	if ( !gp || !GU_PrimPacked::isPackedPrimitive( *gp ) )
-		return;
+		return 0;
 	GU_PrimPacked* prim = static_cast<GU_PrimPacked*>( gp );
 	GU_Agent* agent = dynamic_cast<GU_Agent*>( prim->hardenImplementation() );
 	if ( !agent )
-		return;
+		return 0;
 	const size_t n = static_cast<size_t>( agent->transformCount() );
 	const std::vector<std::array<double, 16>>& rest = restIt->second.world;
 	if ( n != r.bodies.size() || n != rest.size() )
-		return;
+		return 0;
 	GU_Agent::Matrix4ArrayConstPtr localPtr, worldPtr;
 	if ( !agent->computeLocalTransforms( localPtr ) || !agent->computeWorldTransforms( worldPtr ) || !localPtr ||
 		 !worldPtr )
-		return;
+		return 0;
 	const GU_AgentRig& rig = *agent->getRig();
 	const auto toD = []( const UT_Matrix4F& m ) {
 		UT_Matrix4D d;
@@ -734,7 +744,7 @@ void writeAgentPose( GU_Detail* gdp, const Box3DObjectSync& os, const Box3DAgent
 			root = static_cast<exint>( i );
 	}
 	if ( root < 0 )
-		return;
+		return 0;
 
 	// The agent's own transform: when the root body is the rig's topmost (nothing
 	// above it has a body, simulated or not), the one that puts the root's
@@ -753,7 +763,7 @@ void writeAgentPose( GU_Detail* gdp, const Box3DObjectSync& os, const Box3DAgent
 	{
 		UT_Matrix4D rootWorld = toD( ( *worldPtr )( root ) ), rootInv;
 		if ( rootWorld.invert( rootInv ) != 0 )
-			return;
+			return 0;
 		agentXform = rootInv * now[static_cast<size_t>( root )];
 	}
 	else
@@ -775,15 +785,19 @@ void writeAgentPose( GU_Detail* gdp, const Box3DObjectSync& os, const Box3DAgent
 	UT_QuaternionD heading;
 	heading.updateFromRotationMatrix( rot );
 	const GA_Offset off = static_cast<GA_Offset>( r.pointOff );
+	unsigned wrote = 0;
 	if ( topmost )
+	{
 		gdp->setPos3( off, UT_Vector3D( agentXform( 3, 0 ), agentXform( 3, 1 ), agentXform( 3, 2 ) ) );
+		wrote |= kPosedPoint;
+	}
 	GA_RWHandleQ orient( gdp, GA_ATTRIB_POINT, "orient" );
 	if ( topmost && orient.isValid() )
 		orient.set( off, UT_QuaternionF( static_cast<float>( heading.x() ), static_cast<float>( heading.y() ),
 										 static_cast<float>( heading.z() ), static_cast<float>( heading.w() ) ) );
 	UT_Matrix4D agentInv;
 	if ( agentXform.invert( agentInv ) != 0 )
-		return;
+		return wrote;
 
 	// The transforms in the agent's space, parents first.
 	std::vector<UT_Matrix4D> target( n );
@@ -818,6 +832,7 @@ void writeAgentPose( GU_Detail* gdp, const Box3DObjectSync& os, const Box3DAgent
 		worlds( static_cast<exint>( i ) ) = f;
 	}
 	agent->setWorldTransforms( worlds );
+	return wrote | kPosedAgent;
 }
 
 } // namespace
@@ -837,6 +852,10 @@ void writeAgentArrays( Box3DSharedState& st, SIM_ObjectArray& objects )
 			continue;
 		SIM_GeometryAutoWriteLock lock( geo );
 		GU_Detail* gdp = &lock.getGdp();
+		// What was written, so its data ids are bumped once (anything caching the
+		// geometry by them, the viewport or a DOP Import, sees the new pose).
+		std::vector<GA_Attribute*> arrays;
+		unsigned posed = 0;
 		for ( const Box3DAgentRecord& r : os.agents )
 		{
 			const size_t n = r.bodies.size();
@@ -860,14 +879,26 @@ void writeAgentArrays( Box3DSharedState& st, SIM_ObjectArray& objects )
 				mass[i] = effectiveMass( e->props, e->volume );
 			}
 			const GA_Offset off = static_cast<GA_Offset>( r.pointOff );
-			setArray( gdp, off, "pivot_agent", pivot );
-			setArray( gdp, off, "trans_agent", trans );
-			setArray( gdp, off, "orient_agent", orient );
-			setArray( gdp, off, "v_agent", vel );
-			setArray( gdp, off, "w_agent", ang );
-			setArray( gdp, off, "mass_agent", mass );
-			writeAgentPose( gdp, os, r );
+			for ( GA_Attribute* a :
+				  { setArray( gdp, off, "pivot_agent", pivot ), setArray( gdp, off, "trans_agent", trans ),
+					setArray( gdp, off, "orient_agent", orient ), setArray( gdp, off, "v_agent", vel ),
+					setArray( gdp, off, "w_agent", ang ), setArray( gdp, off, "mass_agent", mass ) } )
+				if ( a && std::find( arrays.begin(), arrays.end(), a ) == arrays.end() )
+					arrays.push_back( a );
+			posed |= writeAgentPose( gdp, os, r );
 		}
+		for ( GA_Attribute* a : arrays )
+			a->bumpDataId();
+		if ( posed & kPosedPoint )
+		{
+			gdp->getP()->bumpDataId();
+			if ( GA_Attribute* q = gdp->findPointAttribute( "orient" ) )
+				q->bumpDataId();
+		}
+		// setWorldTransforms changes the agent primitive in place: the primitive
+		// list carries the change, as for packed transforms.
+		if ( posed & kPosedAgent )
+			gdp->getPrimitiveList().bumpDataId();
 	}
 }
 

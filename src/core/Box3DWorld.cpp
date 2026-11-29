@@ -612,8 +612,10 @@ void Box3DWorld::applyForceByHandle( BodyHandle h, const float force[3], const f
 bool Box3DWorld::applyMassByHandle( BodyHandle h, float density, bool comAtOrigin, float inertiaScale,
 									bool setShapeDensity, const float* inverseInertia )
 {
-	if ( !h || !( density >= 0.0f ) || !std::isfinite( density ) )
+	if ( !h )
 		return true;
+	if ( !( density >= 0.0f ) || !std::isfinite( density ) )
+		return !inverseInertia; // nothing applied: a given inertia was not either
 	const b3BodyId id = b3LoadBodyId( h );
 	const int n = setShapeDensity ? bodyShapes( id, tShapes ) : b3Body_GetShapeCount( id );
 	if ( setShapeDensity )
