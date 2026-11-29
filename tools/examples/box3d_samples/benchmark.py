@@ -5,7 +5,7 @@ kinematic bodies as animated pieces. Each is the C++ loop in VEX, at the sizes B
 import math
 
 from .common import (MESH_FUNCTIONS, POLYGON_FUNCTIONS, VEX_FUNCTIONS, Bodies, XorShift, complex_hull_points, cos_sin,
-                     create, f32, finish, num, rock_points, sample, set_parm, vec)
+                     create, f32, finish, num, rock_points, sample, set_parm, vec, wind_step)
 from .joints import node
 
 SOURCE = "sample_benchmark.cpp"
@@ -390,3 +390,59 @@ the pusher is an animated piece (active 0, animated 1) posed from pusher_points,
 b3Body_SetTargetTransform each step. The pile settles as Box3D's does, not body for body: after 15 s the
 rocks' mean height is 8.55 m (Box3D: 8.63), and 23 have been thrown over the walls (Box3D: 19).""",
                   try_="fewer layers (the layers count in benchmark.py) for a lighter scene.")
+
+
+@sample("Benchmark", "Chains", SOURCE, frames=600)
+def chains(s):
+    grid, links, extent = 25, 4, 0.25
+    b = Bodies(s.tag, {"enablesleep": 0, "airdensity": 0.0, "windlift": 0.0, "windmaxspeed": 10.0,
+                       "wind": (0.0, 0.0, 0.0)})
+    b.mesh("wave", """\
+// b3CreateWaveMesh( 80, 80, 1, 0.5, 0.05, 0.01 ): an 80 m square wave mesh centred on the origin.
+wave_mesh("wave", 80, 80, 1.0, 0.5, 0.05, 0.01, {1, 1, 1}, {0, 0, 0});
+""")
+    b.stream("links", b.capsule("links", extent, 0.125), f"""\
+// {grid} x {grid} chains 2 m apart, each {links} capsule links hanging down from y = 3.5: the top link static, the
+// others dynamic. Chain c's links are chain<c>_0 (top) to chain<c>_{links - 1}; the bottom one takes the wind.
+for (int row = 0; row < {grid}; ++row)
+    for (int column = 0; column < {grid}; ++column)
+        for (int i = 0; i < {links}; ++i) {{
+            vector p = set(-{grid}.0 + 2.0 * row, (1.0 - 2.0 * i) * {num(extent)} + 3.0, -{grid}.0 + 2.0 * column);
+            int pt = i == 0 ? static_body(p, identity) : body(p, identity);
+            setpointattrib(0, "name", pt, sprintf("chain%d_%d", row * {grid} + column, i));
+            if (i == {links - 1}) {{  // b3Shape_ApplyWind( shape, wind, 1, 1, 20 ): Box3D's wind with lift
+                setpointattrib(0, "airdensity", pt, 1.225);
+                setpointattrib(0, "windlift", pt, 1.0);
+                setpointattrib(0, "windmaxspeed", pt, 20.0);
+                setpointattrib(0, "Cd", pt, {{0.9, 0.6, 0.2}});
+            }}
+        }}
+""", cd=(0.6, 0.62, 0.66), note=f"b3Capsule {{ (0, -{num(extent)}, 0), (0, {num(extent)}, 0), 0.125 }}")
+    joints = f"""\
+// A spherical joint between each pair of links in a chain, where they meet (frame A 0.25 below the upper link's
+// centre, frame B 0.25 above the lower one's).
+for (int c = 0; c < {grid * grid}; ++c) {{
+    vector top = set(-{grid}.0 + 2.0 * (c / {grid}), 3.0, -{grid}.0 + 2.0 * (c % {grid}));
+    for (int i = 1; i < {links}; ++i)
+        joint(sprintf("chain%d_%d", c, i - 1), top + set(0, 0.5 - 0.5 * i, 0), sprintf("chain%d_%d", c, i),
+              top + set(0, 0.5 - 0.5 * i, 0), "links");
+}}
+"""
+    step = wind_step("20.0", s.frames, lag=1, about="""\
+// Chains' Step(): before each step the wind on every chain's bottom link, 20 m/s along x plus a noise. The step
+// that makes frame F is Step() call F - 1.""")
+    return finish(s, b, about=f"""\
+{grid * grid} short chains of {links} capsules hanging from static top links over a wave mesh, the joints
+spherical with a soft spring (1 Hz) and a friction motor (1 N m). A 20 m/s wind that wanders a little
+blows on each chain's bottom link (orange) only: Box3D's wind with lift (airdensity 1.225, windlift 1,
+windmaxspeed 20). The springs keep the chains hanging nearly straight: the bottom links swing about
+18 cm downwind, then settle 7 cm out, nudged about by the wind's noise. No sleeping.""",
+                  ported="""\
+the sample's wind noise (its random numbers) is listed in the step script, which writes the wind
+before each step. The bottom links follow Box3D's (the sample stepped by a program linked with Box3D)
+to 0.01 mm through frame 600.""",
+                  try_="a stronger wind: speed in the step wrangle of step_script (inside the DOP network), with a "
+                       "higher windmaxspeed on the bottom links in links_points, which caps the air's speed at 20.",
+                  joints=[node("spherical", "links", enable_spring=1, stiffness=1.0, damping_ratio=0.7,
+                               enable_motor=1, max_motor_torque=1.0)],
+                  lines=[joints], step=step)

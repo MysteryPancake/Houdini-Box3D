@@ -134,9 +134,9 @@ are dropped.
 | Static Invoke | built | A static body made at step 20: emitted on that frame (`emit`); the plugin's acts as Invoke, not the default Passive |
 | Conveyor Belt | built | `tangentvelocity` |
 | Conveyor Mesh | built | `conveyor.obj` with per-triangle belt materials: pieces of the mesh with their own `tangentvelocity` |
-| Wind | work | Spherical-jointed chains in Box3D's wind with lift (`airdensity`, `windlift`, `wind`), its noise a step script writing `wind` |
+| Wind | built | A spherical-jointed chain in Box3D's wind with lift (`airdensity`, `windlift`), its noise a step script writing `wind` (`wind_step`); the Shape menu (`choice`), Count and a live Wind slider |
 | Wind Drop | built | A plate fluttering down through still air: `airdensity`, `windlift` |
-| Wind Flap | work | Revolute flaps with a sinusoidal target angle (keyed) in still air with lift: `airdensity`, `windlift` on the wings |
+| Wind Flap | built | Revolute flaps in still air with lift (`airdensity`, `windlift` on the wings), their sinusoidal target angle a `target_angle` primitive attribute (`finish(network_vex=...)`) |
 
 ## Stacking (`sample_stacking.cpp`)
 

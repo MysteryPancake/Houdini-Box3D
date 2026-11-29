@@ -95,6 +95,7 @@ Sticky notes state only what that comparison showed.
 * GUI sliders: the defaults are baked in; the one worth playing with becomes a spare parameter on the pieces' object, as
   Count in `scene_many_bodies`. Radio buttons that pick a body are `Bodies.choice`: a stream per option (`merged=False`)
   into a Switch SOP read from a menu on the bodies object's Sample tab (Mesh's Shape). Parameters a sample changes at a
-  time become keyframes (`finish(keys=...)`; joint settings are live).
+  time become keyframes (`finish(keys=...)`; joint settings are live); a joint setting it changes every step, a
+  primitive attribute on the network (`finish(network_vex=...)`).
 * Sticky note: what the sample shows, `Box3D sample <Category> / <Name> (samples/sample_<file>.cpp)`, what was
   changed for the port, and what to try.

@@ -57,6 +57,7 @@ no such body is `agentAnchors`: no joint. `anchor_id` / `anchor_type` are in the
   Values (`kAttributesReplaceName`, `Box3DJointKind::attributesReplace`, in `sameKinds`) is on: then floats are the
   value too, in Houdini units (`applyFloatAttribute`). Every type but Filter. SideFX data keeps the multiply rule.
   Signature = type, bodies, both frames: equal and the joint valid -> `updateJoint` if settings differ; else recreate.
+  So a setting attribute animated upstream changes the joint in place each frame (`joint_animated_setting`).
   `Box3DJointEntry` (in `st.joints`, key network + primitive offset) is the joint's user data, so nodes must not move
   (unordered_map). Entries not stamped are destroyed and erased.
 * After the step (`jointsAfterStep`): broken joints are destroyed and flagged (never remade, even if the primitive

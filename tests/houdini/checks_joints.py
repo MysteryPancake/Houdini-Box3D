@@ -1,13 +1,17 @@
-"""Joint node toggles (limit, motor, prismatic limit, spring rest length, Breakable) and
-negative "never" values."""
+"""Joint node toggles (limit, motor, prismatic limit, spring rest length, Breakable), a setting animated on the
+network and negative "never" values."""
 
 import math
 
+import hou
+
 from b3dtest import (
     close,
+    display,
     packed_positions,
     point_attributes,
     Result,
+    set_parm,
     step,
 )
 from checks_constraints import FACE, hanging_pair
@@ -61,6 +65,28 @@ def test_joint_attributes_replace():
         rows.append(f"replace {'on' if replace else 'off'}: lowest angle {lowest:.1f} (expected {expected:g})")
         ok = ok and good
     return [Result("joint_attributes_replace", Result.PASS if ok else Result.FAIL, "; ".join(rows))]
+
+
+def test_joint_animated_setting():
+    """A joint setting animated in the network SOP: a revolute joint's `target_angle` primitive attribute (Attributes
+    Replace Values on, a stiff spring, no gravity) is 0 up to frame 24 and 60 degrees after. The piece holds still,
+    then turns to 60 degrees: the setting is read again each frame and the joint follows it."""
+
+    def animate(network):
+        wr = hou.node(network).parent().createNode("attribwrangle", "animated_target")
+        wr.setInput(0, hou.node(network))
+        set_parm(wr, ["class"], 1)
+        set_parm(wr, ["snippet"], "f@target_angle = @Frame < 25 ? 0.0 : 60.0;")
+        display(wr)
+        return wr.path()
+
+    dop, names = hanging_pair("joint_animated_setting", None, gravity=(0, 0, 0), network_edit=animate,
+                              conrels=[("box3d_revoluteconrel", {"enable_spring": 1, "stiffness": 4.0,
+                                                                 "damping_ratio": 1.0, "attributes_replace": 1})])
+    track = step(dop, 96, lambda sim, f: swing_angle(packed_positions(sim, "pieces")[names[1]]))
+    ok = abs(track[24]) < 0.5 and close(track[96], 60.0, 2.0)
+    return [Result("joint_animated_setting", Result.PASS if ok else Result.FAIL,
+                   f"angle {track[24]:.2f} at frame 24 (expected 0), {track[96]:.2f} at 96 (expected 60)")]
 
 
 def test_joint_revolute_motor():
@@ -192,6 +218,7 @@ TESTS = {
     "joint_revolute_limit": test_joint_revolute_limit,
     "joint_revolute_motor": test_joint_revolute_motor,
     "joint_attributes_replace": test_joint_attributes_replace,
+    "joint_animated_setting": test_joint_animated_setting,
     "weld_hold_separation": test_weld_hold_separation,
     "joint_prismatic_limit": test_joint_prismatic_limit,
     "joint_spring_rest_length": test_joint_spring_rest_length,

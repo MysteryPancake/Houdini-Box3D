@@ -1,6 +1,10 @@
 """Box3D's Shapes samples (samples/sample_shapes.cpp)."""
 
-from .common import Bodies, finish, sample
+import math
+
+import hou
+
+from .common import VEX_FUNCTIONS, Bodies, cos_sin, finish, num, sample, wind_step
 
 SOURCE = "sample_shapes.cpp"
 
@@ -208,6 +212,60 @@ through frame 180, and within 15 cm at frames 600 and 900, after they have ridde
                   try_="change a belt's speed in conveyor_pieces (the velocities array).")
 
 
+@sample("Shapes", "Wind", SOURCE, frames=600)
+def wind(s):
+    radius = 0.1
+    b = Bodies(s.tag, {"gravityscale": 1.0, "enablesleep": 1, "airdensity": 0.0, "windlift": 0.0,
+                       "wind": (0.0, 0.0, 0.0)})
+    b.ground(20.0)
+    b._sample_parms([hou.IntParmTemplate("count", "Count", 1, default_value=(10,), min=1, max=60,
+                                         help="How many links (the sample's Count slider). Restart the simulation "
+                                              "after changing it."),
+                     hou.FloatParmTemplate("windspeed", "Wind", 1, default_value=(6.0,), min=-50.0, max=50.0,
+                                           help="The wind along x (the sample's Wind slider), live.")])
+    chain = f"""\
+// Count links in a row along x at y = 2, each 2 r long, named link0, link1, ... for the joints.
+for (int i = 0; i < chi("../count"); ++i) {{
+    int pt = body(set((2.0 * i + 1.0) * {num(radius)}, 2, 0), identity);
+    setpointattrib(0, "name", pt, sprintf("link%d", i));
+}}
+"""
+    link = dict(cd=(0.9, 0.6, 0.2), merged=False, density=20.0, gravityscale=0.5, enablesleep=0, airdensity=1.225,
+                windlift=0.75)
+    shapes = [("circle", "Circle", b.sphere("sphere", radius), f"b3Sphere {{ 0, {num(radius)} }}"),
+              ("capsule", "Capsule", b.shifted(b.capsule("capsule", radius, 0.5 * radius), (0.0, 0.0, 0.0),
+                                               (0.0, 0.0, 90.0)),
+               f"b3Capsule {{ (-{num(radius)}, 0, 0), ({num(radius)}, 0, 0), {num(0.5 * radius)} }}"),
+              ("box", "Box", b.box("box", 1.25 * radius, 0.75 * radius, 0.125 * radius),
+               f"b3MakeBoxHull( {num(1.25 * radius)}, {num(0.75 * radius)}, {num(0.125 * radius)} )")]
+    b.choice("shape", "Shape", [(token, label, b.stream(token, shape, chain, note=f"{note}, density 20; "
+                                                        "gravityscale 0.5, no sleeping, Box3D's wind (airdensity "
+                                                        "1.225, windlift 0.75)", **link))
+                                for token, label, shape, note in shapes], default=2)
+    step = wind_step(f'ch("{b.geo.path()}/windspeed")', s.frames, lag=2, about="""\
+// Wind's Step(): after each step it sets the wind for the next one: the Wind slider's speed times its direction plus
+// a noise. So the step that makes frame F takes the wind of Step() call F - 2, and the first step has none.""")
+    joints = f"""\
+// A spherical joint from the world to link0's end at (0, 2, 0), then one between each pair of links where they meet.
+for (int i = 0; i < chi("{b.geo.path()}/count"); ++i) {{
+    vector p = set(2.0 * i * {num(radius)}, 2, 0);
+    joint(i == 0 ? "" : sprintf("link%d", i - 1), p, sprintf("link%d", i), p, "links");
+}}
+"""
+    return finish(s, b, about="""\
+A chain of ten small plates on spherical joints, held to the world at one end, in a wind along x
+(6 m/s) that wanders a little: Box3D's wind with lift (airdensity 1.225, windlift 0.75) on every link,
+at half gravity. The chain sags, then the wind lifts it out downwind, where it flutters like a flag.""",
+                  ported="""\
+the sample's wind noise (its random numbers) is listed in the step script, which writes each link's
+wind before the step. The links follow Box3D's (the sample stepped by a program linked with Box3D) to
+0.01 mm through frame 600, with each Shape.""",
+                  try_="the Shape (Circle, Capsule, Box), Count and Wind on the bodies object's Sample tab; Wind is "
+                       "live, Shape and Count need a restart.",
+                  joints=[("box3d_sphericalconrel", "links", {"dataname": "links"}, "links")], lines=[joints],
+                  step=step)
+
+
 @sample("Shapes", "Wind Drop", SOURCE, frames=600)
 def wind_drop(s):
     b = Bodies(s.tag, {"gravityscale": 1.0, "airdensity": 0.0, "windlift": 0.0})
@@ -224,3 +282,55 @@ the plate's path matches Box3D's (the sample stepped by a program linked with Bo
 and to 3 mm at frame 180. A fluttering plate magnifies small differences, so the two drift
 apart after that: 10 cm at frame 240, 0.7 m (mostly sideways) at frame 600.""",
                   try_="windlift 0 on the plate: it falls with drag only. Or the solver's Ambient Wind for a breeze.")
+
+
+@sample("Shapes", "Wind Flap", SOURCE, frames=600)
+def wind_flap(s):
+    a = 0.4
+    c, sn = cos_sin(0.05)  # b3MakeQuatFromAxisAngle( x, 0.1 ): the wings' tilt in their hulls, as Box3D makes it
+    tilt = math.degrees(2.0 * math.atan2(sn, c))
+    b = Bodies(s.tag, {"airdensity": 0.0, "windlift": 0.0})
+    b.ground(50.0)
+    wing = b.shifted((b.box("wing", 2.0 * a, 0.01, a)[0], "convexhull"), (0.0, 0.0, 0.0), (tilt, 0.0, 0.0))
+    wind = dict(cd=(0.9, 0.6, 0.2), density=5.0, airdensity=1.225, windlift=2.0)
+    note = (f"b3MakeTransformedBoxHull( {num(2.0 * a)}, 0.01, {num(a)} ) turned 0.1 rad about x, density 5; "
+            "Box3D's wind with no wind (airdensity 1.225, windlift 2)")
+    b.stream("left_wing", wing, f"body({{{num(-2.0 * a)}, 20, 0}}, identity);", note=note, **wind)
+    b.stream("right_wing", wing, f"body({{{num(2.0 * a)}, 20, 0}}, identity);", note=note, **wind)
+    b.stream("torso", b.shifted(b.capsule("torso", a, 0.25 * a), (0.0, 0.0, 0.0), (90.0, 0.0, 0.0)),
+             "body({0, 20, 0}, identity);", cd=(0.35, 0.45, 0.8),
+             note=f"b3Capsule {{ (0, 0, -{num(a)}), (0, 0, {num(a)}), {num(0.25 * a)} }}, density 10", density=10.0)
+    hinge = dict(enable_spring=1, stiffness=6.0, damping_ratio=0.5, enable_limit=1, lower_angle=-30.0,
+                 upper_angle=30.0)
+    # One node for both hinges, Attributes Replace Values on: each line's target_angle (flap_vex) is its value.
+    joints = [("box3d_revoluteconrel", "hinges", {"dataname": "hinges", "attributes_replace": 1, **hinge}, "hinges"),
+              ("box3d_filterconrel", "wings_apart", {"dataname": "wings_apart"}, "wings_apart")]
+    centre = (0.0, 20.0, 0.0)
+    lines = [("torso0", centre, "left_wing0", centre, "hinges"),
+             ("torso0", centre, "right_wing0", centre, "hinges"),
+             ("left_wing0", (-2.0 * a, 20.0, 0.0), "right_wing0", (2.0 * a, 20.0, 0.0), "wings_apart")]
+    flap_vex = VEX_FUNCTIONS + """\
+// Wind Flap's Step(): after each step b3RevoluteJoint_SetTargetAngle( b3Sin( 10 t ) ) for the next one, the left
+// wing's hinge +, the right's -. So the step that makes frame F runs at t = (F - 3) / 60 (0 for the first two).
+// b3Sin is Box3D's approximate sine (cossin); target_angle is in degrees, as the node's Target Angle.
+float t = max(@Frame - 3.0, 0.0) / 60.0;
+float angle = degrees(cossin(10.0 * t)[1]);
+if (s@constraint_name == "hinges")
+    f@target_angle = point(0, "name", primpoint(0, @primnum, 1)) == "left_wing0" ? angle : -angle;
+"""
+    return finish(s, b, about="""\
+A bird: a capsule body with two thin wings on revolute joints at its centre (hinged about z, 6 Hz
+springs, limits of 30 degrees either way), dropped from 20 m. Each step the springs' target angle is
+sin(10 t) radians, opposite on the two wings, so they flap about 1.6 times a second. The wings have
+Box3D's wind with no wind (airdensity 1.225, windlift 2): the still air pushes back on them, the body
+has none. A filter joint keeps the wings from colliding with each other.""",
+                  ported="""\
+the target angle is a target_angle primitive attribute on the hinges' lines (joint_settings in the
+network, with the hinges node's Attributes Replace Values on): Box3D's approximate sine of 10 t in
+degrees, a step behind as the sample sets it after each step, negative on the right wing.
+The bodies follow Box3D's (the sample stepped by a program linked with Box3D) to 0.5 mm through
+frame 90, 4 mm at frame 300 and 8 mm at frame 600 (with the wind off, the flapping matches to
+0.01 mm).""",
+                  try_="windlift 0 on the wings (left_wing_points, right_wing_points), or the 10 in "
+                       "joint_settings (the flapping rate).",
+                  joints=joints, lines=lines, network_vex=flap_vex)

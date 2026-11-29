@@ -882,7 +882,7 @@ SOLVER_NOTE = ("The solver runs as Box3D's sample app: 60 fps with Substeps 1 an
 
 
 def finish(s, bodies, about, ported="", try_="", joints=None, lines=None, solver=None, gravity=GRAVITY,
-           note_size=(10, 6), emit=False, statics=(), step=None, keys=None):
+           note_size=(10, 6), emit=False, statics=(), step=None, keys=None, network_vex=None):
     """The DOP network around the bodies, the solver set as Box3D runs, the frame range and the notes.
     joints: [(relationship type, node name, {parm: value}, constraint_name)] for the network `lines`
     (network_sop's (name_a, pos_a, name_b, pos_b, constraint_name[, orient])). emit: a Box3D Solver SOP with Emit RBDs
@@ -890,7 +890,9 @@ def finish(s, bodies, about, ported="", try_="", joints=None, lines=None, solver
     statics: SOP paths of colliders (height_field) for Static Object DOPs merged in, with Box3D's material.
     step: VEX run over the bodies' points before each Box3D step (step_script), for a sample whose Step() sets
     v, w, force, awake, enabled or dead. keys: {(relationship node name, parm): [(frame, value)]}, keyframes held
-    until the next (a key the sample's Step() presses: joint settings are live)."""
+    until the next (a key the sample's Step() presses: joint settings are live). network_vex: a primitive wrangle
+    after the network's lines, for joint settings as primitive attributes named like the node's parameters (the
+    node's Attributes Replace Values on): a setting the sample's Step() changes every step, by @Frame."""
     if emit:
         if lines or step:
             raise SetupError(f"{s.tag}: emit takes no joints or step script")
@@ -903,7 +905,16 @@ def finish(s, bodies, about, ported="", try_="", joints=None, lines=None, solver
         for type_name, node_name, parms, cname in joints:
             joint_nodes.append((type_name, node_name, parms))
             wanted[cname] = node_name
-    dop, solver_node, data_names = build_dops(f"{s.tag}_sim", path, joints=joint_nodes, network_path=network)
+    network_out = network
+    if network and network_vex:
+        lines_node = hou.node(network)
+        settings = create(lines_node.parent(), "attribwrangle", "joint_settings")
+        settings.setInput(0, lines_node)
+        set_parm(settings, "class", 1)  # primitives: one per joint
+        set_parm(settings, "snippet", network_vex.strip() + "\n")
+        display(settings)
+        network_out = settings.path()
+    dop, solver_node, data_names = build_dops(f"{s.tag}_sim", path, joints=joint_nodes, network_path=network_out)
     if network:
         fix_constraint_names(network, data_names, wanted)
     for (node_name, parm_name), frames in (keys or {}).items():
@@ -987,6 +998,31 @@ class XorShift:
         lo3 = lo if isinstance(lo, (tuple, list)) else (lo, lo, lo)
         hi3 = hi if isinstance(hi, (tuple, list)) else (hi, hi, hi)
         return tuple(self.float(a, b) for a, b in zip(lo3, hi3))
+
+
+def wind_step(speed, frames, lag, about):
+    """A step script (finish(step=...)) writing `wind` on every point as Wind's and Chains' Step() make it: speed
+    (a VEX expression) along x times its direction plus m_noise, which starts at 0 and each step moves 0.05 of the way
+    to a new RandomVec3( -0.3, 0.3 ) of the samples' generator (listed in the VEX, which cannot run the generator).
+    lag: the step that makes frame F takes Step() call F - lag; before call 1 there is no wind. about: the VEX comment
+    heading it."""
+    rng, noise, values = XorShift(), (0.0, 0.0, 0.0), []
+    for _ in range(frames):
+        values.append(noise)
+        rand = rng.vec3(-0.3, 0.3)
+        noise = tuple(0.95 * n + 0.05 * r for n, r in zip(noise, rand))
+    rows = [", ".join("{%s, %s, %s}" % tuple(f"{c:.7g}" for c in n) for n in values[i:i + 4])
+            for i in range(0, frames, 4)]
+    rows = ",\n    ".join(rows)
+    return f"""{about.strip()}
+// m_noise before each Step() call, from Box3D's random numbers:
+vector noise[] = array(
+    {rows});
+float speed = {speed};
+vector direction = speed == 0.0 ? {{0, 0, 0}} : set(sign(speed), 0, 0);
+int call = int(rint(@Frame)) - {lag};
+v@wind = call < 1 ? {{0, 0, 0}} : abs(speed) * (direction + noise[min(call, len(noise)) - 1]);
+"""
 
 
 def random_vec3(count, lo, hi, seed=12345):

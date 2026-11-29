@@ -52,9 +52,16 @@ The modules and helpers that build the sample ports. The plan, output layout and
     builder lists.
   * `finish(step=vex)`: `step_script`, a sample's `Step()` before `b3World_Step` (a SOP Solver ahead of the Box3D
     Solver in a Multiple Solver; a changed `v` / `w` is an edit). `Bodies.slider` / `toggle` / `menu`: a sample's GUI controls, read by the streams' VEX.
+    `wind_step`: the step script writing `wind` as Wind's and Chains' `Step()` do, their noise from `XorShift` listed in
+    it; its `lag` is whether the sample applies the wind before its world step (Chains) or after it, for the next (Wind).
   * `finish(keys=...)` (`key_parm`): a relationship node's parameter keyed, each key held until the next, for a key the
     sample's `Step()` presses (Driving's throttle and steering). Its operation menu (`parmop_<name>`) goes to Set
     Always: at Set Initial, as the nodes start, the joint keeps the first frame's value.
+  * `finish(network_vex=...)`: a primitive wrangle (`joint_settings`) after the network's lines, writing settings as
+    attributes named like the node's parameters (the node's Attributes Replace Values on), for one the sample's `Step()`
+    changes every step (Wind Flap's `target_angle`, by `@Frame`).
+  * A `Step()` that sets something after `Sample::Step()` (the world step) sets it for the next step: Wind and Wind Flap
+    lag one frame more than Chains, whose `Step()` sets it first.
   * `Bodies.explode`: `b3World_Explode` before the first step, a wrangle (`EXPLODE_VEX`) adding each box, sphere or
     capsule body's push to its `v` / `w` (Box3D's to float rounding); its settings are on the Sample tab.
   * `network_sop` takes a VEX string calling `joint(...)` in place of lines, for thousands of joints (Joint Grid).
