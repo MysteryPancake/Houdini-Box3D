@@ -56,8 +56,9 @@ The modules and helpers that build the sample ports. The plan, output layout and
     `polygons(pack_by=...)` packs bodies by another attribute, so `name` can name the pieces inside). A hull's points come from a program
     linked with Box3D when Box3D builds them (GMod Wheel
     Stack), printed to full precision: `num` writes 9 significant digits, and rounded points can change a hull's faces.
-  * `box_impulse`: the velocity a `b3Body_ApplyLinearImpulse` before the first step gives a box; `XorShift` and
-    `random_vec3`: the samples' random numbers (`shared/utils.h`), computed in Python (VEX has no bit shifts);
+  * `box_impulse`: the velocity a `b3Body_ApplyLinearImpulse` before the first step gives a box; `XorShift` (`vec3`,
+    `quat`: `RandomQuat`) and `random_vec3`: the samples' random numbers (`shared/utils.h`), computed in Python (VEX
+    has no bit shifts);
     `complex_hull_points` (`b3CreateComplexHull`), `rock_points` (`b3CreateRock`), `cos_sin` and `f32`, for points a
     builder lists.
   * `finish(step=vex)`: `step_script`, a sample's `Step()` before `b3World_Step` (a SOP Solver ahead of the Box3D
@@ -76,6 +77,11 @@ The modules and helpers that build the sample ports. The plan, output layout and
     capsule or hull body's push to its `v` / `w` (Box3D's to float rounding); its settings are on the Sample tab,
     `shape_scale` (Shape Scale) every shape's `explosionScale`. A hull's mass, inertia, nearest point and projected area
     come from its polygons in an Unpack of the bodies, each polygon named for its body (Attribute Promote).
+  * `Bodies.far(offset)`: a World sample's base. `finish` moves the bodies, and the joint network with them, by
+    `far_shift`: an Attribute Cast to a 64-bit `P` and a Python SOP adding the offset in double, after the scene is
+    built about the origin in float (the sample's offsets from its base are floats too).
+  * `benchmark.py`'s `thin_box_drop` and `wave_drop_mesh`: the thin boxes and wave mesh of `CreateMeshDropBenchmark`
+    and `stability.c`'s `CreateMeshDrop` (Benchmark, Determinism and World's mesh drops).
   * `network_sop` takes a VEX string calling `joint(...)` in place of lines, for thousands of joints (Joint Grid).
   * `human.py`: `shared/human.c`'s ragdoll. `Humans(bodies, [(position, groupIndex)], frictionTorque, hertz,
     dampingRatio)` makes a stream per bone for every person; `nodes()` / `lines()` are its joints for `finish`,

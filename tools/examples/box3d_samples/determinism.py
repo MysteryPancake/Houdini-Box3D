@@ -1,7 +1,8 @@
 """Box3D's Determinism samples (samples/sample_determinism.cpp, shared/determinism.c): the scenes the determinism checks
 run, without the hash they print."""
 
-from .common import Bodies, finish, sample
+from .benchmark import MESH_DROP_ATTRIBS, thin_box_drop, wave_drop_mesh
+from .common import VEX_FUNCTIONS, Bodies, XorShift, finish, height_field, num, rock_points, sample, vec
 from .human import Humans
 from .ragdoll import RAGDOLL_PORTED, RAGDOLL_TRY, joint_attribs
 
@@ -50,3 +51,77 @@ follow Box3D's (shared/determinism.c run by a program linked with Box3D) to 1 mm
 they land they part by up to 0.6 m, the same three coming to rest on the rings, and all sleep by
 frame 400 (Box3D's step 298).""",
                   try_=RAGDOLL_TRY, joints=crowd.nodes(), lines=crowd.lines())
+
+
+# CreateWavePile: a 5 x 5 grid of bodies, 4 layers.
+WAVE_PILE_GRID = 5
+WAVE_PILE_LAYERS = 4
+
+
+@sample("Determinism", "Wave Pile", SOURCE, frames=400)
+def wave_pile(s):
+    count, spacing = 21, 1.7
+    extent = 1.0 * (count - 1)
+    # b3CreateWave( 21, 21, (1, 0.6, 1), 0.08, 0.06 ) on a static body at (-10, 0, -10), centring the field: heights
+    # sin(2 pi 0.08 row) times sin(2 pi 0.06 column), at b3ComputeCosSin, times 0.6; rows run along z, columns along x.
+    field = height_field(s.tag, count, count, (1.0, 0.6, 1.0), origin=(-0.5 * extent, 0.0, -0.5 * extent),
+                         heights=VEX_FUNCTIONS + f"""\
+int column = int(rint(@P.x + {num(0.5 * extent)})), row = int(rint(@P.z + {num(0.5 * extent)}));
+@height = cossin(2.0 * PI * 0.08 * row)[1] * cossin(2.0 * PI * 0.06 * column)[1];
+""")
+    # Each body's jitter (RandomVec3Uniform( -0.3, 0.3 )) then RandomQuat(), from g_randomSeed 52977.
+    rng = XorShift(52977)
+    spots = []
+    for layer in range(WAVE_PILE_LAYERS):
+        for i in range(WAVE_PILE_GRID):
+            for j in range(WAVE_PILE_GRID):
+                jitter = rng.vec3(-0.3, 0.3)
+                p = (spacing * (i - 0.5 * (WAVE_PILE_GRID - 1)) + jitter[0], 2.5 + 1.6 * layer + 0.3 * jitter[1],
+                     spacing * (j - 0.5 * (WAVE_PILE_GRID - 1)) + jitter[2])
+                spots.append((p, rng.quat()))
+    b = Bodies(s.tag, {"rollingresistance": 0.3})
+    shapes = [("spheres", b.sphere("spheres", 0.5), "a sphere of radius 0.5", (0.8, 0.3, 0.4)),
+              ("capsules", b.capsule("capsules", 0.3, 0.35), "b3Capsule { (0, -0.3, 0), (0, 0.3, 0), 0.35 }",
+               (0.3, 0.7, 0.9)),
+              ("boxes", b.box("boxes", 0.45, 0.3, 0.55), "b3MakeBoxHull( 0.45, 0.3, 0.55 )", (0.9, 0.6, 0.2)),
+              ("rocks", b.hull("rocks", rock_points(0.55)), "b3CreateRock( 0.55 )", (0.6, 0.55, 0.5))]
+    for k, (tag, shape, note, cd) in enumerate(shapes):
+        mine = spots[k::4]
+        points = ", ".join(vec(p) for p, _ in mine)
+        quats = ", ".join("{" + ", ".join(num(c) for c in q) + "}" for _, q in mine)
+        b.stream(tag, shape, f"""\
+// Bodies {k}, {k + 4}, {k + 8}, ... of the pile (the sample's index % 4 picks the shape), at their jittered spots
+// and random rotations from Box3D's random numbers (listed: computed in Python).
+vector p[] = array({points});
+vector4 q[] = array({quats});
+for (int i = 0; i < len(p); ++i) body(p[i], q[i]);
+""", cd=cd, note=f"{note}, rolling resistance 0.3")
+    return finish(s, b, about=f"""\
+{len(spots)} bodies (spheres, capsules, boxes and rocks in turn) dropped in {WAVE_PILE_LAYERS} jittered layers of \
+{WAVE_PILE_GRID} x {WAVE_PILE_GRID} onto a
+20 m wave height field, each turned at random. Rolling resistance 0.3 lets the pile come to rest
+quickly. The sample is a determinism check: once every body sleeps it hashes their transforms.""",
+                  ported="""\
+the hash and the sleep step the sample prints are not reproduced: watch the pile settle. It
+follows Box3D's (shared/determinism.c run by a program linked with Box3D) exactly while it falls
+and to 2 cm on the first landings; then the tumbling pile parts (half the bodies end within 0.2 m of
+Box3D's, ten over 1 m), at the same mean height to 1 cm, and all sleep by frame 275 (Box3D's 318).""",
+                  try_="Rolling Resistance: the rollingresistance attribute on the streams (bodies object).",
+                  statics=[field])
+
+
+@sample("Determinism", "Mesh Drop", SOURCE, frames=300)
+def mesh_drop(s):
+    grid = 20
+    b = Bodies(s.tag, MESH_DROP_ATTRIBS)
+    wave_drop_mesh(b, 40)
+    # CreateMeshDrop( world, origin 0 ): 0.5 * ( i - 0.5 * MESH_DROP_GRID_COUNT ) along x and z.
+    thin_box_drop(b, grid, -0.25 * grid, 0.5)
+    return finish(s, b, about=f"""\
+{grid * grid} thin boxes thrown down from 5 m with random velocities onto a 40 m wave mesh. They do not
+collide with each other, only with the mesh, and settle on it until all sleep. The sample is a
+determinism check: once every body sleeps it hashes their transforms.""",
+                  ported="""\
+the hash and the sleep step the sample prints are not reproduced: watch the boxes settle. They
+follow Box3D's (shared/stability.c run by a program linked with Box3D): half end within 0.2 mm of
+Box3D's, the farthest 0.7 m, and all sleep by frame 221 (Box3D's 223).""")

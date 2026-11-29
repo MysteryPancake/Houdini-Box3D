@@ -465,6 +465,7 @@ class Bodies:
         self.streams = []  # (point wrangle or packed output, finish callback)
         self.count = 0
         self.explosion = None  # explode()'s settings
+        self.offset = None  # far()'s world offset
 
     # --- shapes (SOPs), in Box3D's terms -------------------------------------------------------
 
@@ -979,10 +980,17 @@ addpointattrib(0, "w", {{0, 0, 0}});
         set_parm(wrangle, "snippet", EXPLODE_VEX)
         return wrangle
 
+    def far(self, offset):
+        """Moves every body by `offset` (a World sample's base, b3OffsetPos) with a 64-bit P: the streams build
+        the scene about the origin in float, as the sample's offsets from its base are; an Attribute Cast makes P
+        64-bit and a Python SOP adds the offset in double, so each body sits where Box3D's does to the last bit."""
+        self.offset = tuple(float(c) for c in offset)
+
     def finish(self):
         """Shows the merged bodies; returns the SOP path. Checks every body has a name."""
         null = create(self.geo, "null", "OUT_bodies")
-        null.setInput(0, self._explosion(self.merge) if self.explosion else self.merge)
+        last = self._explosion(self.merge) if self.explosion else self.merge
+        null.setInput(0, far_shift(last, self.offset) if self.offset else last)
         display(null)
         geo = cooked_geometry(null)
         self.count = len(geo.points())
@@ -990,6 +998,27 @@ addpointattrib(0, "w", {{0, 0, 0}});
         if unnamed:
             raise SetupError(f"{null.path()}: {unnamed} bodies have no name (an attribute lost when packing?)")
         return null.path()
+
+
+def far_shift(source, offset):
+    """Bodies.far's move: an Attribute Cast making P 64-bit after `source` and a Python SOP adding `offset` in
+    double (hou.Vector3 is double). Returns the Python SOP."""
+    parent = source.parent()
+    cast = create(parent, "attribcast", "P_64bit")
+    cast.setInput(0, source)
+    set_parm(cast, "numcasts", 1)
+    set_parm(cast, "class1", "point")
+    set_parm(cast, "attribs1", "P")
+    set_parm(cast, "precision1", "fpreal64")
+    shift = create(parent, "python", "far_offset")
+    shift.setInput(0, cast)
+    set_parm(shift, "python", f"""\
+# b3OffsetPos( base, p ): every point moved by the sample's base in double (P is 64-bit, as is hou.Vector3).
+geo = hou.pwd().geometry()
+offset = hou.Vector3({tuple(offset)!r})
+geo.setPointFloatAttribValues("P", [c for pt in geo.points() for c in pt.position() + offset])
+""")
+    return shift
 
 
 def _set_type(node, token="poly"):
@@ -1103,6 +1132,10 @@ def finish(s, bodies, about, ported="", try_="", joints=None, lines=None, solver
         set_parm(settings, "snippet", network_vex.strip() + "\n")
         display(settings)
         network_out = settings.path()
+    if network and bodies.offset:  # the joints' anchors move with the bodies, in double
+        shifted = far_shift(hou.node(network_out), bodies.offset)
+        display(shifted)
+        network_out = shifted.path()
     dop, solver_node, data_names = build_dops(f"{s.tag}_sim", path, joints=joint_nodes, network_path=network_out)
     if network:
         fix_constraint_names(network, data_names, wanted)
@@ -1187,6 +1220,17 @@ class XorShift:
         lo3 = lo if isinstance(lo, (tuple, list)) else (lo, lo, lo)
         hi3 = hi if isinstance(hi, (tuple, list)) else (hi, hi, hi)
         return tuple(self.float(a, b) for a, b in zip(lo3, hi3))
+
+    def quat(self):
+        """RandomQuat(): Shoemake's uniform rotation, its angles through b3ComputeCosSin. As (x, y, z, w)."""
+        pi = f32(3.14159265359)  # B3_PI
+        u1 = self.float(0.0, 1.0)
+        u2 = self.float(0.0, 2.0 * pi)
+        u3 = self.float(0.0, 2.0 * pi)
+        a, b = math.sqrt(1.0 - u1), math.sqrt(u1)
+        c2, s2 = cos_sin(u2)
+        c3, s3 = cos_sin(u3)
+        return (a * s2, a * c2, b * s3, b * c3)
 
 
 def wind_step(speed, frames, lag, about):

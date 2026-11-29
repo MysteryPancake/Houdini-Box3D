@@ -193,32 +193,27 @@ for (int layer = 0; layer < 80; ++layer)
 time) stacked 80 layers high in a grid and dropped to collapse into one pile. Ported from PEEL.""")
 
 
-@sample("Benchmark", "Mesh Drop", SOURCE, frames=300)
-def mesh_drop(s):
-    cells, border, grid = 120, 10, 100
-    spacing = (cells - 2 * border) / grid
-    offset = 0.5 * spacing * (1 - grid)
-    b = Bodies(s.tag, {"collision_categorybits": -1, "collision_maskbits": -1, "rollingresistance": 0.0})
-    b.mesh("wave", [b.wave_mesh("wave", cells, cells, 1.0, 0.5, 0.1, 0.2,
-                                note=f"b3CreateWaveMesh( {cells}, {cells}, 1, 0.5, 0.1, 0.2 ): a {cells} m square "
-                                     "wave mesh centred on the origin.")], collision_categorybits=1)
+def thin_box_drop(b, grid, first, spacing):
+    """The thin boxes CreateMeshDropBenchmark and stability.c's CreateMeshDrop throw onto their wave mesh: a grid x
+    grid square `spacing` apart from `first` along x and z, 5 m up, each with random starting velocities. They collide
+    with the mesh only (collision_categorybits 2, collision_maskbits 1)."""
     rng = XorShift(3963634789)
     starts = [(rng.vec3(-1.0, 1.0), rng.vec3(-5.0, 5.0)) for _ in range(grid * grid)]
     speeds = create(b.geo, "attribwrangle", "drop_velocities")
     set_parm(speeds, "class", 0)
     set_parm(speeds, "snippet", f"""\
 // The starting velocities: per body RandomVec3Uniform( -1, 1 ) then ( -5, 5 ), the samples' XorShift32 from seed
-// 3963634789 (g_randomSeed in CreateMeshDropBenchmark), computed in Python by box3d_samples.common.XorShift.
+// 3963634789 (the g_randomSeed both mesh drops set), computed in Python by box3d_samples.common.XorShift.
 v[]@drop_v = array({", ".join(vec(v) for v, _ in starts)});
 v[]@drop_w = array({", ".join(vec(w) for _, w in starts)});
 """)
     boxes = b.stream("boxes", b.box("boxes", 0.02, 0.2, 0.04), f"""\
-// A {grid} x {grid} grid {num(spacing)} m apart over the mesh (a {border} m border left), 5 m up, each with its
-// starting velocities from input 1. They collide with the mesh only (collision_categorybits 2, collision_maskbits 1).
+// A {grid} x {grid} grid {num(spacing)} m apart over the mesh, 5 m up, each with its starting velocities from
+// input 1.
 vector vs[] = detail(1, "drop_v"), ws[] = detail(1, "drop_w");
 int index = 0;
 for (int i = 0; i < {grid}; ++i) for (int j = 0; j < {grid}; ++j) {{
-    int pt = body(set({num(offset)} + {num(spacing)} * i, 5.0, {num(offset)} + {num(spacing)} * j), identity);
+    int pt = body(set({num(first)} + {num(spacing)} * i, 5.0, {num(first)} + {num(spacing)} * j), identity);
     setpointattrib(0, "v", pt, vs[index]);
     setpointattrib(0, "w", pt, ws[index]);
     setpointattrib(0, "Cd", pt, hsvtorgb(set(index / {float(grid * grid)}, 0.55, 0.95)));
@@ -227,6 +222,27 @@ for (int i = 0; i < {grid}; ++i) for (int j = 0; j < {grid}; ++j) {{
 """, note="b3MakeBoxHull( 0.02, 0.2, 0.04 ), rolling resistance 0.1", rollingresistance=0.1, collision_categorybits=2,
                      collision_maskbits=1)
     boxes.inputs()[1].setInput(1, speeds)
+
+
+def wave_drop_mesh(b, cells):
+    """The mesh both mesh drops throw their boxes on: b3CreateWaveMesh( cells, cells, 1, 0.5, 0.1, 0.2 ), collision
+    category 1."""
+    b.mesh("wave", [b.wave_mesh("wave", cells, cells, 1.0, 0.5, 0.1, 0.2,
+                                note=f"b3CreateWaveMesh( {cells}, {cells}, 1, 0.5, 0.1, 0.2 ): a {cells} m square "
+                                     "wave mesh centred on the origin.")], collision_categorybits=1)
+
+
+MESH_DROP_ATTRIBS = {"collision_categorybits": -1, "collision_maskbits": -1, "rollingresistance": 0.0}
+
+
+@sample("Benchmark", "Mesh Drop", SOURCE, frames=300)
+def mesh_drop(s):
+    cells, border, grid = 120, 10, 100
+    spacing = (cells - 2 * border) / grid
+    b = Bodies(s.tag, MESH_DROP_ATTRIBS)
+    wave_drop_mesh(b, cells)
+    # Centred over the mesh, a 10 m border left.
+    thin_box_drop(b, grid, 0.5 * spacing * (1 - grid), spacing)
     return finish(s, b, about=f"""\
 {grid * grid} thin boxes thrown down from 5 m with random velocities onto a {cells} m wave mesh. They do not
 collide with each other, only with the mesh: a test of many small bodies against one large mesh. None

@@ -114,9 +114,9 @@ All **no**: they show queries or narrow-phase tools, not a simulation.
 | Sample | Verdict | What it uses / why |
 |---|---|---|
 | Falling Ragdolls | built | `Humans` groups on grid and torus meshes; the hash check dropped |
-| Wave Pile | work | Mixed shapes and rocks on a wave height field; the hash check dropped |
+| Wave Pile | built | Spheres, capsules, boxes and rocks (`rock_points`) on a wave height field (`height_field`), jitter and rotations from `XorShift` (`quat`); the hash check dropped |
 | Query Spawn | no | Spawn points come from world queries during the run |
-| Mesh Drop | work | Shapes on a mesh; the hash check dropped |
+| Mesh Drop | built | `stability.c`'s thin boxes on a wave mesh (`thin_box_drop`, as Benchmark's); the hash check dropped |
 
 ## Events (`sample_events.cpp`)
 

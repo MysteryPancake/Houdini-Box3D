@@ -168,13 +168,14 @@ starting push is the first piece's `v`, samples held in a plane use Motion Lock.
 
 ## World (`sample_world.cpp`)
 
-They show double precision far from the origin: the pieces, their ground and anchors need a 64-bit `P` (Attribute
-Cast), or the point of each is lost and near the origin they repeat Stacking, Joints, Ragdoll and Continuous samples.
+They show double precision far from the origin: the bodies and the joint network are built about the origin and
+moved to the sample's base with a 64-bit `P` (`Bodies.far`: an Attribute Cast and a Python SOP adding the offset in
+double), which the Box3D Packed Object, the Constraint Network and the solver keep.
 
 | Sample | Verdict | What it uses / why |
 |---|---|---|
-| Far Stack | work | A box stack at 1e7 on a ground box: 64-bit `P` |
-| Far Motion Lock | work | Motion-locked joints anchored to the world at the offset: 64-bit `P` |
-| Far Pyramid | work | A box pyramid at the offset: 64-bit `P` |
-| Far Ragdolls | work | Ragdolls piled at the offset: 64-bit `P` |
-| Far Mesh Drop | work | Bodies dropped on a static mesh at the offset: 64-bit `P` |
+| Far Stack | built | A box stack at 1e7 on a ground box |
+| Far Motion Lock | built | Motion locks to the world at the offset, the network shifted too; the push a step script writing `force` |
+| Far Pyramid | built | A box pyramid at the offset |
+| Far Ragdolls | built | `Humans` piled on a grid mesh at the offset, the network shifted too |
+| Far Mesh Drop | built | Determinism / Mesh Drop at the offset (`thin_box_drop`) |

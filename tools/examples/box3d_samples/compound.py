@@ -6,7 +6,7 @@ such shape for a static body, so each child is its own static body: what collide
 
 import math
 
-from .common import Bodies, Every, XorShift, cos_sin, f32, finish, num, sample, vec
+from .common import Bodies, Every, XorShift, f32, finish, num, sample, vec
 
 SOURCE = "sample_compound.cpp"
 
@@ -15,17 +15,6 @@ PI = f32(3.14159265359)  # B3_PI
 # Where the sample's camera starts, SetView( 45, 30, 45, origin ): 45 m out at 45 degrees yaw and 30 degrees pitch.
 EYE = (45.0 * math.sin(math.radians(45.0)) * math.cos(math.radians(30.0)), 45.0 * math.sin(math.radians(30.0)),
        45.0 * math.cos(math.radians(45.0)) * math.cos(math.radians(30.0)))
-
-
-def random_quat(rng):
-    """utils.h's RandomQuat(): Shoemake's uniform rotation, its angles through b3ComputeCosSin. As (x, y, z, w)."""
-    u1 = rng.float(0.0, 1.0)
-    u2 = rng.float(0.0, 2.0 * PI)
-    u3 = rng.float(0.0, 2.0 * PI)
-    a, b = math.sqrt(1.0 - u1), math.sqrt(u1)
-    c2, s2 = cos_sin(u2)
-    c3, s3 = cos_sin(u3)
-    return (a * s2, a * c2, b * s3, b * c3)
 
 
 def rotate(q, v):
@@ -118,7 +107,7 @@ def hulls(s):
     for _ in range(20):
         extents = tuple(rng.float(0.01 * h, 0.05 * h) for _ in range(3))
         centre = rng.vec3((-h, -h, -h), (h, h, h))
-        boxes.append((extents, centre, random_quat(rng)))
+        boxes.append((extents, centre, rng.quat()))
     b = Bodies(s.tag, {"fastobject": 0, "rbdbullet_emit": 0})
     lines = []
     for i, (e, c, q) in enumerate(boxes):

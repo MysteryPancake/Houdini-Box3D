@@ -107,7 +107,7 @@ unverified: [status.md](status.md), [status-areas.md](status-areas.md). Index an
   of 0 a prismatic one; both free (a cylinder) has no Box3D joint. Nothing in Houdini creates one but the node itself.
 * Box3D's samples as example scenes ([sample-port-plan.md](sample-port-plan.md)): the tables mark what is built.
   Left, in order:
-  1. The ragdoll's other scenes (`human.py`): Rain and Far Ragdolls.
+  1. The ragdoll's other scene (`human.py`): Rain.
   2. Multi-shape bodies (`Bodies.parts`, capsule and sphere parts included) and per-material meshes:
      Falling Trees, Village (benchmark), Gear Lift, Ghost.
 * A moving `concave` body packed as one fragment by another attribute is one hull: `collectFragmentPiece` treats a

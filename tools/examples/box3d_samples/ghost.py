@@ -4,7 +4,7 @@ import math
 
 import hou
 
-from .common import Bodies, XorShift, cache_geometry, cos_sin, finish, sample
+from .common import Bodies, XorShift, cache_geometry, finish, sample
 
 SOURCE = "sample_ghost.cpp"
 B3_PI = 3.14159265359
@@ -262,17 +262,6 @@ def conveyor_circuit_geometry(track):
     return geo, len(tris), len(set(mats))
 
 
-def random_quat(rng):
-    """RandomQuat (shared/utils.h): Shoemake's method with b3ComputeCosSin."""
-    u1 = rng.float(0.0, 1.0)
-    u2 = rng.float(0.0, 2.0 * B3_PI)
-    u3 = rng.float(0.0, 2.0 * B3_PI)
-    c2, s2 = cos_sin(u2)
-    c3, s3 = cos_sin(u3)
-    a, b = math.sqrt(1.0 - u1), math.sqrt(u1)
-    return (a * s2, a * c2, b * s3, b * c3)
-
-
 @sample("Ghost", "Conveyor Circuit", SOURCE, frames=2400)
 def conveyor_circuit(s):
     track = ConveyorCircuitTrack()
@@ -289,7 +278,7 @@ def conveyor_circuit(s):
     order = ["boxes", "capsules", "spheres", "cylinders"]
     for i in range(120):
         lateral = rng.float(-0.6, 0.6)
-        q = random_quat(rng)
+        q = rng.quat()
         p = (spawn[0], spawn[1] + 1.2, spawn[2] + lateral)
         kinds[order[i % 4]].append((15 * (i + 1) + 1, p, q))
     shapes = {"boxes": b.box("boxes", 0.4, 0.15, 0.25), "capsules": b.capsule("capsules", 0.3, 0.15),

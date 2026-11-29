@@ -5,8 +5,8 @@ Which samples port and how: docs/agents/sample-port-plan.md.
 """
 
 from . import (benchmark, bodies, compound, continuous, determinism, events, ghost, issues, joints, mesh,  # register
-               ragdoll, restitution, robustness, shapes, stacking)
+               ragdoll, restitution, robustness, shapes, stacking, world)
 from .common import SAMPLES, start_scene
 
 __all__ = ["SAMPLES", "start_scene", "benchmark", "bodies", "compound", "continuous", "determinism", "events", "ghost",
-           "issues", "joints", "mesh", "ragdoll", "restitution", "robustness", "shapes", "stacking"]
+           "issues", "joints", "mesh", "ragdoll", "restitution", "robustness", "shapes", "stacking", "world"]
