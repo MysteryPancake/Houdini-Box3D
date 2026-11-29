@@ -144,8 +144,8 @@ python -I tests/python/test_harness.py
 
 ## Benchmarks
 
-Use `hython tests/houdini/bench.py --list` to get a list of benchmarks. By default it runs everything, which is slow.
+Use `benchmark.bat --list` to get a list of benchmarks. By default it runs everything, which is slow.
 
 ```shellsession
-hython tests/houdini/bench.py bench
+benchmark.bat bench1 bench2 bench3
 ```

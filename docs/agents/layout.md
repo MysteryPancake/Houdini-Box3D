@@ -6,6 +6,7 @@ Where each file lives and what it holds. Index and rules: [CLAUDE.md](../../CLAU
 CMakeLists.txt        Targets: b3dop_core, the core test exes, Box3DDOP (plugin)
 build.sh / build.bat  Convenience wrappers (HFS discovery, submodule fetch, stale build/ reset)
 test.bat              Runs the Houdini checks (tests/houdini/run_tests.py) with hython (Windows)
+benchmark.bat         Runs the benchmarks (tests/houdini/bench.py) with hython (Windows)
 make_examples.bat     Builds the example scenes (tools/examples/make_examples.py) with hython (Windows)
 extern/box3d/         Box3D submodule, the author's fork (MysteryPancake/Box3D-Fork; static lib, EXCLUDE_FROM_ALL)
 icons/box3d.svg       Node icon; the build copies it to config/Icons as DOP_<node name>.svg for every node

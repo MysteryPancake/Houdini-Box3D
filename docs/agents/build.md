@@ -55,7 +55,7 @@ How the project is built, tested and packaged. The digital assets' own notes are
 * `build.sh` and `build.bat` both wipe `build/` if the repository moved (`build/.configured_from`, rewritten every
   build). `build.sh` finds `HFS` (env var, else the newest `/opt/hfs*` or macOS `/Applications/Houdini` install);
   `build.bat` (env var, then the registry's ActiveVersion, then the newest `Program Files\Side Effects Software\Houdini
-  X.Y.Z`, in `tools\find_houdini.bat`, which `test.bat` and `make_examples.bat` share).
+  X.Y.Z`, in `tools\find_houdini.bat`, which `test.bat`, `benchmark.bat` and `make_examples.bat` share).
 * `python tools/dev/b3d.py test|examples|ctest|hfs` is the cross-platform launcher (`tools/dev/b3d.py`: the same HFS search
   for Windows, Linux and macOS, then hython on `tests/houdini/run_tests.py` or `tools/examples/make_examples.py`, or
   `ctest`). Its search duplicates `find_houdini.bat` and `build.sh`: change all three together.
@@ -112,7 +112,7 @@ differ by more than 1e-4). The file's header comment says what it covers. The ph
 
 ## Benchmarks
 
-`hython tests/houdini/bench.py` (or `python tools/dev/b3d.py bench`) times scenes in Box3D and RBD Bullet Solver; it is
+`hython tests/houdini/bench.py` (or `benchmark.bat`, or `python tools/dev/b3d.py bench`) times scenes in Box3D and RBD Bullet Solver; it is
 not part of `run_tests.py` and nothing in it passes or fails. `--list` names the scenarios (`bench_scenes.py`: pile,
 edit, collider, animated, joints, wall, fracture, objects, static, churn, solversop, hulls, features), each with
 parameters (`name:key=value,...`) and a default sweep.
