@@ -656,6 +656,9 @@ struct Box3DObjectSync
 	bool motionInputs = false;
 	// Some point has accelmax or angaccelmax (refreshAccelLimits looks at it).
 	bool motionAccel = false;
+	// Some point has a speed or spin limit (applySpeedLimits looks at it): an
+	// object with only drag or wind skips the clamp.
+	bool motionLimits = false;
 
 	// Bodies by their point's `name` (first point wins), for joint anchors.
 	// Rebuilt by each full scan while some object has a joint network

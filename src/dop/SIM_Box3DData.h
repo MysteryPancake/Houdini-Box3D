@@ -45,6 +45,11 @@ public:
 						 // Distance)
 						 ContactRecycling );
 	GETSET_DATA_FUNCS_F( "sleepthreshold", SleepThreshold );
+	// Box3D's wind: defaults for the airdensity, windlift and windmaxspeed
+	// point attributes (Box3DMotion.cpp).
+	GETSET_DATA_FUNCS_F( "airdensity", AirDensity );
+	GETSET_DATA_FUNCS_F( "windlift", WindLift );
+	GETSET_DATA_FUNCS_F( "windmaxspeed", WindMaxSpeed );
 	GETSET_DATA_FUNCS_F( "ccdthreshold", CcdThreshold );
 	GETSET_DATA_FUNCS_B( "addimpact", AddImpact ); // Impacts data
 	GETSET_DATA_FUNCS_I( "defaultshape",

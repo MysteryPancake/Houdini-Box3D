@@ -1,7 +1,7 @@
 // Box3DForces.cpp
 //
-// Force DOPs (SIM_Force data on the objects) and point force / torque
-// attributes, applied to the bodies right before the step.
+// Force DOPs (SIM_Force data on the objects), point force / torque attributes,
+// Box3D's wind and the drag, applied to the bodies right before the step.
 #include "Box3DCompoundSync.h"
 #include "Box3DSolverInternal.h"
 
@@ -225,6 +225,7 @@ struct ForceJob
 {
 	const Box3DBodyMirror* body = nullptr;
 	const Box3DMotionEntry* drag = nullptr; // the point's drag, if it has one
+	const Box3DMotionEntry* wind = nullptr; // the point's wind, if it has one
 	b3dop::BodyState state;
 	UT_Vector3 force{ 0.0f, 0.0f, 0.0f };
 	UT_Vector3 torque{ 0.0f, 0.0f, 0.0f };
@@ -287,6 +288,46 @@ void evaluateResolvers( const std::vector<ResolverPtr>& resolvers, std::vector<F
 				job.torque += t;
 			}
 		}
+	} );
+}
+
+// A point's (or a compound's) wind settings as the world takes them, the
+// solver's ambient wind added to the air's velocity.
+b3dop::WindParams windParams( const b3dop::MotionParams& m, const float ambient[3] )
+{
+	b3dop::WindParams w;
+	for ( int k = 0; k < 3; ++k )
+		w.velocity[k] = ambient[k] + m.wind[k];
+	w.lift = m.windLift;
+	w.maxSpeed = m.windMaxSpeed;
+	w.airDensity = m.airDensity;
+	return w;
+}
+
+// Box3D's wind on the bodies whose point has it, added to their forces. It only
+// reads the world, so many bodies are worked on in parallel.
+void addWind( const b3dop::Box3DWorld& world, const float ambient[3], std::vector<ForceJob>& jobs )
+{
+	const auto one = [&]( ForceJob& job ) {
+		if ( !job.wind )
+			return;
+		float f[3], t[3];
+		if ( world.computeWindByHandle( job.body->handle, windParams( job.wind->params, ambient ), f, t ) )
+		{
+			job.force += UT_Vector3( f[0], f[1], f[2] );
+			job.torque += UT_Vector3( t[0], t[1], t[2] );
+		}
+	};
+	if ( jobs.size() < minParallelForces() )
+	{
+		for ( ForceJob& job : jobs )
+			one( job );
+		return;
+	}
+	constexpr size_t kGrain = 64;
+	UTparallelFor( UT_BlockedRange<size_t>( 0, jobs.size(), kGrain ), [&]( const UT_BlockedRange<size_t>& range ) {
+		for ( size_t i = range.begin(); i != range.end(); ++i )
+			one( jobs[i] );
 	} );
 }
 
@@ -354,6 +395,30 @@ void addDrag( const b3dop::Box3DWorld& world, const float gravity[3], float dt, 
 	job.dragTorque = UT_Vector3( dt3[0], dt3[1], dt3[2] );
 }
 
+// Box3D's wind on the Glue as One Body compounds, from their pieces' combined
+// settings (refreshCompoundMotion) on the compound's own shapes, which are
+// copies of its pieces'. Before their drag, which works on it.
+void applyCompoundWind( Box3DSharedState& st, bool wake )
+{
+	b3dop::Box3DWorld& world = st.world;
+	for ( const auto& cp : st.compounds )
+	{
+		Box3DCompound& c = *cp;
+		if ( !c.hasMotion || !c.motion.hasWind() || ( !wake && !world.isAwakeByHandle( c.body ) ) )
+			continue;
+		float f[3], t[3];
+		if ( !world.computeWindByHandle( c.body, windParams( c.motion, st.ambientWind ), f, t ) )
+			continue;
+		world.applyForceByHandle( c.body, f, t, wake );
+		for ( int k = 0; k < 3; ++k )
+		{
+			c.pieceForce[k] += f[k];
+			c.pieceTorque[k] += t[k];
+		}
+		noteAccelForce( st, c.body, f, t );
+	}
+}
+
 // The drag of the Glue as One Body compounds (their combined drag,
 // refreshCompoundMotion), on the forces their pieces put on them this step.
 // Never wakes one.
@@ -414,15 +479,18 @@ void applyToObjectBodies( Box3DSharedState& st, const SIM_Object& obj, Box3DObje
 		// A piece of a compound (Box3DCompoundSync.h) is parked: its state is read
 		// from the compound.
 		const bool piece = e->inCompound;
-		// Drag: a compound's pieces are parked and the compound has no point: its
-		// combined drag is applied to it (applyCompoundDrag), not theirs.
+		// Drag and wind: a compound's pieces are parked and the compound has no
+		// point: its combined drag and wind are applied to it
+		// (applyCompoundDrag, applyCompoundWind), not theirs.
 		if ( !piece && !os.motion.empty() && !e->wholeObject )
 		{
 			const Box3DMotionEntry* m = findMotion( os, static_cast<GA_Offset>( e->pointOff ) );
 			if ( m && m->params.hasDrag() )
 				job.drag = m;
+			if ( m && m->params.hasWind() )
+				job.wind = m;
 		}
-		if ( !forces.empty() || job.drag )
+		if ( !forces.empty() || job.drag || job.wind )
 		{
 			const bool read =
 				piece ? compoundPieceState( st, *e, job.state ) : world.bodyStateByHandle( e->handle, job.state );
@@ -464,6 +532,10 @@ void applyToObjectBodies( Box3DSharedState& st, const SIM_Object& obj, Box3DObje
 				addForceDops( obj, job.state, serial, extent, job.force, job.torque );
 			}
 	}
+
+	// Box3D's wind, a force like the others: before the drag.
+	if ( std::any_of( jobs.begin(), jobs.end(), []( const ForceJob& j ) { return j.wind != nullptr; } ) )
+		addWind( world, st.ambientWind, jobs );
 
 	// Drag, last: it works on the sum of everything else.
 	if ( std::any_of( jobs.begin(), jobs.end(), []( const ForceJob& j ) { return j.drag != nullptr; } ) )
@@ -626,6 +698,7 @@ ForceStats applyExternalForces( Box3DSharedState& st, SIM_ObjectArray& objects, 
 			cleared.push_back( obj );
 	}
 
+	applyCompoundWind( st, wake );
 	applyCompoundDrag( st, dt );
 	recordClearedForces( st, cleared );
 	return stats;

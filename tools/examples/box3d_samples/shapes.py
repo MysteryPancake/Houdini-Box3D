@@ -206,3 +206,21 @@ carried round where they land on a belt triangle.""",
 the cylinders' positions match Box3D's (the sample stepped by a program linked with Box3D) to 1 cm
 through frame 180, and within 15 cm at frames 600 and 900, after they have ridden the loop.""",
                   try_="change a belt's speed in conveyor_pieces (the velocities array).")
+
+
+@sample("Shapes", "Wind Drop", SOURCE, frames=600)
+def wind_drop(s):
+    b = Bodies(s.tag, {"gravityscale": 1.0, "airdensity": 0.0, "windlift": 0.0})
+    b.ground(15.0)
+    b.stream("plate", b.box("plate", 0.4, 0.01, 0.4), "body({0, 10, 0}, axis_angle({1, 0, 0}, 0.25));",
+             cd=(0.9, 0.6, 0.2), note="b3MakeBoxHull( 0.4, 0.01, 0.4 ), density 2, tipped 0.25 rad about x",
+             density=2.0, gravityscale=0.5, airdensity=1.225, windlift=4.0)
+    return finish(s, b, about="""\
+A thin plate dropped through still air (Box3D's wind with no wind: airdensity 1.225, windlift 4).
+The air under it lifts the tilted side, so it glides, flips and flutters down instead of falling
+straight. Half gravity (gravityscale 0.5) gives it time.""",
+                  ported="""\
+the plate's path matches Box3D's (the sample stepped by a program linked with Box3D) through frame 90
+and to 3 mm at frame 180. A fluttering plate magnifies small differences, so the two drift
+apart after that: 10 cm at frame 240, 0.7 m (mostly sideways) at frame 600.""",
+                  try_="windlift 0 on the plate: it falls with drag only. Or the solver's Ambient Wind for a breeze.")

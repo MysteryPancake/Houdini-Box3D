@@ -148,6 +148,16 @@ const SIM_DopDescription* SIM_Box3DData::getDescription()
 					 "A body falls asleep once its speed stays below this for "
 					 "half a second. Overridden by the sleepthreshold attribute.",
 					 "{ enablesleep == 0 }" )
+			.folder( "Wind" )
+			.number( "airdensity", "Air Density", 0.0, R{ 0, 2 },
+					 "Turns on wind for packed pieces and points, not RBD Objects: 0 is off, 1.225 is "
+					 "real air in metres. Overridden by airdensity." )
+			.number( "windlift", "Lift", 0.0, R{ 0, 4 },
+					 "Pushes tilted surfaces across the wind, so plates flutter and glide. "
+					 "Overridden by the windlift attribute." )
+			.number( "windmaxspeed", "Max Wind Speed", b3dop::kWindMaxSpeed, R{ 0, 50 },
+					 "The air's speed against a body is capped here, for stability. "
+					 "Overridden by the windmaxspeed attribute." )
 			.templates();
 
 	static SIM_DopDescription theDopDescription( true,			 // true: also creates a DOP node that applies this data

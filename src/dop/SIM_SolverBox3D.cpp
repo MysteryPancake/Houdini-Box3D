@@ -18,6 +18,7 @@
 #include <UT/UT_PerfMonAutoEvent.h>
 #include <UT/UT_Thread.h>
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <mutex>
 #include <string>
@@ -135,6 +136,10 @@ const SIM_DopDescription* SIM_SolverBox3D::getDescription()
 					 "Let forces wake sleeping bodies, e.g. wind that should blow "
 					 "resting pieces away.",
 					 "{ useforces == 0 }" )
+			.vector( "ambientwind", "Ambient Wind", { 0.0, 0.0, 0.0 },
+					 "Air velocity for Box3D's wind, added to the wind attribute. "
+					 "Only bodies with an Air Density feel it.",
+					 PRM_XYZ_J, "{ useforces == 0 }" )
 			.subfolder( "Bounce / Friction" )
 			.toggle( "restitutionpropagation", "Bounce Propagation", false,
 					 "Pass bounce on through stacks of touching pieces." )
@@ -494,10 +499,16 @@ SIM_Solver::SIM_Result SIM_SolverBox3D::solveObjectsSubclass( SIM_Engine& engine
 	// frame.
 	const int n = st->stepDt > 0.0f ? std::max( static_cast<int>( getSubsteps() ), 1 ) : 1;
 	const float subDt = st->stepDt / static_cast<float>( n );
-	reaimJoints( *st );			   // joints whose anchors are together aim along their line
-	driveJointMotors( *st );	   // Cone Twist motors toward this frame's targets
-	driveWorldAnchors( *st );	   // world anchors that move, over the frame
-	refreshMotion( *st, objects ); // drag and speed limit attributes
+	reaimJoints( *st );		  // joints whose anchors are together aim along their line
+	driveJointMotors( *st );  // Cone Twist motors toward this frame's targets
+	driveWorldAnchors( *st ); // world anchors that move, over the frame
+	{
+		const UT_Vector3 wind = getAmbientWind();
+		const float v[3] = { wind.x(), wind.y(), wind.z() };
+		for ( int k = 0; k < 3; ++k )
+			st->ambientWind[k] = std::isfinite( v[k] ) ? v[k] : 0.0f;
+	}
+	refreshMotion( *st, objects ); // drag, speed limit and wind attributes
 	refreshCompoundMotion( *st );  // ... combined for Glue as One Body
 	refreshAccelLimits( *st );	   // the bodies with accelmax / angaccelmax
 

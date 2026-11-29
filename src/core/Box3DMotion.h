@@ -5,7 +5,8 @@
 // dragexp, targetv, targetw, speedmin, speedmax, spinmin, spinmax, accelmax,
 // angaccelmax), as SIM_BulletRigidBody applies them: a drag that slows the body
 // towards a target velocity, clamps on its speed and spin, and on the change in
-// them the constraints make.
+// them the constraints make. Also Box3D's own wind settings (wind, windlift,
+// airdensity, windmaxspeed).
 #pragma once
 
 #include <algorithm>
@@ -13,6 +14,14 @@
 
 namespace b3dop
 {
+
+// The air density Box3D's wind assumes (b3ComputeShapeWind in shape.c), in kg
+// per cubic metre. Box3DWorld::computeWindByHandle scales the force by
+// WindParams::airDensity over this.
+constexpr float kBox3DAirDensity = 1.225f;
+// The relative speed Box3D's wind is capped at unless set (its samples' cap,
+// for stability).
+constexpr float kWindMaxSpeed = 10.0f;
 
 // One point's values. The limits are off below 0, as in Bullet; the resists
 // already include `drag` (a factor on both).
@@ -28,6 +37,14 @@ struct MotionParams
 	// accelmax / angaccelmax: the most the constraints (contacts and joints) may
 	// change the velocity / spin, per second.
 	float maxAccel = -1.0f, maxAngAccel = -1.0f;
+	// Box3D's wind (Box3DWorld::computeWindByHandle): the air's velocity at the
+	// point (the solver's ambient wind is added to it), the lift, the air
+	// density (kg per cubic unit) and the cap on the relative speed. Off while
+	// the density is not above 0.
+	float wind[3] = { 0.0f, 0.0f, 0.0f };
+	float windLift = 0.0f;
+	float airDensity = 0.0f;
+	float windMaxSpeed = kWindMaxSpeed;
 
 	bool hasDrag() const
 	{
@@ -41,9 +58,13 @@ struct MotionParams
 	{
 		return maxAccel >= 0.0f || maxAngAccel >= 0.0f;
 	}
+	bool hasWind() const
+	{
+		return airDensity > 0.0f && windMaxSpeed > 0.0f;
+	}
 	bool any() const
 	{
-		return hasDrag() || hasLimits() || hasAccelLimits();
+		return hasDrag() || hasLimits() || hasAccelLimits() || hasWind();
 	}
 };
 

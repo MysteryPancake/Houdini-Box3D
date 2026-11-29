@@ -12,8 +12,9 @@ Names, defaults, ranges and menus are defined once, in the `Box3DParms` tables: 
 * Solver: read every step, except the thread count, which rebuilds the world. `threads` defaults to
   `b3dop::defaultWorkerCount()` (`Box3DCpu.h`: the machine's physical performance cores, as Box3D recommends). The
   Box3D tuning settings are Box3D's defaults except the contact damping, lowered for bouncier contacts. `gluecompound` and `gluecompoundload`: [glue-compound.md](glue-compound.md).
-* Disabled conditions: `reapatframeend` while `reapdead` is off, `forceswake` while `useforces` is off, Box3D Data's
-  `startasleep` / `sleepthreshold` while `enablesleep` is off, `mass` / `density` by `computemass`. Joint nodes:
+* Disabled conditions: `reapatframeend` while `reapdead` is off, `forceswake` and `ambientwind` while `useforces` is
+  off, Box3D Data's `startasleep` / `sleepthreshold` while `enablesleep` is off, `mass` / `density` by `computemass`.
+  Joint nodes:
   `enabledBy` in [joints.md](joints.md). Settings on one node that need a setting on the other (sleep, Fast Object,
   impacts, contact recycling) say so in the tooltip: Houdini can't disable across nodes.
 * The solver's `frictionmixing` and `restitutionmixing` menus list the rules in the same order (geometric mean, minimum,
@@ -50,8 +51,8 @@ during the step (`Box3DWorld::assertCount()` delta, reported by a scope guard in
 
 ## Not supported on purpose
 
-* Box3D's mover and pogo joints and character-mover queries (game character tools), explosions and wind (Houdini's
-  Force DOPs already do this).
+* Box3D's mover and pogo joints and character-mover queries (game character tools), and explosions (Houdini's
+  Force DOPs already do this). Box3D's wind is supported: [motion-limits.md](motion-limits.md).
 * Bullet's collision padding (`bullet_collision_margin`, `bullet_adjust_geometry`, `bullet_shrink_amount`) is ignored:
   Box3D collides the exact shapes with speculative contacts.
 * Bullet's solver tuning (ERP, CFM, split impulse, iterations, solve tolerance, randomized order) is not mapped; Box3D's

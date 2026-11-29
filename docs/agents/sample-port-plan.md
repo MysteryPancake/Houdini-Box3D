@@ -20,20 +20,20 @@ verdict for every sample: [sample-port-table-a.md](sample-port-table-a.md) (Benc
 
 ## Verdicts
 
-Of the 207 live samples: **83 portable now**, **66 with a workaround**, **58 not portable**. The tables mark the
+Of the 207 live samples: **84 portable now**, **66 with a workaround**, **57 not portable**. The tables mark the
 ported ones **built** in place of their verdict.
 
 * Not portable, by reason: no simulation, only queries or geometry tools (Collision, Manifold, Geometry, Tree, Replay,
   query benchmarks, mesh and hull viewers); character movers or keyboard control (Character, Village, Contact, Raycast
   Vehicle); sensors and contact begin / end events (no output for them, [todo.md](todo.md)); world queries during the run
-  (Query Spawn); wind lift (Wind Drop).
+  (Query Spawn).
 * The common workarounds: a kinematic body is an animated piece; a body of several shapes is named pieces of one
   `concave` packed shape (`Bodies.parts`: capsule and sphere parts by `bullet_georep`, a part's density by
   `densityscale`); a scripted step is keyed parameters, a
   SOP Solver writing point attributes, or pieces appearing at a frame; an explosion is starting `v` / `w`
   (`Bodies.explode`); a baked static compound is a static body per child; a sample where nothing moves until you
-  Shift-click in its window fires the app's balls by Emit RBDs (`launcher` in `compound.py`); wind is drag
-  (`airresist` / `targetv`). Per-triangle mesh materials are named pieces
+  Shift-click in its window fires the app's balls by Emit RBDs (`launcher` in `compound.py`); a wind that changes
+  each step is a step script writing `wind`. Per-triangle mesh materials are named pieces
   of the mesh with their own `friction` / `tangentvelocity` ([piece-settings.md](piece-settings.md)): Box3D sets them
   by built-triangle number, which a program linked with Box3D maps back to the source's faces (Conveyor Mesh).
 * Readouts the samples draw (energy, ghost counts, hashes, profile counters) are not reproduced. The sticky note says

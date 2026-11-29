@@ -3,6 +3,7 @@
 [Back to the README](../README.md)
 
 - Drag and speed limit attributes on glued pieces run as one body (Glue as One Body) act as in Bullet: the chunk takes its pieces' drag averaged by mass, the lowest of their speed caps and the highest of their minimum speeds.
+- Box3D's wind (`airdensity`) adds to POP Wind's drag rather than replacing it. Set POP Wind's Air Resistance to 0 to use Box3D's wind alone.
 - Bullet's `collisiongroup` and `collisionignore` work on the Box3D Solver SOP, for up to 30 groups, as in Bullet: two pieces collide unless each ignores the other's group. Ignoring a single piece by name is not supported.
 - Glue Inertial Load (Forces tab, Glue folder, off by default) breaks glue bonds farther from a hit too. Raise it if a glued object only breaks at the point it lands on.
 - Bullet's collision padding and solver settings (ERP, CFM, iterations) are ignored. Use Substeps and the contact settings instead. Substeps 1 at 24 fps gives soft contacts.

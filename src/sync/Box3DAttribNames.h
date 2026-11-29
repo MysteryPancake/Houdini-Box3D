@@ -80,12 +80,12 @@
 namespace box3dsolver
 {
 
-// The drag and speed limit attributes (Box3DMotion.cpp), read per point for the
-// whole object when any of them changes: not prop markers, since a POP node may
-// write them every step.
-inline constexpr const char* kMotionAttribNames[] = { "airresist", "spinresist", "drag",	 "dragexp",
-													  "targetv",   "targetw",	 "speedmin", "speedmax",
-													  "spinmin",   "spinmax",	 "accelmax", "angaccelmax" };
+// The drag, speed limit and wind attributes (Box3DMotion.cpp), read per point
+// for the whole object when any of them changes: not prop markers, since a POP
+// node may write them every step.
+inline constexpr const char* kMotionAttribNames[] = {
+	"airresist", "spinresist", "drag",	   "dragexp",	  "targetv", "targetw",	 "speedmin",   "speedmax",
+	"spinmin",	 "spinmax",	   "accelmax", "angaccelmax", "wind",	 "windlift", "airdensity", "windmaxspeed" };
 
 // Primitive attributes inside a packed piece's geometry, read per `name` piece
 // of a concave (or Hull per Connected) body: the shape a piece is fitted as

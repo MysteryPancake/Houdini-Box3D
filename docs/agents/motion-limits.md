@@ -1,8 +1,8 @@
-# Drag and speed limits
+# Drag, speed limits and wind
 
-The POP-style drag, speed limit and acceleration limit point attributes RBD Bullet Solver reads, and how a Glue as One
-Body compound takes them. The other per-attribute features: [body-features.md](body-features.md). Index and rules:
-[CLAUDE.md](../../CLAUDE.md).
+The POP-style drag, speed limit and acceleration limit point attributes RBD Bullet Solver reads, Box3D's own wind, and
+how a Glue as One Body compound takes them. The other per-attribute features: [body-features.md](body-features.md).
+Index and rules: [CLAUDE.md](../../CLAUDE.md).
 
 * **Drag and speed limits** (`airresist`, `spinresist`, `drag`, `dragexp`, `targetv`, `targetw`, `speedmin`,
   `speedmax`, `spinmin`, `spinmax`; `Box3DMotion.cpp`, maths in `core/Box3DMotion.h`): what RBD Bullet Solver reads from
@@ -28,3 +28,17 @@ Body compound takes them. The other per-attribute features: [body-features.md](b
   scales the input points' linear limits and `targetv` ([solver-sop-io.md](solver-sop-io.md)). Tests
   `bullet_drag_limits`, `bullet_glue_drag_limits`, `bullet_accel_limits`, `solver_sop_speed_limit_bullet`,
   `solver_sop_pop_drag_bullet`, `solver_sop_world_scale_speed_limit`, `core_motion`.
+* **Wind** (`wind`, `windlift`, `airdensity`, `windmaxspeed`; Box3D Data's Wind folder for points without the last
+  three; the solver's `ambientwind`): Box3D's own wind, not a Bullet feature, through the fork's `b3Shape_ComputeWind`
+  (`Box3DWorld::computeWindByHandle`, [core.md](core.md)). `refreshMotion` reads it with the drag into `MotionParams`;
+  the attributes persist (`clearMotionInputs` leaves them) and Box3D Data's values are part of the signature. The air
+  is `Box3DSharedState::ambientWind` (set each frame) plus `wind`; with no `wind` attribute a point with lift takes
+  `targetv` (POP Wind's), and one without lift none, so POP Wind's own drag is not counted twice. `addWind` adds it to
+  the job's force in `applyToObjectBodies`, after the Force DOPs and before the drag (which sees it as a force), on the
+  TBB pool from `kMinParallelForces` bodies (it only reads the world); it is applied as a Force DOP's is, so it needs
+  Use Force DOPs and wakes bodies only with `forceswake`. Box3D's own drag argument stays 1, every sample's value. A
+  Glue as One Body compound: `refreshCompoundMotion` weights the density by every piece's mass (pieces without wind
+  thin it) and the rest by the mass of the pieces with wind; `applyCompoundWind` applies it on the compound's own
+  shapes before `applyCompoundDrag`, counted in `pieceForce`. RBD Objects get none. The Solver SOP's World Scale
+  scales `airdensity` as a density and `wind`, `windmaxspeed` and Ambient Wind as speeds. Tests `wind_force`,
+  `wind_lift_targetv`, `wind_glue_compound`, `solver_sop_world_scale_wind`, core `wind`.

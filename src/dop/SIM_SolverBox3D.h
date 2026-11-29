@@ -31,6 +31,8 @@ public:
 	GETSET_DATA_FUNCS_B( "useforces", UseForces );	  // apply the Force DOPs attached to the objects
 	GETSET_DATA_FUNCS_B( "forceswake",
 						 ForcesWake ); // a force also wakes a sleeping body
+	// The air's velocity for Box3D's wind, added to each point's `wind`.
+	GETSET_DATA_FUNCS_V3( "ambientwind", AmbientWind );
 	// "solverpasses": constraint iterations per Box3D step (labelled Constraint
 	// Iterations).
 	GETSET_DATA_FUNCS_I( "solverpasses", SolverPasses );

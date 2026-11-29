@@ -1,9 +1,10 @@
 // Box3DMotion.cpp
 //
 // The drag and speed limits RBD Bullet Solver reads from POP-style point
-// attributes (Box3DMotion.h has the maths): read per object when the attributes
-// change, the drag added to the force pass (Box3DForces.cpp), the limits
-// applied to the moved bodies after every Box3D step.
+// attributes (Box3DMotion.h has the maths), and Box3D's wind settings: read per
+// object when the attributes change, the drag and wind added to the force pass
+// (Box3DForces.cpp), the limits applied to the moved bodies after every Box3D
+// step.
 #include "Box3DSolverInternal.h"
 #include "core/Box3DMath.h"
 
@@ -11,6 +12,7 @@
 #include <GA/GA_SplittableRange.h>
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <mutex>
 #include <unordered_map>
 
@@ -20,9 +22,47 @@ namespace box3dsolver
 namespace
 {
 
-// Changes with the attributes' data ids and the point count (an added or
-// removed point moves the offsets).
-uint64_t motionSignature( const GU_Detail* gdp )
+// The wind settings for points without the attributes: the object's Box3D
+// Data, else off.
+struct WindDefaults
+{
+	float lift = 0.0f;
+	float airDensity = 0.0f;
+	float maxSpeed = b3dop::kWindMaxSpeed;
+
+	bool on() const
+	{
+		return airDensity > 0.0f && maxSpeed > 0.0f;
+	}
+};
+
+WindDefaults windDefaults( const SIM_Object& obj )
+{
+	WindDefaults d;
+	if ( const SIM_Box3DData* data = SIM_DATA_GETCONST( obj, kBox3DDataName, SIM_Box3DData ) )
+	{
+		// Set from a script or expression they can be anything: non-finite values
+		// are the defaults, negative ones 0.
+		const auto num = []( double v, float fallback ) {
+			return std::isfinite( v ) ? static_cast<float>( v ) : fallback;
+		};
+		d.lift = num( data->getWindLift(), 0.0f );
+		d.airDensity = std::max( 0.0f, num( data->getAirDensity(), 0.0f ) );
+		d.maxSpeed = std::max( 0.0f, num( data->getWindMaxSpeed(), b3dop::kWindMaxSpeed ) );
+	}
+	return d;
+}
+
+uint64_t hashFloat( uint64_t h, float v )
+{
+	uint32_t bits = 0;
+	std::memcpy( &bits, &v, sizeof( bits ) );
+	return b3dop::mixHash( h, bits );
+}
+
+// Changes with the attributes' data ids, the point count (an added or removed
+// point moves the offsets) and the wind defaults.
+uint64_t motionSignature( const GU_Detail* gdp, const WindDefaults& wind )
 {
 	uint64_t h = b3dop::mixHash( b3dop::kHashSeed, static_cast<uint64_t>( gdp->getNumPoints() ) );
 	for ( const char* name : kMotionAttribNames )
@@ -30,13 +70,21 @@ uint64_t motionSignature( const GU_Detail* gdp )
 		const GA_Attribute* a = gdp->findPointAttribute( name );
 		h = b3dop::mixHash( h, a ? static_cast<uint64_t>( a->getDataId() ) + 1 : 0 );
 	}
-	return h;
+	h = hashFloat( h, wind.lift );
+	h = hashFloat( h, wind.airDensity );
+	return hashFloat( h, wind.maxSpeed );
 }
 
 bool hasAccel( const std::vector<Box3DMotionEntry>& entries )
 {
 	return std::any_of( entries.begin(), entries.end(),
 						[]( const Box3DMotionEntry& e ) { return e.params.hasAccelLimits(); } );
+}
+
+bool hasLimits( const std::vector<Box3DMotionEntry>& entries )
+{
+	return std::any_of( entries.begin(), entries.end(),
+						[]( const Box3DMotionEntry& e ) { return e.params.hasLimits(); } );
 }
 
 bool hasAnyMotionAttrib( const GU_Detail* gdp )
@@ -49,12 +97,13 @@ bool hasAnyMotionAttrib( const GU_Detail* gdp )
 
 // `inputs`: some point has a non-zero one-step input (see
 // Box3DObjectSync::motionInputs); `accel`: some point has an accel limit.
-void readMotion( const GU_Detail* gdp, std::vector<Box3DMotionEntry>& out, bool& inputs, bool& accel )
+void readMotion( const GU_Detail* gdp, const WindDefaults& windDefault, std::vector<Box3DMotionEntry>& out,
+				 bool& inputs, bool& accel )
 {
 	out.clear();
 	inputs = false;
 	accel = false;
-	if ( !hasAnyMotionAttrib( gdp ) )
+	if ( !hasAnyMotionAttrib( gdp ) && !windDefault.on() )
 		return;
 	const GA_ROHandleF airresist( gdp, GA_ATTRIB_POINT, "airresist" ), spinresist( gdp, GA_ATTRIB_POINT, "spinresist" ),
 		drag( gdp, GA_ATTRIB_POINT, "drag" ), dragexp( gdp, GA_ATTRIB_POINT, "dragexp" ),
@@ -62,6 +111,9 @@ void readMotion( const GU_Detail* gdp, std::vector<Box3DMotionEntry>& out, bool&
 		spinmin( gdp, GA_ATTRIB_POINT, "spinmin" ), spinmax( gdp, GA_ATTRIB_POINT, "spinmax" ),
 		accelmax( gdp, GA_ATTRIB_POINT, "accelmax" ), angaccelmax( gdp, GA_ATTRIB_POINT, "angaccelmax" );
 	const GA_ROHandleV3 targetv( gdp, GA_ATTRIB_POINT, "targetv" ), targetw( gdp, GA_ATTRIB_POINT, "targetw" );
+	const GA_ROHandleV3 wind( gdp, GA_ATTRIB_POINT, "wind" );
+	const GA_ROHandleF windlift( gdp, GA_ATTRIB_POINT, "windlift" ), airdensity( gdp, GA_ATTRIB_POINT, "airdensity" ),
+		windmaxspeed( gdp, GA_ATTRIB_POINT, "windmaxspeed" );
 	const auto num = []( float v, float fallback ) { return std::isfinite( v ) ? v : fallback; };
 	// One point's entry, if it has any drag or limit; `anyInput` is set when it
 	// carries a one-step input.
@@ -98,6 +150,28 @@ void readMotion( const GU_Detail* gdp, std::vector<Box3DMotionEntry>& out, bool&
 			p.maxAccel = num( accelmax.get( off ), -1.0f );
 		if ( angaccelmax.isValid() )
 			p.maxAngAccel = num( angaccelmax.get( off ), -1.0f );
+		p.airDensity =
+			std::max( 0.0f, airdensity.isValid() ? num( airdensity.get( off ), 0.0f ) : windDefault.airDensity );
+		if ( p.airDensity > 0.0f )
+		{
+			p.windLift = windlift.isValid() ? num( windlift.get( off ), 0.0f ) : windDefault.lift;
+			p.windMaxSpeed =
+				std::max( 0.0f, windmaxspeed.isValid() ? num( windmaxspeed.get( off ), 0.0f ) : windDefault.maxSpeed );
+			// The air's velocity: `wind`; without it, a body with lift takes
+			// `targetv` (POP Wind's, which the drag reads too), so POP Wind gives
+			// lift with no other setup.
+			const float* from = p.targetV;
+			UT_Vector3 w( 0.0f, 0.0f, 0.0f );
+			if ( wind.isValid() )
+			{
+				w = wind.get( off );
+				from = w.data();
+			}
+			else if ( p.windLift == 0.0f )
+				from = nullptr;
+			for ( int k = 0; k < 3; ++k )
+				p.wind[k] = from ? num( from[k], 0.0f ) : 0.0f;
+		}
 		anyInput = anyInput || p.airResist > 0.0f || p.spinResist > 0.0f || p.targetV[0] != 0.0f ||
 				   p.targetV[1] != 0.0f || p.targetV[2] != 0.0f || p.targetW[0] != 0.0f || p.targetW[1] != 0.0f ||
 				   p.targetW[2] != 0.0f;
@@ -149,6 +223,7 @@ void refreshMotion( Box3DSharedState& st, SIM_ObjectArray& objects )
 		{ // Bullet gives an RBD Object no drag or limits
 			os.motion.clear();
 			os.motionAccel = false;
+			os.motionLimits = false;
 			continue;
 		}
 		const SIM_Geometry* geo = SIM_DATA_GETCONST( *obj, SIM_GEOMETRY_DATANAME, SIM_Geometry );
@@ -158,10 +233,12 @@ void refreshMotion( Box3DSharedState& st, SIM_ObjectArray& objects )
 		const GU_Detail* gdp = lock.getGdp();
 		if ( !gdp )
 			continue;
-		const uint64_t sig = motionSignature( gdp );
+		const WindDefaults wind = windDefaults( *obj );
+		const uint64_t sig = motionSignature( gdp, wind );
 		if ( sig != os.motionSig )
 		{
-			readMotion( gdp, os.motion, os.motionInputs, os.motionAccel );
+			readMotion( gdp, wind, os.motion, os.motionInputs, os.motionAccel );
+			os.motionLimits = hasLimits( os.motion );
 			os.motionSig = sig;
 		}
 		any = any || !os.motion.empty();
@@ -178,6 +255,7 @@ void refreshCompoundMotion( Box3DSharedState& st )
 		sum.dragExp = 0.0f;
 		double mass = 0.0;
 		double air = 0.0, spin = 0.0, exp = 0.0, tv[3] = {}, tw[3] = {};
+		double density = 0.0, windMass = 0.0, lift = 0.0, windCap = 0.0, wind[3] = {};
 		const auto lower = []( float& into, float v ) { // the smallest limit set
 			if ( v >= 0.0f )
 				into = into >= 0.0f ? std::min( into, v ) : v;
@@ -204,6 +282,18 @@ void refreshCompoundMotion( Box3DSharedState& st )
 					tv[k] += w * p.targetV[k];
 					tw[k] += w * p.targetW[k];
 				}
+				// The wind's settings by the mass of the pieces that take wind;
+				// its density by every piece's, so the pieces without wind make
+				// the compound's surface feel less.
+				if ( p.hasWind() )
+				{
+					density += w * p.airDensity;
+					windMass += w;
+					lift += w * p.windLift;
+					windCap += w * p.windMaxSpeed;
+					for ( int k = 0; k < 3; ++k )
+						wind[k] += w * p.wind[k];
+				}
 				raise( sum.minSpeed, p.minSpeed );
 				lower( sum.maxSpeed, p.maxSpeed );
 				raise( sum.minSpin, p.minSpin );
@@ -220,6 +310,14 @@ void refreshCompoundMotion( Box3DSharedState& st )
 			{
 				sum.targetV[k] = static_cast<float>( tv[k] / mass );
 				sum.targetW[k] = static_cast<float>( tw[k] / mass );
+			}
+			if ( windMass > 0.0 )
+			{
+				sum.airDensity = static_cast<float>( density / mass );
+				sum.windLift = static_cast<float>( lift / windMass );
+				sum.windMaxSpeed = static_cast<float>( windCap / windMass );
+				for ( int k = 0; k < 3; ++k )
+					sum.wind[k] = static_cast<float>( wind[k] / windMass );
 			}
 		}
 		else
@@ -245,7 +343,7 @@ void applySpeedLimits( Box3DSharedState& st, std::vector<b3dop::BodyMove>& event
 	for ( b3dop::BodyMove& mv : events )
 	{
 		const Box3DBodyMirror* e = static_cast<const Box3DBodyMirror*>( mv.userData );
-		if ( !e || !e->sync || e->sync->motion.empty() || !e->dynamic() || e->wholeObject || e->inCompound ||
+		if ( !e || !e->sync || !e->sync->motionLimits || !e->dynamic() || e->wholeObject || e->inCompound ||
 			 mv.fellAsleep || e->pointOff < 0 )
 			continue;
 		const Box3DMotionEntry* m = findMotion( *e->sync, static_cast<GA_Offset>( e->pointOff ) );

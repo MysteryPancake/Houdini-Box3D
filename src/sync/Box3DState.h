@@ -144,6 +144,8 @@ struct Box3DSharedState
 	// Some object has a point with a drag or a speed limit (Box3DMotion.cpp): the
 	// step's speed clamp looks at its moved bodies.
 	bool anyMotion = false;
+	// The solver's Ambient Wind, added to every point's `wind` (Box3DForces.cpp).
+	float ambientWind[3] = { 0.0f, 0.0f, 0.0f };
 	// The bodies with accelmax / angaccelmax this frame (refreshAccelLimits), and
 	// each one's slot by body.
 	std::vector<Box3DAccelSlot> accelSlots;

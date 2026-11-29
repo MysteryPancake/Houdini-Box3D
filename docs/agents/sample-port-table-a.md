@@ -26,7 +26,7 @@ numbers the port does not reproduce.
 | Washer | built | Kinematic drum of 40 hulls spun at a constant rate: an animated `concave` piece |
 | Large World | work | A million static floor boxes, a sphere dropped every few steps: a smaller floor, spheres emitted (`emit`) |
 | Hull | no | Hull build timing, no simulation |
-| Chains | work | Capsule chains (spherical joints, springs, friction motors) on a wave mesh; per-shape wind: drag only (`airresist` / `targetv`) |
+| Chains | work | Capsule chains (spherical joints, springs, friction motors) on a wave mesh; Box3D's wind on the last link (`airdensity`, `windlift`, `windmaxspeed`), its noise a step script writing `wind` |
 | Destruction | work | A box grid blown apart and respawned periodically: starting `v`, `dead` and new pieces by frame (`step_script`) |
 | Junkyard | built | Kinematic cylinder pushed round a circle (`SetTargetTransform`) through 10584 rocks (`rock_points`): an animated stream |
 | Convex Pile | built | Hulls of 32 random points (`complex_hull_points`) |

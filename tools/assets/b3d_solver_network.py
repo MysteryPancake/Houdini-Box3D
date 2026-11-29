@@ -140,9 +140,9 @@ SCALE_ACTIVE = f'if(ch("../{WORLD_SCALE_TOGGLE}"), ch("../{WORLD_SCALE}") != 1, 
 # (inner node relative to the asset, parameter tuple, power of the scale it follows).
 SCALED_SETTINGS = [("dopnet/box3d_solver", n, 1) for n in
                    ("gravity", "maxlinearspeed", "contactpushspeed", "bouncethreshold",
-                    "contactrecycledistance", "impactminspeed", "groundsize")] + \
-    [("dopnet/pieces", "density", -3)] + \
-    [("dopnet/pieces", n, 1) for n in ("sleepthreshold", "tangentvelocity")] + \
+                    "contactrecycledistance", "impactminspeed", "groundsize", "ambientwind")] + \
+    [("dopnet/pieces", n, -3) for n in ("density", "airdensity")] + \
+    [("dopnet/pieces", n, 1) for n in ("sleepthreshold", "tangentvelocity", "windmaxspeed")] + \
     [("dopnet/collision", "tangentvelocity", 1), ("dopnet/collision_static_data", "tangentvelocity", 1),
      ("dopnet/ground_data", "tangentvelocity", 1)]
 # (The collider's density and sleep threshold are not promoted: it is never dynamic.)
@@ -197,14 +197,16 @@ v@torque *= s * s;
 """
 # The pieces after packing (Transform scaled P, v, w and the packed transforms): Bullet's
 # scale_density_and_attribs (density / s^3, w back, as the Transform scaled it, the speed and accel
-# limits by s), plus the hand-set shape sizes, the sleep threshold and the drag's target velocity,
-# which Bullet leaves.
+# limits by s), plus the hand-set shape sizes, the sleep threshold, the drag's target velocity,
+# which Bullet leaves, and Box3D's wind (air density as density, its velocity and cap as speeds).
 SCALE_ATTRIBS_VEX = """\
 float s = chf("scale");
-if (haspointattrib(0, "density")) setpointattrib(0, "density", i@ptnum, 1 / pow(s, 3), "mult");
+foreach (string n; {"density", "airdensity"})
+    if (haspointattrib(0, n)) setpointattrib(0, n, i@ptnum, 1 / pow(s, 3), "mult");
 if (haspointattrib(0, "w")) setpointattrib(0, "w", i@ptnum, 1 / s, "mult");
 foreach (string n; {"bullet_primS", "bullet_primT", "bullet_radius", "bullet_length", "sleepthreshold",
-                          "tangentvelocity", "speedmin", "speedmax", "accelmax", "targetv"})
+                          "tangentvelocity", "speedmin", "speedmax", "accelmax", "targetv", "wind",
+                          "windmaxspeed"})
     if (haspointattrib(0, n)) setpointattrib(0, n, i@ptnum, s, "mult");
 """
 # Outputs scaled back (chf("scale") is 1 / World Scale): Bullet's scale_simpoints, scale_attribs and
@@ -215,6 +217,10 @@ v@P *= s;
 // Not v@pivot / v@v: a binding creates its attribute even where it is never reached.
 if (haspointattrib(0, "pivot")) setpointattrib(0, "pivot", i@ptnum, s, "mult");
 if (haspointattrib(0, "v")) setpointattrib(0, "v", i@ptnum, s, "mult");
+// Box3D's wind, back from what scale_attributes made of it (Bullet has no wind to follow).
+if (haspointattrib(0, "airdensity")) setpointattrib(0, "airdensity", i@ptnum, 1 / pow(s, 3), "mult");
+foreach (string n; {"wind", "windmaxspeed"})
+    if (haspointattrib(0, n)) setpointattrib(0, n, i@ptnum, s, "mult");
 """
 UNSCALE_CONSTRAINTS_VEX = """\
 float s = chf("scale");

@@ -11,7 +11,8 @@
 #pragma once
 
 #include "Box3DJoints.h"
-#include "Box3DMath.h" // sameFloat
+#include "Box3DMath.h"	 // sameFloat
+#include "Box3DMotion.h" // kBox3DAirDensity, kWindMaxSpeed
 #include "Box3DShapes.h"
 
 #include <cstdint>
@@ -72,11 +73,6 @@ struct BodyState
 	float ang[3] = { 0, 0, 0 };
 };
 
-// The air density Box3D's wind assumes (b3ComputeShapeWind in shape.c), in kg
-// per cubic metre. computeWindByHandle scales the force by
-// WindParams::airDensity over this.
-constexpr float kBox3DAirDensity = 1.225f;
-
 // The wind on a body (computeWindByHandle): the settings of Box3D's
 // b3Shape_ApplyWind, plus the air density.
 struct WindParams
@@ -90,7 +86,7 @@ struct WindParams
 	// (capsules and hulls; a sphere takes none).
 	float lift = 0.0f;
 	// The relative speed is capped here (Box3D's stability limit).
-	float maxSpeed = 10.0f;
+	float maxSpeed = kWindMaxSpeed;
 	float airDensity = kBox3DAirDensity; // kg per cubic length unit; <= 0: no wind
 };
 
