@@ -1206,6 +1206,68 @@ def finish(s, bodies, about, ported="", try_="", joints=None, lines=None, solver
     return dop, s.frames
 
 
+CONTACT_COLOUR_VEX = """\
+// One of the solver's contact points (Export Contact Points: the Box3DContacts data, one point per manifold point of
+// the last Box3D step): red where it pushed this step, yellow where it is only speculative.
+v@Cd = f@impulse > 0 ? {1, 0.1, 0} : {1, 0.85, 0};
+"""
+
+CONTACT_LINES_VEX = """\
+// A line from each contact point in the direction the contact pushes the piece (against N, which points from the
+// piece into what it touches): Normal Length long, or with Scale by Impulse its impulse (N s) times Impulse Scale.
+float len = chi("../by_impulse") ? f@impulse * chf("../impulse_scale") : chf("../normal_length");
+if (len > 0) {
+    int q = addpoint(0, v@P - v@N * len);
+    setpointattrib(0, "Cd", q, v@Cd);
+    addprim(0, "polyline", @ptnum, q);
+}
+"""
+
+
+def contact_points(tag, dop, radius=0.05, normal_length=0.5, by_impulse=False, impulse_scale=1.0):
+    """The sample's contact points drawn as it draws them: Export Contact Points on the solver (its Visualization
+    tab) and an object `<tag>_contacts` importing the pieces' Box3DContacts data (a DOP Import, Fetch Geometry),
+    a ball of `radius` at each point (CONTACT_COLOUR_VEX) and a line (CONTACT_LINES_VEX). The line's settings are
+    on the object's Contacts tab."""
+    set_parm(dop.node("box3d_solver"), "exportcontacts", 1)
+    geo = create(hou.node("/obj"), "geo", f"{tag}_contacts")
+    for child in geo.children():
+        child.destroy()
+    group = geo.parmTemplateGroup()
+    group.append(hou.FolderParmTemplate("contacts", "Contacts", [
+        hou.FloatParmTemplate("normal_length", "Normal Length", 1, default_value=(normal_length,), min=0.0, max=2.0,
+                              help="The length of each point's line, in the direction the contact pushes."),
+        hou.ToggleParmTemplate("by_impulse", "Scale by Impulse", default_value=by_impulse,
+                               help="Make each line its point's impulse long instead (N s, times Impulse Scale)."),
+        hou.FloatParmTemplate("impulse_scale", "Impulse Scale", 1, default_value=(impulse_scale,), min=0.0,
+                              max=10.0, help="Metres of line per N s of impulse, with Scale by Impulse.")]))
+    geo.setParmTemplateGroup(group)
+    fetch = create(geo, "dopimport", "contact_points")
+    set_parm(fetch, "doppath", dop.path())
+    set_parm(fetch, "objpattern", "pieces")
+    set_menu_token(fetch, "importstyle", "fetch")  # Fetch Geometry: the data itself, not the object's geometry
+    set_parm(fetch, "geodatapath", "Box3DContacts")
+    for toggle in ("pack", "adddopobjectpath", "doposxform", "dogeoxform", "keepworldspacepos"):
+        set_parm(fetch, toggle, 0)
+    colour = create(geo, "attribwrangle", "colour")
+    colour.setInput(0, fetch)
+    set_parm(colour, "snippet", CONTACT_COLOUR_VEX)
+    lines = create(geo, "attribwrangle", "lines")
+    lines.setInput(0, colour)
+    set_parm(lines, "snippet", CONTACT_LINES_VEX)
+    ball = create(geo, "sphere", "ball")
+    ball.parmTuple("rad").set((radius, radius, radius))
+    balls = create(geo, "copytopoints", "balls")
+    balls.setInput(0, ball)
+    balls.setInput(1, colour)
+    both = create(geo, "merge", "balls_and_lines")
+    both.setInput(0, balls)
+    both.setInput(1, lines)
+    display(both)
+    geo.layoutChildren()
+    return geo
+
+
 def _note_text(s, about, ported, try_):
     text = f"{s.name.upper()}\nBox3D sample {s.category} / {s.name} (extern/box3d/samples/{s.source})\n\n" \
            f"{about.strip()}"

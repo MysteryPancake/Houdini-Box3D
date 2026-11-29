@@ -89,9 +89,15 @@ The modules and helpers that build the sample ports. The plan, output layout and
     built about the origin in float (the sample's offsets from its base are floats too).
   * `benchmark.py`'s `thin_box_drop` and `wave_drop_mesh`: the thin boxes and wave mesh of `CreateMeshDropBenchmark`
     and `stability.c`'s `CreateMeshDrop` (Benchmark, Determinism and World's mesh drops).
+  * `contact_points(tag, dop)`: a sample's drawn contact points. Export Contact Points on the solver and an object
+    `<tag>_contacts` fetching the pieces' Box3DContacts data (DOP Import), a ball at each point (red if it pushed,
+    yellow if speculative) and a line against `N`, Normal Length long or, with Scale by Impulse, its impulse (the
+    object's Contacts tab).
   * `ghost.py`'s `probe`: `GhostSample::CreateProbe`, a stream per Probe combo shape (`Bodies.choice`) placed by the
     sample's VEX; `GRID_TRIANGLES` and `UP_TRIANGLES` are `AddGrid`'s and `AddUpTriangle`'s triangles for mesh VEX,
-    `next_units` the samples' `NextUnit` jitter.
+    `next_units` the samples' `NextUnit` jitter. `GHOST_PROFILE`, `GHOST_GROUND` and `GHOST_LAUNCH` are
+    `ghost_collisions.c`'s profiles, meshes (`AddStrip`, `AddRail`, `AddGrid`) and `LaunchGhostBody` in VEX
+    (Scenarios).
   * `network_sop` takes a VEX string calling `joint(...)` in place of lines, for thousands of joints (Joint Grid).
   * `human.py`: `shared/human.c`'s ragdoll. `Humans(bodies, [(position, groupIndex)], frictionTorque, hertz,
     dampingRatio)` makes a stream per bone for every person; `nodes()` / `lines()` are its joints for `finish`,

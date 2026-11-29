@@ -20,13 +20,13 @@ verdict for every sample: [sample-port-table-a.md](sample-port-table-a.md) (Benc
 
 ## Verdicts
 
-Of the 207 live samples: **84 portable now**, **66 with a workaround**, **57 not portable**. The tables mark the
+Of the 207 live samples: **85 portable now**, **66 with a workaround**, **56 not portable**. The tables mark the
 ported ones **built** in place of their verdict.
 
 * Not portable, by reason: no simulation, only queries or geometry tools (Collision, Manifold, Geometry, Tree, Replay,
   query benchmarks, mesh and hull viewers); sensors and the character mover (not supported on purpose:
-  [reference.md](reference.md)); keyboard control (Character, Village, Contact, Raycast Vehicle); contact begin / end
-  events (no output for them, [todo.md](todo.md)); world queries during the run (Query Spawn).
+  [reference.md](reference.md)); keyboard control (Character, Village, Contact, Raycast Vehicle); world queries during
+  the run (Query Spawn).
 * The common workarounds: a kinematic body is an animated piece; a body of several shapes is named pieces of one
   `concave` packed shape (`Bodies.parts`: capsule and sphere parts by `bullet_georep`, a part's density by
   `densityscale`); a scripted step is keyed parameters, a
@@ -37,7 +37,7 @@ ported ones **built** in place of their verdict.
   of the mesh with their own `friction` / `tangentvelocity` ([piece-settings.md](piece-settings.md)): Box3D sets them
   by built-triangle number, which a program linked with Box3D maps back to the source's faces (Conveyor Mesh).
 * Readouts the samples draw (energy, ghost counts, hashes, profile counters) are not reproduced. The sticky note says
-  what to look at instead.
+  what to look at instead. Contact points a sample draws are the solver's Export Contact Points (`contact_points`).
 
 ## Output layout
 

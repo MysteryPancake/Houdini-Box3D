@@ -127,7 +127,7 @@ All **no**: they show queries or narrow-phase tools, not a simulation.
 | Move | built | A pole spun about its foot; move events as its colour by the written-back `awake`, a SOP Solver after the Box3D Solver (`_after_step`) |
 | Joint | built | Distance, prismatic, revolute and weld joints with Break Force / Torque (Breakable); motor and wheel compiled out |
 | Contact | no | Keyboard player absorbing bodies on contact begin events |
-| Persistent Contact | no | Contact begin / end events and contact data |
+| Persistent Contact | built | A ball rolling over a grid mesh, its one contact's points and impulses drawn (`contact_points`, Scale by Impulse); the begin / end events that pick the contact not needed |
 | Sensor Hits | no | Sensors on moving bodies |
 
 ## Geometry (`sample_geometry.cpp`)
@@ -137,16 +137,17 @@ Capsule Mass).
 
 ## Ghost (`sample_ghost.cpp`, `shared/ghost_collisions.c`)
 
-The probe samples are **built**: the probes cross custom meshes (VEX) as in Box3D, the Probe combo and sliders on the
-Sample tab (`ghost.py`'s `probe`), one run each; the ghost-manifold counts, energy readouts and the probes'
-relaunches are not reproduced (the contact points are available: Export Contact Points, [solver.md](solver.md)). Fine Mesh Load and Scenarios are **work**.
+All **built**: the probes cross custom meshes (VEX) as in Box3D, the Probe combo and sliders on the Sample tab
+(`ghost.py`'s `probe`), one run each, and every contact point drawn (`contact_points`: Export Contact Points,
+[solver.md](solver.md)), where a ghost shows as a leaning normal. The ghost-manifold counts, energy readouts and the
+probes' relaunches are not reproduced.
 
 | Sample | What it uses |
 |---|---|
-| Crest Ladder | **built**: a probe sliding over nine crest angles of a grid mesh |
-| Hub Peak | **built**: a probe across a fan apex (peak, pit or saddle); the Heading menu picks one of the eight runs |
-| Saddle Vertex | **built**: a probe dropped once on a ridge and gully fan's hub |
-| Diagonal Roll | **built**: a sphere rolling 50 m through grid vertices over gentle crests |
-| Fine Mesh Load | Boxes and capsules resting on a fine mesh; profile readout dropped |
-| Scenarios | `ghost_collisions.c` scenarios, one scene each |
-| Conveyor Circuit | **built**: the generated track as one static mesh whose pieces carry the belt materials (`friction`, `tangentvelocity`); bodies by Emit RBDs; Box3D's recycling of fallen bodies dropped |
+| Crest Ladder | A probe sliding over nine crest angles of a grid mesh |
+| Hub Peak | A probe across a fan apex (peak, pit or saddle); the Heading menu picks one of the eight runs |
+| Saddle Vertex | A probe dropped once on a ridge and gully fan's hub |
+| Diagonal Roll | A sphere rolling 50 m through grid vertices over gentle crests |
+| Fine Mesh Load | A box and a capsule sliding over a fine flat mesh, or a pile of 4096 boxes on a wavy one (the Mode menu); timings dropped, run once |
+| Scenarios | `ghost_collisions.c`'s nine grounds in one scene (the Scene and Body menus; Internal's larger bodies a second set of streams in the Body switch); Mirror, Height Field and Speculative dropped |
+| Conveyor Circuit | The generated track as one static mesh whose pieces carry the belt materials (`friction`, `tangentvelocity`); bodies by Emit RBDs; Box3D's recycling of fallen bodies dropped |

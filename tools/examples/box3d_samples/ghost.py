@@ -5,7 +5,7 @@ import math
 
 import hou
 
-from .common import Bodies, cache_geometry, finish, num, sample
+from .common import Bodies, cache_geometry, contact_points, finish, num, sample
 
 SOURCE = "sample_ghost.cpp"
 B3_PI = 3.14159265359
@@ -95,8 +95,8 @@ def next_units(count, state=12345):
 
 
 GHOST_PORTED = ("the ghost-manifold counts, energy loss and vertical-velocity plot the sample draws are not "
-                "reproduced; the solver's Export Contact Points (Visualization tab) writes every contact point as "
-                "Box3DContacts data")
+                "reproduced; the contacts object draws every contact point and its normal (the solver's Export "
+                "Contact Points), so a ghost shows as a line leaning off the face under the probe")
 PROBE_TRY = "Probe on the bodies object's Sample tab picks a box, cylinder, sphere or capsule; restart the simulation."
 
 
@@ -145,18 +145,20 @@ int q[] = points(p);
 vector p = set(2.0, RADIUS + 0.01, 0.0), d = {{1, 0, 0}};
 float yaw_degrees = {yaw}, speed = {speed};
 """)
-    return finish(s, b, about="""\
+    dop, frames = finish(s, b, about="""\
 A probe slid along a triangle mesh over nine roof ridges whose crest angles run 1, 2, 3, 4, 5, 6, 8, 12
 and 20 degrees, with flat runs between. The angles straddle the cutoffs where engines that keep one convex
 flag per edge stop smoothing the crest (about 5 degrees in Jolt and PhysX); Box3D stores each edge's
 angle. The default box slides without friction at 4 m/s, so any energy lost or any hop at a crest is the
 collision with the ridge, not friction.""",
-                  ported=f"""\
+                         ported=f"""\
 the box follows Box3D's (the sample stepped by a program linked with Box3D) to 4 cm through frame
 300 and 0.3 m by frame 600, ending at nearly the same speed (3.42 m/s against 3.38); past the 12 and 20
 degree crests it starts turning about y in both, the other way here. The run ends at x = 56.5, where the
 sample launches the probe again; {GHOST_PORTED}.""",
-                  try_=PROBE_TRY + " Diagonals and Cell Size rebuild the mesh.")
+                         try_=PROBE_TRY + " Diagonals and Cell Size rebuild the mesh.")
+    contact_points(s.tag, dop)
+    return dop, frames
 
 
 @sample("Ghost", "Hub Peak", SOURCE, frames=180)
@@ -214,17 +216,19 @@ vector p = -6.5 * d + {offset} * set(-d.z, 0.0, d.x);
 p.y = RADIUS + 0.01;
 float yaw_degrees = {yaw}, speed = {speed};
 """)
-    return finish(s, b, about="""\
+    dop, frames = finish(s, b, about="""\
 A cone apex shared by 6 to 48 triangles at uneven angles, so some triangles near the apex are slivers.
 Every spoke is a crest whose angle shrinks as the fan grows, and the apex is a vertex many triangles
 claim: where engines differ most. The default box slides without friction at 5 m/s over a 10 degree peak
 of 12 triangles, through the apex, and off the far side.""",
-                  ported=f"""\
+                         ported=f"""\
 the box follows Box3D's (the sample stepped by a program linked with Box3D) to 5 cm through frame 120
 and leaves the peak at the same speed (4.54 m/s), drifting 0.34 m to the side by frame 180 against
 Box3D's 0.40. The sample crosses along eight headings in turn, relaunching after each; here Heading
 picks one, and the run ends where the sample's does. {GHOST_PORTED}.""",
-                  try_=PROBE_TRY + " Hub (Pit, Saddle), Fan, Slope and Jitter rebuild the mesh.")
+                         try_=PROBE_TRY + " Hub (Pit, Saddle), Fan, Slope and Jitter rebuild the mesh.")
+    contact_points(s.tag, dop)
+    return dop, frames
 
 
 @sample("Ghost", "Saddle Vertex", SOURCE, frames=240)
@@ -267,19 +271,21 @@ float yaw_degrees = {yaw}, speed = 0.0;
 // Upright: turned a quarter turn about x first (b3Body_SetTransform after the body is made).
 if ({upright}) setpointattrib(0, "orient", pt, qmultiply(axis_angle({{1, 0, 0}}, 0.5 * PI), q));
 """)
-    return finish(s, b, about="""\
+    dop, frames = finish(s, b, about="""\
 A single fan whose spokes are ridges and gullies in turn, so the hub where they meet is a saddle-like
 vertex: every triangle has a concave gully edge, yet every spoke runs downhill. A sphere dropped on the
 hub should come to rest on it, held by the vertex: Box3D tests a normal there against the whole fan, not
 only the edges of the triangle that reports it. Gullies much steeper than the slope lift the ridges above
 the hub and leave no direction that holds it.""",
-                  ported="""\
+                         ported="""\
 the sphere comes to rest on the hub at Box3D's height (1.1923, the sample stepped by a program linked
 with Box3D). The sample drops the probe again every 240 steps and counts held, fell through or rolled
 off; here it is dropped once. The cone of normals and the outcome counts it draws are not reproduced.""",
-                  try_="Gully at 40 (restart the simulation): the ridges rise above the hub and the sphere rolls off "
-                       "down a gully, as in Box3D. "
-                       + PROBE_TRY)
+                         try_="Gully at 40 (restart the simulation): the ridges rise above the hub and the sphere "
+                              "rolls off down a gully, as in Box3D. "
+                              + PROBE_TRY)
+    contact_points(s.tag, dop)
+    return dop, frames
 
 
 @sample("Ghost", "Diagonal Roll", SOURCE, frames=630)
@@ -316,17 +322,347 @@ float x = p.x, z = p.z;
 p.y = {height} + RADIUS + 0.01;
 float yaw_degrees = 0.0, speed = {speed};
 """, default="sphere")
-    return finish(s, b, about="""\
+    dop, frames = finish(s, b, about="""\
 A long run through grid vertices: at the default 45 degree heading the sphere's path crosses a vertex in
 every cell and runs along the cells' diagonals, over gentle crests. It should roll straight along the
 heading line at about 5 m/s; any sideways drift or hop is the collision with the triangles' edges and
 vertices.""",
-                  ported=f"""\
+                         ported=f"""\
 the sphere follows Box3D's (the sample stepped by a program linked with Box3D) to 6 cm over the first
 47 m (frame 600), both within 3 cm of the heading line. The run ends after 50 m, where the sample
 launches the probe again; {GHOST_PORTED}.""",
-                  try_="Diagonals at Along +x+z, Wave off, or a probe of another shape (restart the simulation). "
-                       + PROBE_TRY)
+                         try_="Diagonals at Along +x+z, Wave off, or a probe of another shape (restart the "
+                              "simulation). " + PROBE_TRY)
+    contact_points(s.tag, dop)
+    return dop, frames
+
+
+@sample("Ghost", "Fine Mesh Load", SOURCE, frames=540)
+def fine_mesh_load(s):
+    b = Bodies(s.tag, {"contactrecycling": 1, "enablesleep": 1})
+    load = b.menu("mode", "Mode", [("large", "Large Bodies"), ("pile", "Pile")],
+                  help_text="Two large bodies sliding over a fine flat mesh, or a pile of small boxes on a wavy one.")
+    cell = b.menu("cell_size", "Cell Size", [("0.1", "0.1 m"), ("0.25", "0.25 m"), ("0.5", "0.5 m")],
+                  help_text="The flat mesh's cell size (Large Bodies).")
+    speed = b.slider("speed", "Speed", 3.0, 0.0, 10.0, "The large bodies' starting speed along x (m/s).")
+    b.mesh("ground", f"""\
+// FineMeshLoad::Build: Large Bodies, a flat 32 x 20 grid of `cell` cells; Pile, a 20 x 20 grid of 80 cells a side
+// raised by 0.3 sin(kx) sin(kz), k = 2 pi / 4. AddGrid with the diagonals alternating.
+int load = {load};
+float cells[] = array(0.1, 0.25, 0.5);
+float cell = cells[{cell}];
+int mode = 2;
+float xs[], zs[];
+vector p[];
+if (load == 0) {{
+    int xcount = int(32.0 / cell + 0.5), zcount = int(20.0 / cell + 0.5);
+    for (int i = 0; i <= xcount; ++i) push(xs, -16.0 + 32.0 * float(i) / float(xcount));
+    for (int j = 0; j <= zcount; ++j) push(zs, -10.0 + 20.0 * float(j) / float(zcount));
+    foreach (float x; xs) foreach (float z; zs) push(p, set(x, 0.0, z));
+}} else {{
+    for (int i = 0; i <= 80; ++i) push(xs, -10.0 + 20.0 * float(i) / 80.0);
+    zs = xs;
+    float k = 2.0 * PI / 4.0;
+    foreach (float x; xs) foreach (float z; zs) push(p, set(x, 0.3 * sin(k * x) * sin(k * z), z));
+}}
+int q[] = points(p);
+""" + GRID_TRIANGLES)
+    large = f"""\
+// LaunchLarge: frictionless, sleep and contact recycling off, moving along x at Speed (Large Bodies only).
+if ({load} == 0) {{
+    int pt = body(POSITION, TURN);
+    setpointattrib(0, "v", pt, set({speed}, 0.0, 0.0));
+}}
+"""
+    b.stream("big_box", b.box("big_box", 2.0, 0.5, 2.0),
+             large.replace("POSITION", "{-13, 0.5, -5}").replace("TURN", "identity"),
+             cd=(0.9, 0.6, 0.2), note="b3MakeBoxHull( 2, 0.5, 2 ): a 4 m box over about 3200 triangles at 0.1 m",
+             friction=0.0, enablesleep=0, contactrecycling=0)
+    # Built along y and its body turned a quarter turn about x, which puts it along z: the capsule is symmetric, so
+    # it moves as Box3D's capsule along z on an unturned body.
+    b.stream("long_capsule", b.capsule("long_capsule", 2.5, 0.5),
+             large.replace("POSITION", "{-13, 0.5, 5}").replace("TURN", "axis_angle({1, 0, 0}, 0.5 * PI)"),
+             cd=(0.4, 0.65, 0.9), note="b3Capsule { (0, 0, -2.5), (0, 0, 2.5), 0.5 }: 6 m long, across the way it "
+                                       "slides", friction=0.0, enablesleep=0, contactrecycling=0)
+    walls = f"""\
+// CreatePile's walls: one static body of four b3MakeOffsetBoxHull boxes round the wavy grid, a static body each here.
+vector walls[] = array(AT);
+if ({load} == 1) foreach (vector at; walls) static_body(at, identity);
+"""
+    b.stream("walls_x", b.box("walls_x", 10.5, 1.5, 0.5), walls.replace("AT", "{0, 1, -10.5}, {0, 1, 10.5}"),
+             cd=(0.45, 0.5, 0.55), note="b3MakeOffsetBoxHull( 10.5, 1.5, 0.5, (0, 1, +-10.5) )")
+    b.stream("walls_z", b.box("walls_z", 0.5, 1.5, 10.5), walls.replace("AT", "{-10.5, 1, 0}, {10.5, 1, 0}"),
+             cd=(0.45, 0.5, 0.55), note="b3MakeOffsetBoxHull( 0.5, 1.5, 10.5, (+-10.5, 1, 0) )")
+    b.stream("pile", b.box("pile", 0.1, 0.1, 0.1), f"""\
+// CreatePile: 64 x 64 boxes 0.3 apart, 1.5 up, box `index` turned 0.37 index radians about (1, 2, 3).
+if ({load} == 1) {{
+    float spacing = 0.3, start = -0.5 * spacing * 63.0;
+    vector axis = normalize({{1, 2, 3}});
+    for (int i = 0; i < 64; ++i) for (int j = 0; j < 64; ++j) {{
+        int index = 64 * i + j;
+        body(set(start + spacing * i, 1.5, start + spacing * j), axis_angle(axis, 0.37 * float(index)));
+    }}
+}}
+""", cd=(0.85, 0.45, 0.3), note="b3MakeBoxHull( 0.1, 0.1, 0.1 )")
+    dop, frames = finish(s, b, about="""\
+A load test for collision against fine meshes. Large Bodies: a 4 m box and a 6 m capsule slide without
+friction over a flat mesh of 0.1 m cells, so each touches thousands of triangles at once; on a flat
+mesh no contact should tip or lift them. Pile: 4096 small boxes dropped onto a wavy mesh inside four
+walls. The sample times the step and the collision and counts manifolds, contact points and ghosts.""",
+                         ported="""\
+the contacts object draws the contact points (the solver's Export Contact Points), which is what the
+sample's manifold and point counts count; the timings and ghost counts are not reproduced (the solver
+node's Performance Monitor events time the step). The sample launches the large bodies again once both
+pass x = 13; here they run once. Against the sample stepped by a program linked with Box3D: the box ends
+within 2 cm of Box3D's after its 27 m slide and the capsule within 12 cm, both drifting the same way;
+the pile settles at the same mean height (6.5 cm), the boxes landing within 4 cm of Box3D's.""",
+                         try_="Mode at Pile, or Cell Size at 0.5 m (restart the simulation).", note_size=(10, 5))
+    contact_points(s.tag, dop, radius=0.03, normal_length=0.3)
+    return dop, frames
+
+
+# --- Scenarios (shared/ghost_collisions.c) ----------------------------------------------------------------------------
+
+SCENES = [("flat", "Flat"), ("concave", "Concave"), ("cliff", "Cliff"), ("crest", "Crest"), ("bumps", "Bumps"),
+          ("internal", "Internal"), ("chamfer", "Chamfer"), ("rail", "Rail"), ("beams", "Beams")]
+INTERNAL, RAIL = 5, 7
+# The PEEL InternalEdges presets (s_peelPresets): column count, x scale, start.
+PEEL_PRESETS = [("4.1:-55", (4, 0.1, -55.0)), ("4.1:-54", (4, 0.1, -54.0)), ("4.01:-55", (4, 0.01, -55.0)),
+                ("16.01:-54", (16, 0.01, -54.0))]
+GHOST_BODIES = [("box", "Box"), ("hcapsule", "H Capsule"), ("vcapsule", "V Capsule"), ("sphere", "Sphere"),
+                ("cylinder", "Cylinder")]
+
+# CreateGhostGround's profile: the ground's section in the xy-plane (in zy for Rail), as two arrays px, py; h the
+# ground's half length along x, hw its half width. Reads `scene`.
+GHOST_PROFILE = """\
+float h = scene == 7 ? 10.0 : 20.0, hw = scene == 7 ? 6.0 : 3.0;
+float px[], py[];
+float chamfer = 0.05, drop = 0.05 / 1.5;  // GHOST_CHAMFER_WIDTH, GHOST_CHAMFER_DROP: a 34 degree chamfer
+if (scene == 1) {  // Concave: an 8 degree slope down onto the flat
+    push(px, -h); push(py, h * tan(8.0 * PI / 180.0));
+    push(px, 0.0); push(py, 0.0);
+    push(px, h); push(py, 0.0);
+} else if (scene == 2) {  // Cliff: a 3 m vertical drop
+    push(px, -h); push(py, 3.0);
+    push(px, 0.0); push(py, 3.0);
+    push(px, 0.0); push(py, 0.0);
+    push(px, h); push(py, 0.0);
+} else if (scene == 3) {  // Crest: 1 m up over 10 m and down again
+    push(px, -h); push(py, 0.0);
+    push(px, -10.0); push(py, 0.0);
+    push(px, 0.0); push(py, 1.0);
+    push(px, 10.0); push(py, 0.0);
+    push(px, h); push(py, 0.0);
+} else if (scene == 4) {  // Bumps: folds of a few degrees
+    for (int i = 0; i <= 80; ++i) {
+        float x = -h + 0.5 * i;
+        push(px, x); push(py, x < -10.0 ? 0.0 : 0.05 * (1.0 - cos(PI * x)));
+    }
+} else if (scene == 5) {  // Internal: PEEL's curved mesh, 32 rows 4 m apart, each step up 1.25 times the last
+    for (int i = 31; i >= 0; --i) { push(px, 62.0 - 4.0 * i); push(py, 1.0 + 0.1 * pow(1.25, float(i))); }
+} else if (scene == 6) {  // Chamfer: flat tops at y = 0, a chamfered notch every metre
+    push(px, -h); push(py, 0.0);
+    for (int i = 0; i < 30; ++i) {
+        float x = -8.0 + i;
+        push(px, x); push(py, 0.0);
+        push(px, x + chamfer); push(py, -drop);
+        push(px, x + 2.0 * chamfer); push(py, -drop);
+        push(px, x + 3.0 * chamfer); push(py, 0.0);
+    }
+    push(px, h); push(py, 0.0);
+} else if (scene == 7) {  // Rail: the section in zy, floor, inner wall, top, outer skirt
+    push(px, -hw); push(py, 0.0);
+    push(px, 0.0); push(py, 0.0);
+    push(px, 0.0); push(py, 0.35);
+    push(px, 0.08); push(py, 0.35);
+    push(px, 0.08); push(py, -0.4);
+} else if (scene == 8) {  // Beams: 20 beams with chamfered tops over 0.8 m pits
+    push(px, -h); push(py, 0.0);
+    for (int i = 0; i + 1 < 20; ++i) {
+        float left = -8.0 + 0.75 * i + 0.4, right = -8.0 + 0.75 * (i + 1);
+        push(px, left - chamfer); push(py, 0.0);
+        push(px, left); push(py, -drop);
+        push(px, left); push(py, -0.8);
+        push(px, right); push(py, -0.8);
+        push(px, right); push(py, -drop);
+        push(px, right + chamfer); push(py, 0.0);
+    }
+    push(px, h); push(py, 0.0);
+} else {  // Flat
+    push(px, -h); push(py, 0.0);
+    push(px, h); push(py, 0.0);
+}
+"""
+
+# AddStrip, AddRail and AddGrid: the profile cut into cells, extruded across (along x for Rail), each grid cell two
+# triangles in Box3D's winding, the diagonals alternating (not for Internal). Mirror is left out: it builds the same
+# world triangles.
+GHOST_GROUND = """\
+int segments(float dx; float dy; float cell) { return max(1, int(ceil(sqrt(dx * dx + dy * dy) / cell - 0.01))); }
+if (GUARD) return;  // the other mesh's scenes
+float cell = CELL;
+int scene = SCENE;
+""" + GHOST_PROFILE + """\
+int count = len(px);
+vector p[];
+int rows, stride;
+if (scene == 7) {  // AddRail: the section's rows, each a line of points along x
+    int xcount = max(1, int(ceil(2.0 * h / cell - 0.01)));
+    stride = xcount + 1;
+    for (int k = 0; k < count; ++k) {
+        int n = k + 1 < count ? segments(px[k + 1] - px[k], py[k + 1] - py[k], cell) : 1;
+        for (int s = 0; s < n; ++s) {
+            float t = k + 1 < count ? float(s) / float(n) : 0.0;
+            float z = k + 1 < count ? px[k] + t * (px[k + 1] - px[k]) : px[k];
+            float y = k + 1 < count ? py[k] + t * (py[k + 1] - py[k]) : py[k];
+            for (int j = 0; j <= xcount; ++j) push(p, set(-h + 2.0 * h * float(j) / float(xcount), y, z));
+        }
+    }
+} else {  // AddGrid of the profile (cut into cells by AddStrip, but for Internal): lines of points across z
+    float sx[], sy[];
+    float width = hw;
+    int zcount;
+    if (scene == 5) {
+        int columns[] = array(4, 4, 4, 16);
+        float scales[] = array(0.1, 0.1, 0.01, 0.01);
+        zcount = columns[PRESET] - 1;
+        width = 20.0 * scales[PRESET] * zcount;
+        sx = px; sy = py;
+    } else {
+        push(sx, px[0]); push(sy, py[0]);
+        for (int k = 0; k + 1 < count; ++k) {
+            int n = segments(px[k + 1] - px[k], py[k + 1] - py[k], cell);
+            for (int s = 1; s <= n; ++s) {
+                float t = float(s) / float(n);
+                push(sx, px[k] + t * (px[k + 1] - px[k])); push(sy, py[k] + t * (py[k + 1] - py[k]));
+            }
+        }
+        zcount = max(1, int(ceil(2.0 * hw / cell - 0.01)));
+    }
+    stride = zcount + 1;
+    for (int i = 0; i < len(sx); ++i)
+        for (int j = 0; j <= zcount; ++j) push(p, set(sx[i], sy[i], -width + 2.0 * width * float(j) / float(zcount)));
+}
+rows = len(p) / stride;
+int q[] = points(p);
+for (int i = 0; i + 1 < rows; ++i) for (int j = 0; j + 1 < stride; ++j) {
+    int a = q[i * stride + j], b = q[i * stride + j + 1], c = q[(i + 1) * stride + j + 1], d = q[(i + 1) * stride + j];
+    int odd = (i + j) & 1;
+    if (scene == 7) {
+        if (odd) { tri("ground", a, d, b); tri("ground", d, c, b); }
+        else { tri("ground", a, d, c); tri("ground", c, b, a); }
+    } else if (odd && scene != 5) { tri("ground", a, b, d); tri("ground", b, c, d); }
+    else { tri("ground", a, b, c); tri("ground", c, d, a); }
+}
+"""
+
+# LaunchGhostBody: where the body starts, turned and moving. PEEL drops a larger body from rest (Internal); Rail drops
+# it across the rail top pitched 60 degrees; the rest start at x = -16 on the profile, turned to its slope, sliding
+# along it.
+GHOST_LAUNCH = """\
+int scene = SCENE;
+""" + GHOST_PROFILE + """\
+float yaw_degrees = YAW, speed = SPEED, friction = FRICTION;
+vector4 yaw = axis_angle({0, 1, 0}, yaw_degrees * PI / 180.0);
+vector p, v = 0;
+vector4 q;
+if (scene == 5) {
+    float starts[] = array(-55.0, -54.0, -55.0, -54.0);
+    p = set(starts[PRESET], 80.0, 0.0);
+    q = yaw;
+} else if (scene == 7) {
+    p = {-5.3, 0.8, -0.15};
+    q = qmultiply(axis_angle({0, 0, 1}, 60.0 * PI / 180.0), yaw);
+    v = set(speed, 0.0, 0.0);
+} else {
+    int k = 0;
+    for (int i = 0; i + 1 < len(px); ++i) if (px[i] <= -16.0 && -16.0 < px[i + 1]) { k = i; break; }
+    vector2 a = set(px[k], py[k]), b = set(px[k + 1], py[k + 1]);
+    vector2 d = (b - a) / length(b - a), n = set(-d.y, d.x);
+    float y = a.y + (-16.0 - a.x) * d.y / d.x;
+    float lift = LIFT + 0.01;
+    p = set(-16.0 + lift * n.x, y + lift * n.y, 0.0);
+    q = qmultiply(axis_angle({0, 0, 1}, atan2(d.y, d.x)), yaw);
+    v = set(speed * d.x, speed * d.y, 0.0);
+}
+int pt = body(p, q);
+setpointattrib(0, "v", pt, v);
+setpointattrib(0, "friction", pt, friction);
+setpointattrib(0, "fixedrotation", pt, FIXED);
+"""
+
+
+@sample("Ghost", "Scenarios", SOURCE, frames=600)
+def scenarios(s):
+    b = Bodies(s.tag, {"contactrecycling": 1, "enablesleep": 1, "fixedrotation": 0})
+    scene = b.menu("scene", "Scene", SCENES, help_text="The ground the body slides over.")
+    preset = b.menu("preset", "Preset", [(t, t) for t, _ in PEEL_PRESETS],
+                    help_text="Internal only: PEEL's InternalEdges mesh, columns.scale:start.")
+    cell = b.slider("cell_size", "Cell Size", 0.25, 0.1, 1.0, "The mesh's cell size (m).")
+    speed = b.slider("speed", "Speed", 6.0, 0.0, 15.0, "The body's starting speed (m/s).")
+    yaw = b.slider("yaw", "Yaw", 0.0, 0.0, 45.0, "The body's turn about y from the way it moves (degrees).")
+    friction = b.slider("friction", "Friction", 0.0, 0.0, 1.0, "The body's friction.")
+    fixed = b.toggle("fixed_rotation", "Fixed Rotation", help_text="Keep the body from turning (fixedrotation).")
+    ground = GHOST_GROUND.replace("CELL", cell).replace("PRESET", preset).replace("SCENE", scene)
+    b.mesh("ground", ground.replace("GUARD", f"{scene} == {INTERNAL}"),
+           note="CreateGhostGround: the scene's profile as one mesh (b3MeshDef identifyEdges, welded at 1 mm)")
+    b.mesh("peel_mesh", ground.replace("GUARD", f"{scene} != {INTERNAL}"),
+           note="Internal: PEEL's mesh, frictionless", friction=0.0)
+    b.stream("peel_floor", b.box("peel_floor", 140.0, 1.0, 30.0),
+             f"if ({scene} == {INTERNAL}) static_body({{65, -1, 0}}, identity);", cd=(0.35, 0.36, 0.38),
+             note="Internal: b3MakeOffsetBoxHull( 140, 1, 30, (65, -1, 0) ), the plane under PEEL's mesh")
+
+    def shapes(peel):
+        r, half, ball, box = (1.0, 2.0, 1.0, 1.0) if peel else (0.2, 0.4, 0.25, 0.2)
+        tag = "peel_" if peel else ""
+        return {
+            "box": (b.box(f"{tag}box", box if peel else 0.4, box, box if peel else 0.4), box),
+            "hcapsule": (b.shifted(b.capsule(f"{tag}hcapsule", half, r), (0.0, 0.0, 0.0), rotate=(90.0, 0.0, 0.0)),
+                         box),
+            "vcapsule": (b.capsule(f"{tag}vcapsule", half, r), half + r),
+            "sphere": (b.sphere(f"{tag}sphere", ball), ball),
+            "cylinder": (b.cylinder(f"{tag}cylinder", 2.0, 1.0, -1.0, 16) if peel
+                         else b.cylinder("cylinder", 0.4, 0.4, -0.2, 16), box),
+        }
+
+    colours = {"box": (0.9, 0.6, 0.2), "hcapsule": (0.4, 0.65, 0.9), "vcapsule": (0.55, 0.5, 0.85),
+               "sphere": (0.85, 0.45, 0.3), "cylinder": (0.5, 0.75, 0.45)}
+    streams = {}
+    for peel in (False, True):
+        for token, (shape, lift) in shapes(peel).items():
+            vex = (GHOST_LAUNCH.replace("SCENE", scene).replace("PRESET", preset).replace("YAW", yaw)
+                   .replace("SPEED", speed).replace("FRICTION", friction).replace("FIXED", fixed)
+                   .replace("LIFT", num(lift)))
+            name = f"peel_{token}" if peel else f"slider_{token}"
+            streams[(peel, token)] = b.stream(name, shape, vex, cd=colours[token], merged=False,
+                                              note="LaunchGhostBody: sleep and contact recycling off",
+                                              contactrecycling=0, enablesleep=0)
+    switch = b.choice("body", "Body", [(t, label, streams[(False, t)]) for t, label in GHOST_BODIES])
+    for i, (token, _) in enumerate(GHOST_BODIES):  # Internal's larger bodies: inputs 5 to 9
+        switch.setInput(len(GHOST_BODIES) + i, streams[(True, token)])
+    switch.parm("input").setExpression(f'ch("../body") + {len(GHOST_BODIES)} * (ch("../scene") == {INTERNAL})')
+    dop, frames = finish(s, b, about="""\
+Ghost collisions: a body sliding over a finely cut mesh is pushed by a triangle's inner edge or vertex
+as if it were a wall. Each scene is a profile (flat, a concave kink, a cliff, a crest, gentle bumps, PEEL's
+curved Internal Edges mesh, chamfered notches, a conveyor side rail, s&box beams over pits) extruded and
+cut into small cells. The body slides along it without friction and should cross every inner edge
+without a hop, a snag or a sideways kick. The sample marks each ghost manifold: a normal outside the
+span of the face normals under the body.""",
+                         ported="""\
+the contacts object draws every contact point with its normal (the solver's Export Contact Points), so a
+ghost shows as a line leaning off the face normals; the sample's own ghost test, its markers and counts
+are not reproduced. The body is launched once (the sample relaunches it at the far end). Against the
+sample's own scene code (ghost_collisions.c, stepped by a program linked with Box3D) the body follows
+Box3D's to 1 mm on Flat, Rail and Beams (box), to 3 cm on Crest (sphere), and on Internal to 0.2 m after
+it has slid 250 m at 38 m/s. Left out:
+Mirror (the world triangles are the same), Height Field (the ground as height fields) and Speculative
+(the shape's speculative contact switch, which the plugin does not have; it is on, the sample's
+default).""",
+                         try_="Scene and Body on the bodies object's Sample tab (restart the simulation). Beams: "
+                              "Fixed Rotation on and Speed 8, as the sample sets them. Internal: a larger body "
+                              "dropped from 80 m, its Preset the mesh.", note_size=(10, 6))
+    contact_points(s.tag, dop, radius=0.04)
+    return dop, frames
 
 
 class ConveyorCircuitTrack:

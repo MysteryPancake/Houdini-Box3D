@@ -7,7 +7,7 @@ import hou
 from b3dtest import set_menu_token
 from scene_kit import create, display, set_parm
 
-from .common import Bodies, finish, num, sample, step_script, vec
+from .common import Bodies, contact_points, finish, num, sample, step_script, vec
 from .human import capsule_shape
 from .joints import node
 
@@ -183,4 +183,33 @@ Box3D's (the sample stepped by a program linked with Box3D) to 1 mm and falls as
 // MoveEvent's Step() reads the move events: blue once the step left the body asleep.
 @Cd = i@awake ? {0.9, 0.6, 0.2} : {0.3, 0.45, 0.9};
 """).setName("sleep_colour")
+    return dop, frames
+
+
+@sample("Events", "Persistent Contact", SOURCE, frames=840)
+def persistent_contact(s):
+    b = Bodies(s.tag)
+    b.mesh("grid", [b.grid_mesh("grid", 20, 20, 2.0,
+                                note="b3CreateGridMesh( 20, 20, 2 ): a flat 40 x 40 mesh at y = 0 (its two user "
+                                     "materials unused)")])
+    b.stream("ball", b.sphere("ball", 0.5), """\
+// A ball of radius 0.5 dropped from 0.5 above the grid while moving along x at 4 m/s.
+int pt = body({-18, 1, 0.5}, identity);
+setpointattrib(0, "v", pt, {4, 0, 0});
+""", cd=(0.85, 0.45, 0.3), note="density 20, rolling resistance 0.01", density=20.0, rollingresistance=0.01)
+    dop, frames = finish(s, b, about="""\
+A heavy ball dropped onto a flat triangle mesh while moving at 4 m/s. It skids, starts to roll and rolls
+across the grid's triangles. The sample keeps the first contact that begins (contact begin events) and
+draws its manifold points each step, each with a line as long as the point's normal impulse, until the
+contact ends: the contact persists as the ball crosses one triangle after another.""",
+                         ported="""\
+the contact is drawn from the solver's Export Contact Points (Visualization tab) in the contacts
+object: a red ball at each point that pushed, a yellow one at a speculative point, each with a line its
+impulse long (Scale by Impulse on the object's Contacts tab), as the sample draws them. The ball has only
+this one contact, so every point it exports is the sample's; the begin and end events that pick it are not
+needed. The ball and its contact follow Box3D's (the sample stepped by a program linked with Box3D) to
+1 mm through frame 800: one point, its impulse the ball's weight over a step (1.745 N s). The impulse labels
+are not drawn: read impulse on the contacts object's points.""",
+                         try_="turn Scale by Impulse off on the contacts object to see every point's normal instead.")
+    contact_points(s.tag, dop, by_impulse=True)
     return dop, frames
