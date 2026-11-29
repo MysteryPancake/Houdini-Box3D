@@ -2,68 +2,68 @@
 
 # Houdini Box3D
 
-Houdini DOP wrapper for [Box3D](https://github.com/erincatto/box3d), currently one of the fastest rigid body solvers.
+Houdini wrapper for [Box3D](https://github.com/erincatto/box3d), one of the fastest rigid body solvers currently available.
 
 My goal is keeping Box3D's great performance preserved in Houdini as much as possible.
 
-I made design decisions based on the RBD Bullet Solver where possible, so it should feel familiar to use.
+## Why use Box3D?
+
+I'm sick of using the Bullet solver. It's from 2012, so it's slow and ancient. I wanted to use something faster.
+
+I was split between [Jolt](https://github.com/jrouwe/joltphysics) and [Box3D](https://github.com/erincatto/box3d), two great physics engines designed for games.
+
+I chose Box3D because it [runs faster than Jolt in most benchmarks](https://www.reddit.com/r/godot/comments/1vaxt8q/box3d_extension_for_godot_box3d_vs_jolt_vs_godot/). It's also a new rigid body solver, so it has room to improve further.
+
+Currently Box3D runs 5-30x faster than Bullet. Run the [benchmarks](#benchmarks) to see for yourself!
+
+## Installing
+
+You can download a prebuilt Windows package in the [Releases](../../releases/latest) section.
+
+To install it, put it in your Houdini packages folder:
+
+```shellsession
+C:/Users/Username/Documents/houdiniX.Y/packages
+```
+
+It only loads in the Houdini version it was built for. For other versions including Linux, see [Building](#building).
 
 > [!CAUTION]
 > Most code here is AI generated, as it was made for fun! For my own work, see [Houdini VBD](https://github.com/MysteryPancake/Houdini-VBD).
 >
-> This isn't normally how I develop software, I just wanted to give it a try.
+> This isn't normally how I develop software, I just wanted to try it.
+>
+> If you find any bugs, please report them in the [Issues](https://github.com/MysteryPancake/Houdini-Box3D/issues/new) section.
 
-## Installing
+## Examples
 
-A prebuilt Windows build is available in the [Releases](../../releases) section. To install it, put it in your Houdini packages folder:
+There's a bunch of example scenes you can build, also included in the [Releases](../../releases/latest) section.
 
-```
-Documents\houdini22.0\packages
-```
+1. Run `make_examples.bat --samples` (Linux: `hython tools/examples/make_examples.py --samples`)
+2. Open the `examples` folder. There's a bunch of .hip files you can test.
 
-It only loads in the Houdini version it was built for. For other versions or Linux, see [Building](#building).
+## Bullet vs Box3D
 
-## Building
+Box3D is a completely different solver to Bullet, but I made it feel like Bullet so it's easy to use.
 
-You need CMake, a C++17 compiler, git and a Houdini install (for the HDK). Clone with submodules so Box3D is included:
+I recommend using Box3D nodes where possible. Bullet nodes work too, but they get approximated by Box3D equivalents.
 
-```
-git clone --recurse-submodules https://github.com/MysteryPancake/Houdini-Box3D
-```
+Here's some differences between Box3D and Bullet:
 
-**Windows:** open **Houdini X.Y.Z > Command Line Tools** from the Start menu, then run `build.bat` (or `cmake -S . -B build -G "Visual Studio 17 2022" -A x64`, then `cmake --build build --config Release`). The DLL is copied to `Documents\houdiniX.Y\dso`.
+- Box3D constraints are completely different. If you use Bullet constraints, they get converted to Box3D equivalents.
+- Box3D has a simpler sleeping system, with a `sleepthreshold` attribute. Bullet uses way more attributes.
+- Box3D doesn't have a Glue constraint, so I built a Glue system around Box3D. It's still a work in progress.
+- Box3D collisions have contact stiffness and contact damping. This is useful to prevent jittering or add bounce.
+- Box3D is designed to run at 60 FPS, but Houdini runs at 24 FPS by default. That's why it defaults to 2 substeps.
 
-**Linux:** install `g++ cmake git mesa-common-dev libglu1-mesa-dev libxi-dev` (Red Hat: `gcc-c++ cmake git mesa-libGL-devel mesa-libGLU-devel libXi-devel`), ideally the gcc version named in your Houdini download (`...-gccX.Y.tar.gz`), then:
+## Documentation
 
-```
-source /opt/hfsX.Y.ZZZ/houdini_setup
-./build.sh
-```
-
-The plugin is copied to `~/houdiniX.Y/dso`.
-
-Always build **Release**, never Debug, and close Houdini before rebuilding.
-
-### Packaging
-
-To share the plugin, build it, then make a zip in the build folder:
-
-```
-cd build
-cpack -G ZIP -C Release
-```
-
-(`-C Release` is needed on Windows. On Linux, plain `cpack -G ZIP` works.) This makes `Box3D-Houdini-<version>-<system>.zip`. Extract it into your `houdiniX.Y/packages` folder so `Box3D.json` sits directly inside it. It only loads in the Houdini version it was built for.
-
-The zip includes the Box3D Packed Object, Box3D Configure and Box3D Solver SOP assets only if hython was found during the build. If you test the package on the machine you built on, first remove the copies the build put in your `houdiniX.Y/dso` and `otls` folders.
-
-## Quick start
-
-In a DOP network, add a **Box3D Solver** and wire your objects into it like any DOP solver. For packed pieces, use a **Box3D Packed Object**. Its settings (shape, mass, friction, bounce, ...) apply to every piece that doesn't set its own attribute. The Box3D assets are under Box3D in the Tab menu.
-
-Like Houdini's RBD solvers, every point is one rigid body and the point is its **centre of mass** (for packed pieces, the pivot, which the Pack SOP puts at the centroid). Objects from **RBD Object** and similar nodes are one body each instead, with their results in the object's Position data.
-
-Example scenes: run `make_examples.bat` (Linux: `hython tools/examples/make_examples.py`) and open `examples`.
+- [Packed objects and constraints](docs/nodes.md)
+- [Point attributes](docs/attributes.md)
+- [Shapes](docs/shapes.md)
+- [Static Objects](docs/static-objects.md)
+- [Joints](docs/joints.md)
+- [Things to know](docs/notes.md)
 
 ## Nodes
 
@@ -77,25 +77,76 @@ Example scenes: run `make_examples.bat` (Linux: `hython tools/examples/make_exam
 | Box3D Data | Per-object settings, for objects made by other nodes |
 | Box3D Weld / Spherical / Revolute / Prismatic / Distance / Motor / Parallel / Wheel / Filter / Motion Lock Constraint Relationship | Joint types, used with a Constraint Network |
 
-## Reference
+## Building
 
-- [Packed objects and constraints](docs/nodes.md): RBD Packed Object, unpacked geometry, other constraint types
-- [Point attributes](docs/attributes.md), including collision filtering
-- [Shapes](docs/shapes.md)
-- [Static Objects](docs/static-objects.md)
-- [Joints](docs/joints.md)
-- [Things to know](docs/notes.md): where this differs from RBD Bullet Solver
+Always build "Release" unless you're debugging, and close Houdini before rebuilding.
 
-## Troubleshooting
+1. Install CMake, a C++17 compiler, git and Houdini (for the HDK).
+2. Clone this repository including the submodules:
 
-**"world limit reached".** Reset the simulation or clear the DOP cache.
+```shellsession
+git clone --recurse-submodules https://github.com/MysteryPancake/Houdini-Box3D
+```
 
-**Debug logging:** configure with `-DBOX3DDOP_DEBUG=ON` to print to Houdini's console.
+### Windows
 
-## For developers
+1. Open "Houdini X.Y.Z > Command Line Tools" from the Start menu, or 
+2. Run `build.bat`, or `cmake -S . -B build -G "Visual Studio 17 2022" -A x64`, then `cmake --build build --config Release`.
+3. The DLL is copied to `Documents\houdiniX.Y\dso`.
 
-See [CLAUDE.md](CLAUDE.md).
+### Linux
 
-## License
+1. Run `g++ cmake git mesa-common-dev libglu1-mesa-dev libxi-dev`.<br>For Red Hat, run `gcc-c++ cmake git mesa-libGL-devel mesa-libGLU-devel libXi-devel`, ideally with the gcc version in your Houdini download.
+2. `source /opt/hfsX.Y.ZZZ/houdini_setup`
+3. `./build.sh`
 
-MIT, see [LICENSE](LICENSE).
+The plugin is copied to `~/houdiniX.Y/dso`.
+
+### Packaging
+
+To build and package the plugin into a zip file inside the build folder:
+
+1. `cd build`
+2. `cpack -G ZIP -C Release` (`-C Release` is only needed on Windows)
+
+This makes `Box3D-Houdini-<version>-<system>.zip`.
+
+Extract it into `houdiniX.Y/packages` so `Box3D.json` is inside it. It only loads in the Houdini version it was built for.
+
+The zip includes the Box3D Packed Object, Box3D Configure and Box3D Solver SOP nodes if hython was found during the build.
+
+To test the package, remove the copies the build put in `houdiniX.Y/dso` and `otls` folders.
+
+### Testing
+
+For testing, use the "Debug" build instead of the "Release" build.
+
+Debug builds print lots of stuff to the console, which can lag Houdini.
+
+#### Houdini tests
+
+Use `test.bat --list` to get a list of tests. By default it runs everything, which is slow.
+
+```shellsession
+test.bat test1 test2 test3
+```
+
+#### C++ tests (no Houdini)
+
+```shellsession
+ctest --test-dir build -C Release.
+```
+
+#### Python tests (no Houdini)
+
+```shellsession
+python -I tests/python/test_harness.py
+```
+
+### Benchmarks
+
+Use `hython tests/houdini/bench.py --list` to get a list of benchmarks. By default it runs everything, which is slow.
+
+```shellsession
+hython tests/houdini/bench.py bench
+```
