@@ -46,13 +46,14 @@ Box3D is a completely different solver to Bullet, but I made it feel like Bullet
 
 I recommend using Box3D nodes where possible. Bullet nodes work too, but they get approximated by Box3D equivalents.
 
-Here's some differences between Box3D and Bullet:
+Here's some differences you might encounter:
 
 - Box3D constraints are completely different. If you use Bullet constraints, they get converted to Box3D equivalents.
-- Box3D has a simpler sleeping system, with a `sleepthreshold` attribute. Bullet uses way more attributes.
+- For compound shapes, Box3D allows prim level attributes like friction, bounce and collision shape.
+- Box3D has a simpler sleeping system than Bullet, so the attributes are different. Bullet uses way more attributes.
 - Box3D doesn't have a Glue constraint, so I built a Glue system around Box3D. It's still a work in progress.
-- Box3D collisions have contact stiffness and contact damping. This is useful to prevent jittering or add bounce.
-- Box3D is designed to run at 60 FPS, but Houdini runs at 24 FPS by default. That's why it defaults to 2 substeps.
+- Box3D collisions include a Contact Stiffness and Contact Damping Ratio. Lowering the stiffness can stop jittering.
+- Box3D is designed to run at 60 FPS, but Houdini runs at 24 by default, so the solver defaults to 2 substeps. Box3D's own substeps are named Constraint Iterations here.
 
 ## Documentation
 
