@@ -12,11 +12,11 @@ The Bullet solver is painfully slow and ancient compared to any modern physics e
 
 My choice was split between [Jolt](https://github.com/jrouwe/joltphysics) or [Box3D](https://github.com/erincatto/box3d), two great physics engines designed for games.
 
-I chose Box3D because it [runs faster than Jolt in most benchmarks](https://www.reddit.com/r/godot/comments/1vaxt8q/box3d_extension_for_godot_box3d_vs_jolt_vs_godot/). It's also a new rigid body solver, so it has room to improve.
+I chose Box3D because it [runs faster than Jolt](https://www.reddit.com/r/godot/comments/1vaxt8q/box3d_extension_for_godot_box3d_vs_jolt_vs_godot/) in most benchmarks. It's also a new rigid body solver, so it has room to improve.
 
 ## Installing
 
-You can download a prebuilt Windows package in the [Releases](../../releases/latest) section.
+You can download a prebuilt Windows package in the [Releases](https://github.com/MysteryPancake/Houdini-Box3D/releases/latest) section.
 
 To install it, unzip it and put it in your Houdini packages folder: `C:/Users/<username>/Documents/houdiniX.Y/packages`
 
@@ -31,7 +31,7 @@ It only loads in the Houdini version it was built for. For other versions includ
 
 ## Examples
 
-There's a bunch of example scenes you can build, also included in the [Releases](../../releases/latest) section.
+There's a bunch of example scenes you can build, also included in the [Releases](https://github.com/MysteryPancake/Houdini-Box3D/releases/latest) section.
 
 ### Windows
 
@@ -197,3 +197,7 @@ Use `benchmark.bat --list` to get a list of benchmarks. By default it runs every
 ```shellsession
 benchmark.bat bench1 bench2 bench3
 ```
+
+The benchmark below was run on 29/11/2026.
+
+<img src="./icons/benchmark.svg">
