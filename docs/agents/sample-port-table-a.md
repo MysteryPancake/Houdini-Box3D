@@ -1,6 +1,6 @@
 # Box3D samples: verdicts, Benchmark to Ghost
 
-One row per registered sample: **built** (ported: `make_examples.py --samples` builds it), **now** (portable
+One row per registered sample: **built** (ported: `make_examples.py` builds it), **now** (portable
 as the plugin is), **work** (portable with the workaround named), **no** (not portable, and why). The plan: [sample-port-plan.md](sample-port-plan.md); the helpers named here that are still to write: [todo.md](todo.md). The
 rest of the samples: [sample-port-table-b.md](sample-port-table-b.md). "Readout dropped" means the sample also draws
 numbers the port does not reproduce.

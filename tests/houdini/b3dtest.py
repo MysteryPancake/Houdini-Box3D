@@ -172,8 +172,13 @@ def keep_scene():
 # ---------------------------------------------------------------------------
 
 
+# Put before the names of the objects new_geo and new_dopnet make: bench.py builds one scene per solver into one hip
+# file, "box3d_" and "bullet_".
+OBJ_PREFIX = ""
+
+
 def new_geo(name):
-    geo = create(hou.node("/obj"), "geo", name)
+    geo = create(hou.node("/obj"), "geo", OBJ_PREFIX + name)
     for child in geo.children():  # some versions start a geo object with a File SOP
         child.destroy()
     return geo
@@ -362,7 +367,7 @@ def single_object_geo(name, nodes):
 
 
 def new_dopnet(name="dop"):
-    return create(hou.node("/obj"), "dopnet", name)
+    return create(hou.node("/obj"), "dopnet", OBJ_PREFIX + name)
 
 
 def packed_object(dop, name, sop_path, keep_velocity=False, **parms):

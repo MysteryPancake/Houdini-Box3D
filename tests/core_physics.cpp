@@ -708,6 +708,7 @@ const TestCase kTests[] = {
 	{ "mass_sleep_kinematic", testMassSleepKinematic },
 	{ "kinematic_bounce", testKinematicBounce },
 	{ "external_forces", testExternalForces },
+	{ "wind", testWind },
 	{ "contact_recycling", testContactRecycling },
 	{ "surface_material", testSurfaceMaterial },
 	{ "world_settings", testWorldSettings },

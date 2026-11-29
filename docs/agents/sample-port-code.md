@@ -64,5 +64,6 @@ The modules and helpers that build the sample ports. The plan, output layout and
     off the body's axes are `bullet_primT` / `bullet_primR` (`capsule_shape`). The calf (shin and foot capsules, the
     foot at half density) is `Bodies.parts` of two capsule parts. A foot welded on instead flexes: Box3D caps a joint's
     Constraint Stiffness at a quarter of the substep rate (60 Hz here).
-* `make_examples.py --samples` builds the samples; names select a category (`stacking`) or one sample
-  (`stacking/card_house`). Without `--samples` it builds the nine scenes as before. `--check` simulates each.
+* `make_examples.py` builds the scenes and then the samples; names select a category (`stacking`), one sample
+  (`stacking/card_house`) or a scene, with wildcards. `--samples` keeps only the samples, `--no-samples` only the
+  scenes, `--list` lists them. `--check` simulates each.

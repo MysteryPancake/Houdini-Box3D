@@ -33,6 +33,7 @@ void testCollisionFiltering();
 void testMassSleepKinematic();
 void testKinematicBounce();
 void testExternalForces();
+void testWind();
 void testContactRecycling();
 void testSurfaceMaterial();
 void testWorldSettings();

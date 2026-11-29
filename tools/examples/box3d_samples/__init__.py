@@ -1,6 +1,6 @@
 """Box3D's own samples (extern/box3d/samples) as Houdini scenes, one module per sample source file.
 
-make_examples.py --samples builds them into examples/<category>/<sample>.hip.
+make_examples.py builds them into examples/<category>/<sample>.hip.
 Which samples port and how: docs/agents/sample-port-plan.md.
 """
 

@@ -55,7 +55,7 @@ How the project is built, tested and packaged. The digital assets' own notes are
 * `build.sh` and `build.bat` both wipe `build/` if the repository moved (`build/.configured_from`, rewritten every
   build). `build.sh` finds `HFS` (env var, else the newest `/opt/hfs*` or macOS `/Applications/Houdini` install);
   `build.bat` (env var, then the registry's ActiveVersion, then the newest `Program Files\Side Effects Software\Houdini
-  X.Y.Z`, in `tools\find_houdini.bat`, which `test.bat`, `benchmark.bat` and `make_examples.bat` share).
+  X.Y.Z`, in `tools\find_houdini.bat`, which `test.bat`, `bench.bat` and `make_examples.bat` share).
 * `python tools/dev/b3d.py test|examples|ctest|hfs` is the cross-platform launcher (`tools/dev/b3d.py`: the same HFS search
   for Windows, Linux and macOS, then hython on `tests/houdini/run_tests.py` or `tools/examples/make_examples.py`, or
   `ctest`). Its search duplicates `find_houdini.bat` and `build.sh`: change all three together.
@@ -65,10 +65,11 @@ How the project is built, tested and packaged. The digital assets' own notes are
 
 `tools/examples/make_examples.py` (or `make_examples.bat`; `--check` also simulates each and prints timings) builds the demo
 scenes listed in its docstring into `examples/<number>_<name>.hip` (`examples/` is git-ignored and holds only what it and the tests build), each from ordinary SOPs and one
-Box3D Packed Object, with a sticky note saying what to try. Not part of the build or the tests. `--samples` builds the
-ports of Box3D's own samples instead (`tools/examples/box3d_samples/`, into `examples/<category>/`;
-names pick a category or `category/sample`): [sample-port-plan.md](sample-port-plan.md). The helpers both share are in
-`tools/examples/scene_kit.py`.
+Box3D Packed Object, with a sticky note saying what to try. Not part of the build or the tests. It also builds the
+ports of Box3D's own samples (`tools/examples/box3d_samples/`, into `examples/<category>/`):
+[sample-port-plan.md](sample-port-plan.md). Names pick a scene, a sample category or `category/sample` (wildcards
+allowed), `--list` lists them, and `--samples` / `--no-samples` keep only the samples / only the scenes. The helpers
+both share are in `tools/examples/scene_kit.py`.
 
 ## Tests
 
@@ -112,7 +113,7 @@ differ by more than 1e-4). The file's header comment says what it covers. The ph
 
 ## Benchmarks
 
-`hython tests/houdini/bench.py` (or `benchmark.bat`, or `python tools/dev/b3d.py bench`) times scenes in Box3D and RBD Bullet Solver; it is
+`hython tests/houdini/bench.py` (or `bench.bat`, or `python tools/dev/b3d.py bench`) times scenes in Box3D and RBD Bullet Solver; it is
 not part of `run_tests.py` and nothing in it passes or fails. `--list` names the scenarios (`bench_scenes.py`: pile,
 edit, collider, animated, joints, wall, fracture, objects, static, churn, solversop, hulls, features), each with
 parameters (`name:key=value,...`) and a default sweep.
@@ -127,6 +128,10 @@ parameters (`name:key=value,...`) and a default sweep.
   plugin's own code, the part to optimise. A frame's total minus its nodes is the DOP engine.
 * Results go to `tests/houdini/out/bench/` (`latest.json` and a timestamped copy); `--compare file.json` prints the
   ratio per phase. `--repeat N` keeps the median run, `--threads N` sets `HOUDINI_MAXTHREADS`, `--budget` caps a run.
+* `--hip` also saves each variant to `examples/bench/<scenario>_<key>-<value>.hip` (`--hip-only`: that and no timing),
+  from one more hython child (`write_hip`): the scene built once per solver, objects named `box3d_...` / `bullet_...`
+  (`b3dtest.OBJ_PREFIX`), each solver's in a network box, only the object showing the simulation displayed, and each
+  solver's moved along +X (`tx`) past the previous one's frame-1 width. It is saved on frame 1 with no simulation cache.
 * `fracture` is a Voronoi-fractured cube (Points from Volume) glued by the fracture's own constraints, dropped on the
   ground, through the Box3D Solver SOP or the RBD Bullet Solver SOP (`sep`: smaller is more pieces). Its frame time
   includes the SOP's Break Thresholds.

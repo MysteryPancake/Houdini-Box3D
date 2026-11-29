@@ -2,11 +2,16 @@
 
 Run from the repository root with the plugin built and installed (build.bat):
 
-    hython tools/examples/make_examples.py              # every scene
-    hython tools/examples/make_examples.py building     # some scenes (names below)
+    hython tools/examples/make_examples.py              # everything: the scenes and Box3D's samples
+    hython tools/examples/make_examples.py building stacking restitution/varying   # some of them
+    hython tools/examples/make_examples.py "stacking/*" "*card*"                   # wildcards
+    hython tools/examples/make_examples.py --list       # list the names (with others: what they pick)
+    hython tools/examples/make_examples.py --no-samples # only the scenes below
+    hython tools/examples/make_examples.py --samples    # only Box3D's samples, ported (box3d_samples/)
     hython tools/examples/make_examples.py --check      # also simulate each scene and print timings
-    hython tools/examples/make_examples.py --samples    # Box3D's own samples, ported (box3d_samples/)
-    hython tools/examples/make_examples.py --samples stacking restitution/varying   # some of them
+
+A name picks a scene, a sample category (every sample in it) or one category/sample. "shapes" is both a scene and
+a category, so it builds both; add --samples or --no-samples to pick one.
 
 On Windows, make_examples.bat (in the repository root) finds Houdini and runs this.
 
@@ -32,6 +37,7 @@ Scenes:
 """
 
 import argparse
+import fnmatch
 import hashlib
 import math
 import os
@@ -843,35 +849,46 @@ def check(dop, frames):
 
 
 def jobs(args, ap):
-    """(label, output path, build) for each scene to make."""
-    if args.samples:
+    """(label, output path, build) for each scene to make: the scenes, then the Box3D samples, cut to what the names
+    pick. A name matches a scene, a sample category or a "category/sample" key, and may use wildcards (* ? [...])."""
+    found = []
+    if not args.samples:
+        found += [(name, os.path.join(OUT_DIR, f"{number:02d}_{name}.hip"), build)
+                  for number, (name, build) in enumerate(SCENES.items(), 1)]
+    if not args.no_samples:
         import box3d_samples  # the Box3D sample ports; imported here, as it needs hou and the plugin's nodes
-        chosen = [s for s in box3d_samples.SAMPLES.values()
-                  if not args.scenes or s.key in args.scenes or s.key.split("/")[0] in args.scenes]
-        known = set(box3d_samples.SAMPLES) | {k.split("/")[0] for k in box3d_samples.SAMPLES}
-        unknown = [n for n in args.scenes if n not in known]
-        if unknown:
-            ap.error(f"unknown sample(s) or categories {unknown}; choose from {sorted(known)}")
 
         def runner(s):
             return lambda: (box3d_samples.start_scene(), s.build(s))[1]
 
-        return [(s.key, os.path.join(OUT_DIR, *s.key.split("/")) + ".hip", runner(s))
-                for s in chosen]
-    unknown = [s for s in args.scenes if s not in SCENES]
+        found += [(s.key, os.path.join(OUT_DIR, *s.key.split("/")) + ".hip", runner(s))
+                  for s in box3d_samples.SAMPLES.values()]
+    if not args.names:
+        return found
+
+    def picks(name, label):
+        return fnmatch.fnmatchcase(label, name) or fnmatch.fnmatchcase(label.split("/")[0], name)
+
+    unknown = [n for n in args.names if not any(picks(n, label) for label, _, _ in found)]
     if unknown:
-        ap.error(f"unknown scene(s) {unknown}; choose from {list(SCENES)}")
-    return [(name, os.path.join(OUT_DIR, f"{number:02d}_{name}.hip"), build)
-            for number, (name, build) in enumerate(SCENES.items(), 1) if not args.scenes or name in args.scenes]
+        ap.error(f"no example matches {unknown} (--list shows the names)")
+    return [job for job in found if any(picks(n, job[0]) for n in args.names)]
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("scenes", nargs="*", help="scene names (default: all); with --samples, categories or "
-                                              "category/sample names")
-    ap.add_argument("--samples", action="store_true", help="build the Box3D sample ports instead of the scenes")
+    ap.add_argument("names", nargs="*", help="what to build (default: everything): scene names, sample categories "
+                                             "or category/sample names, wildcards allowed")
+    only = ap.add_mutually_exclusive_group()
+    only.add_argument("--samples", action="store_true", help="only the Box3D sample ports")
+    only.add_argument("--no-samples", action="store_true", help="only the scenes, not the Box3D sample ports")
+    ap.add_argument("--list", action="store_true", help="list what the other arguments pick, and exit")
     ap.add_argument("--check", action="store_true", help="simulate each scene and print timings")
     args = ap.parse_args()
+    if args.list:
+        for name, path, _build in jobs(args, ap):
+            print(f"  {name:40s} {os.path.relpath(path)}")
+        return 0
     failed = False
     for name, path, build in jobs(args, ap):
         os.makedirs(os.path.dirname(path), exist_ok=True)

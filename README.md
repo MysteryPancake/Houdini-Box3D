@@ -36,13 +36,13 @@ There's a bunch of example scenes you can build, also included in the [Releases]
 ### Windows
 
 ```shellsession
-make_examples.bat --samples
+make_examples.bat
 ```
 
 ### Linux
 
 ```shellsession
-hython tools/examples/make_examples.py --samples
+hython tools/examples/make_examples.py
 ```
 
 Then open the `examples` folder. There's a bunch of .hip files you can test.
@@ -192,11 +192,13 @@ python -I tests/python/test_harness.py
 
 ## Benchmarking
 
-Use `benchmark.bat --list` to get a list of benchmarks. By default it runs everything, which is slow.
+Use `bench.bat --list` to get a list of benchmarks. By default it runs everything, which is slow.
 
 ```shellsession
-benchmark.bat bench1 bench2 bench3
+bench.bat bench1 bench2 bench3
 ```
+
+Add `--hip-only` to save the benchmarks as .hip files in `examples/bench` instead, with Box3D and Bullet side by side.
 
 The benchmark below was run on 29/11/2026.
 

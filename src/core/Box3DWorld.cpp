@@ -14,6 +14,7 @@
 #include <cstdint>
 #include <cstring>
 #include <functional>
+#include <limits>
 #include <mutex>
 #include <unordered_map>
 #include <unordered_set>
@@ -625,6 +626,42 @@ void Box3DWorld::applyForceByHandle( BodyHandle h, const float force[3], const f
 		b3Body_ApplyForceToCenter( id, f, wake );
 	if ( t.x != 0.0f || t.y != 0.0f || t.z != 0.0f )
 		b3Body_ApplyTorque( id, t, wake );
+}
+
+bool Box3DWorld::computeWindByHandle( BodyHandle h, const WindParams& wind, float force[3], float torque[3] ) const
+{
+	for ( int k = 0; k < 3; ++k )
+		force[k] = torque[k] = 0.0f;
+	if ( !h || !( wind.airDensity > 0.0f ) || !( wind.maxSpeed > 0.0f ) )
+		return false;
+	const b3BodyId id = b3LoadBodyId( h );
+	if ( b3Body_GetType( id ) != b3_dynamicBody || !b3Body_IsEnabled( id ) )
+		return false;
+	// Box3D refuses non-finite input; an infinite cap is no cap.
+	const b3Vec3 velocity = finiteVec3( wind.velocity );
+	const float drag = std::isfinite( wind.drag ) ? wind.drag : 0.0f;
+	const float lift = std::isfinite( wind.lift ) ? wind.lift : 0.0f;
+	const float maxSpeed = std::min( wind.maxSpeed, std::numeric_limits<float>::max() );
+	// Box3D's own density is kBox3DAirDensity per cubic metre in its length
+	// units.
+	const float units = b3GetLengthUnitsPerMeter();
+	const float scale = wind.airDensity / ( kBox3DAirDensity / ( units * units * units ) );
+
+	b3Vec3 f = b3Vec3_zero, t = b3Vec3_zero;
+	const int n = bodyShapes( id, tShapes );
+	for ( int i = 0; i < n; ++i )
+	{
+		const b3WindForce w = b3Shape_ComputeWind( tShapes[static_cast<size_t>( i )], velocity, drag, lift, maxSpeed );
+		f = b3Add( f, w.force );
+		t = b3Add( t, w.torque );
+	}
+	f = b3MulSV( scale, f );
+	t = b3MulSV( scale, t );
+	if ( !b3IsValidVec3( f ) || !b3IsValidVec3( t ) )
+		return false;
+	storeVec3( f, force );
+	storeVec3( t, torque );
+	return true;
 }
 
 bool Box3DWorld::applyMassByHandle( BodyHandle h, float density, bool comAtOrigin, float inertiaScale,

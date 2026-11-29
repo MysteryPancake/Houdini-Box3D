@@ -19,11 +19,18 @@ Post-Solve, so what is not under `Box3D Step` is the plugin's own code) and each
 Results are saved to tests/houdini/out/bench/<time>.json and latest.json (compare against a saved one with
 --compare), with a bar chart of Bullet against Box3D, in seconds per frame, next to them as <time>.svg and latest.svg
 (bench_chart.py redraws one from a saved .json without Houdini). Timing is noisy: use --repeat, keep other work off the machine, and treat under about 10% as noise.
+
+--hip also saves each variant as a hip file to open and compare by eye: the scene built once per solver, side by side
+(Box3D at the origin, Bullet along +X), in examples/bench/<scenario>_<key>-<value>.hip. --hip-only saves the hip files
+and times nothing:
+
+    hython tests/houdini/bench.py pile:n=5000 --hip-only
 """
 
 import argparse
 import json
 import os
+import re
 import statistics
 import subprocess
 import sys
@@ -37,10 +44,13 @@ sys.path.insert(0, HERE)
 
 import hou  # noqa: E402
 
+import b3dtest  # noqa: E402
 import bench_chart  # noqa: E402
 import bench_scenes  # noqa: E402
 
 OUT_DIR = os.path.join(HERE, "out", "bench")
+HIP_DIR = os.path.normpath(os.path.join(HERE, "..", "..", "examples", "bench"))
+KIND_LABELS = {"box3d": "Box3D", "bullet": "RBD Bullet Solver"}
 
 
 # ---------------------------------------------------------------------------
@@ -71,6 +81,12 @@ def parse_spec(token):
 
 def label_of(name, params, shown):
     return name + (":" + ",".join(f"{k}={params[k]}" for k in shown if k in params) if shown else "")
+
+
+def hip_name(name, params, shown):
+    """pile:n=5000 -> pile_n-5000.hip"""
+    text = name + "".join(f"_{k}-{params[k]}" for k in shown if k in params)
+    return re.sub(r"[^A-Za-z0-9_.-]+", "-", text) + ".hip"
 
 
 # ---------------------------------------------------------------------------
@@ -170,6 +186,67 @@ def run_child(spec, result_file):
             cook()
             record["rewind_ms"] = (time.perf_counter() - t0) * 1000.0
         record["phases"] = [list(p) for p in scene.phases]
+    except Exception:
+        record["error"] = traceback.format_exc()
+    with open(result_file, "w") as f:
+        json.dump(record, f)
+    return 0
+
+
+def top_object(node):
+    """The object under /obj that holds `node`."""
+    while node.parent() is not None and node.parent().path() != "/obj":
+        node = node.parent()
+    return node
+
+
+def write_hip(spec, result_file):
+    """Builds the scene once per solver in spec["kinds"] into one hip file and saves it to spec["hip"]. Each solver's
+    objects are named after it (b3dtest.OBJ_PREFIX) and boxed in the network; only the object showing the simulation
+    is displayed, moved along +X to sit beside the previous solver's."""
+    record = {"scenario": spec["scenario"], "params": spec["params"], "hip": spec["hip"]}
+    try:
+        hou.hipFile.clear(suppress_save_prompt=True)
+        obj = hou.node("/obj")
+        frames, right = 1, None
+        for row, kind in enumerate(spec["kinds"]):
+            before = set(obj.children())
+            b3dtest.OBJ_PREFIX = kind + "_"
+            try:
+                scene = bench_scenes.SCENARIOS[spec["scenario"]].build(kind, dict(spec["params"]))
+            finally:
+                b3dtest.OBJ_PREFIX = ""
+            frames = max(frames, scene.frames)
+            made = [n for n in obj.children() if n not in before]
+            shown = top_object(scene.sop if scene.sop is not None else scene.dop)
+            # Width of the scene on frame 1: its source objects (pieces, ground, colliders) and the shown one's output.
+            hou.setFrame(1)
+            lo, hi = None, None
+            for node in made:
+                sop = node.displayNode() if node.type().name() == "geo" else None
+                geo = sop.geometry() if sop is not None else None
+                if geo is not None and geo.points():
+                    box = geo.boundingBox()
+                    lo = box.minvec()[0] if lo is None else min(lo, box.minvec()[0])
+                    hi = box.maxvec()[0] if hi is None else max(hi, box.maxvec()[0])
+            lo, hi = (lo, hi) if lo is not None else (-5.0, 5.0)
+            tx = 0.0 if right is None else right + max(2.0, 0.15 * (hi - lo)) - lo
+            right = tx + hi
+            for node in made:
+                node.setDisplayFlag(node == shown)
+            shown.parm("tx").set(tx)
+            for col, node in enumerate(made):
+                node.setPosition(hou.Vector2(col * 3.0, -row * 2.5))
+            netbox = obj.createNetworkBox(kind)
+            netbox.setComment(KIND_LABELS.get(kind, kind))
+            for node in made:
+                netbox.addItem(node)
+            netbox.fitAroundContents()
+        hou.playbar.setFrameRange(1, frames)
+        hou.playbar.setPlaybackRange(1, frames)
+        hou.setFrame(1)
+        os.makedirs(os.path.dirname(spec["hip"]), exist_ok=True)
+        hou.hipFile.save(spec["hip"], save_to_recent_files=False)
     except Exception:
         record["error"] = traceback.format_exc()
     with open(result_file, "w") as f:
@@ -324,18 +401,22 @@ def main():
     parser.add_argument("--no-rewind", action="store_true", help="skip the reset and second frame 1")
     parser.add_argument("--compare", help="a saved results file to compare with")
     parser.add_argument("--no-chart", action="store_true", help="do not draw the SVG bar chart")
+    parser.add_argument("--hip", action="store_true",
+                        help="also save each variant, both solvers side by side, to examples/bench/ as a hip file")
+    parser.add_argument("--hip-only", action="store_true", help="save the hip files (--hip) and time nothing")
     parser.add_argument("--child", help=argparse.SUPPRESS)
     parser.add_argument("--result-file", help=argparse.SUPPRESS)
     args = parser.parse_args()
     if args.child:
-        return run_child(json.loads(args.child), args.result_file)
+        spec = json.loads(args.child)
+        return (write_hip if spec.get("hip") else run_child)(spec, args.result_file)
     if args.list:
         for name, sc in bench_scenes.SCENARIOS.items():
             print(f"{name:10} {sc.doc}\n{'':10} defaults {sc.defaults}; sweep {sc.sweep}\n")
         return 0
     wanted = args.scenarios or list(bench_scenes.SCENARIOS)
     kinds = [k for k in args.kinds.split(",") if k]
-    records = []
+    records, hip_failed = [], False
     for token in wanted:
         name, overrides = parse_spec(token)
         sc = bench_scenes.SCENARIOS[name]
@@ -345,8 +426,18 @@ def main():
             shown = sorted(set(variant) | ({"n"} & set(params)))
             print(f"\n{label_of(name, params, shown)}", flush=True)
             available = sc.kinds_for(params) if sc.kinds_for else sc.kinds
+            if args.hip or args.hip_only:
+                hip_kinds = [k for k in kinds if k in available]
+                path = os.path.join(HIP_DIR, hip_name(name, params, shown))
+                out = run_isolated({"hip": path, "scenario": name, "params": params, "kinds": hip_kinds,
+                                    "budget": args.budget})
+                if "error" in out:
+                    hip_failed = True
+                    print("  hip    ERROR\n        " + out["error"].strip().replace("\n", "\n        "))
+                else:
+                    print(f"  hip    {path}")
             for kind in kinds:
-                if kind not in available:
+                if kind not in available or args.hip_only:
                     continue
                 runs = []
                 for _ in range(max(args.repeat, 1)):
@@ -357,6 +448,8 @@ def main():
                 records.append(record)
                 print_record(record, not args.no_stages)
                 sys.stdout.flush()
+    if args.hip_only:
+        return 1 if hip_failed else 0
     os.makedirs(OUT_DIR, exist_ok=True)
     stamp = time.strftime("%Y%m%d_%H%M%S")
     for path in (os.path.join(OUT_DIR, f"{stamp}.json"), os.path.join(OUT_DIR, "latest.json")):
@@ -371,7 +464,7 @@ def main():
             print("No chart: it needs runs of both box3d and bullet.")
     if args.compare:
         print_comparison(records, args.compare)
-    return 1 if any("error" in r for r in records) else 0
+    return 1 if hip_failed or any("error" in r for r in records) else 0
 
 
 if __name__ == "__main__":

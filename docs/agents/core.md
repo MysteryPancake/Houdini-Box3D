@@ -50,6 +50,12 @@ so it reverses them); a compound's pieces are its shapes, copied with `copyShape
 `thread_local` shape-id scratch and are called serially. Box3D accepts all of them on a disabled body (proxies are
 only touched when they exist).
 
+**Wind.** `computeWindByHandle` sums the fork's `b3Shape_ComputeWind` over a body's shapes (spheres, capsules, hulls)
+into a force at the centre of mass and a torque, which the caller passes to `applyForceByHandle`. `WindParams` holds
+Box3D's settings (air velocity, drag, lift, speed cap) and an air density: Box3D assumes `kBox3DAirDensity` per cubic
+metre, so the result is scaled by the ratio. It only reads the world, so the force pass can call it from several
+threads; a sleeping body counts as at rest and is not woken. Test `wind` in `tests/physics_bodies.cpp`.
+
 **World settings.** `WorldSettings` (Box3D's defaults, except standard gravity): gravity, `subSteps`, `workerCount`,
 `enableSleep`, `enableContinuous`, `contactStiffness` (Hz), `contactDampingRatio`, `contactPushSpeed`,
 `restitutionThreshold`, `maxLinearSpeed`, `contactRecycleDistance` (and those in the section below). `applyTuning`

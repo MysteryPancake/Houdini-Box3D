@@ -72,6 +72,28 @@ struct BodyState
 	float ang[3] = { 0, 0, 0 };
 };
 
+// The air density Box3D's wind assumes (b3ComputeShapeWind in shape.c), in kg
+// per cubic metre. computeWindByHandle scales the force by
+// WindParams::airDensity over this.
+constexpr float kBox3DAirDensity = 1.225f;
+
+// The wind on a body (computeWindByHandle): the settings of Box3D's
+// b3Shape_ApplyWind, plus the air density.
+struct WindParams
+{
+	float velocity[3] = { 0, 0, 0 }; // the air's velocity, world space
+	// How much of the body's own velocity counts against the air: the air is
+	// felt at velocity - drag * (the shape's velocity). 0: a body moving in
+	// still air feels none.
+	float drag = 1.0f;
+	// The force across the relative wind, as a multiple of the push along it
+	// (capsules and hulls; a sphere takes none).
+	float lift = 0.0f;
+	// The relative speed is capped here (Box3D's stability limit).
+	float maxSpeed = 10.0f;
+	float airDensity = kBox3DAirDensity; // kg per cubic length unit; <= 0: no wind
+};
+
 // Lets the host supply the threads Box3D's parallel work runs on, so worlds do
 // not each start an OS thread pool of their own (Box3D's built-in scheduler
 // keeps workerCount - 1 threads alive for the life of every world).
@@ -636,6 +658,16 @@ public:
 	// take them. A sleeping body ignores them unless `wake`, which wakes it
 	// first; a constant force with wake = true therefore keeps every body awake.
 	void applyForceByHandle( BodyHandle h, const float force[3], const float torque[3], bool wake );
+	// The wind's force through the centre of mass and torque about it, world
+	// space, summed over the body's spheres, capsules and hulls (Box3D's
+	// b3Shape_ComputeWind; other shapes take none), to pass to
+	// applyForceByHandle. Reads the world only, so several threads may call it
+	// at once while none changes the world. A sleeping body counts as at rest.
+	// Non-finite velocity components and a non-finite drag or lift count as 0.
+	// False, with zero force and torque, for no body, a body that is not
+	// dynamic or is disabled, airDensity or maxSpeed not above 0, or a
+	// non-finite result.
+	bool computeWindByHandle( BodyHandle h, const WindParams& wind, float force[3], float torque[3] ) const;
 	// isAwake, mass, world centre of mass and both velocities in one call: what a
 	// force evaluation reads per body. Same values as isAwakeByHandle /
 	// massByHandle / getVelocityByHandle (the first two are in the test-only

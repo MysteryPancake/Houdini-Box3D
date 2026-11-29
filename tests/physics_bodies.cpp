@@ -11,6 +11,7 @@
 #include <cmath>
 #include <cstdio>
 #include <limits>
+#include <thread>
 #include <vector>
 
 // Fast rotation (allowFastRotation: no angular speed cap).
@@ -637,6 +638,191 @@ void testExternalForces()
 	std::printf( "gravity: world y=%.4f  as force y=%.4f\n", ya[1], yb[1] );
 	CHECK( std::fabs( ya[1] - yb[1] ) < 0.02 );
 	std::printf( "external force checks done\n" );
+}
+
+// Wind (computeWindByHandle: Box3D's b3Shape_ComputeWind summed over a body's
+// shapes).
+void testWind()
+{
+	using namespace b3dop;
+	WorldSettings zg;
+	zg.gravity[1] = 0.0f;
+	KeyedWorld w;
+	CHECK( w.create( zg ) );
+	const float qid[4] = { 0, 0, 0, 1 }, none[3] = { 0, 0, 0 };
+	const float pi = 3.14159265f;
+	BodySettings dyn;
+	ShapeSpec ball;
+	ball.type = ShapeType::Sphere;
+	ball.radius = 0.5f;
+	float f[3], t[3];
+
+	// A sphere at rest in a steady wind: 0.5 * density * area * speed^2 along
+	// the wind, through its centre.
+	const double p0[3] = { 0, 0, 0 };
+	const BodyHandle s = w.createBody( dyn, p0, qid );
+	CHECK( s && w.createShape( s, dyn, ball ) );
+	WindParams wind;
+	wind.velocity[0] = 4.0f;
+	const float area = pi * 0.25f;
+	const float expected = 0.5f * kBox3DAirDensity * area * 16.0f;
+	CHECK( w.computeWindByHandle( s, wind, f, t ) );
+	CHECK( near( f[0], expected, 1e-4 ) && near( f[1], 0.0, 1e-6 ) && near( f[2], 0.0, 1e-6 ) );
+	CHECK( near( t[0], 0.0, 1e-6 ) && near( t[1], 0.0, 1e-6 ) && near( t[2], 0.0, 1e-6 ) );
+	std::printf( "wind: sphere force %.5f (expected %.5f)\n", f[0], expected );
+
+	// The force scales with the air density; none is no wind.
+	WindParams dense = wind;
+	dense.airDensity = 2.0f * kBox3DAirDensity;
+	CHECK( w.computeWindByHandle( s, dense, f, t ) && near( f[0], 2.0f * expected, 1e-4 ) );
+	WindParams vacuum = wind;
+	vacuum.airDensity = 0.0f;
+	CHECK( !w.computeWindByHandle( s, vacuum, f, t ) && f[0] == 0.0f );
+
+	// The relative speed is capped at maxSpeed; an infinite cap is no cap, a
+	// cap of 0 or NaN no wind.
+	WindParams gale = wind;
+	gale.velocity[0] = 100.0f;
+	gale.maxSpeed = 4.0f;
+	CHECK( w.computeWindByHandle( s, gale, f, t ) && near( f[0], expected, 1e-4 ) );
+	WindParams uncapped = wind;
+	uncapped.maxSpeed = INFINITY;
+	CHECK( w.computeWindByHandle( s, uncapped, f, t ) && near( f[0], expected, 1e-4 ) );
+	uncapped.maxSpeed = 0.0f;
+	CHECK( !w.computeWindByHandle( s, uncapped, f, t ) );
+	uncapped.maxSpeed = std::nanf( "" );
+	CHECK( !w.computeWindByHandle( s, uncapped, f, t ) );
+
+	// Non-finite components count as 0.
+	WindParams bad = wind;
+	bad.velocity[0] = std::nanf( "" );
+	bad.velocity[1] = INFINITY;
+	bad.velocity[2] = 4.0f;
+	bad.drag = std::nanf( "" );
+	bad.lift = INFINITY;
+	CHECK( w.computeWindByHandle( s, bad, f, t ) );
+	CHECK( near( f[0], 0.0, 1e-6 ) && near( f[1], 0.0, 1e-6 ) && near( f[2], expected, 1e-4 ) );
+
+	// A body moving through still air is pushed back (drag 1); with drag 0 it
+	// feels nothing.
+	const float v[3] = { 0, 0, 3 };
+	CHECK( w.setVelocityByHandle( s, v, none ) );
+	WindParams calm;
+	CHECK( w.computeWindByHandle( s, calm, f, t ) );
+	CHECK( near( f[2], -0.5f * kBox3DAirDensity * area * 9.0f, 1e-4 ) );
+	calm.drag = 0.0f;
+	CHECK( w.computeWindByHandle( s, calm, f, t ) && f[2] == 0.0f );
+	CHECK( w.setVelocityByHandle( s, none, none ) );
+
+	// Shapes add up, each pushing at its own lever from the centre of mass.
+	const double p1[3] = { 10, 0, 0 };
+	const BodyHandle pair = w.createBody( dyn, p1, qid );
+	ShapeSpec small = ball;
+	small.radius = 0.25f;
+	small.center[1] = 2.0f;
+	CHECK( pair && w.createShape( pair, dyn, ball ) && w.createShape( pair, dyn, small ) );
+	BodyState st;
+	CHECK( w.bodyStateByHandle( pair, st ) );
+	const float comY = static_cast<float>( st.com[1] );
+	const float fSmall = 0.5f * kBox3DAirDensity * pi * 0.0625f * 16.0f;
+	CHECK( comY > 0.0f && comY < 2.0f );
+	CHECK( w.computeWindByHandle( pair, wind, f, t ) );
+	CHECK( near( f[0], expected + fSmall, 1e-4 ) );
+	// Each shape's torque about z is -(lever y) * (force x).
+	CHECK( near( t[2], -( ( 0.0f - comY ) * expected + ( 2.0f - comY ) * fSmall ), 1e-4 ) );
+	CHECK( near( t[0], 0.0, 1e-6 ) && near( t[1], 0.0, 1e-6 ) );
+
+	// Lift: a plate (a hull) tilted into the wind is pushed across it too, in
+	// proportion to lift; without lift, only along it.
+	ShapeSpec plate;
+	plate.halfExtents[1] = 0.05f;
+	const float half = 0.5f * 30.0f * kDegToRad;
+	const float tilt[4] = { 0, 0, std::sin( half ), std::cos( half ) };
+	const double p2[3] = { 20, 0, 0 };
+	const BodyHandle wing = w.createBody( dyn, p2, tilt );
+	CHECK( wing && w.createShape( wing, dyn, plate ) );
+	float fNone[3], fUp[3], fDown[3];
+	WindParams lifted = wind;
+	CHECK( w.computeWindByHandle( wing, lifted, fNone, t ) );
+	lifted.lift = 0.5f;
+	CHECK( w.computeWindByHandle( wing, lifted, fUp, t ) );
+	lifted.lift = -0.5f;
+	CHECK( w.computeWindByHandle( wing, lifted, fDown, t ) );
+	CHECK( fNone[0] > 0.0f && near( fNone[1], 0.0, 1e-5 ) );
+	CHECK( std::fabs( fUp[1] ) > 0.01f && near( fUp[1], -fDown[1], 1e-5 ) );
+	CHECK( near( fUp[0] + fDown[0], 2.0f * fNone[0], 1e-4 ) );
+	std::printf( "wind: plate lift %.5f, drag %.5f\n", fUp[1], fNone[0] );
+
+	// A capsule takes wind too.
+	ShapeSpec rod;
+	rod.type = ShapeType::Capsule;
+	rod.radius = 0.2f;
+	const double p3[3] = { 30, 0, 0 };
+	const BodyHandle cap = w.createBody( dyn, p3, qid );
+	CHECK( cap && w.createShape( cap, dyn, rod ) );
+	CHECK( w.computeWindByHandle( cap, wind, f, t ) && f[0] > 0.0f );
+
+	// A sleeping body counts as at rest and stays asleep.
+	w.sleepByHandle( cap );
+	CHECK( !w.isAwakeByHandle( cap ) );
+	float fAsleep[3];
+	CHECK( w.computeWindByHandle( cap, wind, fAsleep, t ) && near( fAsleep[0], f[0], 1e-5 ) );
+	CHECK( !w.isAwakeByHandle( cap ) );
+
+	// Static, kinematic and disabled bodies and handle 0 take none.
+	BodySettings stat, kin;
+	stat.type = BodySettings::Type::Static;
+	kin.type = BodySettings::Type::Kinematic;
+	const double p4[3] = { 40, 0, 0 }, p5[3] = { 50, 0, 0 }, p6[3] = { 60, 0, 0 };
+	const BodyHandle sb = w.createBody( stat, p4, qid ), kb = w.createBody( kin, p5, qid );
+	const BodyHandle off = w.createBody( dyn, p6, qid );
+	CHECK( sb && kb && off && w.createShape( sb, stat, ball ) && w.createShape( kb, kin, ball ) &&
+		   w.createShape( off, dyn, ball ) );
+	w.setEnabledByHandle( off, false );
+	for ( BodyHandle h : { sb, kb, off, BodyHandle{} } )
+	{
+		f[0] = 1.0f;
+		CHECK( !w.computeWindByHandle( h, wind, f, t ) && f[0] == 0.0f );
+	}
+
+	// The force, applied, moves the body as any force does.
+	const float mass = w.massByHandle( s );
+	CHECK( w.computeWindByHandle( s, wind, f, t ) );
+	w.applyForceByHandle( s, f, t, false );
+	const float dt = 1.0f / 60.0f;
+	w.step( dt );
+	float lin[3], ang[3];
+	CHECK( w.getVelocityByHandle( s, lin, ang ) && near( lin[0], f[0] / mass * dt, 1e-4 ) );
+
+	// Several threads at once give what one does: it only reads the world.
+	std::vector<BodyHandle> crowd;
+	for ( int i = 0; i < 64; ++i )
+	{
+		const double p[3] = { 100.0 + 2.0 * i, 0, 0 };
+		const BodyHandle h = w.createBody( dyn, p, tilt );
+		CHECK( h && w.createShape( h, dyn, i % 2 == 1 ? plate : ball ) );
+		const float vi[3] = { 0.1f * static_cast<float>( i ), 0, 0 }, wi[3] = { 0, 0.05f * static_cast<float>( i ), 0 };
+		w.setVelocityByHandle( h, vi, wi );
+		crowd.push_back( h );
+	}
+	lifted.lift = 0.3f;
+	std::vector<float> serial( crowd.size() * 6 );
+	for ( size_t i = 0; i < crowd.size(); ++i )
+		CHECK( w.computeWindByHandle( crowd[i], lifted, &serial[i * 6], &serial[i * 6 + 3] ) );
+	std::vector<std::vector<float>> results( 4, std::vector<float>( serial.size() ) );
+	std::vector<std::thread> threads;
+	threads.reserve( results.size() );
+	for ( std::vector<float>& r : results )
+		threads.emplace_back( [&, out = &r] {
+			for ( int rep = 0; rep < 20; ++rep )
+				for ( size_t i = 0; i < crowd.size(); ++i )
+					w.computeWindByHandle( crowd[i], lifted, &( *out )[i * 6], &( *out )[i * 6 + 3] );
+		} );
+	for ( std::thread& th : threads )
+		th.join();
+	for ( const std::vector<float>& r : results )
+		CHECK( r == serial );
+	std::printf( "wind checks done\n" );
 }
 
 // Contact recycling: world distance + per-body toggle.
