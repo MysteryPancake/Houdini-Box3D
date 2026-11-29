@@ -1,0 +1,73 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 652" width="1280" height="652" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="12" role="img" aria-label="Bar chart of median seconds per frame, Bullet and Box3D, by scenario">
+<style>
+.bg{fill:#fcfcfb}.tx{fill:#0b0b0b}.mu{fill:#52514e}.grid{stroke:#e1e0d9}.axis{stroke:#c3c2b7}
+.bullet{fill:#eb6834}.box{fill:#2a78d6}
+@media (prefers-color-scheme: dark){.bg{fill:#151515}.tx{fill:#f0efec}.mu{fill:#c3c2b7}.grid{stroke:#2c2c2a}.axis{stroke:#383835}}
+</style>
+<rect class="bg" width="1280" height="652"/>
+<text class="tx" x="650.0" y="36" font-size="18" font-weight="500" text-anchor="middle">Bullet vs Box3D</text>
+<line class="grid" x1="110.0" y1="64" x2="110.0" y2="548"/>
+<text class="mu" x="110.0" y="564" text-anchor="middle">0 s</text>
+<line class="grid" x1="593.9" y1="64" x2="593.9" y2="548"/>
+<text class="mu" x="593.9" y="564" text-anchor="middle">0.5 s</text>
+<line class="grid" x1="1077.8" y1="64" x2="1077.8" y2="548"/>
+<text class="mu" x="1077.8" y="564" text-anchor="middle">1 s</text>
+<text class="tx" x="100" y="86" text-anchor="end">Collider</text>
+<rect class="bullet" x="110" y="70" width="151.0" height="14" rx="4"/>
+<text class="mu" x="267.0" y="81">0.156 s</text>
+<rect class="box" x="110" y="87" width="1.5" height="14" rx="4"/>
+<text class="mu" x="117.5" y="98">0.0015 s</text>
+<text class="tx" x="100" y="130" text-anchor="end">Pile</text>
+<rect class="bullet" x="110" y="114" width="167.9" height="14" rx="4"/>
+<text class="mu" x="283.9" y="125">0.173 s</text>
+<rect class="box" x="110" y="131" width="1.7" height="14" rx="4"/>
+<text class="mu" x="117.7" y="142">0.0018 s</text>
+<text class="tx" x="100" y="174" text-anchor="end">Hulls</text>
+<rect class="bullet" x="110" y="158" width="1080.0" height="14" rx="4"/>
+<text class="mu" x="1196.0" y="169">1.12 s</text>
+<rect class="box" x="110" y="175" width="5.9" height="14" rx="4"/>
+<text class="mu" x="121.9" y="186">0.0061 s</text>
+<text class="tx" x="100" y="218" text-anchor="end">Joints</text>
+<rect class="bullet" x="110" y="202" width="245.5" height="14" rx="4"/>
+<text class="mu" x="361.5" y="213">0.254 s</text>
+<rect class="box" x="110" y="219" width="5.9" height="14" rx="4"/>
+<text class="mu" x="121.9" y="230">0.0061 s</text>
+<text class="tx" x="100" y="262" text-anchor="end">Features</text>
+<rect class="bullet" x="110" y="246" width="336.7" height="14" rx="4"/>
+<text class="mu" x="452.7" y="257">0.348 s</text>
+<rect class="box" x="110" y="263" width="6.0" height="14" rx="4"/>
+<text class="mu" x="122.0" y="274">0.0062 s</text>
+<text class="tx" x="100" y="306" text-anchor="end">Wall</text>
+<rect class="bullet" x="110" y="290" width="19.0" height="14" rx="4"/>
+<text class="mu" x="135.0" y="301">0.020 s</text>
+<rect class="box" x="110" y="307" width="7.4" height="14" rx="4"/>
+<text class="mu" x="123.4" y="318">0.0076 s</text>
+<text class="tx" x="100" y="350" text-anchor="end">Edit</text>
+<rect class="bullet" x="110" y="334" width="115.9" height="14" rx="4"/>
+<text class="mu" x="231.9" y="345">0.120 s</text>
+<rect class="box" x="110" y="351" width="8.1" height="14" rx="4"/>
+<text class="mu" x="124.1" y="362">0.0084 s</text>
+<text class="tx" x="100" y="394" text-anchor="end">Animated</text>
+<rect class="bullet" x="110" y="378" width="40.7" height="14" rx="4"/>
+<text class="mu" x="156.7" y="389">0.042 s</text>
+<rect class="box" x="110" y="395" width="13.7" height="14" rx="4"/>
+<text class="mu" x="129.7" y="406">0.014 s</text>
+<text class="tx" x="100" y="438" text-anchor="end">Static</text>
+<rect class="bullet" x="110" y="422" width="138.8" height="14" rx="4"/>
+<text class="mu" x="254.8" y="433">0.143 s</text>
+<rect class="box" x="110" y="439" width="16.0" height="14" rx="4"/>
+<text class="mu" x="132.0" y="450">0.017 s</text>
+<text class="tx" x="100" y="482" text-anchor="end">Fracture</text>
+<rect class="bullet" x="110" y="466" width="27.3" height="14" rx="4"/>
+<text class="mu" x="143.3" y="477">0.028 s</text>
+<rect class="box" x="110" y="483" width="19.1" height="14" rx="4"/>
+<text class="mu" x="135.1" y="494">0.020 s</text>
+<text class="tx" x="100" y="526" text-anchor="end">Objects</text>
+<rect class="bullet" x="110" y="510" width="157.3" height="14" rx="4"/>
+<text class="mu" x="273.3" y="521">0.163 s</text>
+<rect class="box" x="110" y="527" width="44.4" height="14" rx="4"/>
+<text class="mu" x="160.4" y="538">0.046 s</text>
+<line class="axis" x1="110" y1="64" x2="110" y2="548"/>
+<text class="mu" x="650.0" y="580" text-anchor="middle">Median seconds per frame</text>
+<rect class="bullet" x="582.0" y="608" width="10" height="10" rx="2"/><text class="mu" x="598.0" y="618">Bullet</text><rect class="box" x="662.0" y="608" width="10" height="10" rx="2"/><text class="mu" x="678.0" y="618">Box3D</text>
+</svg>

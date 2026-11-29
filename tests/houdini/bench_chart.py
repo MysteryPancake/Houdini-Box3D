@@ -3,7 +3,7 @@
 bench.py writes one next to its results on every run (out/bench/<time>.svg and latest.svg). To redraw one from a saved
 results file, with plain Python (no Houdini needed):
 
-    python tests/houdini/bench_chart.py tests/houdini/out/bench/latest.json chart.svg
+    python tests/houdini/bench_chart.py tests/houdini/out/bench/latest.json chart.svg "optional title"
 
 One horizontal bar pair per scenario, Bullet first, in seconds per frame (lower is better). The figure is the median
 of the frames after frame 1 (frame 1 is the scene's build, not stepping), averaged over the scenario's variants that
@@ -19,8 +19,9 @@ from xml.sax.saxutils import escape
 BULLET = "#eb6834"
 BOX3D = "#2a78d6"
 OUTLIER_RATIO = 5.0
+TITLE = "Bullet vs Box3D"
 
-WIDTH, LEFT, RIGHT = 760, 110, 90
+WIDTH, LEFT, RIGHT = 1280, 110, 90
 BAR, GAP, PITCH = 14, 3, 44
 
 
@@ -86,7 +87,7 @@ def panel(rows, top):
     plot_w = WIDTH - LEFT - RIGHT
     biggest = max(max(r["box3d"], r["bullet"]) for r in rows)
     step = nice_step(biggest)
-    axis_max = step * (int(biggest / step + 1e-9) + (0 if abs(biggest / step - round(biggest / step)) < 1e-9 else 1))
+    axis_max = biggest  # the plot ends at the longest bar
     height = len(rows) * PITCH + 36
     body = []
     t = 0.0
@@ -98,7 +99,7 @@ def panel(rows, top):
         t += step
     for i, row in enumerate(rows):
         y = top + i * PITCH + 6
-        label = row["name"] + ("*" if row["truncated"] else "")
+        label = row["name"][:1].upper() + row["name"][1:] + ("*" if row["truncated"] else "")
         body.append(f'<text class="tx" x="{LEFT - 10}" y="{y + BAR + 2}" text-anchor="end">{escape(label)}</text>')
         for j, (kind, cls) in enumerate((("bullet", "bullet"), ("box3d", "box"))):
             by = y + j * (BAR + GAP)
@@ -107,28 +108,35 @@ def panel(rows, top):
             body.append(f'<text class="mu" x="{LEFT + w + 6:.1f}" y="{by + BAR - 3}">{fmt(row[kind])}</text>')
     body.append(f'<line class="axis" x1="{LEFT}" y1="{top}" x2="{LEFT}" y2="{top + len(rows) * PITCH}"/>')
     body.append(f'<text class="mu" x="{LEFT + plot_w / 2}" y="{top + len(rows) * PITCH + 32}" text-anchor="middle">'
-                "median seconds per frame (lower is better)</text>")
-    return "\n".join(body), height + 24
+                "Median seconds per frame</text>")
+    return "\n".join(body), height + 4
 
 
-def render(records):
+def render(records, title=TITLE):
     """The chart as an SVG string, or None when no scenario has runs of both solvers."""
     rows = collect(records)
     if not rows:
         return None
     main, outliers = split_outliers(rows)
-    parts, y = [], 70
+    parts, y = [], 64
+    centre = LEFT + (WIDTH - LEFT - RIGHT) / 2  # the middle of the plot area, in line with the axis captions
     for group in (main, outliers):
         if not group:
             continue
         svg, height = panel(group, y)
         parts.append(svg)
-        y += height + 16
+        y += height + 20
     note = any(r["truncated"] for r in rows)
     if note:
-        parts.append(f'<text class="mu" x="{LEFT}" y="{y}">* a run stopped early (time budget): the figure covers '
-                     "the frames it finished</text>")
-        y += 20
+        parts.append(f'<text class="mu" x="{centre}" y="{y}" text-anchor="middle">* A run stopped early (time budget): '
+                     "the figure covers the frames it finished</text>")
+        y += 28
+    key = centre - 68  # two items of about 56 px with a 24 px gap between them
+    parts.append(f'<rect class="bullet" x="{key}" y="{y}" width="10" height="10" rx="2"/>'
+                 f'<text class="mu" x="{key + 16}" y="{y + 10}">Bullet</text>'
+                 f'<rect class="box" x="{key + 80}" y="{y}" width="10" height="10" rx="2"/>'
+                 f'<text class="mu" x="{key + 96}" y="{y + 10}">Box3D</text>')
+    y += 44
     head = (
         f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {WIDTH} {y}" width="{WIDTH}" height="{y}" '
         'font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="12" role="img" '
@@ -140,18 +148,14 @@ def render(records):
         ".grid{stroke:#2c2c2a}.axis{stroke:#383835}}\n"
         "</style>\n"
         f'<rect class="bg" width="{WIDTH}" height="{y}"/>\n'
-        f'<rect class="bullet" x="{LEFT}" y="16" width="10" height="10" rx="2"/>'
-        f'<text class="mu" x="{LEFT + 16}" y="25">Bullet</text>'
-        f'<rect class="box" x="{LEFT + 80}" y="16" width="10" height="10" rx="2"/>'
-        f'<text class="mu" x="{LEFT + 96}" y="25">Box3D</text>\n'
-        f'<text class="mu" x="{LEFT}" y="48">Median of frames 2 onward, averaged over each scenario\'s variants.</text>\n'
+        f'<text class="tx" x="{centre}" y="36" font-size="18" font-weight="500" text-anchor="middle">{escape(title)}</text>\n'
     )
     return head + "\n".join(parts) + "\n</svg>\n"
 
 
-def write(records, path):
+def write(records, path, title=TITLE):
     """Writes the chart to `path`; False when there is nothing to draw."""
-    svg = render(records)
+    svg = render(records, title)
     if svg is None:
         return False
     with open(path, "w", encoding="utf-8") as f:
@@ -160,12 +164,12 @@ def write(records, path):
 
 
 def main(argv):
-    if len(argv) != 3:
-        print(__doc__.strip().split("\n\n")[1])
+    if len(argv) not in (3, 4):
+        print(__doc__.strip().split("\n\n")[1] + "  [title]")
         return 2
     with open(argv[1]) as f:
         records = json.load(f)
-    if not write(records, argv[2]):
+    if not write(records, argv[2], *argv[3:]):
         print("no scenario has runs of both Box3D and Bullet in that file")
         return 1
     print("wrote " + argv[2])
