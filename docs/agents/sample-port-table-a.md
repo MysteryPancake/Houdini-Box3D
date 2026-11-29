@@ -137,8 +137,8 @@ Capsule Mass).
 
 ## Ghost (`sample_ghost.cpp`, `shared/ghost_collisions.c`)
 
-All **work**: the probes roll over custom meshes as in Box3D, but the ghost-contact counts (contact data) and the
-probes' resets are not reproduced.
+All **work** but Conveyor Circuit (**built**): the probes roll over custom meshes as in Box3D, but the
+ghost-contact counts (contact data) and the probes' resets are not reproduced.
 
 | Sample | What it uses |
 |---|---|
@@ -148,4 +148,4 @@ probes' resets are not reproduced.
 | Diagonal Roll | Probe rolling across diagonal triangle edges |
 | Fine Mesh Load | Boxes and capsules resting on a fine mesh; profile readout dropped |
 | Scenarios | `ghost_collisions.c` scenarios, one scene each |
-| Conveyor Circuit | Per-triangle conveyor materials: one static piece per material with its `tangentvelocity` |
+| Conveyor Circuit | **built**: the generated track as one static mesh whose pieces carry the belt materials (`friction`, `tangentvelocity`); bodies by Emit RBDs; Box3D's recycling of fallen bodies dropped |

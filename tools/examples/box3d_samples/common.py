@@ -15,7 +15,8 @@ import struct
 import hou
 
 from scene_kit import (SetupError, build_dops, cooked_geometry, create, display, fix_constraint_names, network_sop,
-                       num, set_menu_token, set_parm, tidy, vec)
+                       num, set_parm, tidy, vec)
+from b3dtest import set_menu_token  # on the path once scene_kit is imported
 
 # ---------------------------------------------------------------------------
 # Registry
@@ -632,12 +633,13 @@ addpointattrib(0, "w", {{0, 0, 0}});
         return switch
 
     def polygons(self, tag, vex, cd=(0.7, 0.7, 0.7), active=1, note="", rep="convexhull", v=(0.0, 0.0, 0.0),
-                 w=(0.0, 0.0, 0.0), source=None, **defaults):
+                 w=(0.0, 0.0, 0.0), source=None, pack_by="name", **defaults):
         """Bodies whose shapes are polygons the VEX builds (b3CreateHull of a point set): points(positions) adds a
         body's points, face(name, point numbers) a polygon of the body `name` on them, prism(name, positions) and
         hull_points(name, positions) a whole hull (MESH_FUNCTIONS has the mesh builders). Each name is packed into
         one body, collided as its convex hull (rep "concave": see mesh). v, w: every body's starting velocities.
-        source: a SOP with the named polygons in place of the VEX (mesh_file)."""
+        source: a SOP with the named polygons in place of the VEX (mesh_file). pack_by: the primitive attribute
+        naming each body, when `name` names pieces inside it (a mesh's per-triangle materials)."""
         build = source
         if build is None:
             build = create(self.geo, "attribwrangle", f"{tag}_polygons")
@@ -647,13 +649,13 @@ addpointattrib(0, "w", {{0, 0, 0}});
         pack = create(self.geo, "pack", f"{tag}_pack")
         pack.setInput(0, build)
         set_parm(pack, ["packbyname"], 1)
-        set_parm(pack, ["nameattribute"], "name")
-        set_parm(pack, ["transfer_attributes", "transferattributes", "transferattribs", "transfer"], "name")
+        set_parm(pack, ["nameattribute"], pack_by)
+        set_parm(pack, ["transfer_attributes", "transferattributes", "transferattribs", "transfer"], pack_by)
         attrs = create(self.geo, "attribwrangle", f"{tag}_attributes")
         attrs.setInput(0, pack)
         lines = ["// The body attributes every stream has, on each packed body's point (at its centroid).",
                  "int prims[] = pointprims(0, @ptnum);",
-                 's@name = prim(0, "name", prims[0]);',
+                 f's@name = prim(0, "{pack_by}", prims[0]);',
                  f"i@active = {int(active)};",
                  f's@bullet_georep = "{rep}";',
                  "i@bullet_autofit = 1;",
@@ -665,8 +667,14 @@ addpointattrib(0, "w", {{0, 0, 0}});
             t, lit = vex_literal(value)
             lines.append(f"{t}@{name} = {lit};")
         set_parm(attrs, "snippet", "\n".join(lines))
-        self.merge.setInput(len(self.merge.inputs()), attrs)
-        return attrs
+        last = attrs
+        if pack_by != "name":  # only these bodies have it: the Merge would warn of a mismatch
+            drop = create(self.geo, "attribdelete", f"{tag}_drop_{pack_by}")
+            drop.setInput(0, attrs)
+            set_parm(drop, "primdel", pack_by)
+            last = drop
+        self.merge.setInput(len(self.merge.inputs()), last)
+        return last
 
     def mesh(self, tag, vex, cd=(0.45, 0.5, 0.55), note="", **defaults):
         """Static triangle meshes (b3CreateMeshShape on a static body) the VEX builds with points() and tri(),
@@ -676,17 +684,29 @@ addpointattrib(0, "w", {{0, 0, 0}});
         return self.polygons(tag, vex, cd=cd, active=0, note=note, rep="concave", **defaults)
 
     def mesh_file(self, tag, file_name, scale=1.0, z_up=False, weld=0.0, offset=(0.0, 0.0, 0.0),
-                  cd=(0.45, 0.5, 0.55), **defaults):
+                  rotation="{0, 0, 0, 1}", cd=(0.45, 0.5, 0.55), pieces="", path=None, **defaults):
         """A static triangle mesh read from one of Box3D's mesh files (extern/box3d/data/meshes, copied to
         examples/cache), as the samples' LoadTempMesh reads it: positions times scale, (y, z, x) for a z-up file,
-        moved by offset. weld: b3MeshDef's weldTolerance, a Fuse of the points within it (Box3D's weldVertices)."""
+        turned by rotation (a VEX quaternion, as the body's rotation) and moved by offset. weld: b3MeshDef's
+        weldTolerance, a Fuse of the points within it (Box3D's weldVertices). pieces: VEX over the primitives,
+        before the move (the file's own space, `rotation` defined), setting s@name per piece and the pieces'
+        own attributes (friction, tangentvelocity, ...): per-triangle materials of the one mesh. path: a geometry
+        the builder wrote (cache_geometry) in place of a Box3D mesh file, its primitives already named as pieces."""
         read = create(self.geo, "file", f"{tag}_file")
-        set_parm(read, "file", cached_mesh_file(file_name))
+        set_parm(read, "file", path or cached_mesh_file(file_name))
+        last = read
+        if pieces:
+            split = create(self.geo, "attribwrangle", f"{tag}_pieces")
+            split.setInput(0, last)
+            set_parm(split, "class", 1)  # primitives
+            set_parm(split, "snippet", VEX_FUNCTIONS + f"vector4 rotation = {rotation};\n" + pieces.strip() + "\n")
+            last = split
         place = create(self.geo, "attribwrangle", f"{tag}_placed")
-        place.setInput(0, read)
+        place.setInput(0, last)
         axes = "set(@P.y, @P.z, @P.x)" if z_up else "@P"
-        set_parm(place, "snippet", f"// LoadTempMesh( \"{file_name}\", scale {num(scale)}, zUp {int(z_up)} )\n"
-                                   f"@P = {axes} * {num(scale)} + {vec(offset)};")
+        set_parm(place, "snippet", VEX_FUNCTIONS + f"// LoadTempMesh( \"{file_name}\", scale {num(scale)}, zUp "
+                                   f"{int(z_up)} )\nvector4 rotation = {rotation};\n"
+                                   f"@P = qrotate(rotation, {axes} * {num(scale)}) + {vec(offset)};")
         last = place
         if weld > 0.0:
             fuse = create(self.geo, "fuse", f"{tag}_welded")
@@ -696,8 +716,10 @@ addpointattrib(0, "w", {{0, 0, 0}});
         named = create(self.geo, "attribwrangle", f"{tag}_named")
         named.setInput(0, last)
         set_parm(named, "class", 1)  # primitives
-        set_parm(named, "snippet", f's@name = "{tag}";')
-        return self.polygons(tag, "", cd=cd, active=0, rep="concave", source=named, **defaults)
+        named_pieces = bool(pieces or path)
+        set_parm(named, "snippet", f's@body = "{tag}";' if named_pieces else f's@name = "{tag}";')
+        return self.polygons(tag, "", cd=cd, active=0, rep="concave", source=named,
+                             pack_by="body" if named_pieces else "name", **defaults)
 
     def shifted(self, shape, offset, rotate=None):
         """A shape (from box(), capsule(), ...) moved by offset in the body's frame, after turning it by rotate
@@ -1043,6 +1065,15 @@ def cached_mesh_file(file_name):
     target = os.path.join(cache, file_name)
     if not os.path.exists(target):
         shutil.copyfile(source, target)
+    return f"$HIP/../cache/{file_name}"
+
+
+def cache_geometry(file_name, geometry):
+    """Saves a hou.Geometry a builder made (a mesh it generates) to examples/cache and returns the path a sample scene
+    reads it by, as cached_mesh_file's."""
+    cache = os.path.join(REPO, "examples", "cache")
+    os.makedirs(cache, exist_ok=True)
+    geometry.saveToFile(os.path.join(cache, file_name))
     return f"$HIP/../cache/{file_name}"
 
 

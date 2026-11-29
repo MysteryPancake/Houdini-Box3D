@@ -15,6 +15,8 @@ void testHandleBuild();
 void testMidSimChanges();
 void testConvexShapes();
 void testPieceShapes();
+void testShapeOverrides();
+void testShapeOverridePool();
 void testPrimitiveOverrides();
 void testHullCache();
 void testHullCentroid();

@@ -44,15 +44,16 @@ equal to what its body was built with.
   1. Packed point: its geometry as `PieceGroup`s via `ShapeSources` (cached per source detail, and per
      `(source, first primitive)` for fragments, for one `syncObject`).
   2. Concave on a body that will be static (`Box3DPointSlot::staticBody`): one triangle mesh of the packed polygons
-     (`staticMeshPiece`, `innerTriangles`), winding flipped from Houdini's. The mirror keeps
+     (`staticMeshPiece`, `innerTriangles`), winding flipped from Houdini's, with a material slot per triangle and a
+     mesh shape per filter ([piece-settings.md](piece-settings.md)); static RBD Objects too. The mirror keeps
      `concave`, `plannedStatic` and `meshShapes`. Becoming static retypes before the rebuild; leaving static rebuilds as
      hulls first, and a body with a mesh is never retyped away from static. No polygons: hulls.
   3. Convex / concave hulls: `pieceFromPoints` with a `packedHullKey`, `findHull` first, points only on a miss, else a
      fitted box with a note. Convex merges all pieces unless hull-per-connected; concave is one hull per piece, or per
      connected set with hull-per-connected. There a piece's first primitive may set `kPieceShapeAttrib` (fitted by
-     `fittedPiece`: `fitShapeOriented` along the piece) and `kPieceDensityScaleAttrib` (`Piece::densityScale`; the
-     body's `totalVolume` counts each piece times it, so a set `mass` is shared by weight). A source whose pieces use
-     them skips the summary fast path (`SourceSummary::plainHulls`).
+     `fittedPiece`: `fitShapeOriented` along the piece), `kPieceDensityScaleAttrib` (the body's `totalVolume`
+     counts each piece times it, so a set `mass` is shared by weight) and its own surface and filter
+     ([piece-settings.md](piece-settings.md)). A merged `convex` hull uses none of them.
   4. Box / sphere / capsule with autofit: `fitShapeOriented` (below).
   5. Nothing usable: `makeShapeSpec(pscale * scale)`, plus `applyPrimOverrides` only with autofit off (RBD Packed
      Object writes default `bullet_primS` / `bullet_radius` onto every point).

@@ -350,6 +350,115 @@ struct BodyProps
 	}
 };
 
+// A shape's own settings in place of its body's (a packed piece's). A material
+// or filter field applies only when its bit is in `set`; the others are the
+// body's, at creation and through setMaterialByHandle, setSurfaceByHandle and
+// setFilterByHandle, which leave a set field alone. The density scale always
+// applies: the shape's density is the body's times it. The shape keeps all of
+// them, so applyMassByHandle and copyShapesByHandle carry them. Cleaned when a
+// shape is made: a negative friction, restitution or rolling resistance is 0, a
+// non-finite one or a tangent velocity with a non-finite component is not set,
+// and a negative or non-finite density scale is 1.
+struct ShapeOverrides
+{
+	enum Field : uint32_t
+	{
+		Friction = 1u << 0,
+		Restitution = 1u << 1,
+		RollingResistance = 1u << 2,
+		TangentVelocity = 1u << 3, // in the body's axes, as BodyProps::tangentVelocity
+		Category = 1u << 4,
+		Mask = 1u << 5,
+		Group = 1u << 6
+	};
+
+	uint32_t set = 0; // Field bits
+	float densityScale = 1.0f;
+	float friction = 0.0f;
+	float restitution = 0.0f;
+	float rollingResistance = 0.0f;
+	float tangentVelocity[3] = { 0, 0, 0 };
+	CollisionFilter filter; // only the fields whose bits are set
+
+	bool has( Field f ) const
+	{
+		return ( set & f ) != 0;
+	}
+
+	// The body's filter with this shape's fields in place.
+	CollisionFilter filterOver( const CollisionFilter& body ) const
+	{
+		CollisionFilter f = body;
+		if ( has( Category ) )
+			f.category = filter.category;
+		if ( has( Mask ) )
+			f.mask = filter.mask;
+		if ( has( Group ) )
+			f.group = filter.group;
+		return f;
+	}
+
+	// Equal when the same fields are set to the same values (fields not set are
+	// not compared).
+	bool operator==( const ShapeOverrides& o ) const
+	{
+		if ( set != o.set || !sameFloat( densityScale, o.densityScale ) )
+			return false;
+		if ( has( Friction ) && !sameFloat( friction, o.friction ) )
+			return false;
+		if ( has( Restitution ) && !sameFloat( restitution, o.restitution ) )
+			return false;
+		if ( has( RollingResistance ) && !sameFloat( rollingResistance, o.rollingResistance ) )
+			return false;
+		if ( has( TangentVelocity ) )
+			for ( int i = 0; i < 3; ++i )
+				if ( !sameFloat( tangentVelocity[i], o.tangentVelocity[i] ) )
+					return false;
+		return filterOver( CollisionFilter() ) == o.filterOver( CollisionFilter() );
+	}
+	bool operator!=( const ShapeOverrides& o ) const
+	{
+		return !( *this == o );
+	}
+};
+
+// A triangle mesh's per-triangle materials (createMeshShape): indices[t] is
+// triangle t's slot, 0 the mesh's own material (its body's, with the mesh's
+// ShapeOverrides) and k > 0 that with slots[k - 1]'s friction, restitution,
+// rolling resistance and tangent velocity in place. A slot's filter and
+// density scale are not used. Box3D averages a contact's friction, restitution
+// and tangent velocity over the triangles it touches; a mesh's rolling
+// resistance is never used (only the moving shape's).
+struct MeshMaterials
+{
+	const uint8_t* indices = nullptr; // one per triangle; null: every triangle slot 0
+	const ShapeOverrides* slots = nullptr;
+	int slotCount = 0; // 0 to kMaxMeshMaterialSlots
+};
+
+// The most slots a MeshMaterials can have besides slot 0 (a uint8_t index).
+constexpr int kMaxMeshMaterialSlots = 255;
+
+// Equal overrides (operator==) hash alike: fields not set are left out, and
+// values sameFloat calls equal (-0 and 0, any two NaNs) hash as one.
+inline uint64_t hashShapeOverrides( const ShapeOverrides& o )
+{
+	const auto pick = [&]( ShapeOverrides::Field f, float v ) { return o.has( f ) ? canonicalFloat( v ) : 0.0f; };
+	const float f[] = { canonicalFloat( o.densityScale ),
+						pick( ShapeOverrides::Friction, o.friction ),
+						pick( ShapeOverrides::Restitution, o.restitution ),
+						pick( ShapeOverrides::RollingResistance, o.rollingResistance ),
+						pick( ShapeOverrides::TangentVelocity, o.tangentVelocity[0] ),
+						pick( ShapeOverrides::TangentVelocity, o.tangentVelocity[1] ),
+						pick( ShapeOverrides::TangentVelocity, o.tangentVelocity[2] ) };
+	const CollisionFilter filter = o.filterOver( CollisionFilter() );
+	uint64_t h = hashFloats( f, sizeof( f ) / sizeof( f[0] ) );
+	h = mixHash( h, o.set );
+	h = mixHash( h, filter.category );
+	h = mixHash( h, filter.mask );
+	return mixHash( h, static_cast<uint64_t>( static_cast<uint32_t>( filter.group ) ) );
+}
+
 struct BodySettings
 {
 	enum class Type
@@ -421,19 +530,19 @@ public:
 	BodyHandle createBody( const BodySettings& body, const double position[3], const float rotationXYZW[4],
 						   void* userData = nullptr ); // 0 on failure
 	void destroyBody( BodyHandle h );
-	// densityScale: this shape's density is the body's times it (a piece's
-	// `densityscale`). The shape keeps it, so applyMassByHandle and
-	// copyShapesByHandle carry it; non-finite or negative is 1.
+	// `overrides` (optional): the shape's own settings in place of the body's
+	// (a piece's, see ShapeOverrides).
 	bool createShape( BodyHandle h, const BodySettings& body, const ShapeSpec& shape, bool updateMass = true,
-					  float densityScale = 1.0f );
+					  const ShapeOverrides* overrides = nullptr );
 	bool createHullShape( BodyHandle h, const BodySettings& body, HullId hull, bool updateMass = true,
-						  float densityScale = 1.0f );
+						  const ShapeOverrides* overrides = nullptr );
 	// Destroys the body's shapes at these positions in creation order, as
 	// [first, first + count) pairs (a compound's pieces), leaving the others in
 	// order. The mass is not updated (call applyMassFromShapes). Returns how
 	// many were destroyed.
 	int destroyShapeRangesByHandle( BodyHandle h, const std::vector<std::pair<int, int>>& ranges );
-	// Copies every shape of `src` onto `dst` (same density, material and filter)
+	// Copies every shape of `src` onto `dst` (same density, material, filter and
+	// overrides)
 	// moved by `center` / `rotXYZW` in dst's space, in creation order; the mass
 	// is not updated (call applyMassFromShapes). Hulls, spheres and capsules
 	// only. Returns how many were added, or -1 if there is a shape of another
@@ -447,10 +556,15 @@ public:
 	// is freed with the body or by destroyShapesByHandle. Triangle meshes are
 	// single-sided and have no mass. `scale` (optional, per axis, positive)
 	// scales the vertices in body space without rebuilding the mesh;
-	// setMeshScaleByHandle changes it later.
+	// setMeshScaleByHandle changes it later. `materials` (optional): its
+	// per-triangle materials; false for an index past its slotCount or a
+	// slotCount out of range. `overrides` (optional): the mesh's own settings
+	// in place of the body's, as createShape's (a filter, for one mesh of a
+	// body's several).
 	bool createMeshShape( BodyHandle h, const BodySettings& body, const float* xyz, int vertexCount,
 						  const int32_t* triangles, int triangleCount, float weldTolerance = 0.0f,
-						  const float scale[3] = nullptr );
+						  const float scale[3] = nullptr, const MeshMaterials* materials = nullptr,
+						  const ShapeOverrides* overrides = nullptr );
 	// A static height field: countX x countZ grid points (both >= 2), heights
 	// [row * countX + column]. Body-local vertex = (column * scale[0], height *
 	// scale[1], row * scale[2]): the grid corner sits at the body origin, columns
@@ -472,14 +586,15 @@ public:
 	// ---- changes to existing bodies (handle API)
 	// Take effect from the next step. Only Box3D's own rules wake a body
 	// (disabling sleep does).
-	void setMaterialByHandle( BodyHandle h, float friction,
-							  float restitution ); // every shape; contacts follow
+	// Every shape but in a field its ShapeOverrides sets; contacts follow.
+	void setMaterialByHandle( BodyHandle h, float friction, float restitution );
 	// Rolling resistance (negative / non-finite -> 0) and conveyor velocity
-	// (non-finite -> 0), every shape. Box3D skips the material of a recycled
-	// contact and a sleeping body does not update its contacts, so on a change an
-	// enabled body's contacts are dropped and rebuilt (disable + enable: touching
-	// bodies wake, velocity kept), except a sleeping dynamic body, which takes
-	// the change when it wakes.
+	// (non-finite -> 0), every shape but in a field its ShapeOverrides sets.
+	// Box3D re-reads the materials of contacts it updates, but a sleeping body
+	// does not update its contacts, so a conveyor turned on under resting bodies
+	// would not move them: on a change an enabled body's contacts are dropped
+	// and rebuilt (disable + enable: touching bodies wake, velocity kept),
+	// except a sleeping dynamic body, which takes the change when it wakes.
 	void setSurfaceByHandle( BodyHandle h, float rollingResistance, const float tangentVelocity[3] );
 	void setDampingByHandle( BodyHandle h, float linear, float angular );
 	void setGravityScaleByHandle( BodyHandle h, float gravityScale );
@@ -531,7 +646,7 @@ public:
 	// own inertia is exact, for a mesh, and for no shape.
 	bool boundsInertiaExtentsByHandle( BodyHandle h, const float* restRot, float pad, float extents[3] ) const;
 
-	// Set every shape's density, times its own scale (createShape's
+	// Set every shape's density, times its own scale (ShapeOverrides::
 	// densityScale; skipped with setShapeDensity = false, for shapes just created
 	// with it) and apply the mass from the shapes; then, for dynamic
 	// bodies, comAtOrigin moves the centre of mass to the body origin (parallel
@@ -691,7 +806,8 @@ public:
 	static JointSettings defaultJointSettings( JointType type );
 
 	// ---- collision filtering
-	// Set every shape of the body to `f` (Box3D re-filters the shape's contacts).
+	// Set every shape of the body to `f`, but in a field its ShapeOverrides sets
+	// (Box3D re-filters the shape's contacts).
 	void setFilterByHandle( BodyHandle h, const CollisionFilter& f );
 
 	// Push changed settings into the live world. workerCount is kept (it needs a
@@ -740,8 +856,9 @@ public:
 	// Replaces the user data createBody stored (returned in BodyMove /
 	// ContactPoint).
 	void setBodyUserData( BodyHandle h, void* userData );
-	// Read back what was set. Material is the first shape's; 0 / false if
-	// unknown.
+	// Read back what was set. Material is the body's: each field from the first
+	// shape whose ShapeOverrides leaves it to the body (the first shape's when
+	// all set it); 0 / false if unknown.
 	bool getMaterialByHandle( BodyHandle h, float& friction, float& restitution ) const;
 	bool getSurfaceByHandle( BodyHandle h, float& rollingResistance, float tangentVelocity[3] ) const;
 	bool getDampingByHandle( BodyHandle h, float& linear, float& angular ) const;
@@ -760,6 +877,8 @@ public:
 	// The distinct triangle meshes this world holds (bodies with the same mesh
 	// share one).
 	int meshCount() const;
+	// The distinct ShapeOverrides the live shapes use (each held once).
+	int overrideSetCount() const;
 	static size_t sharedHullBytes();
 	static int hullBuildAttempts();
 
@@ -896,15 +1015,15 @@ private:
 
 	// The shape builders behind createShape.
 	bool boxShape( BodyHandle h, const BodySettings& b, const float halfExtents[3], const float center[3],
-				   const float rotationXYZW[4], bool updateMass, float densityScale = 1.0f );
+				   const float rotationXYZW[4], bool updateMass, const ShapeOverrides* overrides = nullptr );
 	bool sphereShape( BodyHandle h, const BodySettings& b, float radius, const float center[3], bool updateMass,
-					  float densityScale = 1.0f );
+					  const ShapeOverrides* overrides = nullptr );
 	bool capsuleShape( BodyHandle h, const BodySettings& b, float radius, float halfLength, const float center[3],
-					   const float rotationXYZW[4], bool updateMass, float densityScale = 1.0f );
+					   const float rotationXYZW[4], bool updateMass, const ShapeOverrides* overrides = nullptr );
 	// A kCylinderSides-sided prism hull from b3CreateCylinder, turned and moved
 	// like a capsule; cached by its size and pose.
 	bool cylinderShape( BodyHandle h, const BodySettings& b, float radius, float halfLength, const float center[3],
-						const float rotationXYZW[4], bool updateMass, float densityScale = 1.0f );
+						const float rotationXYZW[4], bool updateMass, const ShapeOverrides* overrides = nullptr );
 
 	struct Impl;
 	std::unique_ptr<Impl> myImpl;

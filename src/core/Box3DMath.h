@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 namespace b3dop
 {
@@ -38,6 +39,13 @@ inline float clampNonNegOr( float v, float fallback )
 inline bool sameFloat( float a, float b )
 {
 	return a == b || ( a != a && b != b );
+}
+
+// One value for each set sameFloat calls equal (-0 as 0, every NaN as one), for
+// hashing by bits.
+inline float canonicalFloat( float v )
+{
+	return v != v ? std::numeric_limits<float>::quiet_NaN() : v + 0.0f;
 }
 
 // Dot product, cross product (out must not alias an input) and length of

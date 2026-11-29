@@ -692,6 +692,8 @@ const TestCase kTests[] = {
 	{ "point_mapping", testPointMapping },
 	{ "convex_shapes", testConvexShapes },
 	{ "piece_shapes", testPieceShapes },
+	{ "shape_overrides", testShapeOverrides },
+	{ "shape_override_pool", testShapeOverridePool },
 	{ "primitive_overrides", testPrimitiveOverrides },
 	{ "move_events", testMoveEvents },
 	{ "stored_pose", testStoredPose },

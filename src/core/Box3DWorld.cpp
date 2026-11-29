@@ -283,6 +283,7 @@ void Box3DWorld::destroy()
 	myImpl->liveBodies = 0;
 	myImpl->held.clear();		// the shared cache keeps the hulls
 	myImpl->destroyAllMeshes(); // after the world: its shapes pointed at these
+	myImpl->shapeTags.clear();
 }
 
 bool Box3DWorld::isValid() const
@@ -359,6 +360,12 @@ void Box3DWorld::destroyBody( BodyHandle h )
 	setLazyPose( h, false );
 	if ( b3Body_IsValid( id ) )
 	{
+		if ( !myImpl->shapeTags.empty() )
+		{
+			const int n = bodyShapes( id, tShapes );
+			for ( int i = 0; i < n; ++i )
+				myImpl->releaseShapeOverrides( tShapes[static_cast<size_t>( i )] );
+		}
 		b3DestroyBody( id );
 		--myImpl->liveBodies;
 	}
@@ -401,11 +408,12 @@ void Box3DWorld::setMaterialByHandle( BodyHandle h, float friction, float restit
 		const b3ShapeId s = tShapes[static_cast<size_t>( i )];
 		if ( b3Shape_GetType( s ) == b3_compoundShape )
 			continue; // never made here; Box3D asserts on it
-		// A set drops the shape's recycled contacts, so only what changes is set.
-		if ( b3Shape_GetFriction( s ) != friction )
-			b3Shape_SetFriction( s, friction );
-		if ( b3Shape_GetRestitution( s ) != restitution )
-			b3Shape_SetRestitution( s, restitution );
+		editShapeMaterials( s, [&]( b3SurfaceMaterial& m, const auto& keep ) {
+			if ( !keep( ShapeOverrides::Friction ) )
+				m.friction = friction;
+			if ( !keep( ShapeOverrides::Restitution ) )
+				m.restitution = restitution;
+		} );
 	}
 }
 
@@ -478,14 +486,12 @@ void Box3DWorld::setSurfaceByHandle( BodyHandle h, float rollingResistance, cons
 		const b3ShapeId s = tShapes[static_cast<size_t>( i )];
 		if ( b3Shape_GetType( s ) == b3_compoundShape )
 			continue; // never made here; Box3D asserts on it
-		b3SurfaceMaterial m = b3Shape_GetSurfaceMaterial( s );
-		if ( m.rollingResistance == rolling && m.tangentVelocity.x == tv.x && m.tangentVelocity.y == tv.y &&
-			 m.tangentVelocity.z == tv.z )
-			continue;
-		m.rollingResistance = rolling;
-		m.tangentVelocity = tv;
-		b3Shape_SetSurfaceMaterial( s, m );
-		changed = true;
+		changed |= editShapeMaterials( s, [&]( b3SurfaceMaterial& m, const auto& keep ) {
+			if ( !keep( ShapeOverrides::RollingResistance ) )
+				m.rollingResistance = rolling;
+			if ( !keep( ShapeOverrides::TangentVelocity ) )
+				m.tangentVelocity = tv;
+		} );
 	}
 	if ( !changed || !b3Body_IsEnabled( id ) )
 		return;
@@ -793,15 +799,35 @@ void Box3DWorld::applyTuning( const WorldSettings& s )
 	cur = next;
 }
 
+namespace
+{
+
+// The first of a body's shapes (tShapes[0, n), n > 0) whose ShapeOverrides
+// leaves `f` to the body, else the first: where the body's own value is.
+b3ShapeId bodyValueShape( int n, ShapeOverrides::Field f )
+{
+	for ( int i = 0; i < n; ++i )
+	{
+		const b3ShapeId s = tShapes[static_cast<size_t>( i )];
+		const ShapeOverrides* o = shapeOverrides( s );
+		if ( !o || !o->has( f ) )
+			return s;
+	}
+	return tShapes[0];
+}
+
+} // namespace
+
 bool Box3DWorld::getMaterialByHandle( BodyHandle h, float& friction, float& restitution ) const
 {
 	friction = restitution = 0.0f;
 	if ( !h )
 		return false;
-	if ( bodyShapes( b3LoadBodyId( h ), tShapes ) <= 0 )
+	const int n = bodyShapes( b3LoadBodyId( h ), tShapes );
+	if ( n <= 0 )
 		return false;
-	friction = b3Shape_GetFriction( tShapes[0] );
-	restitution = b3Shape_GetRestitution( tShapes[0] );
+	friction = b3Shape_GetFriction( bodyValueShape( n, ShapeOverrides::Friction ) );
+	restitution = b3Shape_GetRestitution( bodyValueShape( n, ShapeOverrides::Restitution ) );
 	return true;
 }
 
@@ -811,13 +837,16 @@ bool Box3DWorld::getSurfaceByHandle( BodyHandle h, float& rollingResistance, flo
 	tangentVelocity[0] = tangentVelocity[1] = tangentVelocity[2] = 0.0f;
 	if ( !h )
 		return false;
-	if ( bodyShapes( b3LoadBodyId( h ), tShapes ) <= 0 )
+	const int n = bodyShapes( b3LoadBodyId( h ), tShapes );
+	if ( n <= 0 )
 		return false;
-	const b3SurfaceMaterial m = b3Shape_GetSurfaceMaterial( tShapes[0] );
-	rollingResistance = m.rollingResistance;
-	tangentVelocity[0] = m.tangentVelocity.x;
-	tangentVelocity[1] = m.tangentVelocity.y;
-	tangentVelocity[2] = m.tangentVelocity.z;
+	rollingResistance =
+		b3Shape_GetSurfaceMaterial( bodyValueShape( n, ShapeOverrides::RollingResistance ) ).rollingResistance;
+	const b3Vec3 tv =
+		b3Shape_GetSurfaceMaterial( bodyValueShape( n, ShapeOverrides::TangentVelocity ) ).tangentVelocity;
+	tangentVelocity[0] = tv.x;
+	tangentVelocity[1] = tv.y;
+	tangentVelocity[2] = tv.z;
 	return true;
 }
 

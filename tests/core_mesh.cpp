@@ -1,6 +1,7 @@
 // Triangle-mesh colliders (what Static Object / affector geometry becomes): a
 // dynamic box and sphere land on a two-triangle floor, a kinematic one pushes a
-// cube, and bad input is refused.
+// cube, bad input is refused, and per-triangle materials and a mesh's own
+// filter hold through the body's setters.
 #include "KeyedWorld.h"
 #include "TestUtil.h"
 #include "core/Box3DAffectorMath.h"
@@ -311,6 +312,141 @@ int main()
 			CHECK( std::fabs( cp[1] - 2.55 ) < 0.1 );
 			std::printf( "kinematic %s floor, gap %.2f: cube y %.2f\n", useMesh ? "mesh" : "box", gap, cp[1] );
 		}
+
+	// Per-triangle materials: a floor of two strips along x, the left (z < 0)
+	// slot 0 and the right slot 1. The body's friction 1 is set to 0 after the
+	// mesh is made, which reaches slot 0 only: slot 1 keeps its own value. A cube
+	// sliding at 3 m/s along x on each strip: with slot 1 at friction 1 the left
+	// one keeps sliding and the right one stops; at 0 both slide. A second floor
+	// sharing the mesh (same indices) with slot 1 at friction 1 does not change
+	// the first one's slot.
+	{
+		const float stripVerts[] = { -10, 0, -10, 10, 0, -10, 10, 0, 0, -10, 0, 0, 10, 0, 10, -10, 0, 10 };
+		const int32_t stripTris[] = { 0, 2, 1, 0, 3, 2, 3, 4, 2, 3, 5, 4 };
+		const uint8_t slotOf[] = { 0, 0, 1, 1 };
+		const auto slide = [&]( float slotFriction, bool sharedTwin, double& left, double& right ) {
+			KeyedWorld mw;
+			CHECK( mw.create( WorldSettings() ) );
+			BodySettings fs;
+			fs.type = BodySettings::Type::Static;
+			fs.props.friction = 1.0f;
+			ShapeOverrides own;
+			own.set = ShapeOverrides::Friction;
+			own.friction = slotFriction;
+			MeshMaterials mats;
+			mats.indices = slotOf;
+			mats.slots = &own;
+			mats.slotCount = 1;
+			const BodyHandle fb = mw.createBody( fs, origin, qid );
+			CHECK( mw.createMeshShape( fb, fs, stripVerts, 6, stripTris, 4, 0.0f, nullptr, &mats ) );
+			if ( sharedTwin )
+			{
+				const double far[3] = { 0, -50, 0 };
+				ShapeOverrides grip = own;
+				grip.friction = 1.0f;
+				MeshMaterials twin = mats;
+				twin.slots = &grip;
+				const BodyHandle tb = mw.createBody( fs, far, qid );
+				CHECK( mw.createMeshShape( tb, fs, stripVerts, 6, stripTris, 4, 0.0f, nullptr, &twin ) );
+			}
+			mw.setMaterialByHandle( fb, 0.0f, 0.0f );
+			BodySettings cb;
+			cb.props.friction = 1.0f;
+			ShapeSpec cubeShape;
+			cubeShape.halfExtents[0] = cubeShape.halfExtents[1] = cubeShape.halfExtents[2] = 0.25f;
+			const double lp[3] = { -5, 0.25, -5 }, rp[3] = { -5, 0.25, 5 };
+			const BodyHandle lc = mw.createBody( cb, lp, qid ), rc = mw.createBody( cb, rp, qid );
+			CHECK( mw.createShape( lc, cb, cubeShape ) && mw.createShape( rc, cb, cubeShape ) );
+			const float push[3] = { 3, 0, 0 }, still[3] = { 0, 0, 0 };
+			mw.setVelocityByHandle( lc, push, still );
+			mw.setVelocityByHandle( rc, push, still );
+			for ( int i = 0; i < 60; ++i )
+				mw.step( 1.0f / 60.0f );
+			double p[3];
+			float q[4];
+			CHECK( mw.getTransformByHandle( lc, p, q ) );
+			left = p[0] + 5.0;
+			CHECK( mw.getTransformByHandle( rc, p, q ) );
+			right = p[0] + 5.0;
+		};
+		double left = 0, right = 0;
+		slide( 1.0f, true, left, right );
+		CHECK( left > 2.5 && right < 1.0 );
+		std::printf( "slots, slot 1 friction 1: left slid %.2f, right %.2f\n", left, right );
+		slide( 0.0f, false, left, right );
+		CHECK( left > 2.5 && right > 2.5 );
+		std::printf( "slots, slot 1 friction 0: left slid %.2f, right %.2f\n", left, right );
+
+		// Refused: an index past the slots, too many slots.
+		KeyedWorld rw;
+		CHECK( rw.create( WorldSettings() ) );
+		BodySettings fs;
+		fs.type = BodySettings::Type::Static;
+		const BodyHandle fb = rw.createBody( fs, origin, qid );
+		const uint8_t badSlots[] = { 0, 2, 1, 1 };
+		ShapeOverrides one;
+		MeshMaterials bad;
+		bad.indices = badSlots;
+		bad.slots = &one;
+		bad.slotCount = 1;
+		CHECK( !rw.createMeshShape( fb, fs, stripVerts, 6, stripTris, 4, 0.0f, nullptr, &bad ) );
+		bad.indices = slotOf;
+		bad.slotCount = kMaxMeshMaterialSlots + 1;
+		CHECK( !rw.createMeshShape( fb, fs, stripVerts, 6, stripTris, 4, 0.0f, nullptr, &bad ) );
+
+		// A mesh's own filter, category 2: a cube whose mask leaves it out falls
+		// through, one with the default mask lands. A body-wide filter keeps it.
+		ShapeOverrides cat;
+		cat.set = ShapeOverrides::Category;
+		cat.filter.category = 2;
+		CHECK( rw.createMeshShape( fb, fs, stripVerts, 6, stripTris, 4, 0.0f, nullptr, nullptr, &cat ) );
+		BodySettings ghost, solid;
+		ghost.props.filter.mask = ~static_cast<uint64_t>( 2 );
+		const double gp[3] = { 0, 1, -5 }, sp[3] = { 0, 1, 5 };
+		const BodyHandle gc = rw.createBody( ghost, gp, qid ), sc = rw.createBody( solid, sp, qid );
+		ShapeSpec cubeShape;
+		CHECK( rw.createShape( gc, ghost, cubeShape ) && rw.createShape( sc, solid, cubeShape ) );
+		rw.setFilterByHandle( fb, CollisionFilter() );
+		for ( int i = 0; i < 60; ++i )
+			rw.step( 1.0f / 60.0f );
+		double at[3];
+		float rot[4];
+		CHECK( rw.getTransformByHandle( gc, at, rot ) && at[1] < -1.0 );
+		CHECK( rw.getTransformByHandle( sc, at, rot ) && std::fabs( at[1] - 0.5 ) < 0.05 );
+	}
+
+	// A mesh belt carries a box along its tangent velocity, as a hull belt does
+	// (Conveyor Belt): the body's own and a material slot's.
+	for ( const bool slotted : { false, true } )
+	{
+		KeyedWorld bw;
+		CHECK( bw.create( WorldSettings() ) );
+		BodySettings belt;
+		belt.type = BodySettings::Type::Static;
+		ShapeOverrides moving;
+		moving.set = ShapeOverrides::TangentVelocity;
+		moving.tangentVelocity[0] = 2.0f;
+		if ( !slotted )
+			belt.props.tangentVelocity[0] = 2.0f;
+		const uint8_t all[] = { 1, 1 };
+		MeshMaterials mats;
+		mats.indices = all;
+		mats.slots = &moving;
+		mats.slotCount = 1;
+		const BodyHandle fb = bw.createBody( belt, origin, qid );
+		CHECK( bw.createMeshShape( fb, belt, verts, 4, tris, 2, 0.0f, nullptr, slotted ? &mats : nullptr ) );
+		BodySettings boxBody;
+		const double bp[3] = { 0, 0.5, 0 };
+		const BodyHandle rider = bw.createBody( boxBody, bp, qid );
+		ShapeSpec cube;
+		CHECK( bw.createShape( rider, boxBody, cube ) );
+		for ( int i = 0; i < 120; ++i )
+			bw.step( 1.0f / 60.0f );
+		float lin[3], ang[3];
+		CHECK( bw.getVelocityByHandle( rider, lin, ang ) );
+		std::printf( "mesh belt (%s): box v=(%.3f, %.3f, %.3f)\n", slotted ? "slot" : "body", lin[0], lin[1], lin[2] );
+		CHECK( std::fabs( lin[0] - 2.0f ) < 0.2f );
+	}
 
 	std::printf( fails ? "FAILED (%d)\n" : "OK\n", fails );
 	return fails ? 1 : 0;

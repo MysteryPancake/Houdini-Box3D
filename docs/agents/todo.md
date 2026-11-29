@@ -111,10 +111,9 @@ unverified: [status.md](status.md), [status-areas.md](status-areas.md). Index an
      (`building.obj`: `mesh_file`).
   2. Multi-shape bodies (`Bodies.parts`, capsule and sphere parts included) and per-material meshes: Compound,
      Falling Trees, Village (benchmark), Gear Lift, Ghost, Conveyor Mesh; then the wind approximations.
-* Per-piece surface material and collision filter, and per-triangle materials on static meshes: not started,
-  planned in [piece-settings-plan.md](piece-settings-plan.md).
-* Shape rebuilds skip a change to `densityscale` alone: `shapeSignature` leaves out the density scale (fixed with
-  [piece-settings-plan.md](piece-settings-plan.md), phase 2).
+* A moving `concave` body packed as one fragment by another attribute is one hull: `collectFragmentPiece` treats a
+  fragment as one piece, where a static mesh's pieces go by primitive `name` inside it
+  ([piece-settings.md](piece-settings.md)).
 * Force DOPs: parallel evaluation of circle / sphere sampled forces (the resolver has only the point call).
 * Sticky collisions. Box3D's contact begin / end and sensor events: Houdini has no output for them (Bullet has none), so
   nothing reads them beyond Impacts. Sensors (trigger zones) would be the useful part.
@@ -177,7 +176,10 @@ Workarounds in the wrapper that the engine could own, roughly by value:
   sets the flag at creation), so `setContactRecyclingByHandle` disables and enables the body (`rebuildContacts`).
   That wakes the touching bodies and zeroes the body's velocity, which the wrapper saves and restores. Wanted: the
   setter updates existing contacts. `setSurfaceByHandle` rebuilds after a rolling resistance or tangent velocity
-  change too, but `b3UpdateConvexContact` re-reads both, so that rebuild may be unneeded (unchecked).
+  change too. The material itself needs no rebuild (the shape setters invalidate recycling and
+  `b3UpdateConvexContact` and the mesh contact update re-read it), but sleeping bodies resting on the changed body do
+  not update their contacts: the rebuild is what wakes them (a conveyor turned on under resting boxes). Waking the
+  touching bodies alone would do.
 * **Generic joint.** No 6-DOF joint with a lock, limit, spring and motor per axis, so SideFX Hard, Soft, Spring and
   Cone Twist are approximated by weld, distance, motor and spherical joints (`Box3DSideFX.cpp`,
   [joints-sidefx.md](joints-sidefx.md)): Hard's rotation is a motor joint with a stiff angular spring because Box3D

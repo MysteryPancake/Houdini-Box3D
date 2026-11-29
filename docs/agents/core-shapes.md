@@ -35,9 +35,9 @@ source geometry is not read or hashed at all. This relies on whoever edits a sou
 static ones only (Box3D's rule, plus the fork's mesh contact fix for a moving mesh), and both validate their input
 (indices, finiteness, positive scale, at least 2 x 2 heights). Box3D keeps pointers to `b3MeshData` /
 `b3HeightFieldData`, so `Impl::bodyGeometry` owns them until the body, its shapes or the world go. Meshes are shared
-per world by content (`Impl::sharedMeshes`, keyed by a hash of vertices, indices and weld; a count of users frees one
-with its last body; `meshCount()`), so instances of one piece and identical affectors build and hold one mesh; each
-shape keeps its own scale. A mesh's scale changes in place (`setMeshScaleByHandle`); a height field's cannot. Height
+per world by content (`Impl::sharedMeshes`, keyed by a hash of vertices, indices, weld and material slots; a count of
+users frees one with its last body; `meshCount()`), so instances of one piece and identical affectors build and hold one
+mesh; each shape keeps its own scale and slot materials. A mesh's scale changes in place (`setMeshScaleByHandle`); a height field's cannot. Height
 fields are quantised to 16 bits over their own height range; `holes` become `B3_HEIGHT_FIELD_HOLE` cells.
 
 **Ground.** `ShapeType::Plane` (a Ground Plane DOP, a static `plane` piece) is a box, `groundBoxSpec()` in

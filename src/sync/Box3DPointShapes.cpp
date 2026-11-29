@@ -89,6 +89,9 @@ uint64_t shapeSignature( b3dop::ShapeType type, const BuiltShapes& s )
 		{
 			h = b3dop::mixHash( b3dop::mixHash( h, 3 ), b3dop::hashFloats( pc.mesh->xyz.data(), pc.mesh->xyz.size() ) );
 			h = b3dop::hashBytes( h, pc.mesh->tris.data(), pc.mesh->tris.size() * sizeof( int32_t ) );
+			h = b3dop::hashBytes( h, pc.mesh->slot.data(), pc.mesh->slot.size() );
+			for ( const b3dop::ShapeOverrides& o : pc.mesh->slots )
+				h = b3dop::mixHash( h, b3dop::hashShapeOverrides( o ) );
 		}
 		else if ( pc.isHull )
 			h = b3dop::mixHash( b3dop::mixHash( h, 1 ), pc.hull );
@@ -96,6 +99,9 @@ uint64_t shapeSignature( b3dop::ShapeType type, const BuiltShapes& s )
 		{
 			h = b3dop::mixHash( b3dop::mixHash( h, 2 ), b3dop::hashShapeSpec( pc.spec ) );
 		}
+		// The piece's own density scale, surface and filter (not in hull keys,
+		// which are geometry only).
+		h = b3dop::mixHash( h, b3dop::hashShapeOverrides( pc.own ) );
 	}
 	return h ? h : 1;
 }

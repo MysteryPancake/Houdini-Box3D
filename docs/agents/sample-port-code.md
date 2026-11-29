@@ -41,7 +41,10 @@ The modules and helpers that build the sample ports. The plan, output layout and
     hulls on one moving body: named pieces of one packed shape, `concave`; `Bodies.parts` for any hulls, capsules and
     spheres, with a density scale per part), `Bodies.mesh_file` (a mesh from
     `extern/box3d/data/meshes`, copied to `examples/cache` and read `$HIP`-relative, as `LoadTempMesh` reads it, its
-    `weldTolerance` a Fuse). A hull's points come from a program linked with Box3D when Box3D builds them (GMod Wheel
+    `weldTolerance` a Fuse; `rotation` turns it as its body, `pieces` VEX names its primitives as pieces with their
+    own materials, `path` reads a geometry the builder wrote with `cache_geometry` instead; `polygons(pack_by=...)`
+    packs bodies by another attribute, so `name` can name the pieces inside). A hull's points come from a program
+    linked with Box3D when Box3D builds them (GMod Wheel
     Stack), printed to full precision: `num` writes 9 significant digits, and rounded points can change a hull's faces.
   * `box_impulse`: the velocity a `b3Body_ApplyLinearImpulse` before the first step gives a box; `XorShift` and
     `random_vec3`: the samples' random numbers (`shared/utils.h`), computed in Python (VEX has no bit shifts);

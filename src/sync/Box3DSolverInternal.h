@@ -229,6 +229,20 @@ void readPackedPivot( PackedInfo& pk );
 
 // ---- collision source geometry and shapes (Box3DShapeBuild.cpp) ----
 
+// A piece's own settings, from primitive attributes inside packed geometry
+// (kPieceSourceAttribs): the shape it is fitted as (Convex: a hull, as a piece
+// without one is) and its density scale, surface and filter.
+struct PieceSettings
+{
+	b3dop::ShapeType shape = b3dop::ShapeType::Convex;
+	b3dop::ShapeOverrides own;
+
+	bool operator==( const PieceSettings& o ) const
+	{
+		return shape == o.shape && own == o.own;
+	}
+};
+
 // One piece's points in their own space, as xyz relative to `origin` (so a
 // 64-bit P far from the origin keeps its precision in float).
 struct NamedPiece
@@ -244,11 +258,9 @@ struct NamedPiece
 	// Box3D sphere instead of a hull.
 	int primCount = 0;
 	bool sphereValid = false;
-	// The piece's own shape and density scale (kPieceShapeAttrib,
-	// kPieceDensityScaleAttrib): Convex is a hull, as a piece without them is.
-	// `ownSettings` once its first primitive with either attribute was read.
-	b3dop::ShapeType shape = b3dop::ShapeType::Convex;
-	float densityScale = 1.0f;
+	// The piece's own settings (kPieceSourceAttribs); `ownSettings` once its
+	// first primitive with any of them was read.
+	PieceSettings settings;
 	bool ownSettings = false;
 	bool unknownShape = false; // kPieceShapeAttrib named no shape: a hull, with a warning
 	double sphereCentre[3] = { 0, 0, 0 };
@@ -312,6 +324,16 @@ struct MeshPiece
 	double origin[3] = { 0, 0, 0 }; // a source's xyz is relative to it (box3dTriangulate)
 	std::vector<float> xyz;
 	std::vector<int32_t> tris;
+	// The pieces' own settings (PieceSettings) per triangle, empty when none
+	// has any. slot[t]: triangle t's material (b3dop::MeshMaterials), 0 the
+	// body's and k > 0 slots[k - 1], the friction, bounce and tangent velocity a
+	// piece sets. group[t]: its filter, filters[group[t]] (filters[0] the
+	// body's), as a filter cannot be per triangle: one mesh shape per group.
+	std::vector<uint8_t> slot;
+	std::vector<b3dop::ShapeOverrides> slots;
+	std::vector<uint32_t> group;
+	std::vector<b3dop::ShapeOverrides> filters;
+	bool slotsCapped = false; // more distinct materials than kMaxMeshMaterialSlots: the rest the body's
 };
 
 struct SourceSummary;
@@ -423,13 +445,16 @@ struct Piece
 	b3dop::ShapeSpec spec;
 	std::shared_ptr<const MeshPiece> mesh; // set: a mesh (static bodies only)
 	float volume = 0.0f;
-	float densityScale = 1.0f; // the piece's density over the body's (kPieceDensityScaleAttrib)
+	// The piece's own density scale, surface and filter (PieceSettings), never
+	// a merged hull's. A mesh's holds only its filter (its surface is in its
+	// MeshPiece's slots).
+	b3dop::ShapeOverrides own;
 };
 
 struct BuiltShapes
 {
 	std::vector<Piece> pieces;
-	// The pieces' volumes, each times its densityScale: the body's mass is its
+	// The pieces' volumes, each times its density scale: the body's mass is its
 	// density times this, so a set mass gives every piece its share.
 	float totalVolume = 0.0f;
 	const char* note = nullptr; // set when something fell back
@@ -625,6 +650,7 @@ struct ShapePlan
 };
 
 int addShapes( b3dop::Box3DWorld& world, b3dop::BodyHandle h, const b3dop::BodySettings& b, const BuiltShapes& shapes );
+bool pieceRepeatsBody( const BuiltShapes& shapes, const b3dop::BodyProps& p );
 bool addAllShapes( b3dop::Box3DWorld& world, b3dop::BodyHandle h, const b3dop::BodySettings& b,
 				   const BuiltShapes& shapes );
 b3dop::BodyHandle createBodyWithShapes( b3dop::Box3DWorld& world, const b3dop::BodySettings& b,

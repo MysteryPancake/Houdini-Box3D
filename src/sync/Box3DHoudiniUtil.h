@@ -187,9 +187,11 @@ inline void box3dPieceOrigin( const GU_Detail* gdp, GA_Offset pt, double out[3] 
 // first).
 // `reverse` flips the winding. `sparse` for a range that is a small part of
 // `gdp` (a packed fragment): the point lookup is a hash map instead of an
-// array the size of the whole detail.
+// array the size of the whole detail. `triPrims` (optional) gets each
+// triangle's primitive.
 inline void box3dTriangulate( const GU_Detail* gdp, const GA_Range& prims, bool sparse, bool reverse,
-							  std::vector<float>& xyz, std::vector<int32_t>& tris, double origin[3] )
+							  std::vector<float>& xyz, std::vector<int32_t>& tris, double origin[3],
+							  std::vector<GA_Offset>* triPrims = nullptr )
 {
 	origin[0] = origin[1] = origin[2] = 0.0;
 	std::vector<int32_t> dense;
@@ -226,6 +228,8 @@ inline void box3dTriangulate( const GU_Detail* gdp, const GA_Range& prims, bool 
 			tris.push_back( first );
 			tris.push_back( reverse ? c : b );
 			tris.push_back( reverse ? b : c );
+			if ( triPrims )
+				triPrims->push_back( *it );
 		}
 	}
 }

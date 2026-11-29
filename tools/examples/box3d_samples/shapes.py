@@ -151,3 +151,58 @@ for (int i = 0; i < 5; ++i)
 A conveyor belt: the platform does not move, but its surface does (tangentvelocity (2, 0, 0) in its own
 axes, friction 0.8). Boxes dropped on it ride off the end.""",
                   try_="reverse the belt: tangentvelocity -2 in belt_points.")
+
+
+# The Conveyor Mesh sample's belt triangles: Box3D sets materialIndices by the built mesh's triangle numbers, so these
+# are those triangles' centroids in the file's space (data/meshes/conveyor.obj built as its CreateMeshData builds it,
+# median split and a 0.002 weld, by a program linked with Box3D), and their material slot.
+CONVEYOR_TRIANGLES = [
+    ((2.017051, 1.0, -12.886178), 1), ((5.521616, 1.0, -11.656709), 1),
+    ((8.084002, 1.0, -11.416421), 2), ((11.413096, 1.0, -12.058487), 2),
+    ((12.110044, 1.0, -3.804824), 3), ((14.312653, 1.0, 2.938384), 3),
+    ((7.912236, 1.0, 11.516490), 4), ((11.160281, 1.0, 12.329412), 4),
+    ((1.682033, 1.0, 12.531090), 5), ((5.267647, 1.0, 11.416127), 5),
+    ((0.069409, 1.0, -4.732876), 6), ((-1.999254, 1.0, 2.552658), 6),
+]
+# m_velocities: each slot's belt direction (the material's tangentVelocity is twice it), slot 0 still.
+CONVEYOR_VELOCITIES = [(0.0, 0.0, 0.0), (0.7, 0.0, -0.2), (0.6, 0.0, 0.4), (0.0, 0.0, 1.3), (-0.6, 0.0, 0.4),
+                       (-0.75, 0.0, -0.4), (0.0, 0.0, -1.3)]
+
+
+@sample("Shapes", "Conveyor Mesh", SOURCE, frames=900)
+def conveyor_mesh(s):
+    b = Bodies(s.tag, {"tangentvelocity": (0.0, 0.0, 0.0)})
+    b.ground(20.0)
+    centres = ", ".join("{%s, %s, %s}" % c for c, _ in CONVEYOR_TRIANGLES)
+    slots = ", ".join(str(k) for _, k in CONVEYOR_TRIANGLES)
+    velocities = ", ".join("{%s, %s, %s}" % v for v in CONVEYOR_VELOCITIES)
+    b.mesh_file("conveyor", "conveyor.obj", weld=0.002, offset=(0.0, 0.5, 6.0),
+                rotation="axis_angle({0, 1, 0}, 0.5 * PI)", friction=0.8, pieces=f"""// Each triangle's material slot (CONVEYOR_TRIANGLES, by centroid): a piece per slot, its belt velocity twice
+// m_velocities, turned with the mesh (tangentvelocity is in the body's axes, and the mesh's points are placed
+// in the world).
+vector centres[] = array({centres});
+int slots[] = array({slots});
+vector velocities[] = array({velocities});
+vector c = {{0, 0, 0}};
+int pts[] = primpoints(0, @primnum);
+foreach (int pt; pts) c += point(0, "P", pt);
+c /= len(pts);
+int slot = 0;
+foreach (int i; vector t; centres)
+    if (distance(t, c) < 0.01) slot = slots[i];
+s@name = sprintf("belt%d", slot);
+v@tangentvelocity = qrotate(rotation, 2.0 * velocities[slot]);
+""")
+    b.stream("cylinders", b.cylinder("cylinders", 0.3, 0.15, 0.0, 32), """// Twenty 32-sided cylinders in a row beside the belt's start.
+for (int i = 0; i < 20; ++i)
+    body(set(-8.5 + 0.9 * i, 1.5, -5.5), identity);
+""", cd=(0.9, 0.6, 0.2))
+    return finish(s, b, about="""A conveyor loop as one static triangle mesh (conveyor.obj) whose belt triangles carry their own moving
+surface: Box3D gives the mesh seven materials and sets a material per triangle. Here each material is a
+piece of the mesh (its primitives named belt0 ... belt6) with its own tangentvelocity, all friction 0.8;
+the solver turns them back into one mesh with a material per triangle. Cylinders dropped beside it are
+carried round where they land on a belt triangle.""",
+                  ported="""\
+the cylinders' positions match Box3D's (the sample stepped by a program linked with Box3D) to 1 cm
+through frame 180, and within 15 cm at frames 600 and 900, after they have ridden the loop.""",
+                  try_="change a belt's speed in conveyor_pieces (the velocities array).")

@@ -18,9 +18,7 @@ can compare two and call only the setters for what differs.
 
 **Mass.** A shape add recomputes the mass unless `updateMass` is false. The solver always passes false and then calls
 `applyMassByHandle` once (required before the next step): it sets every shape's density (times the shape's own
-`densityScale` from `createShape` / `createHullShape`, kept in its user data by `densityScaleTag`, so
-`copyShapesByHandle` carries it), applies the mass from the
-shapes and, for dynamic bodies, can move the centre of mass to the body origin (parallel axis theorem) and scale the
+`ShapeOverrides::densityScale`, see "Shape overrides"), applies the mass from the shapes and, for dynamic bodies, can move the centre of mass to the body origin (parallel axis theorem) and scale the
 inertia (`b3Body_SetMassData`; skipped when already centred with scale 1). A custom inertia
 (`BodyProps::inverseInertia`, the last argument; whole objects pass the inertia of their bounding box,
 `boundsInverseInertia`) replaces the computed inertia of a dynamic body, about the centre of mass at the origin,
@@ -66,7 +64,22 @@ sink there).
 group; defaults every bit / every bit / 0, Box3D's `B3_DEFAULT_*_BITS`) lives in `BodyProps::filter`; `shapeDefFor`
 puts it on every shape (`toB3Filter`) and Box3D checks pairs inline in its broad phase. `setFilterByHandle` calls
 `b3Shape_SetFilter(..., invokeContacts = true)` on each shape, which resets the proxy (dropping contacts that no longer
-pass) and is a no-op for an unchanged filter. No custom filter callback. A shape's user data is only its density scale (`densityScaleTag`).
+pass) and is a no-op for an unchanged filter. No custom filter callback.
+
+**Shape overrides.** `createShape` / `createHullShape` take an optional `ShapeOverrides` (`Box3DWorld.h`): a piece's
+density scale and its own friction, restitution, rolling resistance, tangent velocity and filter fields, each used only
+when its bit is set (the body's otherwise). `Impl::internOverrides` cleans it and keeps one copy per distinct set in a
+per-world pool (`shapeTags`), counting the shapes and mesh slots using it: a copy (`copyShapesByHandle`) adds one, and
+destroying a shape, its body or a mesh's `MeshTag` drops one, the last freeing it (`overrideSetCount`). The shape's
+user data points at it (`shapeOverrides`), the only thing in a shape's user data. The getters
+(`getMaterialByHandle`, `getSurfaceByHandle`) read each field from the first shape that leaves it to the body. `shapeDefFor` fills the unset fields from the
+body, and `setMaterialByHandle`, `setSurfaceByHandle` and `setFilterByHandle` leave a set field alone, so body changes
+and glue averaging reach only the rest.
+A mesh (`createMeshShape`) takes overrides and `MeshMaterials`: a slot per triangle, baked into the mesh as Box3D's
+`materialIndices`, and each slot's overrides, which become the shape's material table (slot 0 the mesh's own). Its user
+data is then a `MeshTag` (the mesh's overrides and each slot's, owned in `Impl::OwnedGeometry::meshTags`), and the body
+setters walk every slot (`editShapeMaterials`), since Box3D's single-material setters only reach slot 0. Height fields
+take none.
 
 **Shapes, meshes, height fields, the ground and the helper headers** (`Box3DShapes.h`, `Box3DMath.h`):
 [core-shapes.md](core-shapes.md).

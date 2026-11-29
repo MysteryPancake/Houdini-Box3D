@@ -37,6 +37,15 @@ struct SharedHull
 };
 using HullRef = std::shared_ptr<const SharedHull>;
 
+// A mesh shape's user data when it has overrides or material slots
+// (createMeshShape): the mesh's own overrides and each slot's (slots[k - 1] is
+// slot k's), interned. Owned with the body's geometry.
+struct MeshTag
+{
+	const ShapeOverrides* own = nullptr;
+	std::vector<const ShapeOverrides*> slots;
+};
+
 struct Box3DWorld::Impl
 {
 	b3WorldId worldId = b3_nullWorldId;
@@ -90,6 +99,7 @@ struct Box3DWorld::Impl
 		// What it was built from, to tell a hash collision from the same mesh.
 		std::vector<float> xyz;
 		std::vector<int32_t> tris;
+		std::vector<uint8_t> slots; // per-triangle material slots (empty: all 0)
 		float weld = 0.0f;
 	};
 	std::unordered_map<uint64_t, SharedMesh> sharedMeshes; // by content hash
@@ -97,8 +107,32 @@ struct Box3DWorld::Impl
 	{
 		std::vector<uint64_t> meshKeys; // one per mesh shape, into sharedMeshes
 		std::vector<b3HeightFieldData*> heightFields;
+		std::vector<std::unique_ptr<MeshTag>> meshTags; // the user data of its mesh shapes that have one
 	};
 	std::unordered_map<BodyHandle, OwnedGeometry> bodyGeometry;
+
+	// The ShapeOverrides shapes point at through their user data (null: none),
+	// one per distinct set, by hashShapeOverrides, with a count of the shapes
+	// and mesh slots using it (shapes copied by copyShapesByHandle share it);
+	// the last user frees it. Only changed while shapes are made or destroyed,
+	// which Box3D allows on one thread at a time.
+	struct PooledOverrides : ShapeOverrides
+	{
+		uint64_t key = 0;
+		int users = 0;
+	};
+	std::unordered_multimap<uint64_t, std::unique_ptr<PooledOverrides>> shapeTags;
+	// The pooled copy of `in` cleaned, with one user more; null for none.
+	const ShapeOverrides* internOverrides( const ShapeOverrides* in );
+	// One user more or fewer of a pooled override (null: nothing).
+	void retainOverrides( const ShapeOverrides* o );
+	void releaseOverrides( const ShapeOverrides* o );
+	// A destroyed mesh's overrides and slots, or a non-mesh shape's (call
+	// before destroying it; a mesh's go with its MeshTag).
+	void releaseTag( const MeshTag& tag );
+	void releaseShapeOverrides( b3ShapeId s );
+	// `made` if it is a shape, else null with its overrides released.
+	bool keptIfMade( b3ShapeId made, const ShapeOverrides* o );
 
 	void releaseOwned( OwnedGeometry& g )
 	{
@@ -113,8 +147,11 @@ struct Box3DWorld::Impl
 		}
 		for ( b3HeightFieldData* hf : g.heightFields )
 			b3DestroyHeightField( hf );
+		for ( const std::unique_ptr<MeshTag>& tag : g.meshTags )
+			releaseTag( *tag );
 		g.meshKeys.clear();
 		g.heightFields.clear();
+		g.meshTags.clear();
 	}
 
 	// The meshes and height fields a body's shapes used. Call after the body or
@@ -231,36 +268,73 @@ inline void cleanTangent( const float in[3], float out[3] )
 		out[i] = ok ? in[i] : 0.0f;
 }
 
-// A shape's density scale (createShape's densityScale) is kept in its user data,
-// which nothing else uses: the float's bits with bit 32 set, so a scale of 0 is
-// not a null pointer; null is 1.
-static_assert( sizeof( void* ) >= sizeof( uint64_t ), "the density scale tag needs 64-bit pointers" );
-
-// A usable scale: finite and not negative, else 1.
-inline float cleanDensityScale( float s )
+// A shape's user data is its ShapeOverrides (Impl::internOverrides), or for a
+// mesh its MeshTag; nothing else uses it. Null is none.
+inline const MeshTag* meshTag( b3ShapeId s )
 {
-	return std::isfinite( s ) && s >= 0.0f ? s : 1.0f;
+	void* ud = b3Shape_GetUserData( s );
+	return ud && b3Shape_GetType( s ) == b3_meshShape ? static_cast<const MeshTag*>( ud ) : nullptr;
 }
 
-inline void* densityScaleTag( float s )
+inline const ShapeOverrides* shapeOverrides( b3ShapeId s )
 {
-	s = cleanDensityScale( s );
-	if ( s == 1.0f )
+	void* ud = b3Shape_GetUserData( s );
+	if ( !ud )
 		return nullptr;
-	uint32_t bits = 0;
-	std::memcpy( &bits, &s, sizeof bits );
-	return reinterpret_cast<void*>( static_cast<uintptr_t>( ( uint64_t{ 1 } << 32 ) | bits ) );
+	if ( b3Shape_GetType( s ) == b3_meshShape )
+		return static_cast<const MeshTag*>( ud )->own;
+	return static_cast<const ShapeOverrides*>( ud );
+}
+
+// A surface material with the fields `o` sets in place (null: unchanged).
+inline void applySurface( const ShapeOverrides* o, b3SurfaceMaterial& m )
+{
+	if ( !o )
+		return;
+	if ( o->has( ShapeOverrides::Friction ) )
+		m.friction = o->friction;
+	if ( o->has( ShapeOverrides::Restitution ) )
+		m.restitution = o->restitution;
+	if ( o->has( ShapeOverrides::RollingResistance ) )
+		m.rollingResistance = o->rollingResistance;
+	if ( o->has( ShapeOverrides::TangentVelocity ) )
+		m.tangentVelocity = makeVec3( o->tangentVelocity );
+}
+
+// edit(material, keep) on each of a shape's materials (a mesh's slots, else
+// its one), keep(field) true where the shape or the slot overrides the field;
+// what changed is set again. True if anything did.
+template <class Edit> bool editShapeMaterials( b3ShapeId s, const Edit& edit )
+{
+	const ShapeOverrides* o = shapeOverrides( s );
+	const MeshTag* tag = meshTag( s );
+	const int slots = tag ? static_cast<int>( tag->slots.size() ) : 0;
+	bool changed = false;
+	for ( int k = 0; k <= slots; ++k )
+	{
+		const ShapeOverrides* slot = k > 0 ? tag->slots[static_cast<size_t>( k - 1 )] : nullptr;
+		const auto keep = [&]( ShapeOverrides::Field f ) { return ( o && o->has( f ) ) || ( slot && slot->has( f ) ); };
+		const b3SurfaceMaterial old = slots ? b3Shape_GetMeshSurfaceMaterial( s, k ) : b3Shape_GetSurfaceMaterial( s );
+		b3SurfaceMaterial m = old;
+		edit( m, keep );
+		if ( m.friction == old.friction && m.restitution == old.restitution &&
+			 m.rollingResistance == old.rollingResistance && m.tangentVelocity.x == old.tangentVelocity.x &&
+			 m.tangentVelocity.y == old.tangentVelocity.y && m.tangentVelocity.z == old.tangentVelocity.z )
+			continue;
+		// A set drops the shape's recycled contacts, so only what changes is set.
+		if ( slots )
+			b3Shape_SetMeshMaterial( s, m, k );
+		else
+			b3Shape_SetSurfaceMaterial( s, m );
+		changed = true;
+	}
+	return changed;
 }
 
 inline float shapeDensityScale( b3ShapeId s )
 {
-	const uintptr_t tag = reinterpret_cast<uintptr_t>( b3Shape_GetUserData( s ) );
-	if ( !tag )
-		return 1.0f;
-	const uint32_t bits = static_cast<uint32_t>( tag & 0xffffffffu );
-	float scale = 1.0f;
-	std::memcpy( &scale, &bits, sizeof scale );
-	return cleanDensityScale( scale );
+	const ShapeOverrides* o = shapeOverrides( s );
+	return o ? o->densityScale : 1.0f;
 }
 
 } // namespace b3dop

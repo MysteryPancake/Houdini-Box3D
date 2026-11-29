@@ -88,12 +88,33 @@ inline constexpr const char* kMotionAttribNames[] = { "airresist", "spinresist",
 
 // Primitive attributes inside a packed piece's geometry, read per `name` piece
 // of a concave (or Hull per Connected) body: the shape a piece is fitted as
-// (box, sphere, capsule, cylinder, convexhull; b3dop::parseShapeType) and its
-// density as a multiple of the body's. The first primitive of a piece that has
-// them sets them. The shape takes the body's own name (on a primitive inside,
-// not the point, it is the piece's). Box3DShapeBuild.cpp, docs/shapes.md.
+// (box, sphere, capsule, cylinder, convexhull; b3dop::parseShapeType), its
+// density as a multiple of the body's, and its own surface and filter in place
+// of the body's. The first primitive of a piece that has any of them sets them.
+// All but the density scale take the body's own names (on a primitive inside,
+// not the point, they are the piece's). Box3DShapeBuild.cpp, docs/shapes.md.
 inline constexpr const char* kPieceShapeAttrib = "bullet_georep";
 inline constexpr const char* kPieceDensityScaleAttrib = "densityscale";
+inline constexpr const char* kPieceFrictionAttrib = "friction";
+inline constexpr const char* kPieceBounceAttrib = "bounce";
+inline constexpr const char* kPieceRollingAttrib = "rollingresistance";
+inline constexpr const char* kPieceTangentAttrib = "tangentvelocity";
+inline constexpr const char* kPieceCategoryAttrib = "collision_categorybits";
+inline constexpr const char* kPieceMaskAttrib = "collision_maskbits";
+inline constexpr const char* kPieceGroupAttrib = "collision_groupindex";
+
+// The primitive attributes pieces are made from: editing them changes neither
+// P nor the primitive list, so caches keyed by the geometry add their data ids.
+inline constexpr const char* kPieceSourceAttribs[] = { "name",
+													   kPieceShapeAttrib,
+													   kPieceDensityScaleAttrib,
+													   kPieceFrictionAttrib,
+													   kPieceBounceAttrib,
+													   kPieceRollingAttrib,
+													   kPieceTangentAttrib,
+													   kPieceCategoryAttrib,
+													   kPieceMaskAttrib,
+													   kPieceGroupAttrib };
 
 // Names of the prop markers, in order (Box3DSyncFingerprint::propIds); the
 // count is derived.

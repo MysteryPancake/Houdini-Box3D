@@ -54,6 +54,7 @@ import checks_robustness  # noqa: E402
 import checks_more  # noqa: E402
 import checks_output  # noqa: E402
 import checks_packed  # noqa: E402
+import checks_pieces  # noqa: E402
 import checks_regress  # noqa: E402
 import checks_solver  # noqa: E402
 import checks_sop  # noqa: E402
@@ -68,7 +69,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 HIP_DIR = os.path.join(os.path.dirname(os.path.dirname(HERE)), "examples", "tests")
 
 # Every test, in run order: module by module.
-MODULES = [checks_core, checks_solver, checks_output, checks_packed, checks_geometry, checks_constraints, checks_more,
+MODULES = [checks_core, checks_solver, checks_output, checks_packed, checks_pieces, checks_geometry, checks_constraints, checks_more,
            checks_glue, checks_glue_compound, checks_joints, checks_mixing, checks_bullet, checks_determinism, checks_contact,
            checks_robustness, checks_heightfield, checks_sop, checks_sop_constraints, checks_sop_collision,
            checks_assets, checks_agent, checks_regress]

@@ -269,31 +269,47 @@ void appendPrimPoints( const GU_Detail* gdp, const GA_Primitive& prim, NamedPiec
 	appendQuadricSamples( gdp, prim, np );
 }
 
-// The piece attributes of a source detail (kPieceShapeAttrib,
-// kPieceDensityScaleAttrib), read from each piece's first primitive. The
-// density scale may be a float or an int attribute.
+// The piece attributes of a source detail (kPieceSourceAttribs), read from
+// each piece's first primitive. The density scale may be a float or an int
+// attribute.
 struct PieceAttrs
 {
 	GA_ROHandleS shape;
 	const GA_Attribute* density = nullptr;
 	const GA_AIFTuple* densityTuple = nullptr;
+	GA_ROHandleF friction, bounce, rolling;
+	GA_ROHandleV3 tangent;
+	GA_ROHandleID category, mask; // read as 64-bit, as the body's
+	GA_ROHandleI group;
+	bool any = false;
 
 	explicit PieceAttrs( const GU_Detail* gdp )
 		: shape( gdp, GA_ATTRIB_PRIMITIVE, kPieceShapeAttrib )
+		, friction( gdp, GA_ATTRIB_PRIMITIVE, kPieceFrictionAttrib )
+		, bounce( gdp, GA_ATTRIB_PRIMITIVE, kPieceBounceAttrib )
+		, rolling( gdp, GA_ATTRIB_PRIMITIVE, kPieceRollingAttrib )
+		, tangent( gdp, GA_ATTRIB_PRIMITIVE, kPieceTangentAttrib )
+		, category( gdp, GA_ATTRIB_PRIMITIVE, kPieceCategoryAttrib )
+		, mask( gdp, GA_ATTRIB_PRIMITIVE, kPieceMaskAttrib )
+		, group( gdp, GA_ATTRIB_PRIMITIVE, kPieceGroupAttrib )
 	{
 		density = gdp->findPrimitiveAttribute( kPieceDensityScaleAttrib );
 		densityTuple = density ? density->getAIFTuple() : nullptr;
+		any = shape.isValid() || densityTuple || friction.isValid() || bounce.isValid() || rolling.isValid() ||
+			  tangent.isValid() || category.isValid() || mask.isValid() || group.isValid();
 	}
 
-	// The piece's shape and density scale from `prim`, if it has none yet. A
-	// shape other than box, sphere, capsule or cylinder is a hull, and any but an
-	// empty one or convexhull also marks the piece (unknownShape) for a warning;
-	// a density scale that is negative or not finite is 1.
+	// The piece's settings from `prim`, if it has none yet. A shape other than
+	// box, sphere, capsule or cylinder is a hull, and any but an empty one or
+	// convexhull also marks the piece (unknownShape) for a warning; a density
+	// scale that is negative or not finite is 1. The surface and filter are
+	// cleaned by Box3DWorld (b3dop::ShapeOverrides).
 	void read( GA_Offset prim, NamedPiece& np ) const
 	{
-		if ( np.ownSettings || ( !shape.isValid() && !densityTuple ) )
+		if ( np.ownSettings || !any )
 			return;
 		np.ownSettings = true;
+		PieceSettings& ps = np.settings;
 		if ( shape.isValid() )
 			if ( const char* name = shape.get( prim ) )
 			{
@@ -301,13 +317,51 @@ struct PieceAttrs
 				const bool known = b3dop::parseShapeType( name, t );
 				if ( known && ( t == b3dop::ShapeType::Box || t == b3dop::ShapeType::Sphere ||
 								t == b3dop::ShapeType::Capsule || t == b3dop::ShapeType::Cylinder ) )
-					np.shape = t;
+					ps.shape = t;
 				else if ( *name && !( known && t == b3dop::ShapeType::Convex ) )
 					np.unknownShape = true;
 			}
 		fpreal64 d = 1.0;
 		if ( densityTuple && densityTuple->get( density, prim, d ) )
-			np.densityScale = std::isfinite( d ) && d >= 0.0 ? static_cast<float>( d ) : 1.0f;
+			ps.own.densityScale = std::isfinite( d ) && d >= 0.0 ? static_cast<float>( d ) : 1.0f;
+		b3dop::ShapeOverrides& o = ps.own;
+		if ( friction.isValid() )
+		{
+			o.friction = friction.get( prim );
+			o.set |= b3dop::ShapeOverrides::Friction;
+		}
+		if ( bounce.isValid() )
+		{
+			o.restitution = bounce.get( prim );
+			o.set |= b3dop::ShapeOverrides::Restitution;
+		}
+		if ( rolling.isValid() )
+		{
+			o.rollingResistance = rolling.get( prim );
+			o.set |= b3dop::ShapeOverrides::RollingResistance;
+		}
+		if ( tangent.isValid() )
+		{
+			const UT_Vector3 t = tangent.get( prim );
+			for ( unsigned i = 0; i < 3; ++i )
+				o.tangentVelocity[i] = t( i );
+			o.set |= b3dop::ShapeOverrides::TangentVelocity;
+		}
+		if ( category.isValid() )
+		{
+			o.filter.category = static_cast<uint64_t>( category.get( prim ) );
+			o.set |= b3dop::ShapeOverrides::Category;
+		}
+		if ( mask.isValid() )
+		{
+			o.filter.mask = static_cast<uint64_t>( mask.get( prim ) );
+			o.set |= b3dop::ShapeOverrides::Mask;
+		}
+		if ( group.isValid() )
+		{
+			o.filter.group = group.get( prim );
+			o.set |= b3dop::ShapeOverrides::Group;
+		}
 	}
 };
 
@@ -450,11 +504,11 @@ struct SourceSummary
 {
 	uint64_t groupHash = 0;
 	std::vector<uint64_t> pieceHashes;
-	// Each piece's own shape (Convex: a hull) and density scale, beside its hash:
-	// a fitted piece is found by pieceFitKey.
-	std::vector<b3dop::ShapeType> pieceShapes;
-	std::vector<float> pieceDensityScales;
-	bool unknownShape = false; // a piece's bullet_georep named no shape (its warning)
+	// Each piece's own settings beside its hash: a fitted piece is found by
+	// pieceFitKey.
+	std::vector<PieceSettings> pieceSettings;
+	bool unknownShape = false;	// a piece's bullet_georep named no shape (its warning)
+	bool anyOwnSurface = false; // a piece has its own surface or filter (unused when merged)
 };
 
 namespace
@@ -499,9 +553,9 @@ public:
 			if ( !np.xyz.empty() )
 			{
 				sum->pieceHashes.push_back( np.hash );
-				sum->pieceShapes.push_back( np.shape );
-				sum->pieceDensityScales.push_back( np.densityScale );
+				sum->pieceSettings.push_back( np.settings );
 				sum->unknownShape = sum->unknownShape || np.unknownShape;
+				sum->anyOwnSurface = sum->anyOwnSurface || np.settings.own.set != 0;
 			}
 		std::unique_lock<std::shared_mutex> lock( myMutex );
 		if ( myMap.size() >= kMaxEntries )
@@ -521,12 +575,11 @@ private:
 };
 
 // The identity SourceSummaryCache is keyed by: the geometry's, and the
-// primitive attributes the pieces are made from, `name` and the piece
-// attributes (editing them changes neither P nor the primitive list).
+// primitive attributes the pieces are made from (kPieceSourceAttribs).
 uint64_t sourceIdentity( const GU_Detail* gdp, GA_Offset fragmentFirst, bool connected )
 {
 	uint64_t h = geometryIdentity( gdp );
-	for ( const char* attrib : { "name", kPieceShapeAttrib, kPieceDensityScaleAttrib } )
+	for ( const char* attrib : kPieceSourceAttribs )
 	{
 		const GA_Attribute* a = gdp->findPrimitiveAttribute( attrib );
 		h = b3dop::mixHash( h, a ? static_cast<uint64_t>( a->getDataId() ) : ~0ull );
@@ -600,13 +653,93 @@ const PieceGroup* ShapeSources::innerPieces( const GU_PrimPacked& prim, bool con
 namespace
 {
 
-// The polygons of `prims` as triangles in Houdini's order (box3dTriangulate).
+// Interns `o` in `table` (equal ones share an entry): its index, or -1 when
+// the table already holds `cap` and `o` is not in it.
+int internSetting( const b3dop::ShapeOverrides& o, std::vector<b3dop::ShapeOverrides>& table,
+				   std::unordered_map<uint64_t, std::vector<int>>& index, size_t cap )
+{
+	std::vector<int>& same = index[b3dop::hashShapeOverrides( o )];
+	for ( const int i : same )
+		if ( table[static_cast<size_t>( i )] == o )
+			return i;
+	if ( table.size() >= cap )
+		return -1;
+	table.push_back( o );
+	same.push_back( static_cast<int>( table.size() - 1 ) );
+	return static_cast<int>( table.size() - 1 );
+}
+
+// Each triangle's piece settings as a material slot and a filter group
+// (MeshPiece): its piece is its primitive's `name`, inside a fragment too (a
+// mesh packed by another attribute keeps its pieces' names), and the piece's
+// first primitive sets them (PieceAttrs).
+void assignMeshSettings( const GU_Detail* gdp, const GA_Range& prims, const PieceAttrs& attrs,
+						 const std::vector<GA_Offset>& triPrims, MeshPiece& mesh )
+{
+	using O = b3dop::ShapeOverrides;
+	PieceGroup pieces;
+	const GA_ROHandleS nameH( gdp, GA_ATTRIB_PRIMITIVE, "name" );
+	std::unordered_map<GA_Offset, size_t> pieceOf; // primitive -> pieces.pieces index
+	for ( GA_Iterator it( prims ); !it.atEnd(); ++it )
+	{
+		std::string name;
+		if ( nameH.isValid() )
+			if ( const char* n = nameH.get( *it ) )
+				name = n;
+		NamedPiece& np = pieces.piece( name );
+		attrs.read( *it, np );
+		pieceOf[*it] = pieces.byName[name];
+	}
+	const uint32_t surfaceBits = O::Friction | O::Restitution | O::TangentVelocity;
+	const uint32_t filterBits = O::Category | O::Mask | O::Group;
+	std::unordered_map<uint64_t, std::vector<int>> slotIndex, filterIndex;
+	mesh.filters.assign( 1, O() );
+	filterIndex[b3dop::hashShapeOverrides( O() )].push_back( 0 );
+	mesh.slot.assign( triPrims.size(), 0 );
+	mesh.group.assign( triPrims.size(), 0 );
+	bool any = false;
+	for ( size_t t = 0; t < triPrims.size(); ++t )
+	{
+		const O& own = pieces.pieces[pieceOf[triPrims[t]]].settings.own;
+		O surface = own, filter = own;
+		surface.set &= surfaceBits;
+		surface.densityScale = 1.0f;
+		filter.set &= filterBits;
+		filter.densityScale = 1.0f;
+		if ( surface.set )
+		{
+			const int k = internSetting( surface, mesh.slots, slotIndex, b3dop::kMaxMeshMaterialSlots );
+			mesh.slotsCapped = mesh.slotsCapped || k < 0;
+			mesh.slot[t] = static_cast<uint8_t>( k + 1 ); // capped (-1): slot 0, the body's
+			any = true;
+		}
+		if ( filter.set )
+		{
+			mesh.group[t] = static_cast<uint32_t>( internSetting( filter, mesh.filters, filterIndex, SIZE_MAX ) );
+			any = true;
+		}
+	}
+	if ( !any )
+	{
+		mesh.slot.clear();
+		mesh.group.clear();
+		mesh.filters.clear();
+	}
+}
+
+// The polygons of `prims` as triangles in Houdini's order (box3dTriangulate),
+// with the pieces' own settings per triangle.
 std::shared_ptr<const MeshPiece> collectTriangles( const GU_Detail* gdp, const GA_Range& prims, bool fragment )
 {
 	auto mesh = std::make_shared<MeshPiece>();
-	box3dTriangulate( gdp, prims, fragment, false, mesh->xyz, mesh->tris, mesh->origin );
+	const PieceAttrs attrs( gdp );
+	std::vector<GA_Offset> triPrims;
+	box3dTriangulate( gdp, prims, fragment, false, mesh->xyz, mesh->tris, mesh->origin,
+					  attrs.any ? &triPrims : nullptr );
 	if ( mesh->tris.empty() )
 		return nullptr;
+	if ( attrs.any )
+		assignMeshSettings( gdp, prims, attrs, triPrims, *mesh );
 	return mesh;
 }
 
@@ -653,9 +786,75 @@ float meshVolume( const MeshPiece& m )
 	return static_cast<float>( std::fabs( v ) / 6.0 );
 }
 
+const char* const kMeshSlotsCappedNote = "a static mesh's pieces have more than 255 different friction, bounce or "
+										 "tangent velocity values; the pieces past them use the point's";
+
+// A body-local mesh as mesh pieces, one per filter group (MeshPiece::group),
+// each with its filter as the piece's own and the triangles' material slots.
+void addMeshPieces( MeshPiece&& whole, BuiltShapes& out )
+{
+	if ( whole.slotsCapped )
+		out.note = kMeshSlotsCappedNote;
+	const auto put = [&]( std::shared_ptr<MeshPiece> mesh, const b3dop::ShapeOverrides& filter ) {
+		if ( !std::any_of( mesh->slot.begin(), mesh->slot.end(), []( uint8_t k ) { return k != 0; } ) )
+		{
+			mesh->slot.clear();
+			mesh->slots.clear();
+		}
+		mesh->group.clear();
+		mesh->filters.clear();
+		Piece pc;
+		pc.volume = meshVolume( *mesh );
+		pc.own = filter;
+		pc.mesh = std::move( mesh );
+		out.totalVolume += pc.volume;
+		out.pieces.push_back( std::move( pc ) );
+	};
+	if ( whole.filters.size() <= 1 )
+	{
+		const b3dop::ShapeOverrides none;
+		put( std::make_shared<MeshPiece>( std::move( whole ) ), none );
+		return;
+	}
+	// The triangles of each group in one pass, then each part from its own
+	// list, with one vertex map reset only where a part used it.
+	const size_t triCount = whole.tris.size() / 3;
+	std::vector<std::vector<size_t>> byGroup( whole.filters.size() );
+	for ( size_t t = 0; t < triCount; ++t )
+		byGroup[whole.group[t]].push_back( t );
+	std::vector<int32_t> vertexOf( whole.xyz.size() / 3, -1 );
+	std::vector<size_t> used;
+	for ( size_t g = 0; g < byGroup.size(); ++g )
+	{
+		if ( byGroup[g].empty() )
+			continue;
+		auto part = std::make_shared<MeshPiece>();
+		part->slots = whole.slots;
+		for ( const size_t t : byGroup[g] )
+		{
+			for ( size_t c = 0; c < 3; ++c )
+			{
+				const size_t v = static_cast<size_t>( whole.tris[3 * t + c] );
+				if ( vertexOf[v] < 0 )
+				{
+					vertexOf[v] = static_cast<int32_t>( part->xyz.size() / 3 );
+					used.push_back( v );
+					part->xyz.insert( part->xyz.end(), &whole.xyz[3 * v], &whole.xyz[3 * v] + 3 );
+				}
+				part->tris.push_back( vertexOf[v] );
+			}
+			part->slot.push_back( whole.slot[t] );
+		}
+		for ( const size_t v : used )
+			vertexOf[v] = -1;
+		used.clear();
+		put( std::move( part ), whole.filters[g] );
+	}
+}
+
 // A static `concave` point's mesh: its packed polygons, body-local, with
 // Box3D's winding. Null without polygons.
-std::shared_ptr<const MeshPiece> staticMeshPiece( ShapeSources& src, const PackedInfo& pk )
+std::shared_ptr<MeshPiece> staticMeshPiece( ShapeSources& src, const PackedInfo& pk )
 {
 	const std::shared_ptr<const MeshPiece> raw = src.innerTriangles( *pk.prim );
 	if ( !raw )
@@ -665,6 +864,11 @@ std::shared_ptr<const MeshPiece> staticMeshPiece( ShapeSources& src, const Packe
 							  pk.pivot[2] - raw->origin[2] };
 	b3dop::packedPointsToBodyLocal( raw->xyz.data(), static_cast<int>( raw->xyz.size() / 3 ), pk.m4, pivot, mesh->xyz );
 	mesh->tris = raw->tris;
+	mesh->slot = raw->slot;
+	mesh->slots = raw->slots;
+	mesh->group = raw->group;
+	mesh->filters = raw->filters;
+	mesh->slotsCapped = raw->slotsCapped;
 	// Houdini's front faces wind clockwise, Box3D's counter-clockwise (meshes are
 	// one-sided), as for Static Object meshes. A mirrored piece's points are
 	// mirrored too (packedPointsToBodyLocal), which flips the winding again.
@@ -744,6 +948,9 @@ template <class ToBody> bool spherePiece( const NamedPiece& np, const ToBody& to
 
 const char* const kUnknownPieceShapeNote = "a piece's bullet_georep is not box, sphere, capsule, cylinder or "
 										   "convexhull; used a hull";
+const char* const kMergedPieceSettingsNote =
+	"pieces inside the packed geometry have their own friction, bounce, rolling resistance, tangent velocity or "
+	"collision filter, which a single convex hull does not use; use concave or Hull per Connected Set";
 
 // A piece whose kPieceShapeAttrib asks for a box, capsule or cylinder (or a
 // sphere, unless it is one Sphere primitive, which spherePiece makes exactly):
@@ -760,11 +967,11 @@ uint64_t pieceFitKey( uint64_t pieceHash, const double pivot[3], const double S[
 
 template <class Fill> bool fittedPiece( const NamedPiece& np, const Fill& fill, std::vector<float>& pts, Piece& out )
 {
-	if ( np.shape == b3dop::ShapeType::Convex || ( np.shape == b3dop::ShapeType::Sphere && np.sphereValid ) )
+	const b3dop::ShapeType shape = np.settings.shape;
+	if ( shape == b3dop::ShapeType::Convex || ( shape == b3dop::ShapeType::Sphere && np.sphereValid ) )
 		return false;
 	fill( pts );
-	if ( !b3dop::Box3DWorld::fitShapeOriented( np.shape, pts.data(), static_cast<int>( pts.size() / 3 ), out.spec,
-											   true ) )
+	if ( !b3dop::Box3DWorld::fitShapeOriented( shape, pts.data(), static_cast<int>( pts.size() / 3 ), out.spec, true ) )
 		return false;
 	out.isHull = false;
 	out.volume = b3dop::shapeVolume( out.spec );
@@ -789,7 +996,7 @@ BuiltShapes buildShapes( b3dop::Box3DWorld& world, ShapeSources& src, b3dop::Sha
 	using namespace b3dop;
 	BuiltShapes out;
 	auto add = [&]( const Piece& pc ) {
-		out.totalVolume += pc.volume * pc.densityScale;
+		out.totalVolume += pc.volume * pc.own.densityScale;
 		out.pieces.push_back( pc );
 	};
 
@@ -813,12 +1020,9 @@ BuiltShapes buildShapes( b3dop::Box3DWorld& world, ShapeSources& src, b3dop::Sha
 	// collide as static). No polygons in it: hulls as for a moving body.
 	if ( staticMesh && type == ShapeType::Concave && pk.prim )
 	{
-		if ( std::shared_ptr<const MeshPiece> mesh = staticMeshPiece( src, pk ) )
+		if ( std::shared_ptr<MeshPiece> mesh = staticMeshPiece( src, pk ) )
 		{
-			Piece pc;
-			pc.volume = meshVolume( *mesh );
-			pc.mesh = std::move( mesh );
-			add( pc );
+			addMeshPieces( std::move( *mesh ), out );
 			out.mesh = true;
 			return out;
 		}
@@ -847,12 +1051,12 @@ BuiltShapes buildShapes( b3dop::Box3DWorld& world, ShapeSources& src, b3dop::Sha
 		if ( sum && !sum->pieceHashes.empty() )
 		{
 			std::vector<Piece> found;
-			auto lookup = [&]( uint64_t sourceHash, uint32_t kind, ShapeType shape, float densityScale ) {
+			auto lookup = [&]( uint64_t sourceHash, uint32_t kind, const PieceSettings& settings ) {
 				Piece pc;
-				pc.densityScale = densityScale;
-				if ( shape != ShapeType::Convex )
+				pc.own = settings.own;
+				if ( settings.shape != ShapeType::Convex )
 				{
-					if ( !Box3DWorld::findFit( pieceFitKey( sourceHash, pk.pivot, S, shape ), pc.spec ) )
+					if ( !Box3DWorld::findFit( pieceFitKey( sourceHash, pk.pivot, S, settings.shape ), pc.spec ) )
 						return false;
 					pc.volume = shapeVolume( pc.spec );
 					found.push_back( pc );
@@ -866,16 +1070,18 @@ BuiltShapes buildShapes( b3dop::Box3DWorld& world, ShapeSources& src, b3dop::Sha
 			};
 			bool all = true;
 			if ( mergeAll )
-				all = lookup( sum->groupHash, 1, ShapeType::Convex, 1.0f );
+				all = lookup( sum->groupHash, 1, PieceSettings() );
 			else
 				for ( size_t i = 0; i < sum->pieceHashes.size() && all; ++i )
-					all = lookup( sum->pieceHashes[i], 2, sum->pieceShapes[i], sum->pieceDensityScales[i] );
+					all = lookup( sum->pieceHashes[i], 2, sum->pieceSettings[i] );
 			if ( all )
 			{
 				for ( const Piece& pc : found )
 					add( pc );
 				if ( !mergeAll && sum->unknownShape )
 					out.note = kUnknownPieceShapeNote;
+				if ( mergeAll && sum->anyOwnSurface )
+					out.note = kMergedPieceSettingsNote;
 				return out;
 			}
 		}
@@ -935,11 +1141,12 @@ BuiltShapes buildShapes( b3dop::Box3DWorld& world, ShapeSources& src, b3dop::Sha
 			{
 				if ( from[0]->unknownShape )
 					out.note = kUnknownPieceShapeNote;
-				pc.densityScale = from[0]->densityScale;
+				pc.own = from[0]->settings.own;
 				if ( fittedPiece( *from[0], [&]( std::vector<float>& dst ) { toBodyLocal( from, dst ); }, pts, pc ) )
 				{
 					if ( keyed )
-						Box3DWorld::storeFit( pieceFitKey( sourceHash, pk.pivot, S, from[0]->shape ), pc.spec );
+						Box3DWorld::storeFit( pieceFitKey( sourceHash, pk.pivot, S, from[0]->settings.shape ),
+											  pc.spec );
 					add( pc );
 					return;
 				}
@@ -962,8 +1169,8 @@ BuiltShapes buildShapes( b3dop::Box3DWorld& world, ShapeSources& src, b3dop::Sha
 			};
 			if ( from.size() == 1 && from[0]->sphereValid && spherePiece( *from[0], sphereToBody, pc ) )
 			{
-				if ( keyed && !mergeAll && from[0]->shape != ShapeType::Convex ) // a bullet_georep sphere
-					Box3DWorld::storeFit( pieceFitKey( sourceHash, pk.pivot, S, from[0]->shape ), pc.spec );
+				if ( keyed && !mergeAll && from[0]->settings.shape != ShapeType::Convex ) // a bullet_georep sphere
+					Box3DWorld::storeFit( pieceFitKey( sourceHash, pk.pivot, S, from[0]->settings.shape ), pc.spec );
 				add( pc );
 				return;
 			}
@@ -972,7 +1179,12 @@ BuiltShapes buildShapes( b3dop::Box3DWorld& world, ShapeSources& src, b3dop::Sha
 				add( pc );
 		};
 		if ( mergeAll )
+		{
 			addHull( group->hash, 1, used ); // one hull from everything
+			for ( const NamedPiece* np : used )
+				if ( np->settings.own.set != 0 && !out.note )
+					out.note = kMergedPieceSettingsNote;
+		}
 		else
 			for ( const NamedPiece* np : used )
 				addHull( np->hash, 2, { np } ); // one hull per piece
@@ -1028,11 +1240,11 @@ BuiltShapes buildWholeObjectShapes( b3dop::Box3DWorld& world, const GU_Detail* g
 	// collide as static). No polygons: hulls as for a moving body.
 	if ( staticMesh && type == ShapeType::Concave )
 	{
-		auto mesh = std::make_shared<MeshPiece>();
-		double origin[3];
-		box3dTriangulate( gdp, gdp->getPrimitiveRange(), false, false, mesh->xyz, mesh->tris, origin );
-		if ( !mesh->tris.empty() )
+		const std::shared_ptr<const MeshPiece> raw = collectTriangles( gdp, gdp->getPrimitiveRange(), false );
+		if ( raw )
 		{
+			auto mesh = std::make_shared<MeshPiece>( *raw );
+			const double* origin = raw->origin;
 			for ( size_t k = 0; k + 2 < mesh->xyz.size(); k += 3 )
 			{
 				const double p[3] = { mesh->xyz[k] + origin[0], mesh->xyz[k + 1] + origin[1],
@@ -1049,11 +1261,7 @@ BuiltShapes buildWholeObjectShapes( b3dop::Box3DWorld& world, const GU_Detail* g
 			if ( b3dop::matrixDeterminant( m3 ) >= 0.0 )
 				for ( size_t t = 0; t + 2 < mesh->tris.size(); t += 3 )
 					std::swap( mesh->tris[t + 1], mesh->tris[t + 2] );
-			Piece pc;
-			pc.volume = meshVolume( *mesh );
-			pc.mesh = std::move( mesh );
-			out.totalVolume += pc.volume;
-			out.pieces.push_back( std::move( pc ) );
+			addMeshPieces( std::move( *mesh ), out );
 			out.mesh = true;
 			return out;
 		}
@@ -1086,7 +1294,7 @@ BuiltShapes buildWholeObjectShapes( b3dop::Box3DWorld& world, const GU_Detail* g
 		{
 			if ( from[0]->unknownShape )
 				out.note = kUnknownPieceShapeNote;
-			pc.densityScale = from[0]->densityScale;
+			pc.own = from[0]->settings.own;
 			if ( fittedPiece(
 					 *from[0],
 					 [&]( std::vector<float>& dst ) {
@@ -1095,7 +1303,7 @@ BuiltShapes buildWholeObjectShapes( b3dop::Box3DWorld& world, const GU_Detail* g
 					 },
 					 pts, pc ) )
 			{
-				out.totalVolume += pc.volume * pc.densityScale;
+				out.totalVolume += pc.volume * pc.own.densityScale;
 				out.pieces.push_back( pc );
 				return;
 			}
@@ -1109,7 +1317,7 @@ BuiltShapes buildWholeObjectShapes( b3dop::Box3DWorld& world, const GU_Detail* g
 		};
 		if ( from.size() == 1 && from[0]->sphereValid && spherePiece( *from[0], sphereToBody, pc ) )
 		{
-			out.totalVolume += pc.volume * pc.densityScale;
+			out.totalVolume += pc.volume * pc.own.densityScale;
 			out.pieces.push_back( pc );
 			return;
 		}
@@ -1122,7 +1330,7 @@ BuiltShapes buildWholeObjectShapes( b3dop::Box3DWorld& world, const GU_Detail* g
 				 },
 				 pts, pc, out.note ) )
 		{
-			out.totalVolume += pc.volume * pc.densityScale;
+			out.totalVolume += pc.volume * pc.own.densityScale;
 			out.pieces.push_back( pc );
 		}
 	};
@@ -1140,7 +1348,12 @@ BuiltShapes buildWholeObjectShapes( b3dop::Box3DWorld& world, const GU_Detail* g
 			addHull( { np }, true );
 	}
 	else if ( type == ShapeType::Convex )
+	{
 		addHull( all, false );
+		for ( const NamedPiece* np : all )
+			if ( np->settings.own.set != 0 && !out.note )
+				out.note = kMergedPieceSettingsNote;
+	}
 	else
 	{
 		pts.clear();

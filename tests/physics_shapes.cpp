@@ -1081,7 +1081,9 @@ void testPieceShapes()
 	cube.halfExtents[0] = cube.halfExtents[1] = cube.halfExtents[2] = 0.5f;
 	CHECK( w.createShape( h, b, cube, false ) );
 	cube.center[0] = 1.0f;
-	CHECK( w.createShape( h, b, cube, false, 0.5f ) );
+	ShapeOverrides scaled;
+	scaled.densityScale = 0.5f;
+	CHECK( w.createShape( h, b, cube, false, &scaled ) );
 	w.applyMassFromShapes( h );
 	float m = 0, c[3] = {}, in[3] = {};
 	CHECK( w.getMassDataByHandle( h, m, c, in ) );
@@ -1100,12 +1102,202 @@ void testPieceShapes()
 	// A scale of 0 is a massless shape; a negative or non-finite one is 1.
 	const BodyHandle odd = w.createBody( b, pos, qIdentity );
 	cube.center[0] = 0.0f;
-	CHECK( w.createShape( odd, b, cube, false, 0.0f ) );
+	scaled.densityScale = 0.0f;
+	CHECK( w.createShape( odd, b, cube, false, &scaled ) );
 	cube.center[0] = 1.0f;
-	CHECK( w.createShape( odd, b, cube, false, -2.0f ) );
+	scaled.densityScale = -2.0f;
+	CHECK( w.createShape( odd, b, cube, false, &scaled ) );
 	cube.center[0] = 2.0f;
-	CHECK( w.createShape( odd, b, cube, false, std::nanf( "" ) ) );
+	scaled.densityScale = std::nanf( "" );
+	CHECK( w.createShape( odd, b, cube, false, &scaled ) );
 	CHECK( w.applyMassByHandle( odd, 1000.0f, false, 1.0f, true, nullptr ) );
 	CHECK( w.getMassDataByHandle( odd, m, c, in ) );
 	CHECK( near( m, 2000.0, 1e-2 ) && near( c[0], 1.5, 1e-5 ) );
+}
+
+// A shape's own material and filter (ShapeOverrides, a packed piece's): kept
+// through the body's setters and a copy onto another body, the body's values
+// in the fields it leaves unset.
+void testShapeOverrides()
+{
+	using namespace b3dop;
+	Box3DWorld w;
+	CHECK( w.create( WorldSettings() ) );
+	BodySettings b;
+	b.props.density = 1000.0f;
+	b.props.friction = 0.5f;
+	b.props.restitution = 0.25f;
+	ShapeSpec cube;
+	cube.halfExtents[0] = cube.halfExtents[1] = cube.halfExtents[2] = 0.5f;
+	const double pos[3] = { 0, 5, 0 };
+	const float none[3] = { 0, 0, 0 };
+
+	// Equality ignores the fields not set.
+	ShapeOverrides a, c;
+	a.set = c.set = ShapeOverrides::Friction;
+	a.friction = c.friction = 0.1f;
+	a.restitution = 0.9f;
+	a.filter.mask = 4;
+	CHECK( a == c );
+	c.set |= ShapeOverrides::Mask;
+	CHECK( a != c );
+
+	// Friction set, restitution the body's: a body-wide change reaches only the
+	// restitution.
+	ShapeOverrides slick;
+	slick.set = ShapeOverrides::Friction | ShapeOverrides::TangentVelocity;
+	slick.friction = 0.1f;
+	slick.tangentVelocity[0] = 2.0f;
+	slick.densityScale = 2.0f;
+	const BodyHandle h = w.createBody( b, pos, qIdentity );
+	CHECK( w.createShape( h, b, cube, false, &slick ) );
+	CHECK( w.applyMassByHandle( h, 1000.0f, false, 1.0f, true, nullptr ) );
+	float m = 0, com[3] = {}, in[3] = {};
+	CHECK( w.getMassDataByHandle( h, m, com, in ) && near( m, 2000.0, 1e-2 ) );
+	float f = 0, r = 0, roll = 0, tv[3] = {};
+	CHECK( w.getMaterialByHandle( h, f, r ) && near( f, 0.1, 1e-6 ) && near( r, 0.25, 1e-6 ) );
+	w.setMaterialByHandle( h, 0.8f, 0.6f );
+	CHECK( w.getMaterialByHandle( h, f, r ) && near( f, 0.1, 1e-6 ) && near( r, 0.6, 1e-6 ) );
+	const float along[3] = { 0, 0, 3 };
+	w.setSurfaceByHandle( h, 0.3f, along );
+	CHECK( w.getSurfaceByHandle( h, roll, tv ) && near( roll, 0.3, 1e-6 ) && tv[0] == 2.0f && tv[2] == 0.0f );
+
+	// A copy (a Glue as One Body compound) keeps them.
+	const BodyHandle copy = w.createBody( b, pos, qIdentity );
+	CHECK( w.copyShapesByHandle( h, copy, none, qIdentity ) == 1 );
+	CHECK( w.applyMassByHandle( copy, 1000.0f, false, 1.0f, true, nullptr ) );
+	CHECK( w.getMassDataByHandle( copy, m, com, in ) && near( m, 2000.0, 1e-2 ) );
+	w.setMaterialByHandle( copy, 0.7f, 0.4f );
+	CHECK( w.getMaterialByHandle( copy, f, r ) && near( f, 0.1, 1e-6 ) && near( r, 0.4, 1e-6 ) );
+
+	// Cleaned: a negative friction is 0, a non-finite restitution and tangent
+	// velocity are not set (the body's).
+	ShapeOverrides odd;
+	odd.set = ShapeOverrides::Friction | ShapeOverrides::Restitution | ShapeOverrides::TangentVelocity;
+	odd.friction = -1.0f;
+	odd.restitution = std::nanf( "" );
+	odd.tangentVelocity[1] = std::numeric_limits<float>::infinity();
+	const BodyHandle oh = w.createBody( b, pos, qIdentity );
+	CHECK( w.createShape( oh, b, cube, true, &odd ) );
+	CHECK( w.getMaterialByHandle( oh, f, r ) && f == 0.0f && near( r, 0.25, 1e-6 ) );
+	CHECK( w.getSurfaceByHandle( oh, roll, tv ) && tv[1] == 0.0f );
+	w.setSurfaceByHandle( oh, 0.0f, along );
+	CHECK( w.getSurfaceByHandle( oh, roll, tv ) && tv[2] == 3.0f );
+
+	// Filters: a static bar of category 2, and a body of two cubes one above the
+	// other, the lower one's mask leaving out category 2. The lower cube falls
+	// through the bar and the upper one comes to rest on it.
+	Box3DWorld fw;
+	CHECK( fw.create( WorldSettings() ) );
+	BodySettings st;
+	st.type = BodySettings::Type::Static;
+	st.props.filter.category = 2;
+	ShapeSpec bar;
+	bar.halfExtents[0] = bar.halfExtents[2] = 5.0f;
+	bar.halfExtents[1] = 0.1f;
+	const double origin[3] = { 0, 0, 0 };
+	const BodyHandle bh = fw.createBody( st, origin, qIdentity );
+	CHECK( fw.createShape( bh, st, bar ) );
+	ShapeOverrides ghost;
+	ghost.set = ShapeOverrides::Mask;
+	ghost.filter.mask = ~static_cast<uint64_t>( 2 );
+	const double start[3] = { 0, 1, 0 };
+	const BodyHandle th = fw.createBody( b, start, qIdentity );
+	ShapeSpec upper = cube;
+	upper.center[1] = 2.0f;
+	CHECK( fw.createShape( th, b, cube, false, &ghost ) && fw.createShape( th, b, upper, false ) );
+	CHECK( fw.applyMassByHandle( th, 1000.0f, false, 1.0f, true, nullptr ) );
+	for ( int i = 0; i < 120; ++i )
+		fw.step( 1.0f / 60.0f );
+	double p[3];
+	float q[4];
+	// The upper cube's bottom (body y + 1.5) on the bar's top (0.1).
+	CHECK( fw.getTransformByHandle( th, p, q ) && std::fabs( p[1] + 1.4 ) < 0.05 );
+	// A body-wide filter keeps the lower cube's mask: it stays under the bar.
+	CollisionFilter all;
+	all.category = 1;
+	fw.setFilterByHandle( th, all );
+	for ( int i = 0; i < 60; ++i )
+		fw.step( 1.0f / 60.0f );
+	CHECK( fw.getTransformByHandle( th, p, q ) && std::fabs( p[1] + 1.4 ) < 0.05 );
+}
+
+// The pool of shape overrides holds what live shapes use: shapes with equal
+// overrides share an entry, a copy adds a user, and destroying shapes, bodies
+// and meshes frees an entry with its last user. The material getters read the
+// body's own value from a shape that does not override it, and equal
+// overrides (-0 and 0, two NaNs) hash alike.
+void testShapeOverridePool()
+{
+	using namespace b3dop;
+	Box3DWorld w;
+	CHECK( w.create( WorldSettings() ) );
+	BodySettings b;
+	b.props.density = 1000.0f;
+	b.props.friction = 0.5f;
+	b.props.restitution = 0.25f;
+	ShapeSpec cube;
+	cube.halfExtents[0] = cube.halfExtents[1] = cube.halfExtents[2] = 0.5f;
+	ShapeSpec beside = cube;
+	beside.center[0] = 2.0f;
+	const double pos[3] = { 0, 5, 0 };
+	const float none[3] = { 0, 0, 0 };
+
+	ShapeOverrides slick;
+	slick.set = ShapeOverrides::Friction;
+	slick.friction = 0.1f;
+	const BodyHandle h1 = w.createBody( b, pos, qIdentity );
+	CHECK( w.createShape( h1, b, cube, true, &slick ) && w.createShape( h1, b, beside, true ) );
+	CHECK( w.overrideSetCount() == 1 );
+	float f = 0, r = 0;
+	CHECK( w.getMaterialByHandle( h1, f, r ) && f == 0.5f && r == 0.25f );
+	const BodyHandle h2 = w.createBody( b, pos, qIdentity );
+	CHECK( w.createShape( h2, b, cube, true, &slick ) );
+	CHECK( w.overrideSetCount() == 1 );
+	const BodyHandle copy = w.createBody( b, pos, qIdentity );
+	CHECK( w.copyShapesByHandle( h1, copy, none, qIdentity ) == 2 );
+	w.destroyBody( h1 );
+	w.destroyBody( h2 );
+	CHECK( w.overrideSetCount() == 1 ); // the copy's
+	w.destroyShapesByHandle( copy );
+	CHECK( w.overrideSetCount() == 0 );
+
+	ShapeOverrides heavy;
+	heavy.densityScale = 2.0f;
+	const BodyHandle h3 = w.createBody( b, pos, qIdentity );
+	CHECK( w.createShape( h3, b, cube, false, &heavy ) && w.createShape( h3, b, beside, false ) );
+	CHECK( w.overrideSetCount() == 1 );
+	CHECK( w.destroyShapeRangesByHandle( h3, { { 0, 1 } } ) == 1 );
+	CHECK( w.overrideSetCount() == 0 );
+
+	// A mesh's own overrides and its slots go with the mesh.
+	BodySettings st = b;
+	st.type = BodySettings::Type::Static;
+	const float verts[] = { -1, 0, -1, 1, 0, -1, 1, 0, 1, -1, 0, 1 };
+	const int32_t tris[] = { 0, 2, 1, 0, 3, 2 };
+	const uint8_t slotOf[] = { 0, 1 };
+	ShapeOverrides grip;
+	grip.set = ShapeOverrides::Friction;
+	grip.friction = 0.9f;
+	MeshMaterials mats;
+	mats.indices = slotOf;
+	mats.slots = &grip;
+	mats.slotCount = 1;
+	ShapeOverrides masked;
+	masked.set = ShapeOverrides::Mask;
+	masked.filter.mask = 4;
+	const double origin[3] = { 0, 0, 0 };
+	const BodyHandle mh = w.createBody( st, origin, qIdentity );
+	CHECK( w.createMeshShape( mh, st, verts, 4, tris, 2, 0.0f, nullptr, &mats, &masked ) );
+	CHECK( w.overrideSetCount() == 2 );
+	w.destroyBody( mh );
+	CHECK( w.overrideSetCount() == 0 );
+
+	ShapeOverrides zero, negZero;
+	zero.set = negZero.set = ShapeOverrides::Friction | ShapeOverrides::Restitution;
+	zero.friction = 0.0f;
+	negZero.friction = -0.0f;
+	zero.restitution = std::nanf( "1" );
+	negZero.restitution = std::nanf( "2" );
+	CHECK( zero == negZero && hashShapeOverrides( zero ) == hashShapeOverrides( negZero ) );
 }

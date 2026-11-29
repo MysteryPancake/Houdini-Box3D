@@ -442,6 +442,11 @@ ShapePlan takePlan( ScanContext& ctx, const Box3DPointSlot& s, SlotPlans& plans 
 	return planShapes( ctx, s.off, s.bid, pk, s.staticBody );
 }
 
+const char* const kPieceRepeatsBodyNote =
+	"every piece inside the packed geometry has the point's own friction, bounce, rolling resistance, tangent "
+	"velocity or collision filter as a primitive attribute, so the pieces keep that value when the point's "
+	"changes; delete the primitive attribute if it was left over from upstream";
+
 // Create the body for slot `s` (settings `p`), its shapes and initial velocity.
 // `entry` becomes the body's user data and records what it was built from.
 // Returns 0 on failure.
@@ -452,6 +457,8 @@ b3dop::BodyHandle addPointBody( ScanContext& ctx, const Box3DPointSlot& s, const
 	const Box3DBodyPose& st = s.cur;
 	if ( plan.shapes().note )
 		fallbackNote = plan.shapes().note;
+	else if ( pieceRepeatsBody( plan.shapes(), p ) )
+		fallbackNote = kPieceRepeatsBodyNote;
 	entry.props = p;
 	entry.shapeless = ( plan.type == b3dop::ShapeType::None );
 	entry.animated = animated;

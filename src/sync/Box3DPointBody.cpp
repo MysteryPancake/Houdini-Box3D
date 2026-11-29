@@ -174,15 +174,57 @@ int addShapes( b3dop::Box3DWorld& world, b3dop::BodyHandle h, const b3dop::BodyS
 	{
 		bool ok = false;
 		if ( pc.mesh ) // static bodies only (Box3DWorld refuses any other)
+		{
+			b3dop::MeshMaterials mats;
+			mats.indices = pc.mesh->slot.empty() ? nullptr : pc.mesh->slot.data();
+			mats.slots = pc.mesh->slots.data();
+			mats.slotCount = static_cast<int>( pc.mesh->slots.size() );
 			ok = world.createMeshShape( h, b, pc.mesh->xyz.data(), static_cast<int>( pc.mesh->xyz.size() / 3 ),
-										pc.mesh->tris.data(), static_cast<int>( pc.mesh->tris.size() / 3 ) );
+										pc.mesh->tris.data(), static_cast<int>( pc.mesh->tris.size() / 3 ), 0.0f,
+										nullptr, &mats, &pc.own );
+		}
 		else if ( pc.isHull )
-			ok = world.createHullShape( h, b, pc.hull, false, pc.densityScale );
+			ok = world.createHullShape( h, b, pc.hull, false, &pc.own );
 		else
-			ok = world.createShape( h, b, pc.spec, false, pc.densityScale );
+			ok = world.createShape( h, b, pc.spec, false, &pc.own );
 		added += ok ? 1 : 0;
 	}
 	return added;
+}
+
+// A surface or filter field that some pieces set, every one of them to their
+// body's value: it changes nothing now but pins the pieces, so later changes of
+// the body's attribute pass them by. Likely an attribute left over from
+// upstream (a note). A field that differs on any piece was chosen for it.
+bool pieceRepeatsBody( const BuiltShapes& shapes, const b3dop::BodyProps& p )
+{
+	using O = b3dop::ShapeOverrides;
+	uint32_t seen = 0, differs = 0;
+	const auto visit = [&]( const O& o ) {
+		seen |= o.set;
+		const auto check = [&]( O::Field f, bool same ) {
+			if ( o.has( f ) && !same )
+				differs |= f;
+		};
+		check( O::Friction, b3dop::sameFloat( o.friction, p.friction ) );
+		check( O::Restitution, b3dop::sameFloat( o.restitution, p.restitution ) );
+		check( O::RollingResistance, b3dop::sameFloat( o.rollingResistance, p.rollingResistance ) );
+		check( O::TangentVelocity, b3dop::sameFloat( o.tangentVelocity[0], p.tangentVelocity[0] ) &&
+									   b3dop::sameFloat( o.tangentVelocity[1], p.tangentVelocity[1] ) &&
+									   b3dop::sameFloat( o.tangentVelocity[2], p.tangentVelocity[2] ) );
+		check( O::Category, o.filter.category == p.filter.category );
+		check( O::Mask, o.filter.mask == p.filter.mask );
+		check( O::Group, o.filter.group == p.filter.group );
+	};
+	// A mesh piece's own holds its filter; its surface is in its slots.
+	for ( const Piece& pc : shapes.pieces )
+	{
+		visit( pc.own );
+		if ( pc.mesh )
+			for ( const O& slot : pc.mesh->slots )
+				visit( slot );
+	}
+	return ( seen & ~differs ) != 0;
 }
 
 // Every piece or none, so a body is never left with only some of its shapes.
