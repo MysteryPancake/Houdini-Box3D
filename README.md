@@ -4,7 +4,7 @@
 
 Houdini wrapper for [Box3D](https://github.com/erincatto/box3d), one of the fastest rigid body solvers currently available.
 
-Currently Box3D runs 5-30x faster than Bullet. Run the [benchmarks](#benchmarks) to see for yourself!
+Currently Box3D runs 5-30x faster than Bullet. Run the [benchmarks](#benchmarking) to see for yourself!
 
 ## Why use Box3D?
 
@@ -190,7 +190,7 @@ ctest --test-dir build -C Release.
 python -I tests/python/test_harness.py
 ```
 
-## Benchmarks
+## Benchmarking
 
 Use `benchmark.bat --list` to get a list of benchmarks. By default it runs everything, which is slow.
 
