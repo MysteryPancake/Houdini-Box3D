@@ -768,20 +768,32 @@ def build_network(sub):
     # Geometry and proxy follow the simulation points, as RBD Bullet Solver: Transform Pieces by name
     # with no rest input, each point's transform being its motion since rest (pivot, orient, P). Each
     # output keeps its input's packing (names mode).
-    pieces_out = []
-    for name, src in (("transform_geometry", scaled[GEO]), ("transform_proxy", sim_source)):
-        kind = name[len('transform_'):]
+    # Emit RBDs: the pieces' emit flags as of the frame the render pieces come from (b3d_solver_emit.emit_render).
+    flags_rest = rest_source(sub, dopnet, emit_flags, "emit_flags")
+    named = {}
+    for kind, src in (("geometry", scaled[GEO]), ("proxy", sim_source)):
         current = prepare_input(sub, src, f"names_now_{kind}", pack=False)
         src = rest_source(sub, dopnet, src, kind)
         # Emit RBDs: the emitting render pieces are the ones the simulation stored when each was emitted, from the
         # input of that frame.
-        named = emit_render(sub, prepare_input(sub, src, f"names_{kind}", pack=False), current, emit_flags, kind)
-        named = replicate_render(sub, named, replicas, kind)  # a render piece per copy
-        removed = create(sub, "attribwrangle", f"remove_deleted_{name[len('transform_'):]}")
-        removed.setInput(0, named)
+        render = emit_render(sub, prepare_input(sub, src, f"names_{kind}", pack=False), current, emit_flags,
+                             flags_rest, kind)
+        named[kind] = replicate_render(sub, render, replicas, kind)  # a render piece per copy
+    # What was simulated, for the Geometry output's remove_deleted: the proxy render pieces when a proxy is connected
+    # (RBD Bullet Solver's input 2), from the same frame as the geometry's, so a piece that has left the input since
+    # still counts; else the geometry's own.
+    simulated = create(sub, "switch", "simulated_render")
+    simulated.setInput(0, named["geometry"])
+    simulated.setInput(1, named["proxy"])
+    switch_on_spare_input(simulated, nulls[PROXY])
+    pieces_out = []
+    for name in ("transform_geometry", "transform_proxy"):
+        kind = name[len('transform_'):]
+        removed = create(sub, "attribwrangle", f"remove_deleted_{kind}")
+        removed.setInput(0, named[kind])
         removed.setInput(1, sim_points)
         if name == "transform_geometry":
-            removed.setInput(2, sim_pieces)
+            removed.setInput(2, simulated)
         removed.parm("class").set("primitive")
         removed.parm("snippet").set(REMOVE_DELETED_VEX)
         xform = create(sub, "xformpieces", name)

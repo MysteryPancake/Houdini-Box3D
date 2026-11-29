@@ -31,7 +31,10 @@ and forces: [solver-sop.md](solver-sop.md). Index and rules: [CLAUDE.md](../../C
   `solver_sop_moving_input`), as RBD Bullet Solver: points only, so it builds each transform from `pivot`, `orient` and `P`
   (on a one-vertex primitive's point it would use the packed transform instead). Before it, `remove_deleted_*`
   (`REMOVE_DELETED_VEX`, Bullet's `remove_deleted`) drops pieces the solver deleted: no simulation point of their
-  name, and for Geometry, one in what was simulated. Transform Pieces is the asset's largest cost (nearly all in its
+  name, and for Geometry, one in what was simulated (`simulated_render`: the Proxy output's pieces before their own
+  `remove_deleted`, else the Geometry's, as Bullet's input 2). Those come from the same frame as the pieces they are
+  checked against, so a piece in the input on the Start Frame that leaves it later and dies leaves the output (test
+  `solver_sop_left_input_bullet`). Transform Pieces is the asset's largest cost (nearly all in its
   name matching), so the Geometry output has a faster path beside it (`fast_transform`, `switch_fast_transform`): one
   point wrangle (`move_pieces_geometry`, `MOVE_PIECES_VEX`) finds each point's simulation point once, moves `P` by its
   motion matrix and writes `w` and `v` as Transform Pieces does; `move_pieces_normals_geometry` also moves `N` by the

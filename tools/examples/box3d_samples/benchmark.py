@@ -536,10 +536,10 @@ def destruction(s):
     b.stream("boxes", b.box("boxes", 0.8 * a, 0.8 * a, 0.8 * a), f"""\
 // Spawn(): a {n} x {n} x {n} grid of boxes {num(2 * a)} m apart standing on the mesh, each cell left empty where
 // RandomIntRange( 1, 2 ) is 1, made again every {every} steps with new cells: the samples' generator runs on through
-// every spawn, so batch b starts {n ** 3} b numbers in. The first batch is the scene's bodies, here on every frame
-// (rbdbullet_emit 0: the solver makes them once, and drops their pieces from its output once they die); the next are
-// added on frames {1 + every}, {1 + 2 * every}, ... where Emit RBDs makes them (rbdbullet_emit 1). A batch lives
-// {every} steps (life), so the last batch is gone as the next is made, as the sample's DestroyBodies().
+// every spawn, so batch b starts {n ** 3} b numbers in. The first batch is the scene's bodies, on the first frame
+// (rbdbullet_emit 0: the solver makes them once); the next are added on frames {1 + every}, {1 + 2 * every}, ... where
+// Emit RBDs makes them (rbdbullet_emit 1). A batch lives {every} steps (life), so the last batch is gone as the next
+// is made, as the sample's DestroyBodies().
 void spawn(int batch; int emit) {{
     int seed = 12345;
     for (int skip = 0; skip < batch * {n ** 3}; ++skip)
@@ -554,8 +554,9 @@ void spawn(int batch; int emit) {{
             }}
 }}
 int frame = int(@Frame) - 1;
-spawn(0, 0);
-if (frame > 0 && frame % {every} == 0)
+if (frame == 0)
+    spawn(0, 0);
+else if (frame % {every} == 0)
     spawn(frame / {every}, 1);
 """, cd=(0.9, 0.6, 0.2), note=f"b3MakeBoxHull( {num(0.8 * a)} ): boxes 0.2 m across, a new batch every {every} frames",
              life=(every - 0.5) / 60.0)

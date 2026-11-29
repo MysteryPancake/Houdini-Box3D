@@ -75,7 +75,10 @@ inputs (Geometry, Constraints, Proxy, Collision) and four outputs (Geometry, Con
   `solver_sop_emit_bullet`). Each solver has an Enable Solver in `emission_before` (Multiple Solver input 1, before PRESOLVE: Solve on
   Creation Frame on) and in `emission_after` (after Add Active Age: off), as Bullet's pre- and post-solve emission.
   The Geometry / Proxy outputs merge the non-emitting render pieces with the stored ones (`switch_emit_*`) before
-  `remove_deleted_*`. As Bullet's, Overwrite with SOP, Enable Attribute Update and the breaks' Update from Input are
+  `remove_deleted_*`. Which render pieces emit is read from the flags as of the Start Frame (`at_start_emit_flags`,
+  through the same `deforming` switch as the render pieces; Bullet's `copy_rbdbullet_emit` sits before its
+  `timeshift1`), so one that emitted then and has left the input since is drawn once, as its emitted copy
+  (`solver_sop_left_input_bullet`). As Bullet's, Overwrite with SOP, Enable Attribute Update and the breaks' Update from Input are
   greyed out while it is on, and their expressions in the network ignore them then (a value already on stays set).
   Override Attributes from SOP is off then too, unlike Bullet's: it matches the pieces by name, which emission
   changes every frame. Not built: Emission Cache Memory. Tests `solver_sop_emit_bullet`, and with World Scale `solver_sop_emit_scale_bullet`.

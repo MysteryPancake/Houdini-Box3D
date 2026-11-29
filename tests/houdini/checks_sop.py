@@ -1150,6 +1150,60 @@ def test_solver_sop_emit_bullet():
     return results
 
 
+def _on_first_frame_only(path, name, node_name):
+    """A wrangle after `path` that keeps the piece `name` in the input on frame 1 only (the Start Frame)."""
+    src = hou.node(path)
+    only_then = src.parent().createNode("attribwrangle", node_name)
+    only_then.setInput(0, src)
+    only_then.parm("class").set(2)  # points
+    only_then.parm("snippet").set(f'if (s@name == "{name}" && int(@Frame) != 1) removepoint(0, @ptnum);')
+    display(only_then)
+    return only_then.path()
+
+
+def test_solver_sop_left_input_bullet():
+    """A piece in the input on the Start Frame only, which the outputs move from the input as of that frame. With Emit
+    RBDs, against the RBD Bullet Solver SOP: an emitting one is drawn once, as its emitted copy that moves, not also
+    unmoved under its own name (the emit flags are read as of the Start Frame too). Without it: one the solver deletes
+    (dead, Reap Dead Points on) leaves the Geometry output, with and without a Proxy input, though the current input no
+    longer has it (what was simulated is read as of the Start Frame)."""
+    results = []
+    pieces, (_, gone) = packed_boxes("sop_left_emit_pieces", [
+        {"size": (1, 1, 1), "center": (0, 5, 0), "attrs": {"rbdbullet_emit": 0}},
+        {"size": (1, 1, 1), "center": (3, 5, 0), "attrs": {"v": (2, 0, 0), "rbdbullet_emit": 1}}])
+    source = _on_first_frame_only(pieces, gone, "left_after_frame_1")
+
+    def drawn(s, f):
+        return sorted(tuple(round(c, 3) for c in pr.points()[0].position()) for pr in s.geometry(0).prims())
+
+    got = {}
+    for kind, sop in _both_sops("sop_left_emit", geometry=source).items():
+        set_parm(sop, ["useemission"], 1)
+        got[kind] = play(sop, 6, drawn)
+    differ = [f for f in range(1, 7) if len(got["box3d"][f]) != len(got["bullet"][f])
+              or any(max(abs(a - b) for a, b in zip(p, q)) > 0.01 for p, q in zip(got["box3d"][f], got["bullet"][f]))]
+    moved = len(got["box3d"][6]) == 2 and any(p[0] > 3.1 for p in got["box3d"][6])
+    results.append(Result("solver_sop_left_input_bullet", Result.PASS if moved and not differ else Result.FAIL,
+                          "Emit RBDs, an emitting piece in the input on the Start Frame only: Geometry pieces differ "
+                          f"from Bullet's on frames {differ}; Box3D's on frame 6: {got['box3d'][6]} (expected 2, the "
+                          "emitted copy moved along x)" + (f", Bullet's: {got['bullet'][6]}" if differ else "")))
+
+    dead, (alive, dies) = packed_boxes("sop_left_dead_pieces", [
+        {"size": (1, 1, 1), "center": (0, 3, 0), "attrs": {"dead": 0}},
+        {"size": (1, 1, 1), "center": (3, 3, 0), "attrs": {"dead": 1}}])
+    source = _on_first_frame_only(dead, dies, "dead_after_frame_1")
+    counts = {}
+    for proxy in (False, True):
+        sop = solver_sop(f"sop_left_dead_{int(proxy)}", geometry=source, **({"proxy": source} if proxy else {}))
+        set_parm(sop, ["reapdead"], 1)
+        counts[proxy] = play(sop, 6, lambda s, f: len(s.geometry(0).prims()) if f == 6 else None)[6]
+    ok = counts == {False: 1, True: 1}
+    results.append(Result("solver_sop_left_input_bullet", Result.PASS if ok else Result.FAIL,
+                          f"a dead piece in the input on the Start Frame only: {counts[False]} Geometry piece(s) on "
+                          f"frame 6, {counts[True]} with a Proxy input (expected 1 and 1: {dies} gone, {alive} kept)"))
+    return results
+
+
 def _duplicate_in_postsolve(sop, forces, name, frame, offset):
     """A SOP Solver on the FORCES subnet's POSTSOLVE (`forces`: its name in the SOP's DOP network) that copies the
     piece `name` once, on `frame`, moved by `offset`: a piece duplicated during the simulation."""
@@ -1302,6 +1356,7 @@ TESTS = {
     "solver_sop_emit_scale_bullet": test_solver_sop_emit_scale_bullet,
     "solver_sop_replicate_bullet": test_solver_sop_replicate_bullet,
     "solver_sop_emit_bullet": test_solver_sop_emit_bullet,
+    "solver_sop_left_input_bullet": test_solver_sop_left_input_bullet,
     "solver_sop_quadrics": test_solver_sop_quadrics,
     "solver_sop_pieces": test_solver_sop_pieces,
     "solver_sop_global_substeps": test_solver_sop_global_substeps,
