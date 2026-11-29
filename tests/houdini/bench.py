@@ -17,7 +17,8 @@ Houdini's Performance Monitor records the solvers' stages (Box3D's are Pre-Solve
 Post-Solve, so what is not under `Box3D Step` is the plugin's own code) and each DOP node's time.
 
 Results are saved to tests/houdini/out/bench/<time>.json and latest.json (compare against a saved one with
---compare). Timing is noisy: use --repeat, keep other work off the machine, and treat under about 10% as noise.
+--compare), with a bar chart of Bullet against Box3D, in seconds per frame, next to them as <time>.svg and latest.svg
+(bench_chart.py redraws one from a saved .json without Houdini). Timing is noisy: use --repeat, keep other work off the machine, and treat under about 10% as noise.
 """
 
 import argparse
@@ -36,6 +37,7 @@ sys.path.insert(0, HERE)
 
 import hou  # noqa: E402
 
+import bench_chart  # noqa: E402
 import bench_scenes  # noqa: E402
 
 OUT_DIR = os.path.join(HERE, "out", "bench")
@@ -315,12 +317,13 @@ def main():
     parser.add_argument("--list", action="store_true")
     parser.add_argument("--kinds", default="box3d,bullet", help="solvers to run (default both)")
     parser.add_argument("--repeat", type=int, default=1, help="runs per variant; the median-total run is kept")
-    parser.add_argument("--budget", type=float, default=240.0, help="seconds of stepping before a run stops early")
+    parser.add_argument("--budget", type=float, default=600.0, help="seconds of stepping before a run stops early")
     parser.add_argument("--threads", type=int, help="HOUDINI_MAXTHREADS for the runs, Box3D on all of them")
     parser.add_argument("--no-stages", action="store_true", help="do not print the Performance Monitor stages")
     parser.add_argument("--no-perfmon", action="store_true", help="do not record the Performance Monitor")
     parser.add_argument("--no-rewind", action="store_true", help="skip the reset and second frame 1")
     parser.add_argument("--compare", help="a saved results file to compare with")
+    parser.add_argument("--no-chart", action="store_true", help="do not draw the SVG bar chart")
     parser.add_argument("--child", help=argparse.SUPPRESS)
     parser.add_argument("--result-file", help=argparse.SUPPRESS)
     args = parser.parse_args()
@@ -360,6 +363,12 @@ def main():
         with open(path, "w") as f:
             json.dump(records, f)
     print(f"\nSaved to {os.path.join(OUT_DIR, stamp + '.json')}")
+    if not args.no_chart:
+        drawn = [bench_chart.write(records, os.path.join(OUT_DIR, name)) for name in (f"{stamp}.svg", "latest.svg")]
+        if any(drawn):
+            print(f"Chart: {os.path.join(OUT_DIR, stamp + '.svg')}")
+        else:
+            print("No chart: it needs runs of both box3d and bullet.")
     if args.compare:
         print_comparison(records, args.compare)
     return 1 if any("error" in r for r in records) else 0

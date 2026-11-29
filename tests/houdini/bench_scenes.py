@@ -165,8 +165,8 @@ def phases_for(frames):
 @scenario("pile", "N boxes (or sphere hulls) dropped in a lattice onto a ground box: the fall, the pile, then the "
           "settled scene (the cost of a scene where nothing moves). Options: shape box|sphere:RxC, substeps, passes, "
           "sleep, forcedop, impacts, exportshapes.",
-          {"n": 5000, "frames": 240, "shape": "box"},
-          sweep=[{"n": 1000}, {"n": 5000}, {"n": 20000, "frames": 150}])
+          {"n": 20000, "frames": 240, "shape": "box"},
+          sweep=[{"n": 5000}, {"n": 20000}, {"n": 60000, "frames": 150}])
 def scene_pile(kind, p):
     n = int(p["n"])
     nx, ny, nz = pile_dims(n)
@@ -187,7 +187,7 @@ EDITS = {"none": None, "touch_v": "v@v = v@v;", "damp_v": "v@v *= 0.999;", "touc
 @scenario("edit", "A pile with a SOP Solver before the physics solver that writes every point's v each step: touch_v "
           "writes the same value (does the skip survive?), damp_v changes it, none is the control (same Multiple "
           "Solver, no edit).",
-          {"n": 5000, "frames": 240, "edit": "none"},
+          {"n": 20000, "frames": 240, "edit": "none"},
           sweep=[{"edit": "none"}, {"edit": "touch_v"}, {"edit": "damp_v"}])
 def scene_edit(kind, p):
     n = int(p["n"])
@@ -211,8 +211,8 @@ def scene_edit(kind, p):
 
 @scenario("collider", "A pile dropped onto a big static triangle mesh (bullet_georep concave, R x R grid with "
           "noise), or onto a kinematic box swept back and forth (animated) with the pile around it.",
-          {"n": 2000, "frames": 120, "type": "mesh", "res": 200},
-          sweep=[{"type": "mesh", "res": 100}, {"type": "mesh", "res": 300}, {"type": "animated"}])
+          {"n": 8000, "frames": 120, "type": "mesh", "res": 400},
+          sweep=[{"type": "mesh", "res": 200}, {"type": "mesh", "res": 500}, {"type": "animated"}])
 def scene_collider(kind, p):
     n = int(p["n"])
     nx, ny, nz = pile_dims(n, 6)
@@ -265,8 +265,8 @@ def scene_collider(kind, p):
 
 @scenario("animated", "N kinematic boxes (animated 1) moved by a SOP Solver every step, with 200 dynamic boxes "
           "falling onto them: the cost of following animated pieces.",
-          {"n": 1000, "frames": 96},
-          sweep=[{"n": 200}, {"n": 1000}, {"n": 5000}])
+          {"n": 5000, "frames": 96},
+          sweep=[{"n": 1000}, {"n": 5000}, {"n": 20000}])
 def scene_animated(kind, p):
     n = int(p["n"])
     side = max(1, math.ceil(math.sqrt(n)))
@@ -400,8 +400,8 @@ def joint_kinds(p):
           "a joint to every neighbour) or pairs (independent fixed + hanging boxes). Options: type (glue, hard_pos, "
           "hard_all, spring, soft, conetwist run in both solvers; weld, weld_breakable, spherical, revolute, "
           "prismatic, distance in Box3D only), layout, n (bodies), length (chain links), restlength (SideFX nodes; 0 holds the anchors where they are), dynamic 1 (network rewritten every frame).",
-          {"type": "hard_all", "layout": "chains", "n": 5000, "frames": 200, "dynamic": 0, "length": 20, "restlength": 0.0},
-          sweep=[{"layout": "chains"}, {"layout": "grid", "n": 2500}, {"layout": "pairs", "n": 10000}],
+          {"type": "hard_all", "layout": "chains", "n": 20000, "frames": 200, "dynamic": 0, "length": 20, "restlength": 0.0},
+          sweep=[{"layout": "chains"}, {"layout": "grid", "n": 10000}, {"layout": "pairs", "n": 40000}],
           kinds_for=joint_kinds)
 def scene_joints(kind, p):
     node_type, parms, line_attrs, _ = JOINT_TYPES[p["type"]]
@@ -435,8 +435,8 @@ def scene_joints(kind, p):
 @scenario("wall", "A brick wall (W x H bricks) glued to each neighbour, a heavy box thrown at it: at rest, the hit, the "
           "debris. Options: w, h, strength (Glue; the default holds the wall intact, a low one makes it fall apart by itself), group (bricks per glued block; 0 = one block), compound 0|1 (Box3D's "
           "Glue as One Body).",
-          {"w": 40, "h": 20, "strength": 1e8, "group": 0, "frames": 120},
-          sweep=[{"compound": 1}, {"compound": 0}, {"w": 20, "h": 10, "compound": 1},
+          {"w": 80, "h": 40, "strength": 1e8, "group": 0, "frames": 120},
+          sweep=[{"compound": 1}, {"compound": 0}, {"w": 40, "h": 20, "compound": 1},
                  {"group": 5, "compound": 1}])
 def scene_wall(kind, p):
     return build_wall(kind, p)
@@ -501,8 +501,8 @@ def build_wall(kind, p):
           "through the Solver SOP (Box3D Solver or RBD Bullet Solver). Options: sep (smaller = more pieces), strength "
           "(Glue; the default holds the cube whole), compound 0|1 (Box3D's Glue as One Body), breaknames (the Break "
           "Thresholds' Constraint Names; `Glue` makes the break check look at every constraint).",
-          {"sep": 0.15, "strength": 1e9, "compound": 1, "frames": 60, "breaknames": ""},
-          sweep=[{"compound": 1}, {"compound": 0}, {"sep": 0.1, "compound": 1}])
+          {"sep": 0.1, "strength": 1e9, "compound": 1, "frames": 60, "breaknames": ""},
+          sweep=[{"compound": 1}, {"compound": 0}, {"sep": 0.07, "compound": 1}])
 def scene_fracture(kind, p):
     geo = new_geo("fracture")
     box = create(geo, "box", "box")
@@ -557,8 +557,8 @@ def ground_grid(tag, size, res=2):
 @scenario("objects", "N RBD Objects, one DOP object each (an RBD Point Object instancing a box on every point of a "
           "lattice), dropped onto a Static Object grid: the whole-object path, which the packed-point scenes never "
           "take. Per-object overhead shows here, not in the pile.",
-          {"n": 500, "frames": 120},
-          sweep=[{"n": 100}, {"n": 500}, {"n": 2000}])
+          {"n": 2000, "frames": 120},
+          sweep=[{"n": 500}, {"n": 2000}, {"n": 5000}])
 def scene_objects(kind, p):
     n = int(p["n"])
     nx, ny, nz = pile_dims(n, ny=6)
@@ -589,7 +589,7 @@ def scene_objects(kind, p):
 @scenario("static", "A pile of N boxes dropped onto a Static Object made of SOP geometry (a noisy grid, res x res): "
           "motion none (still), move (the object's transform moves each frame) or deform (the geometry itself "
           "changes each frame, Animate Geometry on). Box3D reads the whole collider again when it changes.",
-          {"n": 2000, "res": 100, "motion": "none", "frames": 120},
+          {"n": 8000, "res": 200, "motion": "none", "frames": 120},
           sweep=[{"motion": "none"}, {"motion": "move"}, {"motion": "deform"}])
 def scene_static(kind, p):
     n, res, motion = int(p["n"]), int(p["res"]), p["motion"]
@@ -625,8 +625,8 @@ def scene_static(kind, p):
 @scenario("churn", "A pile that loses and gains bodies every frame: `rate` boxes die each frame (Enable Aging with a "
           "staggered `life`, Reap Dead Points) and, with births 1, `rate` new boxes are made each frame by a SOP "
           "Solver. The cost of removing and creating bodies in a running scene. Box3D only.",
-          {"n": 2000, "rate": 20, "births": 0, "frames": 100},
-          sweep=[{"rate": 0}, {"rate": 20}, {"rate": 20, "births": 1}, {"rate": 100, "births": 1}],
+          {"n": 8000, "rate": 80, "births": 0, "frames": 100},
+          sweep=[{"rate": 0}, {"rate": 80}, {"rate": 80, "births": 1}, {"rate": 400, "births": 1}],
           kinds=("box3d",))
 def scene_churn(kind, p):
     n, rate, births = int(p["n"]), int(p["rate"]), int(p["births"])
@@ -687,8 +687,8 @@ def scene_churn(kind, p):
 @scenario("solversop", "The Box3D Solver SOP asset on a pile of N boxes with a ground box on its Collision input: the "
           "frame is the SOP cook (input packing, collision preparation, the simulation, the outputs), where the "
           "other scenes time the DOP network alone. Box3D only.",
-          {"n": 5000, "frames": 120},
-          sweep=[{"n": 1000}, {"n": 5000}, {"n": 20000, "frames": 80}],
+          {"n": 20000, "frames": 120},
+          sweep=[{"n": 5000}, {"n": 20000}, {"n": 80000, "frames": 60}],
           kinds=("box3d",))
 def scene_solversop(kind, p):
     n = int(p["n"])
@@ -725,9 +725,9 @@ def feature_kinds(p):
     return ("box3d",) if any(p.get(k) is not None for k in ("impacts", "exportshapes", "sleep")) else ("box3d", "bullet")
 
 
-@scenario("features", "The 5000-box pile with one setting changed: Add Impact Data, Export Collision Shapes, gravity as a "
+@scenario("features", "The 20000-box pile with one setting changed: Add Impact Data, Export Collision Shapes, gravity as a "
           "Force DOP, Substeps 4, sleeping off. Box3D only where Bullet has no such setting.",
-          {"n": 5000, "frames": 120, "shape": "box"},
+          {"n": 20000, "frames": 120, "shape": "box"},
           sweep=[{}, {"impacts": 1}, {"exportshapes": 1}, {"forcedop": 1}, {"substeps": 4}, {"sleep": 0}],
           kinds_for=feature_kinds)
 def scene_features(kind, p):
