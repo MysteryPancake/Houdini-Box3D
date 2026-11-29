@@ -64,7 +64,7 @@ Here's some differences you might encounter:
 
 ## Documentation
 
-All nodes come with a help page. You can view it by pressing the `?` icon in the Parameter Editor.
+All the nodes also come with a help page. You can view it by pressing the `?` icon in the Parameter Editor.
 
 - [Packed objects and constraints](docs/nodes.md)
 - [Point attributes](docs/attributes.md)
