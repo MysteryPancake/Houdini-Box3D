@@ -1,10 +1,12 @@
-<img src="icons/box3d.svg?raw=true" width="64" align="left">
+<img src="./icons/box3d.svg?raw=true" width="64" align="left">
 
 # Houdini Box3D
 
 Houdini wrapper for [Box3D](https://github.com/erincatto/box3d), one of the fastest rigid body solvers currently available.
 
 Currently Box3D runs 5-30x faster than Bullet. Run the [benchmarks](#benchmarking) to see for yourself!
+
+<img src="./images/pig_pile.webp" width="500">
 
 ## Why this exists
 
@@ -202,4 +204,4 @@ Add `--hip-only` to save the benchmarks as .hip files in `examples/bench` instea
 
 The benchmark below was run on 29/11/2026.
 
-<img src="./icons/benchmark.svg">
+<img src="./images/benchmark.svg">
