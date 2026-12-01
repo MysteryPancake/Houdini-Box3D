@@ -53,12 +53,20 @@ BREAK_PARMS = [BREAKS_TOGGLE, BREAKS] + [
               f"constraint_use{key}var#", f"constraint_{key}var#", f"constraint_{key}attrib#",
               f"constraint_{key}attribupdate#")]
 
-# The wrangle's Group: the constraints the entry's Constraint Names list, one `@constraint_name=` pattern per name, so
-# the match is found natively and not by string work in VEX for every primitive. "!*" for no names, as an empty group
-# would be every primitive. REL is the path to the asset.
-GROUP_EXPRESSION = """words = hou.evalParm("REL/constraint_names%d" % (int(hou.hscriptExpression('detail(-1, "iteration", 0)')) + 1)).split()
-return " ".join("@constraint_name=" + word for word in words) or "!*"
-"""
+# The wrangle's Group: the constraints the entry's Constraint Names list, as one `@constraint_name=a,b` pattern, so the
+# match is found natively and not by string work in VEX for every primitive. "!*" for no names, as an empty group would
+# be every primitive. Hscript only (a Python expression is slow and cannot be compiled): the wrangle's spare string
+# parameters `names_raw` (the entry's list, runs of spaces made one) and `names` (without a leading or trailing space,
+# as an empty name in the pattern would match every constraint without a `constraint_name`) build it.
+NAMES_RAW = "names_raw"
+NAMES = "names"
+GROUP_EXPRESSION = (
+    'substr("!*", 0, (strlen(chs("NAMES")) == 0) * 2) + substr("@constraint_name=", 0, (strlen(chs("NAMES")) > 0) * 17)'
+    ' + strreplace(chs("NAMES"), " ", ",")').replace("NAMES", NAMES)
+LEADING = 'strcmp(substr(chs("RAW"), 0, 1), " ") == 0'
+TRAILING = 'strcmp(substr(chs("RAW"), strlen(chs("RAW")) - 1, 1), " ") == 0'
+# substr(string, start, length)
+NAMES_EXPRESSION = f'substr(chs("RAW"), ({LEADING}), strlen(chs("RAW")) - ({LEADING}) - ({TRAILING}))'.replace("RAW", NAMES_RAW)
 
 # The wrangle (Run Over Primitives, once for each break entry by the loop around it) in the SOP Solver, as RBD Bullet
 # Solver's: the entry's settings are spare parameters of the wrangle (`break_spare_parms`), which the loop's iteration
@@ -292,7 +300,12 @@ def break_spare_parms(wrangle, rel, meta):
         update = f"constraint_{key}attribupdate"
         numbers[update] = f'{asset(update)} * (ch("{rel}/{EMIT}") == 0)'
         strings[f"constraint_{key}attrib"] = f'`chs("{rel}/constraint_{key}attrib" + {entry})`'
+    names = f'chs("{rel}/constraint_names" + {entry})'
+    for _ in range(4):  # runs of up to 16 spaces
+        names = f'strreplace({names}, "  ", " ")'
     group = wrangle.parmTemplateGroup()
+    for name in (NAMES_RAW, NAMES):
+        group.append(hou.StringParmTemplate(name, name, 1))
     group.append(hou.StringParmTemplate("spare_input0", "Spare Input 0", 1, string_type=hou.stringParmType.NodeReference,
                                         tags={"opfilter": "!!SOP!!", "oprelative": "."}))
     for name in numbers:
@@ -305,6 +318,10 @@ def break_spare_parms(wrangle, rel, meta):
     for name, value in strings.items():
         wrangle.parm(name).set(value)
     wrangle.parm("spare_input0").set(f"../{meta}")
+    # As the strings above, in backticks: read only when the wrangle cooks, as the asset's parameters they name do not
+    # exist while it is built.
+    wrangle.parm(NAMES_RAW).set(f"`{names}`")
+    wrangle.parm(NAMES).set(f"`{NAMES_EXPRESSION}`")
 
 
 def build_breaks(dopnet):
@@ -362,8 +379,7 @@ def build_breaks(dopnet):
     set_named(wrangle, "class", 1)  # primitive
     rel = wrangle.relativePathTo(dopnet.parent())
     break_spare_parms(wrangle, rel, BREAK_META)
-    wrangle.parm("group").setExpression(GROUP_EXPRESSION.replace("REL", rel),
-                                        hou.exprLanguage.Python)
+    wrangle.parm("group").set(f"`{GROUP_EXPRESSION}`")
     floats, ints, vectors = next_setting_names(dopnet)
 
     def names(values):

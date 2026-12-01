@@ -16,7 +16,7 @@ numbers the port does not reproduce.
 | Large World (first) | no | Compiled out (`#if 0`) |
 | Joint Grid | built | Spheres joined in a grid by spherical joints (`network_sop` VEX) |
 | Falling Boxes | built | Box hulls falling on a ground box |
-| Candy Cups | built | One hull from a point set (`Bodies.hull`), many copies |
+| Candy Cups | built | A tapered Tube SOP hull with PolyFill caps (`Bodies.cup`), many copies |
 | Explosion | built | `b3World_Explode` on hull cylinders over a walled grid mesh, the Explode button before the first frame: starting `v` / `w` (`Bodies.explode`, its `explosionScale` 2 the Shape Scale) |
 | Height Field | no | Ray and shape casts over a height field; nothing moves |
 | Falling Trees | built | 50 trees of 22 cylinder hulls each (`Bodies.parts`) toppling onto a wave mesh, their `v` from the hulls' centre of mass; the Height Field checkbox and finer grids dropped |

@@ -169,7 +169,7 @@ starting push is the first piece's `v`, samples held in a plane use Motion Lock.
 ## World (`sample_world.cpp`)
 
 They show double precision far from the origin: the bodies and the joint network are built about the origin and
-moved to the sample's base with a 64-bit `P` (`Bodies.far`: an Attribute Cast and a Python SOP adding the offset in
+moved to the sample's base with a 64-bit `P` (`Bodies.far`: an Attribute Cast and a 64-bit Attribute Wrangle adding the offset in
 double), which the Box3D Packed Object, the Constraint Network and the solver keep.
 
 | Sample | Verdict | What it uses / why |

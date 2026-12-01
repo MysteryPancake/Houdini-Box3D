@@ -575,6 +575,24 @@ class Bodies:
         _comment(tube, f"b3CreateCylinder( {num(height)}, {num(radius)}, {num(y_offset)}, {sides} )")
         return tube, "convexhull"
 
+    def cup(self, tag, radius1, height1, radius2, height2, sides, note=""):
+        """CreateConvex( radius1, height1, radius2, height2 ): a ring of `sides` points of radius1 at height1 and one
+        of radius2 at height2 in the body's frame, collided as their convex hull. A Tube SOP with a different radius
+        at each end, its two caps triangle fans from their centres (PolyFill)."""
+        tube = create(self.geo, "tube", f"{tag}_tube")
+        set_menu_token(tube, "type", "poly")
+        set_parm(tube, "rad", (radius2, radius1))  # (top, bottom)
+        set_parm(tube, "height", float(height2 - height1))
+        set_parm(tube, "rows", 2)
+        set_parm(tube, "cols", int(sides))
+        set_parm(tube, "t", (0.0, 0.5 * (height1 + height2), 0.0))
+        caps = create(self.geo, "polyfill", f"{tag}_shape")
+        caps.setInput(0, tube)
+        set_menu_token(caps, "fillmode", "trifan")
+        if note:
+            _comment(caps, note)
+        return caps, "convexhull"
+
     # --- static meshes: src/mesh.c's builders as SOPs, for mesh() -------------------------------
 
     def _mesh_piece(self, name, sop, note, scale=1.0, turn=None, offset=(0.0, 0.0, 0.0), inward=False):
@@ -1115,9 +1133,9 @@ v@w = {{0, 0, 0}};
 
 
 def far_shift(source, offset, prefix=""):
-    """Bodies.far's move: an Attribute Cast making P 64-bit after `source` and a Python SOP adding `offset` in
-    double (hou.Vector3 is double). The nodes' names start with `prefix`, for a second move in the same network.
-    Returns the Python SOP."""
+    """Bodies.far's move: an Attribute Cast making P 64-bit after `source` and an Attribute Wrangle at 64-bit VEX
+    precision adding `offset` in double. The nodes' names start with `prefix`, for a second move in the same network.
+    Returns the wrangle."""
     parent = source.parent()
     cast = create(parent, "attribcast", f"{prefix}P_64bit")
     cast.setInput(0, source)
@@ -1125,14 +1143,12 @@ def far_shift(source, offset, prefix=""):
     set_parm(cast, "class1", "point")
     set_parm(cast, "attribs1", "P")
     set_parm(cast, "precision1", "fpreal64")
-    shift = create(parent, "python", f"{prefix}far_offset")
+    shift = create(parent, "attribwrangle", f"{prefix}far_offset")
     shift.setInput(0, cast)
-    set_parm(shift, "python", f"""\
-# b3OffsetPos( base, p ): every point moved by the sample's base in double (P is 64-bit, as is hou.Vector3).
-geo = hou.pwd().geometry()
-offset = hou.Vector3({tuple(offset)!r})
-geo.setPointFloatAttribValues("P", [c for pt in geo.points() for c in pt.position() + offset])
-""")
+    set_parm(shift, "class", "point")
+    set_parm(shift, "vex_precision", "64")  # Auto would round P to float
+    set_parm(shift, "snippet", "// b3OffsetPos( base, p ): every point moved by the sample's base, in double.\n"
+             f"v@P += {{{offset[0]!r}, {offset[1]!r}, {offset[2]!r}}};\n")
     return shift
 
 

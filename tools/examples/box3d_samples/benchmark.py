@@ -154,16 +154,11 @@ in one tumbling pile.""")
 
 @sample("Benchmark", "Candy Cups", SOURCE, frames=600)
 def candy_cups(s):
-    sides, radius1, height1, radius2, height2 = 8, 0.6, 0.0, 0.95, 1.0
-    points = []
-    for i in range(sides):
-        c, sn = math.cos(i * 2.0 * math.pi / sides), math.sin(i * 2.0 * math.pi / sides)
-        points.append((radius1 * c, height1, radius1 * sn))
-        points.append((radius2 * c, height2, radius2 * sn))
     b = Bodies(s.tag)
     b.ground(60.0)
-    b.stream("cups", b.hull("cups", points, note="CreateConvex( 0.6, 0, 0.95, 1 ): a ring of 8 points of radius 0.6 "
-                                                  "at the body's origin and one of radius 0.95 a metre above"),
+    b.stream("cups", b.cup("cups", 0.6, 0.0, 0.95, 1.0, 8,
+                           note="CreateConvex( 0.6, 0, 0.95, 1 ): a ring of 8 points of radius 0.6 at the body's "
+                                "origin and one of radius 0.95 a metre above"),
              """\
 // 16 layers of 16 x 16 cups 2.5 m apart, one metre a layer.
 int i = @ptnum / 256, j = @ptnum / 16 % 16, k = @ptnum % 16;

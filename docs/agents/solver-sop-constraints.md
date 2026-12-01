@@ -34,8 +34,9 @@ and rules: [CLAUDE.md](../../CLAUDE.md).
   switches to another name can be taken by a later one, as Bullet's. The entry's settings are spare parameters of the
   wrangle (`break_spare_parms`: `constraint_<name>` is the asset's `constraint_<name>#` of `iteration + 1`), read
   through its spare input, the metadata block: `detail(-1, "iteration", 0)` (a node path is an error inside a compiled
-  block). Its Group (`GROUP_EXPRESSION`, a Python expression) is the entry's names as one `@constraint_name=` pattern
-  each, so the match is exact, as Bullet's, and happens natively (string work in VEX per primitive is slow: `tolower`
+  block). Its Group (`GROUP_EXPRESSION`: Hscript on the wrangle's spare `names_raw` / `names`, no Python, which is
+  slow) is the entry's names as one `@constraint_name=a,b` pattern, so the match is exact, as Bullet's, and happens
+  natively (string work in VEX per primitive is slow: `tolower`
   alone cost 340 ms a frame on 45,000 primitives). The parameters are Bullet's names (`enable_constraintbreaks`, the
   `breaks` multiparm, `constraint_names#`, `constraint_mode#`, `constraint_usefromframe#`, `constraint_useatframe#`,
   and per key in `THRESHOLDS` `constraint_use<key>#`, `constraint_<key>threshold#`, `constraint_scale<key>#`,

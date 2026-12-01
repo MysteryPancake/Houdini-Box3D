@@ -36,6 +36,7 @@ The modules and helpers that build the sample ports. The plan, output layout and
     Transform SOPs move apart; VEX `along_x` turns it to Box3D's x; set by hand with `bullet_autofit` 0, as AutoFit can
     tilt it), `cylinder(height, radius, y_offset, sides)` (a capped Tube SOP: `b3CreateCylinder`'s points at exact
     angles, where Box3D's approximate sines are within 0.1 degrees; collided as their hull),
+    `cup(radius1, height1, radius2, height2, sides)` (a Tube SOP with a radius at each end, its caps PolyFill fans),
     `shifted(shape, offset, rotate)` (a shape off its body's origin: `b3MakeOffsetBoxHull`, a capsule along z). `stream`
     copies a shape onto the bodies' points, each packed with its pivot at the point, so the point is Box3D's body
     origin, then a Box3D Configure writes their settings: the shape, Body Type (the static and kinematic bodies are point
@@ -136,7 +137,7 @@ The modules and helpers that build the sample ports. The plan, output layout and
     `shape_scale` (Shape Scale) every shape's `explosionScale`. A hull's mass, inertia, nearest point and projected area
     come from its polygons in an Unpack of the bodies, each polygon named for its body (Attribute Promote).
   * `Bodies.far(offset)`: a World sample's base. `finish` moves the bodies, and the joint network with them, by
-    `far_shift` (the joints' nodes named `joints_...`): an Attribute Cast to a 64-bit `P` and a Python SOP adding the offset in double, after the scene is
+    `far_shift` (the joints' nodes named `joints_...`): an Attribute Cast to a 64-bit `P` and a 64-bit Attribute Wrangle adding the offset in double, after the scene is
     built about the origin in float (the sample's offsets from its base are floats too).
   * `benchmark.py`'s `thin_box_drop` and `wave_drop_mesh`: the thin boxes and wave mesh of `CreateMeshDropBenchmark`
     and `stability.c`'s `CreateMeshDrop` (Benchmark, Determinism and World's mesh drops).
