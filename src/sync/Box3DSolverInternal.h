@@ -592,6 +592,8 @@ struct ScanContext
 	GA_ROHandleIA activeAgent;
 	// The slots' cached rest rotations describe the current `restxform`.
 	bool restReuse = false;
+	// The slots' `bid` came from resolveAutoIds (an `id` made by the solver), not from the attribute alone.
+	bool idsResolved = false;
 	// P is 64-bit: a rest position comes from `pivot` (P at rest) rather than
 	// from the float `restxform` (computeRestInit).
 	const bool p64;
@@ -744,6 +746,10 @@ void mergeMoveEvents( Box3DSharedState& st, const std::vector<b3dop::BodyMove>& 
 					  std::unordered_map<b3dop::BodyHandle, size_t>& slot, bool mayRepeat );
 void recordImpacts( Box3DSharedState& st, SIM_ObjectArray& objects, const SIM_Time& now );
 void writePointAttrs( Box3DSharedState& st, SIM_ObjectArray& objects );
+// The detail attribute (the next unused id) that marks an object's `id` as made by the solver.
+inline constexpr const char* kAutoIdName = "box3d_autoid";
+// Makes the `id` attribute of objects that have none, and gives new points of such an object their ids.
+void writeAutoIds( Box3DSharedState& st, SIM_ObjectArray& objects );
 void ageObjects( Box3DSharedState& st, SIM_ObjectArray& objects, float dt );
 void deleteDeadPoints( Box3DSharedState& st, SIM_ObjectArray& objects );
 

@@ -683,6 +683,62 @@ void collectSlots( const GU_Detail* gdp, SlotList& snaps )
 	snaps.resize( n );
 }
 
+// ---- step 1b (serial): the ids of an object whose ids are the solver's own
+// Without an `id` the body ids are the point numbers (as collectSlots made them) and the geometry is given an `id`
+// of those numbers after the step, so deleting points does not renumber the bodies after them. The detail attribute
+// `kAutoIdName` (the next unused id) marks the ids as ours: a point of such an object at -1, or repeating an id (a
+// copy of a piece), was added by something upstream and takes a new id.
+void resolveAutoIds( const GU_Detail* gdp, const PointAttrs& a, Box3DObjectSync& os, SlotList& snaps, bool& resolved )
+{
+	os.idsCreate = false;
+	os.idWrites.clear();
+	if ( !a.id.isValid() )
+	{
+		os.idsCreate = !snaps.empty();
+		os.nextAutoId = std::max( os.nextAutoId, static_cast<int64_t>( snaps.size() ) );
+		return;
+	}
+	const GA_ROHandleI marker( gdp, GA_ATTRIB_DETAIL, kAutoIdName );
+	if ( !marker.isValid() )
+		return; // the user's own ids
+	resolved = true;
+	os.nextAutoId = std::max( os.nextAutoId, static_cast<int64_t>( marker.get( static_cast<GA_Offset>( 0 ) ) ) );
+	int64_t maxId = -1;
+	for ( Box3DPointSlot& s : snaps )
+	{
+		s.bid = static_cast<int64_t>( a.id.get( s.off ) );
+		maxId = std::max( maxId, s.bid );
+	}
+	os.nextAutoId = std::max( os.nextAutoId, maxId + 1 );
+	// Seen ids: a bitmap while they are not far apart, else a set.
+	const bool dense = static_cast<size_t>( maxId + 1 ) <= 8 * snaps.size() + 4096;
+	std::vector<uint8_t> seenBits( dense ? static_cast<size_t>( maxId + 1 ) : 0, 0 );
+	std::unordered_set<int64_t> seenIds;
+	if ( !dense )
+		seenIds.reserve( snaps.size() );
+	for ( Box3DPointSlot& s : snaps )
+	{
+		bool repeated = s.bid < 0;
+		if ( !repeated )
+		{
+			if ( dense )
+			{
+				repeated = seenBits[static_cast<size_t>( s.bid )] != 0;
+				seenBits[static_cast<size_t>( s.bid )] = 1;
+			}
+			else
+			{
+				repeated = !seenIds.insert( s.bid ).second;
+			}
+		}
+		if ( repeated )
+		{
+			s.bid = os.nextAutoId++;
+			os.idWrites.emplace_back( s.off, s.bid );
+		}
+	}
+}
+
 // ---- step 2 (parallel): read the points
 // One point as the scan sees it: body id and key, state, packed primitive, and
 // whether it needs shapes built (a new body, or a rebuild: deforming,
@@ -691,7 +747,7 @@ void collectSlots( const GU_Detail* gdp, SlotList& snaps )
 void readSlot( const ScanContext& ctx, int objectId, Box3DPointSlot& s )
 {
 	const PointAttrs& a = ctx.a;
-	if ( a.id.isValid() )
+	if ( a.id.isValid() && !ctx.idsResolved )
 		s.bid = static_cast<int64_t>( a.id.get( s.off ) );
 	const uint64_t key = b3dop::makeBodyKey( objectId, s.bid );
 	if ( key != s.key )
@@ -1341,6 +1397,7 @@ void syncObject( Box3DSharedState& st, const SIM_Object& obj, SyncCounts& c, Ste
 	{
 		UT_PerfMonAutoSolveEvent perf( progress.solver, "Pre-Solve}/{Updating Bodies}/{Reading Points" );
 		collectSlots( gdp, snaps );
+		resolveAutoIds( gdp, a, os, snaps, ctx.idsResolved );
 		readSlots( ctx, objectId, snaps );
 	}
 	// Unpacked primitives: their points get no body. With no packed point at all
@@ -1357,6 +1414,8 @@ void syncObject( Box3DSharedState& st, const SIM_Object& obj, SyncCounts& c, Ste
 		}
 		if ( unpacked > 0 && !anyPacked )
 		{
+			os.idsCreate = false; // not simulated: its geometry gets no `id`
+			os.idWrites.clear();
 			c.unsupportedObjects.emplace_back( obj.getName().c_str() );
 			os.entryCount = 0;
 			names.finish( st, os ); // no names: joints stop resolving to its bodies

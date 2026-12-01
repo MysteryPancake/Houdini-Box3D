@@ -995,6 +995,84 @@ def test_duplicate_id_first_point_wins():
     return results
 
 
+def deleted_points_run(births):
+    """Four big boxes that die at 0.1 s, four small ones that live, and a static ground, none with an `id`; the
+    solver's aging deletes the dead points, which renumbers every point after them. births: a SOP Solver adds two
+    small boxes at frames 30 and 31. Returns ({name: (y, id)} at frame 90, the id attribute's presence)."""
+    pieces = []
+    for i in range(8):
+        attrs = {"life": 0.1 if i < 4 else 1.0e6, "age": 0.0}
+        size = (0.2, 0.2, 0.2) if i >= 4 else (1, 1, 1)
+        pieces.append(dict(size=size, center=(3.0 * i, 3.0, 0.0), attrs=attrs))
+    pieces.append(dict(size=(40, 1, 10), center=(10.0, -0.5, 0.0), attrs={"life": 1.0e6, "age": 0.0, "active": 0}))
+    tag = f"deleted_no_id_{int(births)}"
+    path, _ = packed_boxes(tag + "_pieces", pieces)
+    dop = new_dopnet(tag)
+    pieces_obj = packed_object(dop, "pieces", path, keep_velocity=True)
+    solver = box3d_solver(dop, None if births else pieces_obj)
+    set_parm(solver, ["enableaging"], 1)
+    set_parm(solver, ["reapdead"], 1)
+    last = solver
+    if births:
+        ss = create(dop, "sopsolver", "emit")
+        out = [c for c in ss.children() if c.type().name() == "output"][0]
+        src = ss.createNode("attribwrangle", "new_points")
+        set_parm(src, ["class"], 0)
+        set_parm(src, ["snippet"], (
+            'addpointattrib(0, "name", ""); addpointattrib(0, "life", 1.0e6); addpointattrib(0, "age", 0.0); '
+            'addpointattrib(0, "active", 1); '
+            'if (int(@Frame) == 30 || int(@Frame) == 31) { int pt = addpoint(0, set(30.0 + @Frame, 3.0, 2.0)); '
+            'setpointattrib(0, "name", pt, sprintf("new%d", int(@Frame))); }'))
+        box = ss.createNode("box", "new_box")
+        set_parm(box, ["size"], (0.2, 0.2, 0.2))
+        copy = ss.createNode("copytopoints", "new_bodies")
+        copy.setInput(0, box)
+        copy.setInput(1, src)
+        set_parm(copy, ["pack", "packgeo"], 1)
+        set_parm(copy, ["targetattribs"], 1)
+        set_parm(copy, ["applyattribs1"], "name life age active")
+        both = ss.createNode("merge", "with_new")
+        both.setInput(0, out.input(0))
+        both.setInput(1, copy)
+        out.setInput(0, both)
+        last = multisolver(dop, pieces_obj, [ss, solver])
+    finish(dop, last)
+    out = {}
+
+    def read(sim, f):
+        geo = sim.findObject("pieces").geometry()
+        has = geo.findPointAttrib("id") is not None
+        out.clear()
+        for pt in geo.points():
+            out[pt.attribValue("name")] = (pt.position()[1], int(pt.attribValue("id")) if has else None)
+        return has
+
+    return out, step(dop, 90, read)[90]
+
+
+def test_deleted_points_without_id():
+    """Bodies of pieces with no `id` keep their own when the points before them are deleted (the dead big boxes), as
+    in RBD Bullet Solver, which makes an `id` of the point numbers: the small boxes come to rest on the ground at
+    0.1 (Box3D keyed by point number alone put the ground's shape on a small box and let them fall through). The
+    solver makes the `id` too, and a point added later takes a new one."""
+    results = []
+    for births in (False, True):
+        rest, has = deleted_points_run(births)
+        small = [rest.get(f"piece{i}", (None, None)) for i in range(4, 8)]
+        ground = rest.get("piece8", (None, None))
+        ids = [v[1] for v in rest.values()]
+        ok = (all(v[0] is not None and abs(v[0] - 0.1) < 0.02 for v in small) and ground[0] is not None
+              and abs(ground[0] + 0.5) < 1e-3 and has and len(set(ids)) == len(ids)
+              and [v[1] for v in small] == [4, 5, 6, 7] and ground[1] == 8)
+        if births:
+            new = [rest.get("new30"), rest.get("new31")]
+            ok = ok and all(v is not None and v[1] not in range(9) for v in new)
+        results.append(Result("deleted_points_without_id", Result.PASS if ok else Result.FAIL,
+                              f"births {births}: heights and ids {({k: (round(v[0], 3), v[1]) for k, v in rest.items()})}; "
+                              f"id attribute {'made' if has else 'missing'}"))
+    return results
+
+
 def position_rest_scene(tag, conrel_type, parms, together=False):
     """A free box swinging from a position-only SideFX line with a Rest Length of 2, the line starting at the free
     box (its anchor is the shifted one, so the pin's direction is fixed in a piece that turns), the anchors 2 apart; with
@@ -1058,6 +1136,7 @@ TESTS = {
     "point_order": test_point_order,
     "duplicate_name_point_order": test_duplicate_name_point_order,
     "duplicate_id_first_point_wins": test_duplicate_id_first_point_wins,
+    "deleted_points_without_id": test_deleted_points_without_id,
     "edited_source": test_edited_source,
     "sop_solver_edit": test_sop_solver_edit,
     "sop_solver_edit_reload": test_sop_solver_edit_reload,

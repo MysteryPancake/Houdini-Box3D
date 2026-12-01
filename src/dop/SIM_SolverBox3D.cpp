@@ -641,6 +641,9 @@ SIM_Solver::SIM_Result SIM_SolverBox3D::solveObjectsSubclass( SIM_Engine& engine
 			UT_PerfMonAutoSolveEvent e( this, "Post-Solve}/{Exporting Simulation Results}/{Compound Pieces" );
 			expandCompoundMoves( *st ); // the pieces of moved compounds
 		}
+		// Before the write-back, which finds a point by its id: new points of an object with solver-made ids have
+		// theirs now.
+		writeAutoIds( *st, objects );
 		{
 			UT_PerfMonAutoSolveEvent e( this, "Post-Solve}/{Exporting Simulation Results}/{Writing Back" );
 			writeResultsBack( *worldData, objects );

@@ -148,13 +148,17 @@ def capsule_shape(b, tag, centre1, centre2, radius):
 class Humans:
     """CreateHuman( position, frictionTorque, hertz, dampingRatio, groupIndex ) for each of `people`, [(position,
     groupIndex)], on the Bodies `b` (which needs the attribute collision_groupindex). One stream per bone (`<bone><n>`, n the
-    person's index). nodes() and lines() are the joints for finish()."""
+    person's index). nodes() and lines() are the joints for finish(). extra: {attribute: [int per person]}, written on
+    every bone of the person (the Bodies attribs must hold them: Rain's born and dies frames)."""
 
-    def __init__(self, b, people, friction_torque, hertz, damping_ratio):
+    def __init__(self, b, people, friction_torque, hertz, damping_ratio, extra=None):
         self.people = people
         self.friction_torque, self.hertz, self.damping_ratio = friction_torque, hertz, damping_ratio
         listed = ", ".join(vec(p) for p, _ in people)
         groups = ", ".join(str(int(g)) for _, g in people)
+        extra_decls = "".join(f"int {name}[] = array({', '.join(str(int(v)) for v in values)});\n"
+                              for name, values in (extra or {}).items())
+        extra_sets = "".join(f'    setpointattrib(0, "{name}", pt, {name}[i]);\n' for name in (extra or {}))
         for bone in BONES:
             colours = {"pants": PANTS, "shirt": SHIRT}
             group = "-groups[i]" if bone.own_group else "0"
@@ -175,10 +179,10 @@ class Humans:
 // the person's position plus the bone's reference frame. groupIndex {'-groupIndex' if bone.own_group else '0'}.
 vector at[] = array({listed});
 int groups[] = array({groups});
-foreach (int i; vector o; at) {{
+{extra_decls}foreach (int i; vector o; at) {{
     int pt = body(o + {vec(bone.p)}, {vec(bone.q)});
     setpointattrib(0, "collision_groupindex", pt, {group});
-{skin_pick}}}
+{extra_sets}{skin_pick}}}
 """, cd=colours.get(bone.colour, SKIN[0]), friction=bone.friction, rollingresistance=bone.rolling)
 
     def nodes(self):
@@ -231,6 +235,41 @@ foreach (int i; vector o; at) {{
                 pa, pc = add(position, BY_NAME[a].p), add(position, BY_NAME[c].p)
                 out.append((f"{a}{n}", pa, f"{c}{n}", pc, "no_collide"))
         return out
+
+    def lines_vex(self):
+        """lines() as one VEX string for network_sop that loops over the people (a call per joint of a crowd of
+        hundreds is too much code for VEX to compile)."""
+        rows = []
+        for bone in BONES:
+            if bone.parent is None:
+                continue
+            parent = BY_NAME[bone.parent]
+            (pa, qa), (pb, qb) = bone.frame_a, bone.frame_b
+            rows.append((parent.name, add(parent.p, qrot(parent.q, pa)), bone.name, add(bone.p, qrot(bone.q, pb)),
+                         JOINT_NODES[bone.name], qmul(parent.q, qnorm(qa)), qmul(bone.q, qnorm(qb))))
+        filters = [(a, BY_NAME[a].p, c, BY_NAME[c].p) for a, c in FILTERS]
+        listed = ", ".join(vec(p) for p, _ in self.people)
+        out = [f"vector at[] = array({listed});",
+               "string pa[] = array(" + ", ".join(f'"{r[0]}"' for r in rows) + ");",
+               "vector oa[] = array(" + ", ".join(vec(r[1]) for r in rows) + ");",
+               "string pb[] = array(" + ", ".join(f'"{r[2]}"' for r in rows) + ");",
+               "vector ob[] = array(" + ", ".join(vec(r[3]) for r in rows) + ");",
+               "string node[] = array(" + ", ".join(f'"{r[4]}"' for r in rows) + ");",
+               "vector4 qa[] = array(" + ", ".join(vec(r[5]) for r in rows) + ");",
+               "vector4 qb[] = array(" + ", ".join(vec(r[6]) for r in rows) + ");",
+               "string fa[] = array(" + ", ".join(f'"{r[0]}"' for r in filters) + ");",
+               "vector fo[] = array(" + ", ".join(vec(r[1]) for r in filters) + ");",
+               "string fb[] = array(" + ", ".join(f'"{r[2]}"' for r in filters) + ");",
+               "vector fp[] = array(" + ", ".join(vec(r[3]) for r in filters) + ");",
+               "// Each person's joints: every bone's to its parent at the two frames, then the filters.",
+               "foreach (int n; vector o; at) {",
+               "    for (int j = 0; j < len(pa); ++j)",
+               '        joint_turned(sprintf("%s%d", pa[j], n), o + oa[j], sprintf("%s%d", pb[j], n), o + ob[j], node[j],'
+               " qa[j], qb[j]);",
+               "    for (int j = 0; j < len(fa); ++j)",
+               '        joint(sprintf("%s%d", fa[j], n), o + fo[j], sprintf("%s%d", fb[j], n), o + fp[j], "no_collide");',
+               "}"]
+        return "\n".join(out)
 
     def poses(self):
         """(body name, position, rotation) of every bone as it starts."""

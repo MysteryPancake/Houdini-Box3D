@@ -6,7 +6,9 @@ import math
 
 from .common import (MESH_FUNCTIONS, POLYGON_FUNCTIONS, VEX_FUNCTIONS, Bodies, XorShift, complex_hull_points, cos_sin,
                      create, f32, finish, num, rock_points, sample, set_parm, vec, vex_seed, wind_step)
+from .human import Humans
 from .joints import node
+from .ragdoll import RAGDOLL_PORTED
 
 SOURCE = "sample_benchmark.cpp"
 
@@ -685,3 +687,80 @@ if (startswith(s@name, "boxes")) {{
         if (first == index / {per_pyramid}) i@awake = 1;
     }}
 }}""")
+
+
+RAIN_GRID_SIZE = 15.0  # RAIN_GRID_SIZE
+RAIN_GRID_COUNT = 10  # RAIN_GRID_COUNT in the release build
+RAIN_GROUP_SIZE = 3  # RAIN_GROUP_SIZE in the release build
+RAIN_DELAY = 0x2F  # StepRain's delay, a mask on the step count
+RAIN_FRAMES = 600
+NEVER = 1 << 30
+
+
+def rain_people(frames):
+    """StepRain's groups: the call at step count s (when s & delay is 0) makes a column of groups, the next free column
+    for the first RAIN_GRID_COUNT calls and then the oldest, destroyed first. Returns [(position, groupIndex, born,
+    dies)], the frames the bodies are enabled and removed on: the call at step count s comes before the step that
+    makes frame s + 2."""
+    n = RAIN_GRID_COUNT
+    span = RAIN_GRID_SIZE * n
+    calls = [s for s in range(frames - 1) if s & RAIN_DELAY == 0]
+    people = []
+    for k, s in enumerate(calls):
+        column = k if k < n else (k - n) % n
+        for row in range(n):
+            for i in range(RAIN_GROUP_SIZE):
+                position = (-0.5 * span + RAIN_GRID_SIZE * (column + 0.5) + 0.75 * i, 20.0,
+                            -0.5 * span + RAIN_GRID_SIZE * (row + 0.5))
+                dies = calls[k + n] + 2 if k + n < len(calls) else NEVER
+                people.append((position, row * n + column, s + 2, dies))
+    return calls, people
+
+
+@sample("Benchmark", "Rain", SOURCE, frames=RAIN_FRAMES)
+def rain(s):
+    n, size = RAIN_GRID_COUNT, RAIN_GRID_SIZE
+    calls, people = rain_people(RAIN_FRAMES)
+    b = Bodies(s.tag, {"collision_groupindex": 0, "enabled": 1, "born": 0, "dies": NEVER})
+    cells = ", ".join(vec((-0.5 * size * n + size * (i + 0.5), 0.0, -0.5 * size * n + size * (j + 0.5)))
+                      for i in range(n) for j in range(n))
+    grid = b.grid_mesh("grid", 8 * n, 8 * n, size / 8.0, note=f"{n * n} copies of b3CreateGridMesh( 8, 8, "
+                       f"{num(size / 8.0)} ), side by side as the cells' bodies are: one {8 * n} x {8 * n} grid")
+    torus = b.torus_mesh("torus", 16, 16, 0.25 * size, 1.0, note="b3CreateTorusMesh( 16, 16, 3.75, 1 ): a ring "
+                         "standing in the xy plane, half under the floor")
+    centres = create(b.geo, "attribwrangle", "cell_centres")
+    set_parm(centres, "class", 0)
+    set_parm(centres, "snippet", f"vector at[] = array({cells});\nforeach (vector p; at) addpoint(0, p);\n")
+    copies = create(b.geo, "copytopoints", "tori")
+    copies.setInput(0, torus)
+    copies.setInput(1, centres)
+    ring = create(b.geo, "name", "tori_named")
+    ring.setInput(0, copies)
+    set_parm(ring, "name1", "grid")  # one body with the grid
+    b.mesh("floor", [grid, ring], note="each cell is a static body with a grid and a torus mesh shape; here one "
+           "body of them all")
+    crowd = Humans(b, [(p, g) for p, g, _, _ in people], friction_torque=5.0, hertz=1.0, damping_ratio=0.7,
+                   extra={"born": [t for _, _, t, _ in people], "dies": [t for _, _, _, t in people],
+                          "enabled": [int(t == 2) for _, _, t, _ in people]})
+    return finish(s, b, about=f"""\
+Ragdolls rain onto a floor of {n} x {n} cells, each a grid mesh with a torus ring half buried in it. Every
+{RAIN_DELAY + 1} steps or so (steps 0, 16, 64, 80, ...) a column of {n} groups of {RAIN_GROUP_SIZE} ragdolls
+({n * RAIN_GROUP_SIZE} people) is made 20 m up, a column further along each time. Once every column has one, each new
+column replaces the one made {n} drops ago, whose ragdolls are removed first. Box3D's benchmark of making
+and destroying jointed bodies while a crowd of them piles up.""",
+                  ported=RAGDOLL_PORTED + f"""
+The ragdolls are all in the scene from the start, left out of the simulation (enabled 0, 20 m up) until the
+frame their column is made on, and removed (dead) when it is replaced: step_script sets enabled and dead from
+each body's born and dies frames, as the sample's StepRain makes and destroys them before a step. The
+{len(people)} people ({len(people) * 12} bones) of the {len(calls)} drops in {RAIN_FRAMES} frames are all there. The floor's cells
+are one static body. The joint tuning line the sample has is commented out. Against Box3D (the sample
+stepped by a program linked with Box3D) the ragdolls are made on the same frames and follow it to 1 cm
+while they fall (until frame 100 for the first column, 420 for the first replacement); once they land on
+the rings they part from it, as in Falling Ragdolls.""",
+                  try_="scrub past frame 322, when the first column is replaced; the joint nodes' Max Motor Torque "
+                       "and Stiffness are live as in the Ragdoll samples.",
+                  joints=crowd.nodes(), lines=[crowd.lines_vex()], step="""\
+// StepRain: a column is made (its ragdolls enabled) or destroyed (dead) before the step that makes this frame.
+if (int(rint(@Frame)) >= i@born) i@enabled = 1;
+if (int(rint(@Frame)) >= i@dies) i@dead = 1;
+""")

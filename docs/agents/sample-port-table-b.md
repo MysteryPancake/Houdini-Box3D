@@ -15,7 +15,7 @@ The plan: [sample-port-plan.md](sample-port-plan.md).
 | Convex Jitter | built | Custom hulls at rest, rolling resistance |
 | s&box mover | built | A `fixedrotation` box on a platform mesh (VEX) over a flat height field (`height_field`) |
 | Capsule Mesh | built | A `fixedrotation` capsule beside `building.obj` (`mesh_file`: its triangles only, as Box3D's loader) |
-| s&box Ghost Collisions | work | A body walked back and forth by setting its velocity each step: drag towards a keyed `targetv`; `fixedrotation` |
+| s&box Ghost Collisions | built | A `fixedrotation` box walked by setting its velocity each step (`step_script`, its turn direction kept in point attributes, the walk speeds live sliders) over the default floor, remeshed by meshoptimizer and baked (`FLOOR_VERTICES`); readouts and the rebuild checkboxes dropped |
 | GMod Wheel Stack | built | Stacked hull wheels (`hull`, its 64 points from Box3D at full precision); contact tuning on the solver |
 | Restitution Overshoot | built | Box bouncing; readout dropped |
 | Slide Twist Off Center Shape | built | Offset box spinning while it slides |

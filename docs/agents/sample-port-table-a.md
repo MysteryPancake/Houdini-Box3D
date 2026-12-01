@@ -12,7 +12,7 @@ numbers the port does not reproduce.
 | Large Pyramid | built | Box pyramid on a ground box, no sleeping |
 | Wide Pyramid | built | Stepped pyramid of boxes |
 | Many Pyramids | built | A field of small pyramids, no sleeping |
-| Rain | work | `Humans` ragdolls dropped in groups onto grid and torus meshes, the oldest group replaced each cycle: pieces appearing at frames and `dead` (`step_script`); joint tuning as Constraint Stiffness |
+| Rain | built | `Humans` ragdolls dropped in groups onto a grid and torus floor, every group in the scene from the start and enabled at its frame (`enabled`, `born`), the oldest column removed when it is replaced (`dead`, `dies`): `step_script`; the joints looped in VEX (`Humans.lines_vex`) |
 | Large World (first) | no | Compiled out (`#if 0`) |
 | Joint Grid | built | Spheres joined in a grid by spherical joints (`network_sop` VEX) |
 | Falling Boxes | built | Box hulls falling on a ground box |

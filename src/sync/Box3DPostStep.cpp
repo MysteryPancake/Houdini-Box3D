@@ -170,6 +170,70 @@ SIM_GeometryCopy* runGeometry( Box3DSharedState& st, SIM_ObjectArray& objects, i
 
 } // namespace
 
+namespace
+{
+
+// The detail attribute that says the `id`s are the solver's own, and holds the next unused one.
+void writeNextAutoId( GU_Detail* gdp, int64_t next )
+{
+	if ( !gdp->findGlobalAttribute( kAutoIdName ) )
+		gdp->addIntTuple( GA_ATTRIB_DETAIL, kAutoIdName, 1, GA_Defaults( 0 ) );
+	GA_RWHandleI marker( gdp, GA_ATTRIB_DETAIL, kAutoIdName );
+	if ( marker.isValid() )
+		marker.set( static_cast<GA_Offset>( 0 ), static_cast<int>( next ) );
+}
+
+} // namespace
+
+// The `id` of the objects that need one (see Box3DObjectSync::idsCreate): made from the point numbers the bodies were
+// keyed by this step, so every body keeps its key. Before the points are deleted.
+void writeAutoIds( Box3DSharedState& st, SIM_ObjectArray& objects )
+{
+	for ( auto& kv : st.objectSync )
+	{
+		Box3DObjectSync& os = kv.second;
+		if ( os.visited != st.syncStamp || ( !os.idsCreate && os.idWrites.empty() ) )
+			continue;
+		SIM_Object* obj = nullptr;
+		SIM_GeometryCopy* geo = runGeometry( st, objects, kv.first, obj );
+		const bool create = os.idsCreate;
+		std::vector<std::pair<GA_Offset, int64_t>> writes;
+		writes.swap( os.idWrites );
+		os.idsCreate = false;
+		if ( !geo )
+			continue; // the object is gone or cannot be written: its bodies stay keyed by point number
+		{
+			SIM_GeometryAutoWriteLock lock( geo );
+			GU_Detail* gdp = &lock.getGdp();
+			if ( create && !gdp->findPointAttribute( "id" ) )
+			{
+				const GA_RWAttributeRef ref = gdp->addIntTuple( GA_ATTRIB_POINT, "id", 1, GA_Defaults( -1 ) );
+				GA_RWHandleI id( ref.getAttribute() );
+				if ( !id.isValid() )
+					continue;
+				GA_Size n = 0;
+				for ( GA_Iterator it( gdp->getPointRange() ); !it.atEnd(); ++it, ++n )
+					id.set( *it, static_cast<int>( n ) );
+				id.getAttribute()->bumpDataId();
+				writeNextAutoId( gdp, os.nextAutoId );
+			}
+			else if ( !writes.empty() )
+			{
+				GA_RWHandleI id( gdp, GA_ATTRIB_POINT, "id" );
+				if ( !id.isValid() )
+					continue;
+				for ( const auto& w : writes )
+					if ( w.first >= 0 && w.first < gdp->getNumPointOffsets() &&
+						 !gdp->getPointMap().isOffsetVacant( w.first ) )
+						id.set( w.first, static_cast<int>( w.second ) );
+				id.getAttribute()->bumpDataId();
+				writeNextAutoId( gdp, os.nextAutoId );
+			}
+		}
+		noteOwnWrite( st, *obj );
+	}
+}
+
 // The queued point writes: bullet_autofit_valid = 1, the computed `mass`, and a
 // new packed body's `restxform`, `pivot` and `orient` (the rotation since rest:
 // identity unless the body already moved this step). A point that cannot be

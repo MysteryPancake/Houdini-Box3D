@@ -137,8 +137,8 @@ parameters (`name:key=value,...`) and a default sweep.
   ground, through the Box3D Solver SOP or the RBD Bullet Solver SOP (`sep`: smaller is more pieces). Its frame time
   includes the SOP's Break Thresholds.
 * `objects` is the whole-object path (RBD Objects from an RBD Point Object), `static` a pile on a Static Object
-  (`motion` none / move / deform), `churn` bodies dying (Enable Aging, every piece carrying an `id`: without one the
-  point number is the body, and each death renumbers and teleports the bodies after it) and, with `births 1`,
+  (`motion` none / move / deform), `churn` bodies dying (Enable Aging, every piece carrying an `id`: the solver would make
+  one, but the scene sets its own) and, with `births 1`,
   appearing each frame (a SOP Solver; Box3D only), and `solversop` the Box3D Solver SOP asset: its frame is the SOP
   cook (`Scene.sop`), with the inner DOP network as `dop`, so the asset's own SOP nodes are in the frame but not in
   the stage list.

@@ -69,6 +69,73 @@ WHEEL_HULL = [
 ]
 
 
+# s&box Ghost Collisions' floor as the sample's defaults make it (Fix Winding, Combine Chunks, Remesh with a 10 mm
+# error, repeated): CreateFloorChunk's slabs, beams, chamfers and pits, welded and simplified by meshoptimizer into
+# 100 vertices and 98 triangles (the sample's readout). Printed by a program holding the sample's floor code and
+# meshoptimizer, vertices in metres (the source's inches times 0.0254) to full float precision; triangles index them
+# in Box3D's winding.
+FLOOR_VERTICES = [
+    (-6.50239992, 0, -1.62559998), (-6.50239992, 0, 1.62559998), (-2.12089992, 0, -1.62559998),
+    (-2.12089992, 0, 1.62559998), (6.50239992, 0, -1.62559998), (2.12089992, 0, -1.62559998),
+    (2.12089992, 0, 1.62559998), (6.50239992, 0, 1.62559998), (-2.08279991, -0.0253999997, -1.62559998),
+    (-2.08279991, -0.0253999997, 1.62559998), (-2.08279991, -0.609600008, -1.62559998),
+    (-2.08279991, -0.609600008, 1.62559998), (-1.82879996, -0.609600008, -1.62559998),
+    (-1.82879996, -0.0253999997, 1.62559998), (-1.82879996, -0.0253999997, -1.62559998),
+    (-1.82879996, -0.609600008, 1.62559998), (-1.79069996, 0, -1.62559998), (-1.79069996, 0, 1.62559998),
+    (-1.56209993, 0, 1.62559998), (-1.56209993, 0, -1.62559998), (-1.52399993, -0.0253999997, -1.62559998),
+    (-1.52399993, -0.0253999997, 1.62559998), (-1.52399993, -0.609600008, -1.62559998),
+    (-1.52399993, -0.609600008, 1.62559998), (-1.26999998, -0.609600008, -1.62559998),
+    (-1.26999998, -0.0253999997, 1.62559998), (-1.26999998, -0.0253999997, -1.62559998),
+    (-1.26999998, -0.609600008, 1.62559998), (-1.00329995, 0, -1.62559998), (-1.23189998, 0, -1.62559998),
+    (-1.00329995, 0, 1.62559998), (-1.23189998, 0, 1.62559998), (-0.965200007, -0.0253999997, -1.62559998),
+    (-0.965200007, -0.0253999997, 1.62559998), (-0.965200007, -0.609600008, -1.62559998),
+    (-0.965200007, -0.609600008, 1.62559998), (-0.711199999, -0.609600008, -1.62559998),
+    (-0.711199999, -0.609600008, 1.62559998), (-0.711199999, -0.0253999997, -1.62559998),
+    (-0.711199999, -0.0253999997, 1.62559998), (-0.673099995, 0, -1.62559998), (-0.673099995, 0, 1.62559998),
+    (-0.444499999, 0, -1.62559998), (-0.444499999, 0, 1.62559998), (-0.406399995, -0.0253999997, -1.62559998),
+    (-0.406399995, -0.0253999997, 1.62559998), (-0.406399995, -0.609600008, -1.62559998),
+    (-0.406399995, -0.609600008, 1.62559998), (-0.152400002, -0.609600008, -1.62559998),
+    (-0.152400002, -0.609600008, 1.62559998), (-0.152400002, -0.0253999997, -1.62559998),
+    (-0.152400002, -0.0253999997, 1.62559998), (-0.114299998, 0, -1.62559998), (-0.114299998, 0, 1.62559998),
+    (0.114299998, 0, -1.62559998), (0.114299998, 0, 1.62559998), (0.152400002, -0.0253999997, -1.62559998),
+    (0.152400002, -0.0253999997, 1.62559998), (0.152400002, -0.609600008, -1.62559998),
+    (0.152400002, -0.609600008, 1.62559998), (0.406399995, -0.609600008, -1.62559998),
+    (0.406399995, -0.609600008, 1.62559998), (0.406399995, -0.0253999997, -1.62559998),
+    (0.406399995, -0.0253999997, 1.62559998), (0.444499999, 0, -1.62559998), (0.444499999, 0, 1.62559998),
+    (0.673099995, 0, -1.62559998), (0.673099995, 0, 1.62559998), (0.711199999, -0.0253999997, -1.62559998),
+    (0.711199999, -0.0253999997, 1.62559998), (0.711199999, -0.609600008, -1.62559998),
+    (0.711199999, -0.609600008, 1.62559998), (0.965200007, -0.609600008, -1.62559998),
+    (0.965200007, -0.609600008, 1.62559998), (0.965200007, -0.0253999997, -1.62559998),
+    (0.965200007, -0.0253999997, 1.62559998), (1.00329995, 0, -1.62559998), (1.00329995, 0, 1.62559998),
+    (1.23189998, 0, -1.62559998), (1.23189998, 0, 1.62559998), (1.26999998, -0.0253999997, -1.62559998),
+    (1.26999998, -0.0253999997, 1.62559998), (1.26999998, -0.609600008, -1.62559998),
+    (1.26999998, -0.609600008, 1.62559998), (1.52399993, -0.609600008, -1.62559998),
+    (1.52399993, -0.0253999997, 1.62559998), (1.52399993, -0.0253999997, -1.62559998),
+    (1.52399993, -0.609600008, 1.62559998), (1.79069996, 0, -1.62559998), (1.56209993, 0, -1.62559998),
+    (1.79069996, 0, 1.62559998), (1.56209993, 0, 1.62559998), (1.82879996, -0.0253999997, -1.62559998),
+    (1.82879996, -0.0253999997, 1.62559998), (1.82879996, -0.609600008, -1.62559998),
+    (1.82879996, -0.609600008, 1.62559998), (2.08279991, -0.609600008, -1.62559998),
+    (2.08279991, -0.609600008, 1.62559998), (2.08279991, -0.0253999997, 1.62559998),
+    (2.08279991, -0.0253999997, -1.62559998)
+]
+FLOOR_TRIANGLES = [
+    (0, 1, 2), (1, 3, 2), (4, 5, 6), (6, 7, 4), (8, 2, 3), (8, 3, 9), (10, 8, 9), (10, 9, 11), (12, 13, 14),
+    (12, 15, 13), (12, 10, 15), (10, 11, 15), (16, 17, 18), (16, 18, 19), (14, 13, 17), (14, 17, 16), (20, 19, 18),
+    (20, 18, 21), (22, 20, 21), (22, 21, 23), (24, 25, 26), (24, 27, 25), (24, 22, 27), (22, 23, 27), (28, 29, 30),
+    (29, 31, 30), (26, 31, 29), (26, 25, 31), (32, 28, 30), (32, 30, 33), (34, 32, 33), (34, 33, 35), (36, 37, 38),
+    (37, 39, 38), (34, 37, 36), (34, 35, 37), (40, 41, 42), (42, 41, 43), (38, 41, 40), (38, 39, 41), (44, 42, 45),
+    (45, 42, 43), (46, 44, 45), (46, 45, 47), (48, 49, 50), (49, 51, 50), (48, 46, 49), (46, 47, 49), (52, 53, 54),
+    (54, 53, 55), (50, 53, 52), (50, 51, 53), (56, 54, 57), (57, 54, 55), (58, 56, 59), (59, 56, 57), (60, 61, 62),
+    (61, 63, 62), (58, 59, 61), (58, 61, 60), (64, 65, 66), (66, 65, 67), (62, 65, 64), (62, 63, 65), (68, 66, 69),
+    (69, 66, 67), (70, 68, 69), (70, 69, 71), (72, 73, 74), (73, 75, 74), (72, 70, 73), (70, 71, 73), (76, 77, 78),
+    (78, 77, 79), (74, 77, 76), (74, 75, 77), (80, 79, 81), (80, 78, 79), (82, 80, 81), (82, 81, 83), (84, 85, 86),
+    (84, 87, 85), (82, 83, 87), (82, 87, 84), (88, 89, 90), (89, 91, 90), (86, 85, 89), (85, 91, 89), (92, 88, 90),
+    (92, 90, 93), (94, 92, 95), (95, 92, 93), (96, 97, 98), (96, 98, 99), (96, 94, 97), (94, 95, 97), (99, 6, 5),
+    (99, 98, 6)
+]
+
+
+
 def _jitter_hull(name, points, base, quat):
     """VEX for one ConvexJitter hull: its points swapped and scaled as the sample does, placed by the body's pose."""
     s = 0.01
@@ -183,6 +250,67 @@ its 2289 faces) are not part of the mesh, as in Box3D.""",
                          "Box3D) to 1 mm, dropped and walked in.",
                   try_="walk it in: v {0, 0, -6} in capsule_points. It slides into the building's front and stops "
                        "against it at z 4.82, as in Box3D.")
+
+
+@sample("Issues", "s&box Ghost Collisions", SOURCE, frames=600)
+def sbox_ghost_collisions(s):
+    inch = 0.0254  # the sample works in s&box's inches
+    half_width, half_height = 16.0 * inch, 36.0 * inch
+    b = Bodies(s.tag, {"enablesleep": 1, "fixedrotation": 0, "gravityscale": 1.0, "ccdthreshold": -1.0,
+                       "walkdirx": 1.0, "walkdirz": 1.0})
+    b.slider("walk_speed_x", "Walk Speed X (inch/s)", 350.0, 100.0, 400.0,
+             help_text="How fast the character walks along x, as the sample's slider. Live: read every step.")
+    b.slider("walk_speed_z", "Walk Speed Z (inch/s)", 20.0, 10.0, 100.0,
+             help_text="How fast the character walks along z, as the sample's slider. Live: read every step.")
+    corners = ", ".join(vec(p) for p in FLOOR_VERTICES)
+    index_lines, line = [], ""
+    for index in (n for triangle in FLOOR_TRIANGLES for n in triangle):
+        if len(line) + len(f"{index}, ") > 110:
+            index_lines.append(line.rstrip())
+            line = ""
+        line += f"{index}, "
+    index_lines.append(line.rstrip().rstrip(","))
+    indices = "\n    ".join(index_lines)
+    b.mesh("floor", f"""\
+// The sample's floor, one static body: slabs and chamfered beams over pits, every walkable vertex at y = 0, simplified
+// by meshoptimizer ({len(FLOOR_VERTICES)} vertices, {len(FLOOR_TRIANGLES)} triangles; FLOOR_VERTICES, FLOOR_TRIANGLES).
+int p[] = points(array({corners}));
+int idx[] = array(
+    {indices});
+for (int i = 0; i < len(idx); i += 3) tri("floor", p[idx[i]], p[idx[i + 1]], p[idx[i + 2]]);
+""", cd=(0.55, 0.6, 0.65))
+    volume = 8.0 * half_width * half_height * half_width
+    b.stream("character", b.box("character", half_width, half_height, half_width),
+             f"body(set(-3.5, {num(half_height + 0.1)}, 0.0), identity);", cd=(0.9, 0.6, 0.2),
+             note="b3MakeBoxHull( 16, 36, 16 inches ): 500 kg, friction 0, gravity scale 2.03, never turning or "
+                  "sleeping, safetyFactor 0.05 (ccdthreshold)",
+             density=500.0 / volume, friction=0.0, bounce=0.0, gravityscale=2.03, ccdthreshold=0.05,
+             fixedrotation=1, enablesleep=0)
+    return finish(s, b, about="""\
+A player body from the s&box game (a 72 inch tall, 16 inch wide box of 500 kg that cannot turn or sleep, with
+friction 0 and s&box's gravity) walked back and forth by setting its velocity, as the game does, over a floor
+modelled on a map that ghosted badly: concrete slabs and nine chamfered beams over 24 inch pits. Every walkable
+vertex is at y = 0, so there is nothing to climb: any upward speed while it walks is a ghost collision from the
+hull's speculative contacts with the geometry below the plane. It drops 0.1 m, lands, and then walks the floor
+at a vertical velocity of 0: the sample counts a launch above 0.5 m/s, and Box3D counts none.""",
+                  ported="""\
+the sample's Step() is step_script in the DOP network (a SOP Solver before the Box3D Solver): it turns the walk
+at x +-3.5 and z +-0.5 and sets the horizontal velocity, keeping the vertical, before each step. The walk
+speeds are live sliders on the bodies object's Sample tab. The floor is the sample's default (Fix Winding,
+Combine Chunks, Remesh at 10 mm) baked: the 98 triangles meshoptimizer leaves (FLOOR_VERTICES). The
+checkboxes, the simplify settings, the launch markers and the counters are dropped. It follows Box3D (a
+program linked with Box3D) to a micrometre over 900 steps, turns included.""",
+                  try_="watch v.y in the bodies' character_points while it walks: it stays 0. Change the walk speeds "
+                       "(the bodies object's Sample tab) while it runs.",
+                  step=f"""\
+// Step(): turn at the ends of the walk, set the horizontal velocity and keep the vertical.
+if (s@name == "character0") {{
+    if (@P.x > 3.5) f@walkdirx = -1.0; else if (@P.x < -3.5) f@walkdirx = 1.0;
+    if (@P.z > 0.5) f@walkdirz = -1.0; else if (@P.z < -0.5) f@walkdirz = 1.0;
+    float speed_x = chf("/obj/{s.tag}_bodies/walk_speed_x") * 0.0254;
+    float speed_z = chf("/obj/{s.tag}_bodies/walk_speed_z") * 0.0254;
+    v@v = set(f@walkdirx * speed_x, @v.y, f@walkdirz * speed_z);
+}}""")
 
 
 @sample("Issues", "GMod Wheel Stack", SOURCE, frames=600)

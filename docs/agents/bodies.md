@@ -21,7 +21,9 @@ equal to what its body was built with.
 * Editing `bullet_georep`, `bullet_prim*` or the node's shape settings alone does nothing (as in Bullet); they apply at
   creation or a rebuild. After a build with `bullet_autofit_valid = 0` the solver writes 1; fitted sizes are not
   written into `bullet_prim*`.
-* **`id`** is the identity key, no special values (no `id = -1` rebuild trick).
+* **`id`** is the identity key, no special values (no `id = -1` rebuild trick), except in an object whose ids are the
+  solver's own (it has the `box3d_autoid` detail attribute): there a point at -1 or repeating an id is new
+  ([solver-sync.md](solver-sync.md), "Ids").
 
 ## Building shapes (`addPointBody`, `planShapes`, `buildShapes`)
 

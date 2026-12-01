@@ -69,6 +69,12 @@ The modules and helpers that build the sample ports. The plan, output layout and
     Solver in a Multiple Solver; a changed `v` / `w` is an edit). `Bodies.slider` / `toggle` / `menu`: a sample's GUI controls, read by the streams' VEX.
     `wind_step`: the step script writing `wind` as Wind's and Chains' `Step()` do, their noise from `random_vec3`, run
     from the first call each frame; its `lag` is whether the sample applies the wind before its world step (Chains) or after it, for the next (Wind).
+  * A step script keeps state between steps in point attributes it writes (s&box Ghost Collisions' `walkdirx`, its
+    turn direction), declared among the stream's defaults; live sliders are read by absolute path (`chf("/obj/<tag>_bodies/...")`).
+  * Bodies that come and go with joints (Rain): `finish(emit=True)` takes no joints, so every body is in the scene
+    from the start, `enabled` 0 until its frame (the step script sets it), then `dead` when it is replaced.
+    `Humans(..., extra={attribute: [per person]})` writes such attributes on each bone; `Humans.lines_vex()` is the
+    crowd's joints as one VEX loop for `network_sop`, which a call per joint (thousands) would be too much code for VEX to compile.
   * `events.py`'s `_after_step`: `step_script` with the Multiple Solver's order turned round, for what a `Step()` reads
     from the step just taken (Move colours by the written-back `awake`); `_hit_markers`: an object keeping a run's
     first Impacts records (DOP Import Records in a Solver SOP), as Hit keeps its first hit events.

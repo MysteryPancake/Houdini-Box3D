@@ -27,7 +27,7 @@ Names, defaults, ranges and menus are defined once, in the `Box3DParms` tables: 
 
 The list the sync reads by name is `Box3DAttribNames.h` (user reference: [attributes.md](../attributes.md)). Negative
 material values are clamped to 0, non-finite ones ignored (`gravityscale` may be negative). `name` is read for joint
-anchors. Identity is `(object id, id or point number)`.
+anchors. Identity is `(object id, id)`: an object with no `id` gets one (see "Ids" in [solver-sync.md](solver-sync.md)).
 
 Written: `P`, `orient`, `v`, `w` and packed transforms (awake dynamic bodies), `awake` (if it exists), `restxform` /
 `pivot` / `orient` on new packed bodies without a rest ([bodies.md](bodies.md)), `bullet_autofit_valid`, `mass`

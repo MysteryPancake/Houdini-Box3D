@@ -631,9 +631,15 @@ struct Box3DObjectSync
 	// Per agent point (by its body id): its rig at rest. Kept between scans while
 	// the agent is a ragdoll.
 	std::unordered_map<int64_t, Box3DAgentRest> agentRestWorld;
-	bool anyDeforming = false; // deforming bodies: never skip
-	bool anyDriven = false;	   // a moved animated body (velocity to clear): never skip
-	bool addImpact = false;	   // Box3D Data "Add Impact Data"
+	// Pieces without an `id` get one made here (Bullet makes one too): the point number, in an attribute whose
+	// default is -1. A point of such an object still at -1, or repeating an id, is new and takes `nextAutoId`
+	// (resolveAutoIds). The writes wait for the end of the step (writeAutoIds), before points are deleted.
+	bool idsCreate = false;								 // the geometry has no `id` yet: make it from the point numbers
+	int64_t nextAutoId = 0;								 // never an id the object has used
+	std::vector<std::pair<GA_Offset, int64_t>> idWrites; // new ids for points of an object with its own
+	bool anyDeforming = false;							 // deforming bodies: never skip
+	bool anyDriven = false;								 // a moved animated body (velocity to clear): never skip
+	bool addImpact = false;								 // Box3D Data "Add Impact Data"
 	// The point attributes last reported as overriding this object's Box3D Data
 	// (noteOverriddenData): reported again only when the set changes.
 	std::string overridesReported;

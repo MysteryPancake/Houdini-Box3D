@@ -10,7 +10,7 @@ All are optional except `P`. A missing one uses the Box3D Data value. Every step
 | `orient` | quaternion | Rotation. On packed pieces, the rotation since the start, as Bullet |
 | `restxform`, `pivot` | matrix / vector | Packed pieces: the transform and position at the start. Set for you |
 | `v` / `w` | vector | Linear / angular velocity (radians/s) |
-| `id` | int | Stable point id. Use it if points can be deleted or reordered |
+| `id` | int | Stable point id. Without one the solver makes it (from the point numbers, as RBD Bullet Solver does), so deleting points does not change which body is which |
 | `active` | int | `0` = static |
 | `animated` | int | With `active = 0`: follows its animation and pushes what it touches |
 | `enabled` | int | `0` = left out of the simulation |

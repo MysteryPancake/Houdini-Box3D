@@ -227,7 +227,7 @@ def ground(pieces, size=40.0):
 def network_sop(name, lines):
     """A constraint network: one polyline per joint between two pieces' anchor points.
     lines: (name_a, pos_a, name_b, pos_b, constraint_name[, orient[, orient_b]]), or a string of VEX calling
-    joint( name_a, pos_a, name_b, pos_b, constraint_name ) (no orient). An empty name pins to the
+    joint( name_a, pos_a, name_b, pos_b, constraint_name ) or joint_turned( ..., constraint_name, orient_a, orient_b ). An empty name pins to the
     world. Both points sit where the joint is; constraint_name picks the relationship node. The
     optional orient (a quaternion, on both ends) turns the joint's axes: a revolute hinge turns
     about its z axis, a prismatic slides along x, and so on. orient_b, when given, is the second
@@ -237,7 +237,7 @@ def network_sop(name, lines):
         child.destroy()
     wr = create(geo, "attribwrangle", "constraint_lines")
     set_parm(wr, "class", 0)
-    turned = any(not isinstance(line, str) and len(line) > 5 for line in lines)
+    turned = any(("joint_turned(" in line) if isinstance(line, str) else len(line) > 5 for line in lines)
     code = ['// One polyline per joint. Each end names the piece it holds ("" = the world) and',
             '// sits at the joint; constraint_name matches a relationship node\'s Data Name.',
             "void joint(string a; vector pa; string b; vector pb; string cname) {",

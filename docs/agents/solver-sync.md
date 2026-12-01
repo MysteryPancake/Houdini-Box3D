@@ -49,6 +49,19 @@ The per-object sync pass, the skip fingerprint, `writeResultsBack` and threading
 7. Records the fingerprint; problems (failed bodies, duplicate ids, bad P), deforming bodies and driven animated bodies
    keep the object scanning.
 
+## Ids
+
+A body's key is `(object id, id)`. A point's `id` is its attribute, and an object that has none is given one, as RBD
+Bullet Solver does (the geometry it writes back has an `id` of the point numbers), so deleting points leaves every other
+body its own. The first full scan of an object without `id`
+keys by point number as before (`Box3DObjectSync::idsCreate`); `writeAutoIds`, before the points are deleted, writes the
+`id` attribute (default -1) of those numbers and the detail attribute `kAutoIdName`, the next unused id. The detail
+attribute is what marks the ids as the solver's own, because a VEX-made `id` also defaults to -1. For such an object
+`resolveAutoIds` (between `collectSlots` and `readSlots`) treats a point at -1 or repeating an earlier point's id (a new
+point from a SOP Solver, a copied piece) as new: it takes `nextAutoId` and is queued in `Box3DObjectSync::idWrites`.
+A user's own `id` is never changed, and a duplicate there is still counted (test `duplicate_id_first_point_wins`). Test
+`deleted_points_without_id` (with and without points added later, against ids of 4 to 8 and the next two).
+
 ## Skipping the sync scan
 
 `Box3DObjectSync::fp` (`Box3DSyncFingerprint`): point count and offset range (plain points only; packed topology is
