@@ -31,7 +31,7 @@ ported ones **built** in place of their verdict.
   `concave` packed shape (`Bodies.parts`: capsule and sphere parts by `bullet_georep`, a part's density by
   `densityscale`); a scripted step is keyed parameters, a
   SOP Solver writing point attributes, or pieces appearing at a frame; an explosion is starting `v` / `w`
-  (`Bodies.explode`); a baked static compound is a static body per child; a sample where nothing moves until you
+  (`Bodies.explode`); a baked static compound is a `compound` body of named pieces (`baked_compound` in `compound.py`), meshes aside; a sample where nothing moves until you
   Shift-click in its window fires the app's balls by Emit RBDs (`launcher` in `compound.py`); a wind that changes
   each step is a step script writing `wind`. Per-triangle mesh materials are named pieces
   of the mesh with their own `friction` / `tangentvelocity` ([piece-settings.md](piece-settings.md)): Box3D sets them

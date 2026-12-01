@@ -167,10 +167,58 @@ bool retypeBody( b3dop::Box3DWorld& world, Box3DBodyMirror& entry, b3dop::BodySe
 	return true;
 }
 
+// The pieces of a static `compound` body as baked compounds: one per distinct filter and set of pinned filter
+// fields, as a compound has a single filter and keeps its first piece's pinned fields when the body's changes.
+// Returns how many pieces were added.
+int addCompounds( b3dop::Box3DWorld& world, b3dop::BodyHandle h, const b3dop::BodySettings& b,
+				  const BuiltShapes& shapes )
+{
+	using Field = b3dop::ShapeOverrides;
+	std::vector<b3dop::CollisionFilter> filters;
+	std::vector<uint32_t> pinned;
+	std::vector<std::vector<b3dop::CompoundChild>> groups;
+	std::vector<const b3dop::ShapeOverrides*> firsts;
+	for ( const Piece& pc : shapes.pieces )
+	{
+		const b3dop::CollisionFilter f = pc.own.filterOver( b.props.filter );
+		const uint32_t pins = pc.own.set & ( Field::Category | Field::Mask | Field::Group );
+		size_t g = 0;
+		while ( g < filters.size() && !( filters[g] == f && pinned[g] == pins ) )
+			++g;
+		if ( g == filters.size() )
+		{
+			filters.push_back( f );
+			pinned.push_back( pins );
+			groups.emplace_back();
+			firsts.push_back( &pc.own );
+		}
+		b3dop::CompoundChild child;
+		if ( pc.isHull )
+		{
+			child.kind = b3dop::CompoundChild::Kind::Hull;
+			child.hull = pc.hull;
+		}
+		else
+			child.spec = pc.spec;
+		child.overrides = &pc.own;
+		groups[g].push_back( child );
+	}
+	int added = 0;
+	for ( size_t g = 0; g < groups.size(); ++g )
+	{
+		if ( !world.createCompoundShape( h, b, groups[g].data(), static_cast<int>( groups[g].size() ), firsts[g] ) )
+			break;
+		added += static_cast<int>( groups[g].size() );
+	}
+	return added;
+}
+
 // Adds the pieces without mass updates (the caller calls applyBodyMass).
 // Returns the count.
 int addShapes( b3dop::Box3DWorld& world, b3dop::BodyHandle h, const b3dop::BodySettings& b, const BuiltShapes& shapes )
 {
+	if ( shapes.compound )
+		return addCompounds( world, h, b, shapes );
 	int added = 0;
 	for ( const Piece& pc : shapes.pieces )
 	{
@@ -268,6 +316,14 @@ b3dop::BodyHandle createBodyWithShapes( b3dop::Box3DWorld& world, const b3dop::B
 	if ( giveVelocity && hasVel && b.type != b3dop::BodySettings::Type::Static && world.isAwakeByHandle( h ) )
 		world.setVelocityByHandle( h, pose.lin, pose.ang );
 	return h;
+}
+
+bool compoundSurfaceChanged( const b3dop::BodyProps& p, const b3dop::BodyProps& o )
+{
+	return !b3dop::sameFloat( p.friction, o.friction ) || !b3dop::sameFloat( p.restitution, o.restitution ) ||
+		   !b3dop::sameFloat( p.rollingResistance, o.rollingResistance ) ||
+		   !std::equal( p.tangentVelocity, p.tangentVelocity + 3, o.tangentVelocity,
+						[]( float a, float b ) { return b3dop::sameFloat( a, b ); } );
 }
 
 // Push the settings that differ. After a rebuild the new shapes already carry

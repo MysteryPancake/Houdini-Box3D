@@ -97,6 +97,7 @@ struct Box3DBodyMirror : Box3DBodyPose
 	bool driven = false;	 // given a target last step (velocity to clear)
 	bool shapeless = false;	 // `none`, or a rebuild left no shape: always static
 	bool meshShapes = false; // a mesh was built (static until rebuilt)
+	bool compound = false;	 // its shapes are baked compounds, whose surfaces are fixed: a change rebuilds them
 
 	// Packed: the rotation of the point's `restxform` (read when the body was
 	// made, or the rotation it was made with when the solver sets restxform), so

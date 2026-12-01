@@ -458,7 +458,8 @@ struct BuiltShapes
 	// density times this, so a set mass gives every piece its share.
 	float totalVolume = 0.0f;
 	const char* note = nullptr; // set when something fell back
-	bool mesh = false;			// static-only pieces: one triangle mesh, or a ground
+	bool mesh = false;			// static-only pieces: one triangle mesh, a ground or a compound
+	bool compound = false; // the pieces (hulls and primitives) are the children of one baked compound; mesh is set too
 };
 
 // staticMesh: the body will be static, so `concave` becomes a triangle mesh of
@@ -658,6 +659,8 @@ bool addAllShapes( b3dop::Box3DWorld& world, b3dop::BodyHandle h, const b3dop::B
 b3dop::BodyHandle createBodyWithShapes( b3dop::Box3DWorld& world, const b3dop::BodySettings& b,
 										const Box3DBodyPose& pose, const BuiltShapes& shapes, bool shapeless,
 										const b3dop::BodyProps& p, bool giveVelocity, Box3DBodyMirror& entry );
+// A baked compound's surface is built in: true when `p` differs from `o` in a field it holds.
+bool compoundSurfaceChanged( const b3dop::BodyProps& p, const b3dop::BodyProps& o );
 unsigned applyPropChanges( b3dop::Box3DWorld& world, Box3DBodyMirror& e, const b3dop::BodyProps& p,
 						   bool shapesRebuilt );
 

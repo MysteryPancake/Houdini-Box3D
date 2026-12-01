@@ -39,6 +39,8 @@ constexpr int kMaxWorkerCount = 32;
 
 // The most edges bodyShapeOutlines returns for one mesh (more are thinned).
 constexpr size_t kMaxMeshOutlineEdges = 20000;
+// A baked compound's children drawn by bodyShapeOutlines: more are thinned evenly.
+constexpr size_t kMaxCompoundOutlineChildren = 5000;
 
 // A body, valid until it is destroyed (or the world is). No hash lookup. 0 is
 // invalid.
@@ -482,6 +484,32 @@ struct MeshMaterials
 // The most slots a MeshMaterials can have besides slot 0 (a uint8_t index).
 constexpr int kMaxMeshMaterialSlots = 255;
 
+// One child of a baked compound (createCompoundShape), in the body's space.
+struct CompoundChild
+{
+	enum class Kind
+	{
+		Shape, // `spec`: a box, sphere, capsule or cylinder (its center and rot place it)
+		Hull,  // `hull`: a hull from createHull / createHullWithKey, its points body-local
+		Mesh   // a triangle mesh of `mesh`, body-local, with Box3D's winding
+	};
+	Kind kind = Kind::Shape;
+	ShapeSpec spec;
+	HullId hull = 0;
+	struct MeshInput
+	{
+		const float* xyz = nullptr; // vertexCount * 3
+		int vertexCount = 0;
+		const int32_t* triangles = nullptr; // triangleCount * 3
+		int triangleCount = 0;
+		const MeshMaterials* materials = nullptr; // optional, as createMeshShape's
+	} mesh;
+	// The child's own surface (friction, bounce, rolling resistance, tangent
+	// velocity) in place of its body's; null: the body's. Its filter and density
+	// scale are not used: a compound has one filter, the createCompoundShape's.
+	const ShapeOverrides* overrides = nullptr;
+};
+
 // Equal overrides (operator==) hash alike: fields not set are left out, and
 // values sameFloat calls equal (-0 and 0, any two NaNs) hash as one.
 inline uint64_t hashShapeOverrides( const ShapeOverrides& o )
@@ -608,6 +636,18 @@ public:
 						  const int32_t* triangles, int triangleCount, float weldTolerance = 0.0f,
 						  const float scale[3] = nullptr, const MeshMaterials* materials = nullptr,
 						  const ShapeOverrides* overrides = nullptr );
+	// A baked compound (b3CreateCompound, b3CreateBakedCompoundShape): all the
+	// children as ONE shape on a static body, with one tree over them, so a body
+	// of thousands of pieces is one broad-phase proxy and a query touches only
+	// the children it reaches. Static bodies only (false for any other, no
+	// children, a child that cannot be made, or too many). The compound is
+	// immutable: to change a child, destroy the body's shapes and make it again.
+	// Each child's surface is baked into it (a later setMaterialByHandle or
+	// setSurfaceByHandle does not reach it); `overrides` (optional) is the one
+	// shape's, of which only the filter is used (setFilterByHandle changes it
+	// later). The compound and its meshes belong to the body, as a mesh does.
+	bool createCompoundShape( BodyHandle h, const BodySettings& body, const CompoundChild* children, int childCount,
+							  const ShapeOverrides* overrides = nullptr );
 	// A static height field: countX x countZ grid points (both >= 2), heights
 	// [row * countX + column]. Body-local vertex = (column * scale[0], height *
 	// scale[1], row * scale[2]): the grid corner sits at the body origin, columns
@@ -979,8 +1019,9 @@ public:
 	// geometry). Hulls (boxes too) give their vertices and each face as a loop
 	// of vertex indices; spheres a centre (c1) and radius; capsules both centres
 	// and the radius; meshes their scaled vertices and the edges worth drawing
-	// (boundary and creased ones, at most kMaxMeshOutlineEdges). Other kinds are
-	// skipped. False for an invalid handle.
+	// (boundary and creased ones, at most kMaxMeshOutlineEdges); a baked
+	// compound gives an outline per child (at most kMaxCompoundOutlineChildren). Other kinds are skipped. False for an
+	// invalid handle.
 	struct ShapeOutline
 	{
 		enum Kind
@@ -1087,6 +1128,8 @@ private:
 	// like a capsule; cached by its size and pose.
 	bool cylinderShape( BodyHandle h, const BodySettings& b, float radius, float halfLength, const float center[3],
 						const float rotationXYZW[4], bool updateMass, const ShapeOverrides* overrides = nullptr );
+	// The cached hull cylinderShape makes (0 on failure), held by this world.
+	HullId cylinderHull( float radius, float halfLength, const float center[3], const float rotationXYZW[4] );
 
 	struct Impl;
 	std::unique_ptr<Impl> myImpl;

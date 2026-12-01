@@ -20,7 +20,7 @@ Names, defaults, ranges and menus are defined once, in the `Box3DParms` tables: 
 * The solver's `frictionmixing` and `restitutionmixing` menus list the rules in the same order (geometric mean, minimum,
   maximum, average, multiply); `currentWorldSettings` maps the index to each enum (their orders differ).
 * Box3D Data's `defaultshape` stores the menu index (order: box, sphere, convex hull, concave, capsule, none, plane,
-  cylinder; default convex hull). Its names match the point attributes that override them. Material values have a hard
+  cylinder, compound; default convex hull). Its names match the point attributes that override them. Material values have a hard
   minimum of 0 (Box3D asserts on negatives).
 
 ## Point attributes

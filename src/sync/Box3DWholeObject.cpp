@@ -408,6 +408,7 @@ Box3DBodyMirror* createWholeObjectBody( Box3DSharedState& st, uint64_t key, cons
 	entry->shapeSig = s.sig;
 	entry->shapeless = shapes.pieces.empty();
 	entry->meshShapes = shapes.mesh;
+	entry->compound = shapes.compound;
 	entry->wholeObject = true;
 	std::copy( s.pivot, s.pivot + 3, entry->pivot );
 
@@ -445,7 +446,7 @@ void updateWholeObjectBody( Box3DBodyMirror& entry, const WholeObjectScan& s )
 	// Geometry, transform, pivot or shape settings changed: new shapes on the
 	// same body.
 	bool rebuilt = false;
-	if ( entry.shapeSig != s.sig )
+	if ( entry.shapeSig != s.sig || ( entry.compound && compoundSurfaceChanged( p, entry.props ) ) )
 	{
 		// A mesh needs a static body: retype first when it becomes static. Leaving
 		// static, the shapes are rebuilt (as hulls) before the retype below.
@@ -466,6 +467,7 @@ void updateWholeObjectBody( Box3DBodyMirror& entry, const WholeObjectScan& s )
 					   false ); // even with none: clears Box3D's dirty mass
 		entry.volume = shapes.totalVolume;
 		entry.meshShapes = shapes.mesh;
+		entry.compound = shapes.compound;
 		entry.shapeSig = s.sig;
 		std::copy( s.pivot, s.pivot + 3, entry.pivot );
 		world.wakeByHandle( entry.handle );

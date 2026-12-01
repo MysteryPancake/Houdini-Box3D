@@ -86,11 +86,11 @@ All **no**: they show queries or narrow-phase tools, not a simulation.
 
 | Sample | Verdict | What it uses / why |
 |---|---|---|
-| Simple | built | A static compound of one offset box hull: a static box off its body's origin; Contact Recycle Distance 0 |
-| Spheres | built | A static compound of spheres: one static sphere body per sphere (`pscale`); the app's Shift-click balls (`launcher`) |
-| Hulls | built | A static compound of turned box hulls: one static hull body per box; the app's Shift-click balls (`launcher`) |
-| Tile Floor | built | Static compound of 2500 tiles: one static box piece per tile, a ball dropped on them |
-| Mesh Tile | built | Static compound of box meshes: static `concave` pieces; the app's Shift-click balls (`launcher`) |
+| Simple | built | A baked compound of one offset box hull (`compound` body, `baked_compound`); Contact Recycle Distance 0 |
+| Spheres | built | A baked compound of spheres: a Sphere primitive per piece of one `compound` body; the app's Shift-click balls (`launcher`) |
+| Hulls | built | A baked compound of turned box hulls: a hull per piece of one `compound` body; the app's Shift-click balls (`launcher`) |
+| Tile Floor | built | A baked compound of 2500 tiles: a box hull per piece of one `compound` body, a ball dropped on them |
+| Mesh Tile | built | Compound of box meshes: separate static `concave` bodies (the solver's compound has no mesh children); the app's Shift-click balls (`launcher`) |
 | Village | no | Keyboard character mover and compound queries |
 
 ## Continuous (`sample_continuous.cpp`)

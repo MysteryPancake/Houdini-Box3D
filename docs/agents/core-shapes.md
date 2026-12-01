@@ -31,6 +31,15 @@ data ids, counts; the primitive `name` attribute's data id, which groups the pie
 `buildShapes` tries it first for packed convex / concave points: when every hull key it gives is still cached, the
 source geometry is not read or hashed at all. This relies on whoever edits a source bumping its data ids.
 
+**Baked compounds.** `createCompoundShape` makes one `b3CreateCompound` from `CompoundChild` entries (cached hulls, box /
+sphere / capsule / cylinder specs, meshes) and attaches it with `b3CreateBakedCompoundShape`: one shape and one
+broad-phase proxy for any number of pieces, static bodies only. Box3D copies the hulls and meshes into the compound,
+so the world keeps only the compound itself (`OwnedGeometry::compounds`, freed with the body or by
+`destroyShapesByHandle`) and frees the meshes it built for the children at once. A compound has one filter and its
+children's surfaces are baked in: `setMaterialByHandle` and `setSurfaceByHandle` skip it, and a change to a child is a
+destroy and a new compound (the sync does it when the body's friction, bounce, rolling resistance or tangent velocity
+change: `compoundSurfaceChanged`, `BuiltShapes::compound` kept as `Box3DBodyMirror::compound`). `bodyShapeOutlines` gives an outline per child, thinned past `kMaxCompoundOutlineChildren` (`core_baked_compound`).
+
 **Meshes and height fields.** `createMeshShape` works on static or kinematic bodies and `createHeightFieldShape` on
 static ones only (Box3D's rule, plus the fork's mesh contact fix for a moving mesh), and both validate their input
 (indices, finiteness, positive scale, at least 2 x 2 heights). Box3D keeps pointers to `b3MeshData` /

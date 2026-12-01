@@ -24,6 +24,11 @@ What no script checks: Escape mid-step, the viewport, motion blur, how greyed-ou
   `pivot` rest path. RBD Packed Object's own `update_pivot` wrangle rounds `P` to float (VEX precision Auto), so use the
   Box3D Packed Object (its wranglers are 64-bit) for far scenes.
 
+* Static `compound` bodies (`createCompoundShape`, `addCompounds`): checked by `core_baked_compound`, the Compound samples
+  (Simple, Spheres, Hulls, Tile Floor) and the Houdini checks `shape_kinds`, `compound_surface_midsim`,
+  `compound_retype` (a packed point turning static and moving), `compound_rbd_object` (an RBD Object with its own Bullet
+  Data, and with Box3D Data's Default Shape Compound, static and changing Body Type) and `default_shape_menus`. Not run:
+  a compound with mesh children (the solver makes none).
 * Glue as One Body releasing the pieces in a fast body's way (`holdCompoundsForApproach`,
   [glue-compound.md](glue-compound.md)): run by the `building` example (`glue_compound_hit`), by a box thrown at a
   glued pair (`glue_compound_id`: the pair's `compound_id` goes to -1 with nothing broken) and by a kinematic piece

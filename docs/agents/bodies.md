@@ -50,6 +50,9 @@ equal to what its body was built with.
      mesh shape per filter ([piece-settings.md](piece-settings.md)); static RBD Objects too. The mirror keeps
      `concave`, `plannedStatic` and `meshShapes`. Becoming static retypes before the rebuild; leaving static rebuilds as
      hulls first, and a body with a mesh is never retyped away from static. No polygons: hulls.
+  2b. `compound` (`ShapeType::Compound`) on a static body: the pieces of step 3 become the children of baked compounds
+     (`markCompound` sets `BuiltShapes::compound`, `addCompounds` makes one compound per distinct filter). A moving
+     `compound` is `concave`. Mesh children are in the core API only: the solver builds hulls and primitives.
   3. Convex / concave hulls: `pieceFromPoints` with a `packedHullKey`, `findHull` first, points only on a miss, else a
      fitted box with a note. Convex merges all pieces unless hull-per-connected; concave is one hull per piece, or per
      connected set with hull-per-connected. There a piece's first primitive may set `kPieceShapeAttrib` (fitted by

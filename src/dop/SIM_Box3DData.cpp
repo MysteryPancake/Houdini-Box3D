@@ -32,10 +32,10 @@ const SIM_DopDescription* SIM_Box3DData::getDescription()
 	static const PRM_Template* templates =
 		p.folder( "Shape" )
 			.menu( "defaultshape", "Default Shape", static_cast<int>( b3dop::ShapeType::Convex ),
-				   { "Box", "Sphere", "Convex Hull", "Concave / Compound (Hull per Piece)", "Capsule", "None", "Plane",
-					 "Cylinder" },
+				   { "Box", "Sphere", "Convex Hull", "Concave", "Capsule", "None", "Plane", "Cylinder", "Compound" },
 				   "Collision shape for points without a bullet_georep attribute. "
-				   "Concave builds one convex hull per piece. A plane needs a "
+				   "Concave builds one convex hull per piece, or a triangle mesh when static. "
+				   "Compound builds hulls per piece, as one shape when static. A plane needs a "
 				   "static piece." )
 			// Off: box / sphere / capsule from bullet_primS / radius / length /
 			// primT / primR.
@@ -180,7 +180,8 @@ static_assert( static_cast<int>( b3dop::ShapeType::Box ) == 0 && static_cast<int
 				   static_cast<int>( b3dop::ShapeType::Capsule ) == 4 &&
 				   static_cast<int>( b3dop::ShapeType::None ) == 5 &&
 				   static_cast<int>( b3dop::ShapeType::Plane ) == 6 &&
-				   static_cast<int>( b3dop::ShapeType::Cylinder ) == 7,
+				   static_cast<int>( b3dop::ShapeType::Cylinder ) == 7 &&
+				   static_cast<int>( b3dop::ShapeType::Compound ) == 8,
 			   "defaultshape menu order" );
 
 b3dop::BodySettings SIM_Box3DData::toBodySettings() const
@@ -192,7 +193,7 @@ b3dop::BodySettings SIM_Box3DData::toBodySettings() const
 	if ( bodyType >= 0 && bodyType <= 2 )
 		s.type = static_cast<b3dop::BodySettings::Type>( bodyType );
 	const int shape = static_cast<int>( getDefaultShape() );
-	if ( shape >= 0 && shape <= 7 )
+	if ( shape >= 0 && shape <= 8 )
 		s.defaultShape = static_cast<b3dop::ShapeType>( shape );
 
 	b3dop::BodyProps& p = s.props;

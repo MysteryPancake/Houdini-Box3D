@@ -83,6 +83,9 @@ namespace
 uint64_t shapeSignature( b3dop::ShapeType type, const BuiltShapes& s )
 {
 	uint64_t h = b3dop::mixHash( 0x9e3779b97f4a7c15ull, static_cast<uint64_t>( static_cast<int>( type ) ) + 1 );
+	// The same hulls as one baked compound or as separate shapes (a body that stopped or started moving).
+	if ( s.compound )
+		h = b3dop::mixHash( h, 0xc0d9ull );
 	for ( const Piece& pc : s.pieces )
 	{
 		if ( pc.mesh )
@@ -165,7 +168,7 @@ ShapePlan planShapes( ScanContext& ctx, GA_Offset off, int64_t bodyId, const Pac
 	// A default hull on a plain point (no packed geometry to hull) is the
 	// pscale box, without the "needs a packed primitive" note an explicit
 	// bullet_georep gets.
-	if ( !named && !pk.prim && ( plan.type == b3dop::ShapeType::Convex || plan.type == b3dop::ShapeType::Concave ) )
+	if ( !named && !pk.prim && b3dop::isHullGeometryType( plan.type ) )
 		plan.type = b3dop::ShapeType::Box;
 
 	// `none`: a static, shapeless body (like Bullet, it still exists for
@@ -242,8 +245,8 @@ ShapePlan planShapes( ScanContext& ctx, GA_Offset off, int64_t bodyId, const Pac
 		B3D_DEBUG_LOG( "  body id=%lld: %s", static_cast<long long>( bodyId ), plan.shapes().note );
 
 	// Convex / concave follow scale changes (as in Houdini); primitives do not.
-	plan.autoScale = ( plan.type == b3dop::ShapeType::Convex || plan.type == b3dop::ShapeType::Concave ) &&
-					 sizeKey( pk.prim != nullptr, pk.m3, ps, sc, plan.sizeKey );
+	plan.autoScale =
+		b3dop::isHullGeometryType( plan.type ) && sizeKey( pk.prim != nullptr, pk.m3, ps, sc, plan.sizeKey );
 	return plan;
 }
 

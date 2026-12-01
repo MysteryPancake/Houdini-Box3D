@@ -280,6 +280,8 @@ size_t Box3DWorld::estimatedBytes() const
 	{
 		for ( const b3HeightFieldData* hf : kv.second.heightFields )
 			bytes += static_cast<size_t>( hf->byteCount );
+		for ( const b3CompoundData* compound : kv.second.compounds )
+			bytes += static_cast<size_t>( compound->byteCount );
 	}
 	return bytes;
 }

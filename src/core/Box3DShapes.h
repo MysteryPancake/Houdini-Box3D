@@ -32,7 +32,16 @@ enum class ShapeType : int
 	Plane = 6,	  // a ground slab: its top is the plane through the body origin,
 				  // facing the body's +Y (groundSpec); static bodies only
 	Cylinder = 7, // axis along the body's Y; a polygon prism hull (Box3DWorld)
+	// Concave's pieces, and on a static body one baked Box3D compound of them
+	// (Box3DWorld::createCompoundShape) where Concave makes a triangle mesh
+	Compound = 8,
 };
+
+// The types that take their hulls from the packed geometry's pieces.
+inline bool isHullGeometryType( ShapeType t )
+{
+	return t == ShapeType::Convex || t == ShapeType::Concave || t == ShapeType::Compound;
+}
 
 // Sides of a cylinder's polygon (b3CreateCylinder accepts 3 to 32).
 constexpr int kCylinderSides = 32;
@@ -88,8 +97,7 @@ inline ShapeSpec groundSpec( const GroundSize& g = GroundSize() )
 }
 
 // `bullet_georep` -> ShapeType, Houdini's lowercase names, exact match.
-// `compound` and `concave` are both Concave. False (out untouched) for null,
-// empty or unknown values.
+// False (out untouched) for null, empty or unknown values.
 inline bool parseShapeType( const char* name, ShapeType& out )
 {
 	if ( !name || !*name )
@@ -100,9 +108,9 @@ inline bool parseShapeType( const char* name, ShapeType& out )
 		ShapeType type;
 	};
 	static const Entry kEntries[] = {
-		{ "convexhull", ShapeType::Convex }, { "concave", ShapeType::Concave },	 { "box", ShapeType::Box },
-		{ "capsule", ShapeType::Capsule },	 { "compound", ShapeType::Concave }, { "sphere", ShapeType::Sphere },
-		{ "none", ShapeType::None },		 { "plane", ShapeType::Plane },		 { "cylinder", ShapeType::Cylinder },
+		{ "convexhull", ShapeType::Convex }, { "concave", ShapeType::Concave },	  { "box", ShapeType::Box },
+		{ "capsule", ShapeType::Capsule },	 { "compound", ShapeType::Compound }, { "sphere", ShapeType::Sphere },
+		{ "none", ShapeType::None },		 { "plane", ShapeType::Plane },		  { "cylinder", ShapeType::Cylinder },
 	};
 	for ( const Entry& e : kEntries )
 		if ( std::strcmp( name, e.name ) == 0 )

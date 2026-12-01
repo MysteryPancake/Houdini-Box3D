@@ -96,4 +96,6 @@ inputs (Geometry, Constraints, Proxy, Collision) and four outputs (Geometry, Con
   Not `output`: in DOPs that is the Output DOP that saves to disk. A DOP subnet always shows four outputs. A Multiple
   Solver takes the objects and runs PRESOLVE, `scale_forces`, the Box3D Solver, POSTSOLVE. A POP Force on PRESOLVE
   writes `force`, applied and cleared by the solver in the same step; on POSTSOLVE it is applied the next step (see
-  [forces-affectors.md](forces-affectors.md)). With nothing wired in, the usual case, the asset and its DOP nodes have no warning. Test `solver_sop_forces`.
+  [forces-affectors.md](forces-affectors.md)). Force DOPs (Gravity, Wind, ...) wired there do nothing, as in RBD Bullet
+  Solver SOP: a Multiple Solver input attaches them under `Solver/Forces`, which neither solver reads, and Houdini warns
+  "attached to an unexpected parent data". Use POP Forces here, or the Box3D Solver DOP in a DOP network for Force DOPs. With nothing wired in, the usual case, the asset and its DOP nodes have no warning. Test `solver_sop_forces`.

@@ -1052,9 +1052,9 @@ def _find_template(group, name):
 
 
 def test_default_shape_menus():
-    """Default Shape's menu on Box3D Data, the Box3D Packed Object and Box3D Configure ends with Plane and Cylinder
-    (in that order, after None), and on the Packed Object picking them writes bullet_georep "plane" and "cylinder"
-    on the points."""
+    """Default Shape's menu on Box3D Data, the Box3D Packed Object and Box3D Configure ends with Plane, Cylinder and
+    Compound (in that order, after None), and on the Packed Object picking them writes bullet_georep "plane",
+    "cylinder" and "compound" on the points."""
     rows, ok = [], True
     for category, name, parm in ((hou.dopNodeTypeCategory(), "box3d_data", "defaultshape"),
                                  (hou.dopNodeTypeCategory(), "box3d_packedobject", "defaultshape"),
@@ -1064,16 +1064,16 @@ def test_default_shape_menus():
             raise SetupError(f"node type {name} is not installed")
         template = _find_template(node_type.parmTemplateGroup(), parm)
         labels = list(template.menuLabels()) if template is not None else []
-        good = [lbl for lbl in labels[-3:]] == ["None", "Plane", "Cylinder"]
+        good = labels[-4:] == ["None", "Plane", "Cylinder", "Compound"]
         ok = ok and good
-        rows.append(f"{name}: last three entries {labels[-3:]}")
+        rows.append(f"{name}: last four entries {labels[-4:]}")
     path, _ = packed_boxes("shape_menu_box", [{"size": (1, 1, 1), "center": (0, 3, 0)}])
     written = {}
-    for index, token in ((6, "plane"), (7, "cylinder")):
+    for index, token in ((6, "plane"), (7, "cylinder"), (8, "compound")):
         obj = box3d_packed_object(new_dopnet(f"shape_menu_{token}"), "pieces", path, defaultshape=index)
         written[token] = (stage_points(obj) or {}).get("bullet_georep")
         ok = ok and written[token] == token
-    rows.append(f"bullet_georep written for menu items 6 and 7: {written} (expected plane, cylinder)")
+    rows.append(f"bullet_georep written for menu items 6, 7 and 8: {written} (expected plane, cylinder, compound)")
     return [Result("default_shape_menus", Result.PASS if ok else Result.FAIL, "; ".join(rows))]
 
 

@@ -53,8 +53,8 @@ public:
 	GETSET_DATA_FUNCS_F( "ccdthreshold", CcdThreshold );
 	GETSET_DATA_FUNCS_B( "addimpact", AddImpact ); // Impacts data
 	GETSET_DATA_FUNCS_I( "defaultshape",
-						 // 0 box, 1 sphere, 2 convexhull, 3 concave/compound, 4
-						 // capsule, 5 none, 6 plane, 7 cylinder
+						 // 0 box, 1 sphere, 2 convexhull, 3 concave, 4 capsule,
+						 // 5 none, 6 plane, 7 cylinder, 8 compound
 						 DefaultShape );
 	GETSET_DATA_FUNCS_B( "hullperconnected", HullPerConnected );
 	GETSET_DATA_FUNCS_B( "autofit", AutoFit ); // point attribute: bullet_autofit

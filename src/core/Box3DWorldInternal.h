@@ -107,8 +107,16 @@ struct Box3DWorld::Impl
 	{
 		std::vector<uint64_t> meshKeys; // one per mesh shape, into sharedMeshes
 		std::vector<b3HeightFieldData*> heightFields;
+		std::vector<b3CompoundData*> compounds;			// baked compounds (createCompoundShape), freed with it
 		std::vector<std::unique_ptr<MeshTag>> meshTags; // the user data of its mesh shapes that have one
 	};
+
+	// The shared mesh for this content (made and registered with no user yet if
+	// new), and its key; null if it cannot be built. Call useMesh when a shape or
+	// a compound holds it, dropUnusedMesh if the caller ends up not using it.
+	SharedMesh* acquireMesh( const float* xyz, int vertexCount, const int32_t* triangles, int triangleCount,
+							 float weldTolerance, const uint8_t* slotIndices, uint64_t& key );
+	void dropUnusedMesh( uint64_t key );
 	std::unordered_map<BodyHandle, OwnedGeometry> bodyGeometry;
 
 	// The ShapeOverrides shapes point at through their user data (null: none),
@@ -136,6 +144,10 @@ struct Box3DWorld::Impl
 
 	void releaseOwned( OwnedGeometry& g )
 	{
+		// Compounds point at their meshes (not at the hulls: those are cloned).
+		for ( b3CompoundData* c : g.compounds )
+			b3DestroyCompound( c );
+		g.compounds.clear();
 		for ( const uint64_t key : g.meshKeys )
 		{
 			const auto it = sharedMeshes.find( key );

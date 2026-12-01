@@ -41,7 +41,7 @@ void testConvexShapes()
 	CHECK( parseShapeType( "concave", t ) && t == ShapeType::Concave );
 	CHECK( parseShapeType( "box", t ) && t == ShapeType::Box );
 	CHECK( parseShapeType( "capsule", t ) && t == ShapeType::Capsule );
-	CHECK( parseShapeType( "compound", t ) && t == ShapeType::Concave );
+	CHECK( parseShapeType( "compound", t ) && t == ShapeType::Compound );
 	CHECK( parseShapeType( "sphere", t ) && t == ShapeType::Sphere );
 	CHECK( parseShapeType( "none", t ) && t == ShapeType::None );
 	CHECK( !parseShapeType( "Convexhull", t ) && !parseShapeType( "CONCAVE", t ) ); // case-sensitive

@@ -989,9 +989,26 @@ template <class Fill> bool fittedPiece( const NamedPiece& np, const Fill& fill, 
 //  concave: one hull per `name` piece (hullPerConnected: one per connected
 //           set)
 // Convex / concave without packed geometry fall back to a box.
-BuiltShapes buildShapes( b3dop::Box3DWorld& world, ShapeSources& src, b3dop::ShapeType type, bool hullPerConnected,
-						 float pscale, const float scale[3], const PackedInfo& pk, bool autofit,
-						 const b3dop::PrimOverrides& ov, bool staticMesh, const b3dop::GroundSize& ground )
+namespace
+{
+
+// A static `compound` body's hull and primitive pieces are the children of one baked
+// compound (Box3DWorld::createCompoundShape). On a moving body, or with a mesh
+// or a ground among the pieces, `compound` stays a plain list of hulls.
+void markCompound( b3dop::ShapeType type, bool staticBody, BuiltShapes& out )
+{
+	if ( type != b3dop::ShapeType::Compound || !staticBody || out.mesh || out.pieces.empty() )
+		return;
+	for ( const Piece& pc : out.pieces )
+		if ( pc.mesh )
+			return;
+	out.compound = true;
+	out.mesh = true; // static only, as a mesh body is
+}
+
+BuiltShapes buildPointShapes( b3dop::Box3DWorld& world, ShapeSources& src, b3dop::ShapeType type, bool hullPerConnected,
+							  float pscale, const float scale[3], const PackedInfo& pk, bool autofit,
+							  const b3dop::PrimOverrides& ov, bool staticMesh, const b3dop::GroundSize& ground )
 {
 	using namespace b3dop;
 	BuiltShapes out;
@@ -1028,9 +1045,9 @@ BuiltShapes buildShapes( b3dop::Box3DWorld& world, ShapeSources& src, b3dop::Sha
 		}
 	}
 
-	const bool wantGeometry = ( type == ShapeType::Convex || type == ShapeType::Concave );
+	const bool wantGeometry = isHullGeometryType( type );
 	const bool mergeAll = ( type == ShapeType::Convex ) && !hullPerConnected;
-	const bool connected = ( type == ShapeType::Convex || type == ShapeType::Concave ) && hullPerConnected;
+	const bool connected = isHullGeometryType( type ) && hullPerConnected;
 
 	// Packed convex / concave hulls are keyed by (source, pivot, scale), so
 	// instances share them and the points are built only on a miss. A degenerate
@@ -1223,13 +1240,27 @@ BuiltShapes buildShapes( b3dop::Box3DWorld& world, ShapeSources& src, b3dop::Sha
 	return out;
 }
 
+} // namespace
+
+BuiltShapes buildShapes( b3dop::Box3DWorld& world, ShapeSources& src, b3dop::ShapeType type, bool hullPerConnected,
+						 float pscale, const float scale[3], const PackedInfo& pk, bool autofit,
+						 const b3dop::PrimOverrides& ov, bool staticMesh, const b3dop::GroundSize& ground )
+{
+	BuiltShapes out =
+		buildPointShapes( world, src, type, hullPerConnected, pscale, scale, pk, autofit, ov, staticMesh, ground );
+	markCompound( type, staticMesh, out );
+	return out;
+}
+
 // A whole object's shapes, body-local: the geometry through its own transform
 // `m` (object space; scale and shear are baked in), relative to `pivot`. Box /
 // sphere / capsule fit the whole geometry, convex is one hull (or one per
 // connected set), concave one hull per `name` piece (or per connected set).
-BuiltShapes buildWholeObjectShapes( b3dop::Box3DWorld& world, const GU_Detail* gdp, const double m[16],
-									const double pivot[3], b3dop::ShapeType type, bool hullPerConnected,
-									bool staticMesh )
+namespace
+{
+
+BuiltShapes buildWholeShapes( b3dop::Box3DWorld& world, const GU_Detail* gdp, const double m[16], const double pivot[3],
+							  b3dop::ShapeType type, bool hullPerConnected, bool staticMesh )
 {
 	using b3dop::ShapeType;
 	BuiltShapes out;
@@ -1268,7 +1299,7 @@ BuiltShapes buildWholeObjectShapes( b3dop::Box3DWorld& world, const GU_Detail* g
 	}
 
 	PieceGroup g;
-	const bool connected = ( type == ShapeType::Convex || type == ShapeType::Concave ) && hullPerConnected;
+	const bool connected = isHullGeometryType( type ) && hullPerConnected;
 	if ( connected )
 		collectConnectedPieces( gdp, gdp->getPrimitiveRange(), g );
 	if ( g.pieces.empty() )
@@ -1342,7 +1373,7 @@ BuiltShapes buildWholeObjectShapes( b3dop::Box3DWorld& world, const GU_Detail* g
 	if ( all.empty() )
 		return out;
 
-	if ( type == ShapeType::Concave || connected )
+	if ( type == ShapeType::Concave || type == ShapeType::Compound || connected )
 	{
 		for ( const NamedPiece* np : all )
 			addHull( { np }, true );
@@ -1367,6 +1398,17 @@ BuiltShapes buildWholeObjectShapes( b3dop::Box3DWorld& world, const GU_Detail* g
 			out.pieces.push_back( pc );
 		}
 	}
+	return out;
+}
+
+} // namespace
+
+BuiltShapes buildWholeObjectShapes( b3dop::Box3DWorld& world, const GU_Detail* gdp, const double m[16],
+									const double pivot[3], b3dop::ShapeType type, bool hullPerConnected,
+									bool staticMesh )
+{
+	BuiltShapes out = buildWholeShapes( world, gdp, m, pivot, type, hullPerConnected, staticMesh );
+	markCompound( type, staticMesh, out );
 	return out;
 }
 

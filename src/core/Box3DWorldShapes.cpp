@@ -38,6 +38,31 @@ bool isIdentityRotation( const float q[4] )
 	return !q || ( std::fabs( q[0] ) < 1e-6f && std::fabs( q[1] ) < 1e-6f && std::fabs( q[2] ) < 1e-6f );
 }
 
+// A capsule along the shape's Y, turned by `rotationXYZW` and moved by `center`
+// (either may be null).
+b3Capsule makeCapsule( float radius, float halfLength, const float center[3], const float rotationXYZW[4] )
+{
+	const float c[3] = { center ? center[0] : 0.0f, center ? center[1] : 0.0f, center ? center[2] : 0.0f };
+	float axis[3] = { 0.0f, 1.0f, 0.0f };
+	if ( !isIdentityRotation( rotationXYZW ) )
+	{
+		const b3Vec3 up = { 0.0f, 1.0f, 0.0f };
+		const b3Vec3 r = b3RotateVector( cleanQuat( rotationXYZW ), up );
+		axis[0] = r.x;
+		axis[1] = r.y;
+		axis[2] = r.z;
+	}
+	b3Capsule capsule;
+	capsule.center1.x = c[0] - halfLength * axis[0];
+	capsule.center1.y = c[1] - halfLength * axis[1];
+	capsule.center1.z = c[2] - halfLength * axis[2];
+	capsule.center2.x = c[0] + halfLength * axis[0];
+	capsule.center2.y = c[1] + halfLength * axis[1];
+	capsule.center2.z = c[2] + halfLength * axis[2];
+	capsule.radius = radius;
+	return capsule;
+}
+
 b3Filter toB3Filter( const CollisionFilter& f )
 {
 	b3Filter out = b3DefaultFilter();
@@ -276,41 +301,14 @@ int Box3DWorld::copyShapesByHandle( BodyHandle src, BodyHandle dst, const float 
 	return added;
 }
 
-bool Box3DWorld::createMeshShape( BodyHandle h, const BodySettings& body, const float* xyz, int vertexCount,
-								  const int32_t* triangles, int triangleCount, float weldTolerance,
-								  const float scale[3], const MeshMaterials* materials,
-								  const ShapeOverrides* overrides )
+Box3DWorld::Impl::SharedMesh* Box3DWorld::Impl::acquireMesh( const float* xyz, int vertexCount,
+															 const int32_t* triangles, int triangleCount,
+															 float weldTolerance, const uint8_t* slotIndices,
+															 uint64_t& keyOut )
 {
-	if ( !h || !xyz || !triangles || vertexCount < 3 || triangleCount < 1 )
-		return false;
-	// Static or kinematic bodies only (a triangle mesh has no volume or mass):
-	// refuse a dynamic one.
-	if ( b3Body_GetType( b3LoadBodyId( h ) ) == b3_dynamicBody )
-		return false;
-
-	// Reject bad input here: Box3D asserts on non-finite vertices or out-of-range
-	// indices.
 	const size_t floatCount = static_cast<size_t>( vertexCount ) * 3;
 	const size_t indexCount = static_cast<size_t>( triangleCount ) * 3;
-	for ( int i = 0; i < vertexCount; ++i )
-		if ( !finite3( xyz + 3 * i ) )
-			return false;
-	for ( size_t i = 0; i < indexCount; ++i )
-		if ( triangles[i] < 0 || triangles[i] >= vertexCount )
-			return false;
-	if ( scale && ( !finite3( scale ) || !( scale[0] > 0.0f ) || !( scale[1] > 0.0f ) || !( scale[2] > 0.0f ) ) )
-		return false;
-	// Per-triangle slots: Box3D clamps an index past the table, but the setters
-	// walk the table, so refuse instead.
-	const bool slotted = materials && materials->indices && materials->slotCount > 0;
-	if ( materials && ( materials->slotCount < 0 || materials->slotCount > kMaxMeshMaterialSlots ||
-						( materials->slotCount > 0 && !materials->slots ) ) )
-		return false;
-	if ( slotted )
-		for ( int t = 0; t < triangleCount; ++t )
-			if ( materials->indices[t] > materials->slotCount )
-				return false;
-	const size_t slotBytes = slotted ? static_cast<size_t>( triangleCount ) : 0;
+	const size_t slotBytes = slotIndices ? static_cast<size_t>( triangleCount ) : 0;
 
 	// The same mesh (vertices, indices, weld, material slots) on another body
 	// shares one b3MeshData: Box3D only points at it, and the scale and the
@@ -321,38 +319,32 @@ bool Box3DWorld::createMeshShape( BodyHandle h, const BodySettings& body, const 
 	uint64_t key = hashFloats( xyz, floatCount );
 	key = hashBytes( key, triangles, indexCount * sizeof( int32_t ) );
 	key = mixHash( key, static_cast<uint64_t>( std::hash<float>()( weld ) ) );
-	if ( slotted )
-		key = hashBytes( mixHash( key, 0x5107ull ), materials->indices, slotBytes );
-	Impl::SharedMesh* shared = nullptr;
+	if ( slotBytes )
+		key = hashBytes( mixHash( key, 0x5107ull ), slotIndices, slotBytes );
 	for ( ;; ++key )
 	{
-		const auto it = myImpl->sharedMeshes.find( key );
-		if ( it == myImpl->sharedMeshes.end() )
+		const auto it = sharedMeshes.find( key );
+		if ( it == sharedMeshes.end() )
 			break;
-		const Impl::SharedMesh& m = it->second;
+		const SharedMesh& m = it->second;
 		if ( m.weld == weld && m.xyz.size() == floatCount && m.tris.size() == indexCount &&
 			 m.slots.size() == slotBytes && std::memcmp( m.xyz.data(), xyz, floatCount * sizeof( float ) ) == 0 &&
 			 std::memcmp( m.tris.data(), triangles, indexCount * sizeof( int32_t ) ) == 0 &&
-			 ( slotBytes == 0 || std::memcmp( m.slots.data(), materials->indices, slotBytes ) == 0 ) )
+			 ( slotBytes == 0 || std::memcmp( m.slots.data(), slotIndices, slotBytes ) == 0 ) )
 		{
-			shared = &it->second;
-			break;
+			keyOut = key;
+			return &sharedMeshes.find( key )->second;
 		}
 	}
 
-	std::vector<b3Vec3> verts; // only for a mesh not built yet
-	std::vector<int32_t> idx;
+	std::vector<b3Vec3> verts( static_cast<size_t>( vertexCount ) );
+	for ( int i = 0; i < vertexCount; ++i )
+		verts[static_cast<size_t>( i )] = makeVec3( xyz + 3 * i );
+	std::vector<int32_t> idx( triangles, triangles + indexCount ); // b3MeshDef wants non-const
 	std::vector<uint8_t> slotIdx;
+	if ( slotBytes )
+		slotIdx.assign( slotIndices, slotIndices + slotBytes );
 	b3MeshDef def = {};
-	if ( !shared )
-	{
-		verts.resize( static_cast<size_t>( vertexCount ) );
-		for ( int i = 0; i < vertexCount; ++i )
-			verts[static_cast<size_t>( i )] = makeVec3( xyz + 3 * i );
-		idx.assign( triangles, triangles + indexCount ); // b3MeshDef wants non-const
-		if ( slotted )
-			slotIdx.assign( materials->indices, materials->indices + slotBytes );
-	}
 	def.vertices = verts.data();
 	def.stride = 0;
 	def.indices = idx.data();
@@ -360,12 +352,84 @@ bool Box3DWorld::createMeshShape( BodyHandle h, const BodySettings& body, const 
 	def.vertexCount = vertexCount;
 	def.triangleCount = triangleCount;
 	def.weldVertices = weldTolerance > 0.0f;
-	def.weldTolerance = weldTolerance > 0.0f ? weldTolerance : 0.0f;
+	def.weldTolerance = weld;
 	def.identifyEdges = true; // smooth rolling over triangle edges (less ghost collisions)
-
-	b3MeshData* mesh = shared ? shared->data : b3CreateMesh( &def, nullptr, 0 );
+	b3MeshData* mesh = b3CreateMesh( &def, nullptr, 0 );
 	if ( !mesh )
+		return nullptr;
+	SharedMesh& shared = sharedMeshes[key];
+	shared.data = mesh;
+	shared.xyz.assign( xyz, xyz + floatCount );
+	shared.tris.assign( triangles, triangles + indexCount );
+	shared.slots = std::move( slotIdx );
+	shared.weld = weld;
+	shared.users = 0;
+	keyOut = key;
+	return &shared;
+}
+
+void Box3DWorld::Impl::dropUnusedMesh( uint64_t key )
+{
+	const auto it = sharedMeshes.find( key );
+	if ( it != sharedMeshes.end() && it->second.users <= 0 )
+	{
+		b3DestroyMesh( it->second.data );
+		sharedMeshes.erase( it );
+	}
+}
+
+namespace
+{
+
+// The checks createMeshShape and createCompoundShape make of a mesh's input:
+// Box3D asserts on non-finite vertices or out-of-range indices. Per-triangle
+// slots: Box3D clamps an index past the table, but the setters walk the table,
+// so refuse instead.
+bool validMeshInput( const float* xyz, int vertexCount, const int32_t* triangles, int triangleCount,
+					 const MeshMaterials* materials )
+{
+	if ( !xyz || !triangles || vertexCount < 3 || triangleCount < 1 )
 		return false;
+	const size_t indexCount = static_cast<size_t>( triangleCount ) * 3;
+	for ( int i = 0; i < vertexCount; ++i )
+		if ( !finite3( xyz + 3 * i ) )
+			return false;
+	for ( size_t i = 0; i < indexCount; ++i )
+		if ( triangles[i] < 0 || triangles[i] >= vertexCount )
+			return false;
+	if ( materials && ( materials->slotCount < 0 || materials->slotCount > kMaxMeshMaterialSlots ||
+						( materials->slotCount > 0 && !materials->slots ) ) )
+		return false;
+	if ( materials && materials->indices && materials->slotCount > 0 )
+		for ( int t = 0; t < triangleCount; ++t )
+			if ( materials->indices[t] > materials->slotCount )
+				return false;
+	return true;
+}
+
+} // namespace
+
+bool Box3DWorld::createMeshShape( BodyHandle h, const BodySettings& body, const float* xyz, int vertexCount,
+								  const int32_t* triangles, int triangleCount, float weldTolerance,
+								  const float scale[3], const MeshMaterials* materials,
+								  const ShapeOverrides* overrides )
+{
+	if ( !h || !validMeshInput( xyz, vertexCount, triangles, triangleCount, materials ) )
+		return false;
+	// Static or kinematic bodies only (a triangle mesh has no volume or mass):
+	// refuse a dynamic one.
+	if ( b3Body_GetType( b3LoadBodyId( h ) ) == b3_dynamicBody )
+		return false;
+	if ( scale && ( !finite3( scale ) || !( scale[0] > 0.0f ) || !( scale[1] > 0.0f ) || !( scale[2] > 0.0f ) ) )
+		return false;
+	const bool slotted = materials && materials->indices && materials->slotCount > 0;
+
+	uint64_t key = 0;
+	Impl::SharedMesh* shared = myImpl->acquireMesh( xyz, vertexCount, triangles, triangleCount, weldTolerance,
+													slotted ? materials->indices : nullptr, key );
+	if ( !shared )
+		return false;
+	b3MeshData* mesh = shared->data;
 
 	// Slot 0 is the mesh's own material, slot k that with slot k's fields.
 	std::unique_ptr<MeshTag> tag;
@@ -395,24 +459,233 @@ bool Box3DWorld::createMeshShape( BodyHandle h, const BodySettings& body, const 
 	{
 		if ( tag )
 			myImpl->releaseTag( *tag );
-		if ( !shared )
-			b3DestroyMesh( mesh );
+		myImpl->dropUnusedMesh( key );
 		return false;
 	}
-	if ( !shared )
-	{
-		shared = &myImpl->sharedMeshes[key];
-		shared->xyz.assign( xyz, xyz + floatCount );
-		shared->tris.assign( triangles, triangles + indexCount );
-		shared->slots = slotIdx;
-		shared->weld = weld;
-	}
-	shared->data = mesh;
 	++shared->users;
 	Impl::OwnedGeometry& owned = myImpl->bodyGeometry[h];
 	owned.meshKeys.push_back( key );
 	if ( tag )
 		owned.meshTags.push_back( std::move( tag ) );
+	return true;
+}
+
+namespace
+{
+
+// A compound child's box, sphere, capsule or cylinder: finite numbers, sizes above zero (a capsule's straight
+// section may be zero).
+bool validChildSpec( const ShapeSpec& s )
+{
+	if ( !finite3( s.center ) || !finite3( s.rot ) || !std::isfinite( s.rot[3] ) )
+		return false;
+	switch ( s.type )
+	{
+		case ShapeType::Sphere:
+			return std::isfinite( s.radius ) && s.radius > 0.0f;
+		case ShapeType::Capsule:
+			return std::isfinite( s.radius ) && s.radius > 0.0f && std::isfinite( s.halfLength ) &&
+				   s.halfLength >= 0.0f;
+		case ShapeType::Cylinder:
+			return std::isfinite( s.radius ) && s.radius > 0.0f && std::isfinite( s.halfLength ) && s.halfLength > 0.0f;
+		case ShapeType::Box:
+		case ShapeType::Plane:
+			return finite3( s.halfExtents ) && s.halfExtents[0] > 0.0f && s.halfExtents[1] > 0.0f &&
+				   s.halfExtents[2] > 0.0f;
+		default:
+			return false;
+	}
+}
+
+} // namespace
+
+bool Box3DWorld::createCompoundShape( BodyHandle h, const BodySettings& body, const CompoundChild* children,
+									  int childCount, const ShapeOverrides* overrides )
+{
+	if ( !h || !children || childCount < 1 || childCount >= B3_MAX_CHILD_SHAPES )
+		return false;
+	const b3BodyId bodyId = b3LoadBodyId( h );
+	if ( b3Body_GetType( bodyId ) != b3_staticBody )
+		return false;
+	// Box3D asserts on non-finite values and on zero or negative sizes: refuse such a child before anything is made.
+	for ( int i = 0; i < childCount; ++i )
+		if ( children[i].kind == CompoundChild::Kind::Shape && !validChildSpec( children[i].spec ) )
+			return false;
+
+	// The children's surfaces: the body's with each child's own fields in place.
+	const b3SurfaceMaterial bodyMaterial = shapeDefFor( body, false ).baseMaterial;
+	const auto surface = [&]( const ShapeOverrides* o ) {
+		b3SurfaceMaterial m = bodyMaterial;
+		if ( o )
+		{
+			const ShapeOverrides clean = cleanOverrides( *o );
+			applySurface( &clean, m );
+		}
+		return m;
+	};
+
+	std::vector<b3CompoundCapsuleDef> capsules;
+	std::vector<b3CompoundHullDef> hulls;
+	std::vector<b3CompoundMeshDef> meshes;
+	std::vector<b3CompoundSphereDef> spheres;
+	std::vector<b3BoxHull> boxes; // reserved: the hull defs point into it
+	std::vector<HullRef> held;	  // the cache's hulls, kept while the compound clones them
+	std::vector<std::vector<b3SurfaceMaterial>> meshTables;
+	std::vector<uint64_t> meshKeys;
+	boxes.reserve( static_cast<size_t>( childCount ) );
+	meshTables.reserve( static_cast<size_t>( childCount ) );
+	const auto dropMeshes = [&]() {
+		for ( const uint64_t key : meshKeys )
+			myImpl->dropUnusedMesh( key );
+	};
+
+	for ( int i = 0; i < childCount; ++i )
+	{
+		const CompoundChild& c = children[i];
+		const b3SurfaceMaterial material = surface( c.overrides );
+		switch ( c.kind )
+		{
+			case CompoundChild::Kind::Hull:
+			{
+				HullRef ref = myImpl->heldHull( c.hull );
+				if ( !ref )
+				{
+					dropMeshes();
+					return false;
+				}
+				b3CompoundHullDef def = {};
+				def.hull = ref->hull;
+				def.transform = b3Transform_identity;
+				def.material = material;
+				hulls.push_back( def );
+				held.push_back( std::move( ref ) );
+				break;
+			}
+			case CompoundChild::Kind::Mesh:
+			{
+				const CompoundChild::MeshInput& m = c.mesh;
+				const MeshMaterials* mats = m.materials;
+				const bool slotted = mats && mats->indices && mats->slotCount > 0;
+				uint64_t key = 0;
+				Impl::SharedMesh* shared =
+					validMeshInput( m.xyz, m.vertexCount, m.triangles, m.triangleCount, mats )
+						? myImpl->acquireMesh( m.xyz, m.vertexCount, m.triangles, m.triangleCount, 0.0f,
+											   slotted ? mats->indices : nullptr, key )
+						: nullptr;
+				if ( !shared )
+				{
+					dropMeshes();
+					return false;
+				}
+				meshKeys.push_back( key ); // freed after the compound copies it
+				// One material per slot the mesh's triangles use (its own count);
+				// slot 0 is the child's, slot k that with slot k's fields.
+				std::vector<b3SurfaceMaterial> table( static_cast<size_t>( std::max( shared->data->materialCount, 1 ) ),
+													  material );
+				for ( int k = 1; slotted && k < static_cast<int>( table.size() ) && k <= mats->slotCount; ++k )
+				{
+					const ShapeOverrides clean = cleanOverrides( mats->slots[k - 1] );
+					applySurface( &clean, table[static_cast<size_t>( k )] );
+				}
+				meshTables.push_back( std::move( table ) );
+				b3CompoundMeshDef def = {};
+				def.meshData = shared->data;
+				def.transform = b3Transform_identity;
+				def.scale = b3Vec3_one;
+				def.materials = meshTables.back().data();
+				def.materialCount = static_cast<int>( meshTables.back().size() );
+				meshes.push_back( def );
+				break;
+			}
+			default:
+			{
+				const ShapeSpec& s = c.spec;
+				if ( s.type == ShapeType::Sphere )
+				{
+					b3CompoundSphereDef def = {};
+					def.sphere.center = makeVec3( s.center );
+					def.sphere.radius = s.radius;
+					def.material = material;
+					spheres.push_back( def );
+				}
+				else if ( s.type == ShapeType::Capsule )
+				{
+					b3CompoundCapsuleDef def = {};
+					def.capsule = makeCapsule( s.radius, s.halfLength, s.center, s.rot );
+					def.material = material;
+					capsules.push_back( def );
+				}
+				else if ( s.type == ShapeType::Cylinder )
+				{
+					const HullId id = cylinderHull( s.radius, s.halfLength, s.center, s.rot );
+					HullRef ref = id ? myImpl->heldHull( id ) : nullptr;
+					if ( !ref )
+					{
+						dropMeshes();
+						return false;
+					}
+					b3CompoundHullDef def = {};
+					def.hull = ref->hull;
+					def.transform = b3Transform_identity;
+					def.material = material;
+					hulls.push_back( def );
+					held.push_back( std::move( ref ) );
+				}
+				else if ( s.type == ShapeType::Box || s.type == ShapeType::Plane )
+				{
+					b3Transform local;
+					const bool plane = s.type == ShapeType::Plane;
+					const float below[3] = { 0.0f, -s.halfExtents[1], 0.0f }; // a ground's top is through the origin
+					local.p = makeVec3( plane ? below : s.center );
+					local.q = plane ? b3Quat_identity : cleanQuat( s.rot );
+					boxes.push_back(
+						b3MakeTransformedBoxHull( s.halfExtents[0], s.halfExtents[1], s.halfExtents[2], local ) );
+					b3CompoundHullDef def = {};
+					def.hull = &boxes.back().base;
+					def.transform = b3Transform_identity;
+					def.material = material;
+					hulls.push_back( def );
+				}
+				else
+				{
+					dropMeshes();
+					return false;
+				}
+				break;
+			}
+		}
+	}
+
+	b3CompoundDef def = {};
+	def.capsules = capsules.data();
+	def.capsuleCount = static_cast<int>( capsules.size() );
+	def.hulls = hulls.data();
+	def.hullCount = static_cast<int>( hulls.size() );
+	def.meshes = meshes.data();
+	def.meshCount = static_cast<int>( meshes.size() );
+	def.spheres = spheres.data();
+	def.sphereCount = static_cast<int>( spheres.size() );
+	b3CompoundData* compound = b3CreateCompound( &def );
+	if ( !compound )
+	{
+		dropMeshes();
+		return false;
+	}
+
+	const ShapeOverrides* own = myImpl->internOverrides( overrides );
+	b3ShapeDef sdef = shapeDefFor( body, false, own );
+	const b3ShapeId shape = b3CreateBakedCompoundShape( bodyId, &sdef, compound );
+	if ( B3_IS_NULL( shape ) )
+	{
+		myImpl->releaseOverrides( own );
+		b3DestroyCompound( compound );
+		dropMeshes();
+		return false;
+	}
+	// The compound holds copies of its hulls and meshes: the meshes made for it
+	// (not ones other bodies share) are freed now.
+	dropMeshes();
+	myImpl->bodyGeometry[h].compounds.push_back( compound );
 	return true;
 }
 
@@ -529,25 +802,7 @@ bool Box3DWorld::capsuleShape( BodyHandle h, const BodySettings& b, float radius
 	if ( !h )
 		return false;
 
-	const float c[3] = { center ? center[0] : 0.0f, center ? center[1] : 0.0f, center ? center[2] : 0.0f };
-	// The axis is the shape's Y, turned by the shape rotation.
-	float axis[3] = { 0.0f, 1.0f, 0.0f };
-	if ( !isIdentityRotation( rotationXYZW ) )
-	{
-		const b3Vec3 up = { 0.0f, 1.0f, 0.0f };
-		const b3Vec3 r = b3RotateVector( cleanQuat( rotationXYZW ), up );
-		axis[0] = r.x;
-		axis[1] = r.y;
-		axis[2] = r.z;
-	}
-	b3Capsule capsule;
-	capsule.center1.x = c[0] - halfLength * axis[0];
-	capsule.center1.y = c[1] - halfLength * axis[1];
-	capsule.center1.z = c[2] - halfLength * axis[2];
-	capsule.center2.x = c[0] + halfLength * axis[0];
-	capsule.center2.y = c[1] + halfLength * axis[1];
-	capsule.center2.z = c[2] + halfLength * axis[2];
-	capsule.radius = radius;
+	const b3Capsule capsule = makeCapsule( radius, halfLength, center, rotationXYZW );
 	// Box3D turns a capsule that is too short into a sphere by itself.
 	const ShapeOverrides* o = myImpl->internOverrides( overrides );
 	const b3ShapeDef def = shapeDefFor( b, updateMass, o );
@@ -558,8 +813,16 @@ bool Box3DWorld::cylinderShape( BodyHandle h, const BodySettings& b, float radiu
 								const float center[3], const float rotationXYZW[4], bool updateMass,
 								const ShapeOverrides* overrides )
 {
-	if ( !h || !std::isfinite( radius ) || !std::isfinite( halfLength ) )
+	if ( !h )
 		return false;
+	const HullId key = cylinderHull( radius, halfLength, center, rotationXYZW );
+	return key && createHullShape( h, b, key, updateMass, overrides );
+}
+
+HullId Box3DWorld::cylinderHull( float radius, float halfLength, const float center[3], const float rotationXYZW[4] )
+{
+	if ( !std::isfinite( radius ) || !std::isfinite( halfLength ) )
+		return 0;
 	// b3CreateCylinder asserts on a zero or negative size.
 	radius = std::max( radius, kMinExtent );
 	halfLength = std::max( halfLength, kMinExtent );
@@ -581,7 +844,7 @@ bool Box3DWorld::cylinderShape( BodyHandle h, const BodySettings& b, float radiu
 		// yOffset and rises by the height.
 		b3HullData* hull = b3CreateCylinder( 2.0f * halfLength, radius, -halfLength, kCylinderSides );
 		if ( !hull )
-			return false;
+			return 0;
 		if ( turned || c[0] != 0.0f || c[1] != 0.0f || c[2] != 0.0f )
 		{
 			// Move the prism's points and hull them again.
@@ -595,12 +858,12 @@ bool Box3DWorld::cylinderShape( BodyHandle h, const BodySettings& b, float radiu
 			b3DestroyHull( hull );
 			hull = b3CreateHull( pts.data(), static_cast<int>( pts.size() ), B3_MAX_HULL_VERTICES );
 			if ( !hull )
-				return false;
+				return 0;
 		}
 		const HullRef ref = HullLibrary::instance().insert( key, hull );
 		myImpl->hold( key, ref );
 	}
-	return createHullShape( h, b, key, updateMass, overrides );
+	return key;
 }
 
 namespace
@@ -685,6 +948,123 @@ void meshOutline( const b3Mesh& mesh, Box3DWorld::ShapeOutline& o )
 
 } // namespace
 
+namespace
+{
+
+void hullOutline( const b3HullData* hull, Box3DWorld::ShapeOutline& o, const b3Transform& at )
+{
+	const b3Vec3* pts = hull ? b3GetHullPoints( hull ) : nullptr;
+	const b3HullFace* faces = hull ? b3GetHullFaces( hull ) : nullptr;
+	const b3HullHalfEdge* edges = hull ? b3GetHullEdges( hull ) : nullptr;
+	if ( !pts || !faces || !edges )
+		return;
+	o.kind = Box3DWorld::ShapeOutline::Hull;
+	o.verts.resize( static_cast<size_t>( hull->vertexCount ) * 3 );
+	for ( int v = 0; v < hull->vertexCount; ++v )
+	{
+		const b3Vec3 p = b3TransformPoint( at, pts[v] );
+		o.verts[static_cast<size_t>( v ) * 3] = p.x;
+		o.verts[static_cast<size_t>( v ) * 3 + 1] = p.y;
+		o.verts[static_cast<size_t>( v ) * 3 + 2] = p.z;
+	}
+	for ( int f = 0; f < hull->faceCount; ++f )
+	{
+		const size_t countAt = o.loops.size();
+		o.loops.push_back( 0 );
+		const int first = faces[f].edge;
+		int e = first;
+		for ( int guard = 0; guard < hull->edgeCount; ++guard )
+		{
+			o.loops.push_back( edges[e].origin );
+			++o.loops[countAt];
+			e = edges[e].next;
+			if ( e == first )
+				break;
+		}
+	}
+}
+
+// A compound's children as outlines, each moved by its transform in the
+// compound (identity for the ones createCompoundShape makes).
+// The compound's bounds as one box hull, drawn and measured in place of the children left out.
+void boundsOutline( const b3AABB& bounds, Box3DWorld::ShapeOutline& o )
+{
+	o.kind = Box3DWorld::ShapeOutline::Hull;
+	for ( int i = 0; i < 8; ++i )
+	{
+		o.verts.push_back( static_cast<float>( ( i & 1 ) ? bounds.upperBound.x : bounds.lowerBound.x ) );
+		o.verts.push_back( static_cast<float>( ( i & 2 ) ? bounds.upperBound.y : bounds.lowerBound.y ) );
+		o.verts.push_back( static_cast<float>( ( i & 4 ) ? bounds.upperBound.z : bounds.lowerBound.z ) );
+	}
+	const int faces[6][4] = { { 0, 2, 3, 1 }, { 4, 5, 7, 6 }, { 0, 1, 5, 4 },
+							  { 2, 6, 7, 3 }, { 0, 4, 6, 2 }, { 1, 3, 7, 5 } };
+	for ( const auto& face : faces )
+	{
+		o.loops.push_back( 4 );
+		o.loops.insert( o.loops.end(), face, face + 4 );
+	}
+}
+
+void compoundOutlines( const b3CompoundData* compound, std::vector<Box3DWorld::ShapeOutline>& out )
+{
+	const int count = compound->capsuleCount + compound->hullCount + compound->meshCount + compound->sphereCount;
+	const int stride = static_cast<int>( static_cast<size_t>( count ) / kMaxCompoundOutlineChildren ) + 1;
+	if ( stride > 1 )
+	{
+		Box3DWorld::ShapeOutline box;
+		boundsOutline( compound->bounds, box );
+		out.push_back( std::move( box ) );
+	}
+	for ( int i = 0; i < count; i += stride )
+	{
+		const b3ChildShape child = b3GetCompoundChild( compound, i );
+		Box3DWorld::ShapeOutline o;
+		switch ( child.type )
+		{
+			case b3_sphereShape:
+			{
+				o.kind = Box3DWorld::ShapeOutline::Sphere;
+				storeVec3( b3TransformPoint( child.transform, child.sphere.center ), o.c1 );
+				o.radius = child.sphere.radius;
+				break;
+			}
+			case b3_capsuleShape:
+			{
+				o.kind = Box3DWorld::ShapeOutline::Capsule;
+				storeVec3( b3TransformPoint( child.transform, child.capsule.center1 ), o.c1 );
+				storeVec3( b3TransformPoint( child.transform, child.capsule.center2 ), o.c2 );
+				o.radius = child.capsule.radius;
+				break;
+			}
+			case b3_hullShape:
+				hullOutline( child.hull, o, child.transform );
+				if ( o.verts.empty() )
+					continue;
+				break;
+			case b3_meshShape:
+			{
+				if ( !child.mesh.data )
+					continue;
+				meshOutline( child.mesh, o );
+				for ( size_t k = 0; k + 2 < o.verts.size(); k += 3 )
+				{
+					const b3Vec3 p =
+						b3TransformPoint( child.transform, { o.verts[k], o.verts[k + 1], o.verts[k + 2] } );
+					o.verts[k] = p.x;
+					o.verts[k + 1] = p.y;
+					o.verts[k + 2] = p.z;
+				}
+				break;
+			}
+			default:
+				continue;
+		}
+		out.push_back( std::move( o ) );
+	}
+}
+
+} // namespace
+
 bool Box3DWorld::bodyShapeOutlines( BodyHandle h, std::vector<ShapeOutline>& out ) const
 {
 	out.clear();
@@ -723,34 +1103,13 @@ bool Box3DWorld::bodyShapeOutlines( BodyHandle h, std::vector<ShapeOutline>& out
 				break;
 			}
 			case b3_hullShape:
-			{
-				const b3HullData* hull = b3Shape_GetHull( shapes[static_cast<size_t>( i )] );
-				const b3Vec3* pts = hull ? b3GetHullPoints( hull ) : nullptr;
-				const b3HullFace* faces = hull ? b3GetHullFaces( hull ) : nullptr;
-				const b3HullHalfEdge* edges = hull ? b3GetHullEdges( hull ) : nullptr;
-				if ( !pts || !faces || !edges )
+				hullOutline( b3Shape_GetHull( shapes[static_cast<size_t>( i )] ), o, b3Transform_identity );
+				if ( o.verts.empty() )
 					continue;
-				o.kind = ShapeOutline::Hull;
-				o.verts.resize( static_cast<size_t>( hull->vertexCount ) * 3 );
-				for ( int v = 0; v < hull->vertexCount; ++v )
-					put3( &o.verts[static_cast<size_t>( v ) * 3], pts[v] );
-				for ( int f = 0; f < hull->faceCount; ++f )
-				{
-					const size_t countAt = o.loops.size();
-					o.loops.push_back( 0 );
-					const int first = faces[f].edge;
-					int e = first;
-					for ( int guard = 0; guard < hull->edgeCount; ++guard )
-					{
-						o.loops.push_back( edges[e].origin );
-						++o.loops[countAt];
-						e = edges[e].next;
-						if ( e == first )
-							break;
-					}
-				}
 				break;
-			}
+			case b3_compoundShape:
+				compoundOutlines( b3Shape_GetCompound( shapes[static_cast<size_t>( i )] ), out );
+				continue;
 			case b3_meshShape:
 			{
 				const b3Mesh mesh = b3Shape_GetMesh( shapes[static_cast<size_t>( i )] );
@@ -760,7 +1119,7 @@ bool Box3DWorld::bodyShapeOutlines( BodyHandle h, std::vector<ShapeOutline>& out
 				break;
 			}
 			default:
-				continue; // compounds: not made for bodies here
+				continue; // height fields: not drawn
 		}
 		out.push_back( std::move( o ) );
 	}

@@ -78,7 +78,7 @@ int main()
 		r.georep = "none";
 		CHECK( rbdObjectSetup( r ).node.defaultShape == ShapeType::None );
 		r.georep = "compound";
-		CHECK( rbdObjectSetup( r ).node.defaultShape == ShapeType::Concave );
+		CHECK( rbdObjectSetup( r ).node.defaultShape == ShapeType::Compound );
 		r.georep = "convexhull";
 		r.groupConnected = true;
 		CHECK( rbdObjectSetup( r ).node.hullPerConnectedSet );

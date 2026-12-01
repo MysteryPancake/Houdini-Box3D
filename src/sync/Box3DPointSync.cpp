@@ -263,9 +263,11 @@ void storePlan( Box3DBodyMirror& m, const ShapePlan& plan )
 	m.volume = plan.shapes().totalVolume;
 	// Shapes that depend on the body being static (mesh, plane) rebuild when it
 	// changes.
-	m.concave = plan.type == b3dop::ShapeType::Concave || plan.type == b3dop::ShapeType::Plane;
+	m.concave = plan.type == b3dop::ShapeType::Concave || plan.type == b3dop::ShapeType::Compound ||
+				plan.type == b3dop::ShapeType::Plane;
 	m.plannedStatic = plan.plannedStatic;
 	m.meshShapes = plan.shapes().mesh;
+	m.compound = plan.shapes().compound;
 	m.autoScale = plan.autoScale;
 	b3dop::copy3( m.sizeKey, plan.sizeKey );
 }
@@ -480,13 +482,13 @@ b3dop::BodyHandle addPointBody( ScanContext& ctx, const Box3DPointSlot& s, const
 // body. Identical shapes: nothing happens. Returns true if replaced; `noShape`
 // if none could be added (the body is then static).
 bool rebuildPointShapes( ScanContext& ctx, const Box3DPointSlot& s, const ShapePlan& plan, const b3dop::BodyProps& p,
-						 Box3DBodyMirror& entry, std::string& note, bool& noShape )
+						 Box3DBodyMirror& entry, std::string& note, bool& noShape, bool force )
 {
 	b3dop::Box3DWorld& world = ctx.world;
 	noShape = false;
 	if ( plan.shapes().note )
 		note = plan.shapes().note;
-	if ( plan.sig == entry.shapeSig )
+	if ( !force && plan.sig == entry.shapeSig )
 	{
 		storePlan( entry, plan ); // same shapes; refresh the size key
 		return false;
@@ -561,11 +563,14 @@ void updateExistingBody( ScanContext& ctx, Box3DSharedState& st, Box3DPointSlot&
 	{
 		b3dop::BodyProps p = s.props >= 0 ? plans.props[static_cast<size_t>( s.props )] : ctx.props( off );
 		bool shapesRebuilt = false;
-		if ( rebuild )
+		// A baked compound holds its surfaces: a changed one makes it again.
+		const bool surfaceRebuild = !rebuild && entry.compound && compoundSurfaceChanged( p, entry.props );
+		if ( rebuild || surfaceRebuild )
 		{
 			std::string note;
 			bool noShape = false;
-			shapesRebuilt = rebuildPointShapes( ctx, s, takePlan( ctx, s, plans ), p, entry, note, noShape );
+			shapesRebuilt =
+				rebuildPointShapes( ctx, s, takePlan( ctx, s, plans ), p, entry, note, noShape, surfaceRebuild );
 			if ( shapesRebuilt )
 			{
 				++c.rebuilt;

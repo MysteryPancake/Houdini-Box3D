@@ -15,6 +15,7 @@ import os
 import hou
 
 from b3dtest import (
+    box3d_data,
     box3d_solver,
     close,
     constraint_lines,
@@ -32,12 +33,16 @@ from b3dtest import (
     packed_positions,
     packed_transform,
     parm_value,
+    rbd_object,
     point_attributes,
     Result,
+    set_expression,
+    set_menu_token,
     set_parm,
     solver_for,
     sop_solver,
     step,
+    whole_object_points,
 )
 from checks_constraints import FACE, GROUND, hanging_pair
 
@@ -394,14 +399,12 @@ def test_body_types():
     return results
 
 
-def cup_scene(tag, georep):
-    """A static cup (a 2 x 2 floor and two walls packed into ONE primitive, each a named piece)
-    with bullet_georep `georep`, and a ball dropped into it. Returns (dop, ball name)."""
-    geo = new_geo(f"cup_{tag}")
+def cup_parts(geo):
+    """The cup's geometry in `geo`: a 2 x 2 floor and two walls, each a named piece (floor, left, right)."""
     parts = []
-    for i, (label, size, center) in enumerate((("floor", (2, 0.2, 2), (0, 0.1, 0)),
-                                               ("left", (0.2, 1, 2), (-0.9, 0.5, 0)),
-                                               ("right", (0.2, 1, 2), (0.9, 0.5, 0)))):
+    for label, size, center in (("floor", (2, 0.2, 2), (0, 0.1, 0)),
+                                ("left", (0.2, 1, 2), (-0.9, 0.5, 0)),
+                                ("right", (0.2, 1, 2), (0.9, 0.5, 0))):
         b = create(geo, "box", label)
         set_parm(b, ["size"], size)
         set_parm(b, ["t"], center)
@@ -413,19 +416,34 @@ def cup_scene(tag, georep):
     m = create(geo, "merge", "parts")
     for i, p in enumerate(parts):
         m.setInput(i, p)
+    return m
+
+
+def cup_scene(tag, georep, cup_bounce=None, edit_vex=None, cup_active=0):
+    """A static cup (a 2 x 2 floor and two walls packed into ONE primitive, each a named piece)
+    with bullet_georep `georep`, and a ball dropped into it. Returns (dop, ball name). cup_bounce: the cup's
+    Bounce (the ball then has Bounce 1). edit_vex: VEX run over the points each step, to change the cup
+    mid-simulation. cup_active: its `active`."""
+    geo = new_geo(f"cup_{tag}")
+    m = cup_parts(geo)
     pack = create(geo, "pack", "pack")
     pack.setInput(0, m)
     attrs = create(geo, "attribwrangle", "attrs")
     attrs.setInput(0, pack)
-    set_parm(attrs, ["snippet"], f's@name = "cup"; i@active = 0; i@animated = 0; s@bullet_georep = "{georep}"; '
+    set_parm(attrs, ["snippet"], f's@name = "cup"; i@active = {cup_active}; i@animated = 0; s@bullet_georep = "{georep}"; '
                                  'v@v = {0, 0, 0}; v@w = {0, 0, 0};')
     display(attrs)
     ball_path, ball = packed_boxes(f"cup_{tag}_ball", [{"size": (0.5, 0.5, 0.5), "center": (0, 2.5, 0),
                                                         "attrs": {"active": 1, "bullet_georep": "sphere"}}])
     dop = new_dopnet(f"cup_{tag}")
-    cup = packed_object(dop, "cup", attrs.path())
-    ball_obj = packed_object(dop, "ball", ball_path)
-    finish(dop, box3d_solver(dop, merge(dop, [cup, ball_obj])))
+    bouncy = cup_bounce is not None
+    cup = packed_object(dop, "cup", attrs.path(), **({"bounce": cup_bounce} if bouncy else {}))
+    ball_obj = packed_object(dop, "ball", ball_path, **({"bounce": 1.0} if bouncy else {}))
+    both = merge(dop, [cup, ball_obj])
+    if edit_vex:
+        finish(dop, multisolver(dop, both, [sop_solver(dop, edit_vex), box3d_solver(dop, None)]))
+    else:
+        finish(dop, box3d_solver(dop, both))
     return dop, ball[0]
 
 
@@ -441,6 +459,118 @@ def test_shape_kinds():
         ok = (y < 1.0) if inside else (y > 1.2)
         results.append(Result("shape_kinds", Result.PASS if ok else Result.FAIL,
                               f"{georep}: ball at y {y:.3f} (expected {'inside, about 0.63' if inside else 'on top, about 1.43'})"))
+    return results
+
+
+def test_compound_surface_midsim():
+    """A static `compound` cup holds its surfaces in one baked shape, so changing the cup's Bounce
+    mid-simulation makes it again: a ball (Bounce 1) dropped into a cup whose Bounce is 0 stays down,
+    one into a cup with Bounce 0.9 from the start rebounds, and so does one into a cup whose Bounce
+    goes from 0 to 0.9 at frame 8, before the ball lands (about frame 16)."""
+    results = []
+    for label, cup_bounce, vex, rebounds in (
+            ("0", 0.0, None, False), ("0.9", 0.9, None, True),
+            ("0 then 0.9", 0.0, 'if (s@name == "cup") f@bounce = @Frame < 8 ? 0.0 : 0.9;', True)):
+        dop, ball = cup_scene(f"surface_{label.replace(' ', '_').replace('.', '')}", "compound", cup_bounce, vex)
+        ys = step(dop, 90, lambda sim, f: packed_positions(sim, "ball")[ball][1])
+        track = [ys[f] for f in range(1, 91)]
+        low = min(range(len(track)), key=track.__getitem__)
+        rise = max(track[low:]) - track[low]
+        ok = (rise > 0.3) == rebounds
+        results.append(Result("compound_surface_midsim", Result.PASS if ok else Result.FAIL,
+                              f"Bounce {label}: the ball landed at y {track[low]:.2f} and rose {rise:.2f} after "
+                              f"(expected {'over 0.3' if rebounds else 'under 0.3'})"))
+    return results
+
+
+def test_compound_retype():
+    """A packed `compound` cup is a baked compound while static and hulls while moving, and changes between them
+    mid-simulation: static until frame 20 then dynamic it falls (y 0.5 on frame 19, below -1 on frame 60), and
+    dynamic until frame 12 then static it freezes where it is (the same y on frames 36 and 60, below -0.2),
+    with the ball held in it."""
+    def cup_y(sim, f):
+        return packed_positions(sim, "cup")["cup"][1]
+
+    results = []
+    for label, active, vex, check in (
+            ("static then dynamic", 0, 'if (s@name == "cup") i@active = @Frame < 20 ? 0 : 1;',
+             lambda t: abs(t[19] - 0.5) < 1e-3 and t[60] < -1.0),
+            ("dynamic then static", 1, 'if (s@name == "cup") i@active = @Frame < 12 ? 1 : 0;',
+             lambda t: abs(t[36] - t[60]) < 1e-3 and t[60] < -0.2)):
+        dop, ball = cup_scene(f"retype_{label.replace(' ', '_')}", "compound", edit_vex=vex, cup_active=active)
+        t = step(dop, 60, cup_y)
+        ball_y = step(dop, 60, lambda sim, f: packed_positions(sim, "ball")[ball][1])[60]
+        held = abs(ball_y - t[60]) < 1.5  # the ball stays with the cup (it would be far above or below)
+        ok = check(t) and held
+        results.append(Result("compound_retype", Result.PASS if ok else Result.FAIL,
+                              f"{label}: cup y on frames 19, 36, 60 {[round(t[f], 2) for f in (19, 36, 60)]}, "
+                              f"ball y on frame 60 {ball_y:.2f} (expected {'falling' if 'then dynamic' in label else 'frozen'})"))
+    return results
+
+
+def whole_cup(georep, active_expression=None, data_body_type=None):
+    """An RBD Object cup (its pieces named floor, left and right) and a ball dropped into it. Returns the DOP
+    network. The shape is Bullet Data's bullet_georep `georep` (no Box3D Data, which would win over it), the object
+    static or with Create Active Object from active_expression (read when the object is made). With data_body_type
+    (a Body Type expression, or 0 for static) a Box3D Data takes its place with Default Shape Compound."""
+    geo = new_geo(f"whole_cup_{georep}")
+    m = cup_parts(geo)
+    display(m)
+    dop = new_dopnet(f"whole_cup_{georep}")
+    cup = rbd_object(dop, "cup", m.path())
+    if active_expression:
+        set_expression(cup, ["active"], active_expression)
+    elif data_body_type is None:
+        set_parm(cup, ["active"], 0)
+    if data_body_type is not None:
+        data = box3d_data(dop, cup, "data", bodytype=0, defaultshape=8, bounce=0.0)
+        if data_body_type != 0:
+            set_menu_token(data, ["parmop_bodytype"], "always")
+            set_expression(data, ["bodytype"], data_body_type)
+    else:
+        data = create(dop, "bulletdata", "bullet")
+        data.setInput(0, cup)
+        set_parm(data, ["bullet_georep"], georep)
+        set_menu_token(data, ["parmop_bullet_georep"], "always")
+    ball_geo = new_geo(f"whole_cup_{georep}_ball")
+    sph = create(ball_geo, "sphere")
+    set_parm(sph, ["type"], 1)
+    set_parm(sph, ["rad"], (0.25, 0.25, 0.25))
+    set_parm(sph, ["t"], (0, 2.5, 0))
+    display(sph)
+    ball = rbd_object(dop, "ball", sph.path())
+    finish(dop, box3d_solver(dop, merge(dop, [data, ball])))
+    return dop
+
+
+def test_compound_rbd_object():
+    """An RBD Object (no Box3D Data, so its own Bullet Data decides) whose bullet_georep is `compound` holds a
+    ball in its cup while static (Create Active Object off), as `concave` (a triangle mesh) does, and falls with
+    the ball as hulls while active."""
+    results = []
+    for georep in ("concave", "compound"):
+        dop = whole_cup(georep)
+        y = step(dop, 60, lambda sim, f: min(p[1] for p in whole_object_points(sim, "ball")))[60]
+        results.append(Result("compound_rbd_object", Result.PASS if y < 0.3 else Result.FAIL,
+                              f"static {georep}: ball's lowest point y {y:.3f} (expected in the cup, about 0.2)"))
+    dop = whole_cup("compound", "1")
+    t = step(dop, 60, lambda sim, f: min(p[1] for p in whole_object_points(sim, "cup")))
+    results.append(Result("compound_rbd_object", Result.PASS if t[60] < -5.0 else Result.FAIL,
+                          f"active compound: cup's lowest y on frames 19, 36, 60 {[round(t[f], 2) for f in (19, 36, 60)]} "
+                          "(expected falling)"))
+    # Box3D Data's Default Shape Compound (menu item 8), which also changes the Body Type mid-simulation.
+    dop = whole_cup("data", data_body_type=0)
+    y = step(dop, 60, lambda sim, f: min(p[1] for p in whole_object_points(sim, "ball")))[60]
+    results.append(Result("compound_rbd_object", Result.PASS if y < 0.3 else Result.FAIL,
+                          f"Box3D Data Compound, static: ball's lowest point y {y:.3f} (expected in the cup, about 0.2)"))
+    for label, expr, check in (("static then dynamic", "if($FF<20,0,2)", lambda t: abs(t[19]) < 1e-3 and t[60] < -1.0),
+                               ("dynamic then static", "if($FF<12,2,0)",
+                                lambda t: abs(t[36] - t[60]) < 1e-3 and t[60] < -0.2)):
+        dop = whole_cup("data_" + label.replace(" ", "_"), data_body_type=expr)
+        t = step(dop, 60, lambda sim, f: min(p[1] for p in whole_object_points(sim, "cup")))
+        results.append(Result("compound_rbd_object", Result.PASS if check(t) else Result.FAIL,
+                              f"Box3D Data Compound, {label}: cup's lowest y on frames 19, 36, 60 "
+                              f"{[round(t[f], 2) for f in (19, 36, 60)]}"))
     return results
 
 
@@ -611,6 +741,9 @@ TESTS = {
     "sidefx_soft": test_sidefx_soft,
     "body_types": test_body_types,
     "shape_kinds": test_shape_kinds,
+    "compound_surface_midsim": test_compound_surface_midsim,
+    "compound_retype": test_compound_retype,
+    "compound_rbd_object": test_compound_rbd_object,
     "concave_static_mesh": test_concave_static_mesh,
     "baseline": test_baseline,
 }
