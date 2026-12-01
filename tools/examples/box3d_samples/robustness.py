@@ -31,8 +31,8 @@ for (int j = 0; j < 3; ++j) {
 }
 """, cd=(0.9, 0.75, 0.45))
     return finish(s, b, about="""\
-Three pyramids of light boxes, each with a box 100, 200 and 300 times as dense dropped on top. A solver
-that handles mass ratios badly lets the heavy box sink through.""")
+Three pyramids of light boxes, each with a much denser box (100, 200 and 300 times as dense) dropped on top. A
+weak solver lets the heavy box sink through.""")
 
 
 @sample("Robustness", "Tiny Pyramid", SOURCE, frames=600)
@@ -51,8 +51,8 @@ for (int i = 0; i < baseCount; ++i) {
     }
 }
 """, cd=(0.9, 0.6, 0.2))
-    return finish(s, b, about="A pyramid of 465 boxes 5 cm across. Small bodies are harder to keep stacked; it "
-                              "should stand.")
+    return finish(s, b, about="""\
+A pyramid of 465 boxes only 5 cm across. Small bodies are harder to keep stacked, but it should stand.""")
 
 
 @sample("Robustness", "Overlap Recovery", SOURCE, frames=300)
@@ -75,10 +75,9 @@ for (int i = 0; i < baseCount; ++i) {
 }
 """, cd=(0.9, 0.6, 0.2), density=1.0)
     return finish(s, b, about="""\
-Ten boxes that start overlapping by a quarter of their size. Box3D pushes them apart no faster than the
+Ten boxes that start overlapping by a quarter of their size. They are pushed apart no faster than the solver's
 Overlap Push Speed (3 m/s), so they separate without flying off.""", try_="""\
-on the Box3D Solver, raise Overlap Push Speed or Contact Stiffness (the sample's Speed and Hertz) and
-watch the pyramid jump.""")
+raise Overlap Push Speed or Contact Stiffness on the Box3D Solver and watch the boxes jump apart.""")
 
 
 @sample("Robustness", "Overflow Color Pile", SOURCE, frames=300)
@@ -101,7 +100,7 @@ for (int ring = 0; ring < 5; ++ring) {
     }
 }
 """)
+    # Port notes: the sample's overflow contact count is not shown.
     return finish(s, b, about="""\
-A heavy post with 25 small boxes around it, all touching it from the first step. So many contacts on one
-body overflow Box3D's graph colours, the path this sample tests; the pile should settle calmly.""",
-                  ported="the sample's overflow contact count is not shown.")
+A heavy post with 25 small boxes around it, all touching it from the first step. So many contacts on one body is
+a special case for the solver. The pile should settle calmly.""")

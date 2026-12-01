@@ -173,19 +173,20 @@ const SIM_DopDescription* SIM_SolverBox3D::getDescription()
 					 "Write each glued piece's compound_id on its point: the "
 					 "lowest point id in its compound, -1 once it is out of one.",
 					 "{ gluecompound == 0 }" )
-			// Show Collision Shapes and Shape Color are guide parameters (the
-			// node's Guide Options tab), kept out of the tabs.
+			// Show Guide, Show Collision Shapes, Shape Color and the contact points
+			// are guide parameters (the node's Guide Options tab), kept out of the
+			// tabs.
 			.tab( "Visualization" )
 			.subfolder( "Geometry" )
 			.toggle( "exportshapes", "Export Collision Shapes", false,
 					 "Write every body's collision shapes as data on its object "
 					 "(for the Box3D Solver SOP's Show Collision Shapes). Costs "
-					 "time every step. Show Collision Shapes and Shape Color are "
+					 "time every step. The guide's own Show Collision Shapes is "
 					 "on the Guide Options tab." )
 			.toggle( "exportcontacts", "Export Contact Points", false,
 					 "Write each step's contact points as data on the objects, "
-					 "for the Box3D Solver SOP's Show Contact Points. Costs time "
-					 "every step." )
+					 "for the Box3D Solver SOP's Show Contact Points and this "
+					 "node's Show Contact Points guide. Costs time every step." )
 			.tab( "Advanced" )
 			.subfolder( "Stability" )
 			.toggle( "enablewarmstarting", "Warm Starting", true,
@@ -197,7 +198,7 @@ const SIM_DopDescription* SIM_SolverBox3D::getDescription()
 			.number( "maxlinearspeed", "Max Linear Speed", 400.0, R{ 0, 1000 },
 					 "Speed limit for every body, in units per second." )
 			.subfolder( "Mass & Inertia" )
-			.toggle( "boundsinertia", "Bounding Box Inertia", true,
+			.toggle( "boundsinertia", "Bounding Box Inertia", false,
 					 "Give a convex hull (or a body of several shapes) the "
 					 "inertia of the solid box around it, as Bullet does, so "
 					 "pieces spin as they do there: harder than their true shape "
@@ -243,10 +244,29 @@ const SIM_DopDescription* SIM_SolverBox3D::getDescription()
 	// GET_GUIDE_FUNC_*. Static memory, like the description.
 	static Box3DParms g;
 	static const PRM_Template* guideTemplates =
-		g.toggle( SIM_NAME_SHOWGUIDE, "Show Collision Shapes", false,
-				  "Draw every body's collision shapes as Box3D sees them. "
-				  "Sleeping and static bodies are drawn darker." )
+		g.toggle( SIM_NAME_SHOWGUIDE, "Show Guide", false,
+				  "Draw the collision shapes and contact points below in the viewport." )
+			.toggle( "showshapes", "Show Collision Shapes", true,
+					 "Draw every body's collision shapes as Box3D sees them. "
+					 "Sleeping and static bodies are drawn darker.",
+					 "{ showguide == 0 }" )
 			.vector( SIM_NAME_COLOR, "Shape Color", { 0.2, 0.8, 1.0 }, "Colour of the collision shapes.", PRM_RGB )
+			.toggle( "showcontacts", "Show Contact Points", false,
+					 "Draw the last step's contact points, each with a line in the direction it pushes its body: "
+					 "red where it pushed, yellow where it is only speculative. Needs Export Contact Points on "
+					 "the Visualization tab.",
+					 "{ showguide == 0 }" )
+			.number( "contactlength", "Contact Line Length", 0.1, R{ 0, 1 },
+					 "Length of each contact point's line. 0 draws points only.",
+					 "{ showguide == 0 } { showcontacts == 0 } { contactbyimpulse == 1 }" )
+			.toggle( "contactbyimpulse", "Scale Lines by Impulse", false,
+					 "Draw each line as long as its point's impulse (N s) times Impulse Scale, instead of "
+					 "Contact Line Length: the harder a contact pushed, the longer its line. Points with no "
+					 "impulse get no line.",
+					 "{ showguide == 0 } { showcontacts == 0 }" )
+			.number( "contactimpulsescale", "Impulse Scale", 1.0, R{ 0, 10 },
+					 "Length of line per N s of impulse, with Scale Lines by Impulse.",
+					 "{ showguide == 0 } { showcontacts == 0 } { contactbyimpulse == 0 }" )
 			.templates();
 	static const bool guidesSet =
 		( theDopDescription.setGuideTemplates( const_cast<PRM_Template*>( guideTemplates ) ), true );
@@ -268,13 +288,27 @@ void SIM_SolverBox3D::buildGuideGeometrySubclass( const SIM_RootData& root, cons
 		xform->identity(); // the guide is built in world space
 	if ( !getShowGuide( options ) || gdh.isNull() )
 		return;
+	const bool shapes = getShowShapes( options );
+	const bool contacts = getShowContacts( options );
+	if ( !( shapes || contacts ) )
+		return;
 	const SIM_Object* obj = dynamic_cast<const SIM_Object*>( &root );
 	if ( !obj )
 		return;
 	GU_DetailHandleAutoWriteLock lock( gdh );
 	GU_Detail* gdp = lock.getGdp();
-	if ( gdp )
+	if ( !gdp )
+		return;
+	if ( shapes )
 		buildCollisionGuide( *obj, *gdp, getColor( options ) );
+	if ( contacts )
+	{
+		ContactGuideOptions contact;
+		contact.length = static_cast<float>( getContactLength( options ) );
+		contact.byImpulse = getContactByImpulse( options );
+		contact.impulseScale = static_cast<float>( getContactImpulseScale( options ) );
+		buildContactGuide( *obj, *gdp, contact );
+	}
 }
 
 void SIM_SolverBox3D::message( SIM_ObjectArray& objects, const std::string& text, UT_ErrorSeverity severity )

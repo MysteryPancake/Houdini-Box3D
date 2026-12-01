@@ -14,7 +14,7 @@ The plan: [sample-port-plan.md](sample-port-plan.md).
 | Thin Slab Hull | no | Hull building, no simulation |
 | Convex Jitter | built | Custom hulls at rest, rolling resistance |
 | s&box mover | built | A `fixedrotation` box on a platform mesh (VEX) over a flat height field (`height_field`) |
-| Capsule Mesh | built | A `fixedrotation` capsule beside `building.obj` (`mesh_file`: its triangles only, as Box3D's loader) |
+| Capsule Mesh | built | A `fixedrotation` capsule beside `building.obj` (`mesh_file`: its other faces triangulated, as Box3D's loader) |
 | s&box Ghost Collisions | built | A `fixedrotation` box walked by setting its velocity each step (`step_script`, its turn direction kept in point attributes, the walk speeds live sliders) over the default floor, remeshed by meshoptimizer and baked (`FLOOR_VERTICES`); readouts and the rebuild checkboxes dropped |
 | GMod Wheel Stack | built | Stacked hull wheels (`hull`, its 64 points from Box3D at full precision); contact tuning on the solver |
 | Restitution Overshoot | built | Box bouncing; readout dropped |
@@ -53,7 +53,7 @@ The plan: [sample-port-plan.md](sample-port-plan.md).
 | Door | built | Revolute door on the ground body, the Impulse button as starting `v` / `w` |
 | Bridge | built | Spherical-jointed planks with springs and damping |
 | Fold Out | built | Revolute friction motors |
-| Locked Joints | built | Six joint types on boxes also held by motion locks: the lock checkboxes are the lock node's parameters, the Rotation menu at free |
+| Locked Joints | built | Six joint types on boxes also held by motion locks: the lock checkboxes are `lock_x`, `lock_y` and `lock_z` on the lines, the Rotation menu at free |
 | Motion Lock Joint | built | Motion lock joint; the key impulse as a starting `v` / `w` (Try) |
 | Driving | built | Car on a wave height field (`height_field`): the keyboard is keyed Spin Speed and Target Steering Angle (`finish(keys=...)`); the Wheels menu (`choice`) |
 | Gear Lift | built | Two gears of 35 hulls each (disks, axle, tapered teeth: named pieces of one `concave` shape) on revolute motors, a gate on two capsule chains and a prismatic joint, rocks (`rock_points`); the stairwell a VEX mesh, its caps earcut's triangles as the sample makes them (`STAIRWELL_CAPS`) |
@@ -85,8 +85,8 @@ Wedge, Triangle vs Hull, Hull Ghost Manifold, Sphere Ghost Manifold, Ghost Oracl
 |---|---|---|
 | Box | built | `Humans` (`human.py`) on a ground box; the calf is two capsule parts, the foot at half density |
 | Mesh | built | A ragdoll on a grid mesh, its bones on parallel joints to the world (the kinematic anchors) |
-| Pile | built | 20 ragdolls on a grid mesh, their spots from `XorShift(42)` |
-| Incline | built | A ragdoll on a slope (`grid_mesh` with a `turn`); its friction and spring drop at 2 s: keyed relationship node parameters |
+| Pile | built | 20 ragdolls on a grid mesh, their spots from `Rng(42)` |
+| Incline | built | A ragdoll on a slope (`grid_mesh` with a `turn`); its friction and spring drop at 2 s: keyed joint settings |
 | Pose | no | Compiled out (`#if 0`) |
 
 ## Replay (`sample_replay.cpp`)

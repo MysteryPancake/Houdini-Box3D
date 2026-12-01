@@ -16,9 +16,9 @@ a category, so it builds both; add --samples or --no-samples to pick one.
 On Windows, make_examples.bat (in the repository root) finds Houdini and runs this.
 
 Each scene is saved to examples/<number>_<name>.hip (the folder is made when needed). Open one and press play: a sticky
-note in /obj says what it shows and what to try. Every scene is built from ordinary SOPs (Box,
-Copy to Points, Attribute Wrangle; the building also RBD Material Fracture) and one Box3D Packed
-Object (built with the plugin; RBD Packed Object if it is missing), so it doubles as a template.
+note in /obj says what it shows and what to try. Every scene is one geometry object: ordinary SOPs
+(Box, Copy to Points, Attribute Wrangle; the building also RBD Material Fracture) building the bodies and
+their joints, feeding a Box3D Solver SOP (built with the plugin) in that same object, so it doubles as a template.
 
 Box3D's samples go to examples/<category>/<sample>.hip instead, one scene per sample
 of Box3D's sample app that ports (docs/agents/sample-port-plan.md says which), the Box3D Solver set as
@@ -51,20 +51,20 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import hou  # noqa: E402
 
 from scene_kit import (  # noqa: E402  (the helpers the scenes share with box3d_samples)
-    Pieces, SetupError, build_dops, cooked_geometry, create, create_any, display, fix_constraint_names, ground, mk,
-    network_sop, num, packed_pieces, quat_about, rainbow, set_parm, tidy, vec)
+    Pieces, SetupError, cooked_geometry, create, finish_scene, ground, mk, network_sop, num, quat_about, rainbow,
+    set_parm, solver_sop, vec)
 
 # examples/ at the repository root holds only what this builds (the scenes, and cache/), and is git-ignored.
 OUT_DIR = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "examples"))
 
 
 # ---------------------------------------------------------------------------
-# Scenes. Each builds into an empty scene and returns (dopnet, frames).
+# Scenes. Each builds into an empty scene and returns (the Box3D Solver SOP, frames).
 # ---------------------------------------------------------------------------
 
 
 def scene_shapes():
-    p = Pieces("shape_pieces")
+    p = Pieces("shapes")
     ground(p)
     kinds = [("boxes", "box"), ("spheres", "sphere"), ("capsules", "capsule"),
              ("dodecahedra", "convexhull"), ("teapots", "convexhull")]
@@ -82,25 +82,24 @@ def scene_shapes():
                     spin = quat_about((0.6, 0.0, 0.8), 0.3 * (i + j + layer))  # tumble a little
                     calls.append(mk((x + 0.1 * layer, y, z), f"{tag}{i}_{j}_{layer}", spin, cd, georep=rep))
         p.stream(tag, shape, "\n".join(calls), f"{tag}: bullet_georep '{rep}', fitted to the shape (bullet_autofit 1)")
-    path = p.finish()
-    dop, _, _ = build_dops("shapes_sim", path)
+    p.finish()
+    sop = solver_sop(p)
     note = f"""SHAPES: {p.count - 1} bodies in five shapes fall onto a static floor.
 
 Each piece's bullet_georep point attribute picks its collision shape, as with Bullet:
 box, sphere, capsule, convexhull (the dodecahedra and teapots). bullet_autofit 1 fits it
 to the piece. The default for a piece without bullet_georep is convexhull.
 
-To see what the solver collides, turn on Show Collision Shapes in the Box3D Solver's
-Guide Options: cyan outlines, dimmed when a body is asleep.
+To see what the solver collides, turn on Show Collision Shape on the Box3D Solver's
+Visualization tab: cyan outlines, dimmed when a body is asleep.
 
-Try: change the shapes in shape_pieces, or add a Box3D Data node after 'pieces' in the
-DOP network to set friction, bounce or the default shape for pieces without bullet_georep."""
-    tidy(240, note, dop)
-    return dop, 240
+Try: change the shapes (the *_shape nodes) in shapes_sim, or add friction or bounce point
+attributes in a *_points wrangle."""
+    return finish_scene(sop, 240, note)
 
 
 def scene_many_bodies():
-    p = Pieces("many_pieces")
+    p = Pieces("many_bodies")
     ground(p, 80.0)
     for tag, size, pos in (("wall_left", (1, 6, 62), (-30.5, 3, 0)), ("wall_right", (1, 6, 62), (30.5, 3, 0)),
                            ("wall_back", (62, 6, 1), (0, 3, -30.5)), ("wall_front", (62, 6, 1), (0, 3, 30.5))):
@@ -128,20 +127,19 @@ for (int k = 0; k < ny; k++) for (int j = 0; j < nz; j++) for (int i = 0; i < nx
 }
 """
     p.stream("boxes", p.shape_box("boxes", (0.8, 0.8, 0.8)), vex, "the boxes")
-    path = p.finish()
-    dop, _, _ = build_dops("many_bodies_sim", path)
+    p.finish()
+    sop = solver_sop(p)
     note = f"""MANY BODIES: {p.count - 5} boxes poured into a bin.
 
 Box3D is built for scenes like this: it runs the contact solver on all your cores and
 puts resting bodies to sleep. The first frame builds the bodies; after that each frame
 only steps the world.
 
-Try: select many_pieces and change Rows / Columns / Layers (up to 50 x 50 fits the bin)
+Try: select many_bodies_sim and change Rows / Columns / Layers (up to 50 x 50 fits the bin)
 and see how the time per frame grows. Windows > Performance Monitor shows where the time
-goes, stage by stage. On the Box3D Solver: Substeps trades speed for stiffer stacks;
-Allow Sleeping is on Box3D Data. With Bullet the same scene is usually much slower."""
-    tidy(360, note, dop)
-    return dop, 360
+goes, stage by stage. On the Box3D Solver: Substeps trades speed for stiffer stacks, and
+Allow Sleeping turns sleeping off. With Bullet the same scene is usually much slower."""
+    return finish_scene(sop, 360, note)
 
 
 def cached_fracture(geo, source, snippet):
@@ -164,7 +162,7 @@ def cached_fracture(geo, source, snippet):
 
 
 def scene_building(start_x=-32.0):
-    p = Pieces("building_pieces")
+    p = Pieces("building")
     ground(p, 80.0)
     geo = p.geo
 
@@ -236,6 +234,8 @@ v@Cd = set(shade, shade * 0.98, shade * 0.93);
     glue_lines = create(geo, "attribwrangle", "glue_name")
     glue_lines.setInput(0, connect)
     set_parm(glue_lines, "class", 1)  # primitives
+    set_parm(glue_lines, "snippet", "// Every line is a glue bond: constraint_name picks the Glue settings on the "
+                                    'Box3D Solver by their Data Name.\ns@constraint_name = "glue";')
     constraints = create(geo, "null", "OUT_constraints")
     constraints.setInput(0, glue_lines)
 
@@ -246,36 +246,29 @@ v@Cd = set(shade, shade * 0.98, shade * 0.93);
     p.stream("ball", p.shape_sphere("ball", radius, freq=4),
              mk((start_x, start_y, 0.0), "ball", cd=(0.2, 0.2, 0.22), density=8000.0, georep="sphere"),
              "the ball: steel density, so about 110 tonnes")
-    path = p.finish(
-        "// The ball is thrown at the building (Box3D Packed Object keeps the points' v).\n"
+    p.finish(
+        "// The ball is thrown at the building (the solver keeps the points' v).\n"
         f'v@v = s@name == "ball" ? {vec((speed, 0, 0))} : {{0, 0, 0}};')
 
     strength = 3.0e5
-    dop, _, names_used = build_dops(
-        "building_sim", path, network_path=constraints.path(), keep_velocity=True,
-        joints=[("glueconrel", "glue", {"strength": strength})])
-    glue_name = names_used.get("glue") or "Glue"
-    set_parm(glue_lines, "snippet", "// Every line is a glue bond: constraint_name picks the Glue relationship by "
-                                    f'its Data Name.\ns@constraint_name = "{glue_name}";')
+    sop = solver_sop(p, network=constraints.path(), joints=[("glueconrel", "glue", {"strength": strength}, "glue")])
     pieces = p.count - 2  # the ground and the ball
     bonds = len(cooked_geometry(constraints).prims())
     note = f"""BUILDING: an {floors}-storey concrete building in {pieces} pieces, held by {bonds}
 glue bonds, hit by a 110-tonne ball.
 
-building_pieces makes the floors and wall panels from Box SOPs, RBD Material Fracture
+building_sim makes the floors and wall panels from Box SOPs, RBD Material Fracture
 (Concrete) breaks each one into chunks, and Connect Adjacent Pieces joins every pair of
 touching chunks with a line: one glue bond each.
 
-Breaking: the Glue Constraint Relationship's Strength ({strength:g}) sets how much impulse
+Breaking: the Box3D Solver's Glue Strength ({strength:g}) sets how much impulse
 from hits a bond takes before it breaks. At this Strength the building
-stops the ball; a lower one lets it plow in. Broken bonds go into the constraint geometry's
-'broken' group, so a SOP Solver can react to them.
+stops the ball; a lower one lets it plow in.
 
-Try: lower Strength on 'glue' for a weaker building, raise it for one that only dents;
-change the ball's speed or height in building_pieces; on 'fracture', change the number of
-chunks."""
-    tidy(240, note, dop)
-    return dop, 240
+Try: lower Glue Strength on the solver for a weaker building, raise it for one that only
+dents; change the ball's speed or height in the pieces' wrangles; on 'fracture', change
+the number of chunks."""
+    return finish_scene(sop, 240, note)
 
 
 def bridge_hinges(span=14.0, links=16, length=1.0, height=5.0):
@@ -308,7 +301,7 @@ def bridge_hinges(span=14.0, links=16, length=1.0, height=5.0):
 
 
 def scene_bridge_chain():
-    p = Pieces("bridge_chain_pieces")
+    p = Pieces("bridge_chain")
     ground(p)
     lines = []
     # Rope bridge: planks hinged to each other and to two static posts (revolute joints turn
@@ -326,7 +319,7 @@ def scene_bridge_chain():
     p.boxes("planks", (0.92, 0.1, 1.6), planks, "bridge planks, laid along the sagging curve")
     names = ["post_left"] + [f"plank{i}" for i in range(len(hinges) - 1)] + ["post_right"]
     for i, (x, y) in enumerate(hinges):
-        lines.append((names[i], (x, y, 0), names[i + 1], (x, y, 0), "revolute"))
+        lines.append((names[i], (x, y, 0), names[i + 1], (x, y, 0), "hinges"))
     # 20 layers of 12 crates (6 across, 2 deep), each layer 0.8 higher and shifted a little
     ncrates = 240
     crates = [mk((-5 + 2 * (i % 6) + 0.1 * ((i * 0.618) % 1), 8 + (i // 12) * 0.8, -0.35 + 0.7 * ((i // 6) % 2)
@@ -342,37 +335,35 @@ def scene_bridge_chain():
         pivot = (-6.0, 13.0, -6.0 - 3.0 * c)
         links += [mk((pivot[0] + (i + 0.5) * pitch, pivot[1], pivot[2]), f"link{c}_{i}", cd=(0.8, 0.8, 0.85))
                   for i in range(n)]
-        lines.append(("", pivot, f"link{c}_0", pivot, "spherical"))
+        lines.append(("", pivot, f"link{c}_0", pivot, "ball_joints"))
         for i in range(1, n):
             at = (pivot[0] + i * pitch, pivot[1], pivot[2])
-            lines.append((f"link{c}_{i - 1}", at, f"link{c}_{i}", at, "spherical"))
+            lines.append((f"link{c}_{i - 1}", at, f"link{c}_{i}", at, "ball_joints"))
         tower += [mk((-7.5, 0.5 + k * 1.001, pivot[2]), f"tower{c}_{k}", cd=rainbow(0.6 + k * 0.1)) for k in range(3)]
     p.boxes("links", (0.44, 0.12, 0.12), links, "chain links, four chains side by side")
     p.boxes("tower", (1, 1, 1), tower, "a small tower in each chain's path")
 
-    path = p.finish()
-    network = network_sop("bridge_chain_network", lines)
-    dop, _, names_used = build_dops("bridge_chain_sim", path, network_path=network,
-                                    joints=[("box3d_revoluteconrel", "hinges", {}),
-                                            ("box3d_sphericalconrel", "ball_joints", {})])
-    fix_constraint_names(network, names_used, {"revolute": "hinges", "spherical": "ball_joints"})
+    p.finish()
+    network = network_sop("bridge_chain_network", lines, parent=p.geo)
+    sop = solver_sop(p, network=network, joints=[("box3d_revoluteconrel", "hinges", {}, "hinges"),
+                                                 ("box3d_sphericalconrel", "ball_joints", {}, "ball_joints")])
     note = f"""BRIDGE AND CHAINS: {p.count - 1} bodies, {len(lines)} of them joined by constraints.
 
-A constraint network (bridge_chain_network) is a polyline per joint: each end names the
+The constraint lines (constraint_lines) are a polyline per joint: each end names the
 piece it holds and sits where the joint is. An empty name pins the piece to the world.
-The polyline's constraint_name picks the relationship node in the DOP network:
-  - the bridge planks use 'Box3D Revolute' (hinges turning about the joint's z axis);
-  - the chain links use 'Box3D Spherical' (ball joints), in four chains side by side.
+The polyline's constraint_name picks which of the Box3D Solver's joint settings it uses:
+  - the bridge planks use 'hinges', the Revolute settings (hinges turning about the
+    joint's z axis);
+  - the chain links use 'ball_joints', the Spherical settings, in four chains side by side.
 The crates dropped onto the bridge are free bodies.
 
-Try: on the hinges node, turn on Enable Spring or limits; turn on Breakable on the
-ball joints with a low Break Force and the chain snaps when it hits the tower."""
-    tidy(240, note, dop)
-    return dop, 240
+Try: in the solver's Revolute settings, turn on Enable Spring or limits; turn on Breakable
+for the Spherical joints with a low Break Force and the chain snaps when it hits the tower."""
+    return finish_scene(sop, 240, note)
 
 
 def scene_wrecking_ball():
-    p = Pieces("wrecking_pieces")
+    p = Pieces("wrecking_ball")
     ground(p)
     bricks, rows, per_row, depth = [], 30, 24, 3
     for d in range(depth):
@@ -390,25 +381,22 @@ def scene_wrecking_ball():
     p.stream("ball", p.shape_sphere("ball", 1.0, freq=4),
              mk(ball_start, "ball", cd=(0.2, 0.2, 0.22), density=8000.0, georep="sphere"),
              "the wrecking ball: steel density, so about 33 tonnes")
-    path = p.finish()
-    network = network_sop("wrecking_network", [("", pivot, "ball", ball_start, "distance")])
-    dop, _, names_used = build_dops("wrecking_ball_sim", path, network_path=network,
-                                    joints=[("box3d_distanceconrel", "rope", {})])
-    fix_constraint_names(network, names_used, {"distance": "rope"})
+    p.finish()
+    network = network_sop("wrecking_network", [("", pivot, "ball", ball_start, "rope")], parent=p.geo)
+    sop = solver_sop(p, network=network, joints=[("box3d_distanceconrel", "rope", {}, "rope")])
     note = f"""WRECKING BALL: a {len(bricks)}-brick wall and a heavy ball on a rigid rope.
 
-The rope is one 'Box3D Distance' joint between the world (empty name) and the ball:
+The rope is one Distance joint between the world (empty name) and the ball:
 it keeps the starting distance between its two ends (9 m) and lets the ball swing freely.
 The ball's density point attribute (8000) makes it much heavier than the bricks.
 
-Try: on the rope node, turn on Enable Spring for a bungee; change the ball's start
-height in wrecking_pieces; add a Box3D Weld relationship and weld the bricks together."""
-    tidy(240, note, dop)
-    return dop, 240
+Try: in the solver's Distance settings, turn on Enable Spring for a bungee; change the
+ball's start height in wrecking_ball_sim; add Weld lines and weld the bricks together."""
+    return finish_scene(sop, 240, note)
 
 
 def scene_paddle_mixer():
-    p = Pieces("mixer_pieces")
+    p = Pieces("paddle_mixer")
     ground(p, 60.0)
     # Tank inside: 2 * half_x wide (x), 2 * half_z deep (z), `height` tall. The paddle turns about z
     # through the hub, so it must clear the floor and the side walls: hub height > half its length.
@@ -441,32 +429,29 @@ for (int k = 0; k < ny; k++) for (int j = 0; j < nz; j++) for (int i = 0; i < nx
 }}
 """
     p.stream("balls", p.shape_sphere("balls", radius, freq=2), vex, "the balls")
-    path = p.finish(
+    p.finish(
         "// See-through front wall (packed primitives draw with their point's Alpha).\n"
         'f@Alpha = s@name == "tank_front" ? 0.15 : 1.0;')
-    network = network_sop("mixer_network", [("", hub, "paddle", hub, "revolute")])
+    network = network_sop("mixer_network", [("", hub, "paddle", hub, "motor_hinge")], parent=p.geo)
     speed = 60.0
-    dop, _, names_used = build_dops(
-        "paddle_mixer_sim", path, network_path=network,
-        joints=[("box3d_revoluteconrel", "motor_hinge",
-                 {"enable_motor": 1, "motor_speed": speed, "max_motor_torque": 1.0e9})])
-    fix_constraint_names(network, names_used, {"revolute": "motor_hinge"})
+    sop = solver_sop(p, network=network, joints=[
+        ("box3d_revoluteconrel", "motor_hinge",
+         {"enable_motor": 1, "motor_speed": speed, "max_motor_torque": 1.0e9}, "motor_hinge")])
     note = f"""PADDLE MIXER: a motor-driven paddle churning {p.count - 6} balls.
 
-The paddle ({paddle[0]:g} m long) is hinged to the world by a 'Box3D Revolute' joint (axis
+The paddle ({paddle[0]:g} m long) is hinged to the world by a Revolute joint (axis
 along z, out of the tank) with Enable Motor on: Motor Speed {speed:g} degrees/second, and Max
 Motor Torque high enough to push through hundreds of tonnes of balls. The front wall is
 drawn see-through.
 
-Try: on motor_hinge, lower Max Motor Torque until the balls stall the paddle, reverse
-Motor Speed, or turn on Enable Limit to make it rock between two angles. In this script,
-half_x / half_z / height size the tank and the ball count follows."""
-    tidy(480, note, dop)
-    return dop, 480
+Try: in the solver's Revolute settings, lower Max Motor Torque until the balls stall the
+paddle, reverse Motor Speed, or turn on Enable Limit to make it rock between two angles. In
+this script, half_x / half_z / height size the tank and the ball count follows."""
+    return finish_scene(sop, 480, note)
 
 
 def scene_forces():
-    p = Pieces("forces_pieces")
+    p = Pieces("forces")
     ground(p, 80.0)
     # Light boxes (density 50, so about 1.4 kg each) on the ground, in a square field.
     rows, size, pitch = 40, 0.3, 0.55
@@ -481,58 +466,53 @@ for (int j = 0; j < {rows}; j++) for (int i = 0; i < {rows}; i++) {{
 }}
 """
     p.stream("boxes", p.shape_box("boxes", (size, size, size)), vex, "the boxes")
-    path = p.finish()
+    p.finish()
+    sop = solver_sop(p, parms={"forceswake": 1})  # resting boxes wake up when a force reaches them
 
-    dop = create(hou.node("/obj"), "dopnet", "forces_sim")
-    obj = packed_pieces(dop, path)
-
-    # DOP force: a Fan Force DOP attaches force data to the objects; the Box3D Solver evaluates it
-    # at every body's centre of mass, every step.
+    # The solver's FORCES subnet runs before each Box3D step (PRESOLVE): a POP Wrangle blows a fan's push into each
+    # piece's `force` point attribute, and a POP Force adds turbulence to it. The Box3D Solver applies `force` for
+    # one step and then clears it.
     half = (rows - 1) * pitch / 2
-    fan = create_any(dop, ["fan", "fanforce"], "fan_force")
-    fan.setInput(0, obj)
-    set_parm(fan, "t", (-half - 4.0, 0.5, 0.0))  # Position
-    set_parm(fan, "direction", (1.0, 0.35, 0.0))
-
-    # POP force: a POP Force adds turbulence to each piece's `force` point attribute. In a Multiple
-    # Solver it runs first; the Box3D Solver then applies `force` for one step and clears it.
-    popforce = create(dop, "popforce", "pop_turbulence")
-    set_parm(popforce, "amp", 25.0)
+    forces = sop.node("dopnet/FORCES")
+    fan = forces.createNode("popwrangle", "fan_force")
+    set_parm(fan, "snippet", f"""\
+// A fan blowing from the left of the field: a push along its direction that fades with distance and off its axis.
+vector origin = {vec((-half - 4.0, 0.5, 0.0))};
+vector direction = normalize({vec((1.0, 0.35, 0.0))});
+vector r = @P - origin;
+float distance = length(r);
+float on_axis = smooth(0.6, 0.9, dot(r, direction) / max(distance, 0.001));
+v@force += direction * 26.0 * exp(-distance / 12.0) * on_axis;
+""")
+    popforce = forces.createNode("popforce", "pop_turbulence")
+    popforce.setInput(0, fan)
+    set_parm(popforce, "amp", 8.0)
     set_parm(popforce, "swirlsize", 2.0)
-    solver = create(dop, "box3d_solver", "box3d_solver")
-    set_parm(solver, "forceswake", 1)  # resting boxes wake up when a force reaches them
-    multi = create(dop, "multisolver", "pop_then_box3d")
-    multi.setInput(0, fan)
-    multi.setInput(1, popforce)
-    multi.setInput(2, solver)
-    out = create(dop, "output", "output")
-    out.setInput(0, multi)
-    display(out)
+    forces.node("PRESOLVE").setInput(0, popforce)
+    forces.layoutChildren()
 
-    note = f"""FORCES: {p.count - 1} light boxes pushed by a DOP force and a POP force.
+    note = f"""FORCES: {p.count - 1} light boxes pushed by a fan and a POP force.
 
-fan_force (Fan Force DOP): blows from the left edge of the field. Force DOPs attach force
-data to the objects; the Box3D Solver evaluates each at every body's centre of mass, every
-step (Use Force DOPs, on the solver's Forces tab).
+fan_force (POP Wrangle, in the Box3D Solver's FORCES subnet on PRESOLVE): blows from the
+left edge of the field, writing a push into each box's 'force' point attribute.
 
-pop_turbulence (POP Force): adds noise to each box's 'force' point attribute. It runs before
-the Box3D Solver in the Multiple Solver; the solver applies 'force' (and 'torque') for one
-step and then clears it, so POP forces don't pile up.
+pop_turbulence (POP Force, after it): adds noise to the same 'force' attribute. The
+Box3D Solver applies 'force' (and 'torque') for one step and then clears it, so the
+forces don't pile up.
 
 Forces Wake Bodies is on, so boxes that have fallen asleep wake when a force reaches them.
 
-Try: change the fan's Direction or strength; raise the POP Force's Amplitude, or set its
-Force for a steady push; add a Wind, Vortex or Gravity Force DOP after fan_force; turn off
-Use Force DOPs on the solver to see only the POP force."""
-    tidy(240, note, dop)
-    return dop, 240
+Try: change the fan's origin, direction or strength in its snippet; raise the POP Force's
+Amplitude, or set its Force for a steady push; dive into the solver and add a POP Wrangle
+for a vortex or an explosion."""
+    return finish_scene(sop, 240, note)
+
 
 def scene_terrain():
+    p = Pieces("terrain")
+    terrain = p.geo
     # The terrain: a HeightField SOP whose height layer a Volume Wrangle shapes into hills
     # sloping down towards +x.
-    terrain = create(hou.node("/obj"), "geo", "terrain")
-    for child in terrain.children():
-        child.destroy()
     hf = create(terrain, "heightfield", "heightfield")
     set_parm(hf, "size", (60.0, 60.0))
     set_parm(hf, "gridspacing", 0.4)
@@ -545,10 +525,8 @@ def scene_terrain():
         - 0.12 * @P.x;""")
     out_terrain = create(terrain, "null", "OUT_terrain")
     out_terrain.setInput(0, hills)
-    display(out_terrain)
     cooked_geometry(out_terrain)
 
-    p = Pieces("terrain_pieces")
     kinds = [("boxes", "box"), ("spheres", "sphere"), ("capsules", "capsule")]
     shapes = [p.shape_box("boxes", (0.8, 0.8, 0.8)), p.shape_sphere("spheres", 0.45),
               p.shape_tube("capsules", 0.25, 1.0)]
@@ -562,47 +540,24 @@ def scene_terrain():
                 spin = quat_about((0.6, 0.0, 0.8), 0.4 * (i + 2 * j + k))
                 calls.append(mk((x + 0.6 * k, y, z), f"{tag}{i}_{j}", spin, cd, georep=rep))
         p.stream(tag, shape, "\n".join(calls), f"{tag}: bullet_georep '{rep}'")
-    path = p.finish()
-
-    dop = create(hou.node("/obj"), "dopnet", "terrain_sim")
-    obj = packed_pieces(dop, path)
-    # A Static Object whose geometry is a height field: the Box3D Solver collides the
-    # pieces with a Box3D height field made from its height layer.
-    static = create(dop, "staticobject", "terrain")
-    set_parm(static, "soppath", out_terrain.path())
-    merge = create(dop, "merge", "merge")
-    merge.setInput(0, obj)
-    merge.setInput(1, static)
-    solver = create(dop, "box3d_solver", "box3d_solver")
-    solver.setInput(0, merge)
-    out = create(dop, "output", "output")
-    out.setInput(0, solver)
-    display(out)
+    p.finish()
+    # The solver's Ground Type Height Field: the pieces collide with a Box3D height field made from the height layer.
+    sop = solver_sop(p, ground_field=out_terrain.path())
 
     note = f"""TERRAIN: {p.count} bodies tumble down hills made with a HeightField SOP.
 
-The Static Object 'terrain' reads /obj/terrain, whose geometry is a height field (a 2D
-volume named 'height'). The Box3D Solver turns it into a Box3D height field: the same
-grid and heights, no polygons needed. A Static Object with polygons instead becomes a
-triangle mesh.
-
-The object's transform poses the height field; moving it with an animated OBJ Path moves
-the collider without rebuilding it. Shear falls back to the field's triangles. To change
-the terrain while the simulation runs, turn on Use Deforming Geometry on 'terrain'.
+The Box3D Solver's Ground Type is Height Field, reading OUT_terrain, whose geometry is a
+height field (a 2D volume named 'height'). The solver turns it into a Box3D height field:
+the same grid and heights, no polygons needed.
 
 Try: change the hills wrangle, or add a HeightField Noise or HeightField Erode SOP before
-OUT_terrain; add a Box3D Data node after 'terrain' in the DOP network to set its friction
-or bounce."""
-    tidy(240, note, dop)
-    return dop, 240
-
-
-DATA_NAME = ("dataname", "data_name", "DataName")  # a relationship node's Data Name parameter
+OUT_terrain; set the ground's Friction or Bounce in the solver's Collision tab."""
+    return finish_scene(sop, 240, note)
 
 
 def scene_car_park():
     """Every Box3D joint type, each doing the job it is made for. The car drives along +x."""
-    p = Pieces("car_park_pieces")
+    p = Pieces("car_park")
     ground(p, 80.0)
     up = quat_about((1, 0, 0), -math.pi / 2)  # a joint frame whose z axis points up (world y)
     wheel_axes = quat_about((0, 0, 1), math.pi / 2)  # x up (suspension, steering), z along the axle
@@ -718,7 +673,7 @@ def scene_car_park():
                                                  density=300.0)], "the buffer plate")
     lines.append(("buffer_block", (xs, 0.7, 0), "buffer_plate", (xs, 0.7, 0), "buffer_slide"))
 
-    path = p.finish("""\
+    p.finish("""\
 // Grip: rubber wheels on a rough road, slippery plastic bollards, everything else in between.
 // Little bounce (Box3D Data's default is 0.5).
 f@friction = 0.6;
@@ -726,11 +681,12 @@ if (s@name == "ground") f@friction = 1.0;
 if (match("*wheel*", s@name)) f@friction = 1.2;
 if (match("bollard*", s@name)) f@friction = 0.2;
 f@bounce = 0.1;""")
-    network = network_sop("car_park_network", lines)
+    network = network_sop("car_park_network", lines, parent=p.geo)
 
     def rel(kind, name, comment, **parms):
-        parms[DATA_NAME] = name  # constraint_name in the network is the node's name
-        return (f"box3d_{kind}conrel", name, parms, comment)
+        """One joint type's settings; the lines' constraint_name is `name`. The comment is the note's line for it."""
+        del comment
+        return (f"box3d_{kind}conrel", name, parms, name)
 
     suspension = dict(enable_suspension_spring=1, suspension_stiffness=5.0, suspension_damping_ratio=0.7,
                       enable_suspension_limit=1, lower_suspension_limit=-0.15, upper_suspension_limit=0.15)
@@ -765,10 +721,7 @@ f@bounce = 0.1;""")
             enable_spring=1, stiffness=2.0, damping_ratio=0.5, target_translation=0.0,
             enable_limit=1, lower_translation=-0.05, upper_translation=1.0),
     ]
-    dop, _, names_used = build_dops("car_park_sim", path, network_path=network, joints=joints)
-    wrong = {k: v for k, v in names_used.items() if v != k}
-    if wrong:
-        raise SetupError(f"relationship Data Names did not take: {wrong}")
+    sop = solver_sop(p, network=network, joints=joints)
 
     note = f"""CAR PARK: every Box3D joint type, each doing its real-world job. A car towing a
 trailer drives through a car park entrance and into a buffer stop.
@@ -792,16 +745,15 @@ trailer drives through a car park entrance and into a buffer stop.
   Prismatic  the buffer stop: the plate slides along the road only, on a spring,
              within its limits.
 
-car_park_network holds one line per joint; its constraint_name is the name of the
-relationship node in car_park_sim, and its orient sets the joint's axes (a hinge
+constraint_lines holds one line per joint; its constraint_name picks the joint's settings
+(the rows of joint_types set them per name) and its orient sets the joint's axes (a hinge
 turns about z, a slider moves along x, a wheel's suspension runs along x).
 
-Try: delete no_collide (the overlap shoves the car's tail up and it barely moves);
-on front_wheels set Target Steering Angle to 10; on drone_follow drop Max Spring
-Force below the drone's weight (about 80 N); turn Enable Spring off on chains (rigid
-rods); on rear_wheels make Spin Speed more negative to drive faster."""
-    tidy(360, note, dop, note_size=(11, 9))
-    return dop, 360
+Try: delete no_collide's lines (the overlap shoves the car's tail up and it barely moves);
+in joint_types set target_steering_angle to 10 for front_wheels; drop max_spring_force for
+drone_follow below the drone's weight (about 80 N); turn enable_spring off for chains (rigid
+rods); make spin_speed more negative for rear_wheels to drive faster."""
+    return finish_scene(sop, 360, note, note_size=(11, 9))
 
 
 SCENES = {

@@ -42,6 +42,8 @@ from b3d_solver_common import (
     CONTACTS_TOGGLE,
     CONTACTS_DATA,
     CONTACT_NORMAL_LENGTH,
+    CONTACT_BY_IMPULSE,
+    CONTACT_IMPULSE_SCALE,
     SHOW_GUIDES,
     GUIDE_RADIUS,
     COLLISION_COLOR,
@@ -253,10 +255,12 @@ f@impulse *= s;
 
 # Contact points in the guide: red where the point pushed this step, yellow where it is only speculative (no impulse),
 # each with a line the Normal Length long in the direction it pushes its piece (against N, which points from the
-# piece into what it touches).
+# piece into what it touches), or with Scale by Impulse its impulse (N s) times Impulse Scale long: none for a point
+# with no impulse.
 CONTACTS_DRAW_VEX = f'''\
 v@Cd = f@impulse > 0 ? {{1, 0.1, 0}} : {{1, 0.85, 0}};
 float len = chf("../{CONTACT_NORMAL_LENGTH}");
+if (chi("../{CONTACT_BY_IMPULSE}")) len = f@impulse * chf("../{CONTACT_IMPULSE_SCALE}");
 if (len > 0) {{
     int q = addpoint(0, v@P - v@N * len);
     setpointattrib(0, "Cd", q, v@Cd);

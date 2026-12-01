@@ -363,6 +363,68 @@ def capsule_top(solver_kind, frames=48):
     return float("nan")
 
 
+def test_contact_guide():
+    """The Box3D Solver DOP's guide draws the last step's contact points (Export Contact Points on, Show Guide and Show
+    Contact Points on its Guide Options tab): under a resting box, a point at each of its contacts and a line of
+    Contact Line Length against each one's normal, or with Scale Lines by Impulse a line as long as its impulse times
+    Impulse Scale (twice as long at 2). Show Collision Shapes off leaves only those; Show Contact Points off leaves only the shapes; Show Guide off
+    no guide at all."""
+    path, _ = packed_boxes("contact_guide_pieces", [GROUND, {"size": (1, 1, 1), "center": (0, 0.6, 0)}])
+    dop = new_dopnet("contact_guide")
+    solver = box3d_solver(dop, packed_object(dop, "pieces", path))
+    finish(dop, solver)
+    for name, value in (("exportcontacts", 1), ("showguide", 1), ("showshapes", 0), ("showcontacts", 1),
+                        ("contactlength", 0.25)):
+        set_parm(solver, [name], value)
+
+    def look(sim, f):
+        if f < 30:
+            return None
+        obj = next(o for o in sim.objects() if o.name() == "pieces")
+        guide = obj.guideGeometry("Solver", hou.time())[0]
+        if guide is None:
+            return None, [], 0
+        lengths = sorted(prim.vertex(0).point().position().distanceTo(prim.vertex(1).point().position())
+                         for prim in guide.prims() if prim.numVertices() == 2)
+        has_colour = guide.findPointAttrib("Cd") is not None
+        red = sum(1 for pt in guide.points() if has_colour and pt.attribValue("Cd")[0] > 0.9
+                  and pt.attribValue("Cd")[1] < 0.2)
+        return len(guide.points()), lengths, red
+
+    results = []
+    got = step(dop, 30, look)[30]
+    points, lengths, red = got if got else (None, [], 0)
+    contacts = (points or 0) - 2 * len(lengths)  # each line brings an end point of its own
+    ok = (contacts >= 4 and len(lengths) == contacts and all(abs(v - 0.25) < 1e-4 for v in lengths)
+          and red == contacts)
+    results.append(Result("contact_guide", Result.PASS if ok else Result.FAIL,
+                          f"{contacts} contact point(s) in a guide of {points} points (expected at least 4, all "
+                          f"pushing: {red} red), {len(lengths)} line(s) of length {lengths[:2]} (expected 0.25 each)"))
+    set_parm(solver, ["contactbyimpulse"], 1)
+    once = step(dop, 30, look)[30]
+    set_parm(solver, ["contactimpulsescale"], 2.0)
+    twice = step(dop, 30, look)[30]
+    one, two = (once[1] if once else []), (twice[1] if twice else [])
+    ok = len(one) >= 4 and len(one) == len(two) and all(a > 1e-3 and abs(b - 2.0 * a) < 1e-3 * max(1.0, b)
+                                                         for a, b in zip(one, two))
+    results.append(Result("contact_guide", Result.PASS if ok else Result.FAIL,
+                          f"Scale Lines by Impulse: {len(one)} line(s) {[round(v, 3) for v in one[:3]]} at Impulse "
+                          f"Scale 1, {[round(v, 3) for v in two[:3]]} at 2 (expected twice as long)"))
+    set_parm(solver, ["contactbyimpulse"], 0)
+    set_parm(solver, ["showcontacts"], 0)
+    set_parm(solver, ["showshapes"], 1)
+    got = step(dop, 30, look)[30]
+    shapes_only = got[0] if got else None
+    set_parm(solver, ["showguide"], 0)
+    got = step(dop, 30, look)[30]
+    off = got[0] if got else None
+    ok = shapes_only is not None and shapes_only > 0 and off is None
+    results.append(Result("contact_guide", Result.PASS if ok else Result.FAIL,
+                          f"Show Contact Points off, shapes on: {shapes_only} point(s) (expected some, the shapes' "
+                          f"lines); Show Guide off: {off} (expected none)"))
+    return results
+
+
 TESTS = {
     "friction_slope": test_friction_slope,
     "ccd": test_ccd,
@@ -370,4 +432,5 @@ TESTS = {
     "rolling_resistance": test_rolling_resistance,
     "shape_types": test_shape_types,
     "autofit_bullet": test_autofit_bullet,
+    "contact_guide": test_contact_guide,
 }

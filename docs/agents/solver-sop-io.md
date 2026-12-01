@@ -94,7 +94,7 @@ and forces: [solver-sop.md](solver-sop.md). Index and rules: [CLAUDE.md](../../C
   than the plain lines on a large network). The impact points (`color_impacts`, a Color SOP, the `IMPACTS` records)
   are two more guide inputs behind `SHOW_CONSTRAINTS` / `SHOW_IMPACTS` switches. Contact points: `import_contacts`
   (the pieces object's `CONTACTS_DATA`) -> `unscale_contacts` / `unscale_contact_values` (`UNSCALE_CONTACTS_VEX`) ->
-  `draw_contacts` (`CONTACTS_DRAW_VEX`: red if it pushed, yellow if speculative, a line against `N`) ->
+  `draw_contacts` (`CONTACTS_DRAW_VEX`: red if it pushed, yellow if speculative, a line against `N`, Normal Length long or with Scale by Impulse `impulse` x Impulse Scale, none where `impulse` is 0) ->
   `switch_show_contacts` -> `switchif_beforestart_contacts`; the inner `exportcontacts` is on only while it is drawn. The collider's shapes are a second
   import (`import_collision_shapes`, `tint_collision_shapes` with `COLLISION_COLOR`, `SHOW_COLLISION_SHAPES` behind
   `usecollisions`), also merged; the inner solver's `exportshapes` is an expression on either toggle. The external

@@ -2215,10 +2215,10 @@ def hull_piece_sop(label, scale=1.0):
 
 def test_bullet_hull_inertia():
     """A torque on a 1 kg box, tetrahedron and icosahedron for 0.5 s, spin in Bullet against Box3D. Bullet takes a
-    hull's inertia from the box over it (plus its margin), which the default Bounding Box Inertia does too: PASS
+    hull's inertia from the box over it (plus its margin), which Bounding Box Inertia on does too: PASS
     when the spins agree within 8% and a box (its own inertia is exact) within 3%, and with the toggle off the
     tetrahedron's spin differs from Bullet's by over 15% (a Box3D hull's own inertia is much smaller). The Solver SOP's
-    Bounding Box Inertia is on by default. The same at 0.2 and 5 times the size (the torque goes with the square): the
+    Bounding Box Inertia is off by default. The same at 0.2 and 5 times the size (the torque goes with the square): the
     pad (`kBulletInertiaPad`) is a fixed length, as Bullet's margin is, and the tetrahedron stays within 8% at both
     sizes. The icosahedron's implied Bullet pad is 0.115 where the tetrahedron's is 0.08, so it is 3% off at 1 m and 1% at
     5 m, but 14% at 0.2 m: allowed up to 16% there."""
@@ -2238,9 +2238,9 @@ def test_bullet_hull_inertia():
             rows.append(text)
     sop = solver_sop("hull_inertia_sop")
     parm = sop.parm("boundsinertia")
-    on_by_default = parm is not None and parm.eval() == 1
-    rows.append(f"Solver SOP Bounding Box Inertia {'on' if on_by_default else 'missing or off'}")
-    good = ok and off_apart and on_by_default
+    off_by_default = parm is not None and parm.eval() == 0
+    rows.append(f"Solver SOP Bounding Box Inertia {'off' if off_by_default else 'missing or on'}")
+    good = ok and off_apart and off_by_default
     return [Result("bullet_hull_inertia", Result.PASS if good else Result.FAIL, "spin about z in rad/s: " + "; ".join(rows))]
 
 

@@ -1,6 +1,6 @@
 """Box3D's Continuous samples (samples/sample_continuous.cpp): fast bodies against thin and static shapes."""
 
-from .common import Bodies, Every, create, finish, num, random_vec3, sample, set_menu_token, set_parm, vec, vex_seed
+from .common import Bodies, Every, create, finish, num, sample, set_menu_token, set_parm, vec
 
 SOURCE = "sample_continuous.cpp"
 
@@ -9,7 +9,7 @@ SOURCE = "sample_continuous.cpp"
 def thin_wall(s):
     b = Bodies(s.tag)
     b.ground(40.0)
-    b.stream("wall", b.box("wall", 10.0, 0.1, 10.0), "static_body({0, 10, 0}, axis_angle({1, 0, 0}, radians(90.0)));",
+    b.stream("wall", b.box("wall", 10.0, 0.1, 10.0), "static_body({0, 10, 0}, quaternion(radians(90.0), {1, 0, 0}));",
              cd=(0.55, 0.6, 0.65), note="a static wall 20 x 20 and 0.2 thick, standing in the xy plane")
     b.stream("sphere", b.sphere("sphere", 0.1), """\
 int pt = body({-5, 10, 20}, identity);
@@ -28,8 +28,9 @@ setpointattrib(0, "v", pt, {0, 0, -180});
 setpointattrib(0, "w", pt, {20, 5, 0});
 """, cd=(0.9, 0.6, 0.2), rollingresistance=0.1)
     return finish(s, b, about="""\
-A small sphere, capsule and stick fired at 180 m/s (3 m a frame) at a wall 0.2 m thick, spinning as
-they go. Continuous collision stops all three at the wall; they drop to the ground in front of it.""")
+A small sphere, a capsule and a stick are fired at a wall only 0.2 m thick at 180 m/s (3 m every frame),
+spinning as they go. Continuous collision stops all three at the wall and they drop to the ground in front of
+it.""")
 
 
 @sample("Continuous", "Bounce House", SOURCE, frames=600)
@@ -40,7 +41,7 @@ def bounce_house(s):
 // Four static walls 10 m high around the ground (in Box3D one static body at (0, -1, 0) holding four box hulls).
 static_body({10, 4, 0}, identity);
 static_body({-10, 4, 0}, identity);
-vector4 q = axis_angle({0, 1, 0}, radians(90.0));
+vector4 q = quaternion(radians(90.0), {0, 1, 0});
 static_body({0, 4, -10}, q);
 static_body({0, 4, 10}, q);
 """, cd=(0.55, 0.6, 0.65), note="b3MakeTransformedBoxHull( 0.1, 5, 10 ) on each side")
@@ -48,31 +49,30 @@ static_body({0, 4, 10}, q);
 int pt = body({-8, 4, 0}, identity);
 setpointattrib(0, "v", pt, {120, 0, 120});
 """, cd=(0.85, 0.45, 0.3), note="no gravity, no friction, bounce 1", gravityscale=0.0, friction=0.0, bounce=1.0)
+    # Port notes: the walls are four static boxes (Box3D: one static body of four hulls). The sample makes a box mesh
+    # it never uses; it is left out.
     return finish(s, b, about="""\
-A ball with no gravity, friction or energy loss (bounce 1, mixed as the maximum) fired at 170 m/s
-across a walled pen. It ricochets off the walls without passing through them, about 3 m a frame.""",
-                  ported="""\
-the walls are four static boxes (Box3D: one static body of four hulls). The sample makes a box mesh
-it never uses; it is left out.""")
+A ball with no gravity, friction or energy loss is fired at 170 m/s across a walled pen. It ricochets off the
+walls without passing through them.""")
 
 
 @sample("Continuous", "Spinning Stick", SOURCE, frames=240)
 def spinning_stick(s):
-    omega = random_vec3(1, (-50.0, -50.0, -50.0), (50.0, 50.0, 50.0))[0]
     b = Bodies(s.tag)
     b.ground(10.0)
     b.stream("wall", b.box("wall", 0.125, 0.5, 10.0), "static_body({0, 0.5, 0}, identity);", cd=(0.55, 0.6, 0.65),
              note="a low static wall, 0.25 thick and 1 high")
-    b.stream("stick", b.box("stick", 2.0, 0.1, 0.1), f"""\
-// Dropped at 100 m/s, spinning at RandomVec3( -50, 50 ) rad/s: the sample's first random vector.
-int pt = body({{0, 20, 0.5}}, identity);
-setpointattrib(0, "v", pt, {{0, -100, 0}});
-setpointattrib(0, "w", pt, {vec(omega)});
+    b.stream("stick", b.box("stick", 2.0, 0.1, 0.1), """\
+// Dropped at 100 m/s, spinning at a random speed up to 50 rad/s on each axis (change the rand() seed for another).
+int pt = body({0, 20, 0.5}, identity);
+vector r = rand(1);
+setpointattrib(0, "v", pt, {0, -100, 0});
+setpointattrib(0, "w", pt, 100.0 * r - 50.0);
 """, cd=(0.9, 0.6, 0.2), rollingresistance=0.1)
-    return finish(s, b, about=f"""\
-A 4 m stick thrown down at 100 m/s and spinning at ({omega[0]:.1f}, {omega[1]:.1f}, {omega[2]:.1f}) rad/s
-onto a low wall. Its ends sweep fast, but it must not pass through the wall or the ground.""",
-                  try_="other spins: change w in stick_points.")
+    return finish(s, b, about="""\
+A 4 m stick thrown down at 100 m/s and spinning fast (up to 50 rad/s on each axis) onto
+a low wall. Its ends sweep very fast, but it must not pass through the wall or the ground.""",
+                  try_="try a different spin: change w in stick_points.")
 
 
 @sample("Continuous", "Bullet vs Stack", SOURCE, frames=240)
@@ -95,17 +95,17 @@ if (int(@Frame) == {launch}) {{
 }}
 """, cd=(0.85, 0.45, 0.3), note=f"fired on frame {launch}, density 10000", density=10000.0, fastobject=1,
              rbdbullet_emit=1)
-    return finish(s, b, about="""A heavy sphere fired at 500 m/s (fastobject on: Box3D's isBullet) into a column of 10 boxes standing in
-front of a wall. Without continuous collision it would pass through the stack in one step; here it
-stops on the box in its path, which the wall holds, and bounces back out across the ground while the
-column rocks and its top box falls off. The speed is capped at Max Linear Speed (400 m/s, Box3D's
-default).""",
-                  ported=f"""the sample fires the sphere on its Launch button (or L), removing the last one. Here Emit RBDs fires it
-once, on frame {launch}, after the stack has settled. The stack and the sphere follow Box3D's (the sample
-stepped by a program linked with Box3D, firing after 60 steps) to 1 mm through the hit, and the sphere's
-rebound to 1 mm through frame 240; the top box falls off 0.5 m from where Box3D's lands.""",
-                  try_=f"fire it on another frame ({launch} in bullet_points), lower its density, or set fastobject "
-                       "0 and watch it pass through.",
+    # Port notes: the sample fires the sphere on its Launch button (or L), removing the last one. Here Emit RBDs fires
+    # it once, on frame {launch}, after the stack has settled. The stack and the sphere follow Box3D's (the sample
+    # stepped by a program linked with Box3D, firing after 60 steps) to 1 mm through the hit, and the sphere's rebound
+    # to 1 mm through frame 240; the top box falls off 0.5 m from where Box3D's lands.
+    return finish(s, b, about="""\
+A heavy sphere is fired at 500 m/s (fastobject on) into a column of 10 boxes standing in front of a wall.
+Without continuous collision it would pass through the stack in one step. Here it stops on the box in its path
+and bounces back out across the ground while the column rocks and its top box falls off.""",
+                  try_=f"""\
+fire it on another frame (change {launch} in bullet_points), lower its density, or set fastobject to 0 and watch
+it pass through.""",
                   emit=True)
 
 
@@ -123,8 +123,8 @@ int pt = body({0, 5, 0}, identity);
 setpointattrib(0, "v", pt, {0, -10, 0});
 """, cd=(0.9, 0.6, 0.2), note="a thin plate 0.6 x 0.02 x 0.6")
     return finish(s, b, about="""\
-A thin plate thrown down onto four needle tips of slightly different heights (open cone meshes, no
-ground). It lands on the tips without them poking through.""")
+A thin plate thrown down onto four needle-like cone tips of slightly different heights, with no ground. It lands
+on the tips without them poking through.""")
 
 
 # shared/mesh_drop.c: a grid of small bodies dropped with random velocities onto a walled wave mesh. The sample seeds
@@ -154,14 +154,14 @@ static_body({{{num(extent)}, 1, 0}}, identity);
 
     grid = f"""\
 // A {MESH_DROP_GRID} x {MESH_DROP_GRID} grid 0.5 apart, 5 m up, each with random starting velocities:
-// CreateMeshDropBodies' per body RandomVec3Uniform( -1, 1 ) then ( -5, 5 ), from seed {MESH_DROP_SEED} (mesh_drop.c's RandomFloatRange, the
-// samples' generator). They collide with the mesh and walls only (collision_categorybits 2, collision_maskbits 1:
+// v within 1 m/s and w within 5 rad/s on each axis (rand() of the body's index). They collide with the mesh and walls only (collision_categorybits 2, collision_maskbits 1:
 // the sample's Collide off).
-int seed = {vex_seed(MESH_DROP_SEED)}, index = 0;
+int index = 0;
 for (int i = 0; i < {MESH_DROP_GRID}; ++i) for (int j = 0; j < {MESH_DROP_GRID}; ++j) {{
     int pt = body(set(0.5 * (i - 0.5 * {MESH_DROP_GRID}), 5.0, 0.5 * (j - 0.5 * {MESH_DROP_GRID})), identity);
-    setpointattrib(0, "v", pt, random_vec3(seed, {{-1, -1, -1}}, {{1, 1, 1}}));
-    setpointattrib(0, "w", pt, random_vec3(seed, {{-5, -5, -5}}, {{5, 5, 5}}));
+    vector r = rand(index), s = rand(index + 0.5);  // three random numbers each
+    setpointattrib(0, "v", pt, 2.0 * r - 1.0);
+    setpointattrib(0, "w", pt, 10.0 * s - 5.0);
     setpointattrib(0, "Cd", pt, hsvtorgb(set(index / {float(MESH_DROP_GRID * MESH_DROP_GRID)}, 0.55, 0.95)));
     index += 1;
 }}
@@ -177,13 +177,14 @@ for (int i = 0; i < {MESH_DROP_GRID}; ++i) for (int j = 0; j < {MESH_DROP_GRID};
         streams.append((token, token.capitalize(), copy))
     b.choice("shape", "Shape", streams, default=0)
     ground = "rough wave mesh, its bumps about 20 cm across" if rough else "wave mesh"
+    # Port notes: the sample seeds each generation from the clock and counts contacts at the manifold cap, the deepest
+    # sink and tunnels; here the seed is fixed and the readouts dropped. Its Generate buttons are a rebuild of the
+    # scene (MESH_DROP_SEED in continuous.py).
     return finish(s, b, about=f"""\
-{MESH_DROP_GRID * MESH_DROP_GRID} small bodies (boxes by default; Shape on the bodies object picks capsules, cylinders
-or spheres) dropped from 5 m with random velocities onto a walled {ground}. They do not collide
-with each other, only with the mesh. None should tunnel through it (fall below y = -2).""", ported="""\
-the sample seeds each generation from the clock and counts contacts at the manifold cap, the deepest sink
-and tunnels; here the seed is fixed and the readouts dropped. Its Generate buttons are a rebuild of the
-scene (MESH_DROP_SEED in continuous.py).""", try_="the other shapes: Shape on the bodies object's Sample tab.")
+{MESH_DROP_GRID * MESH_DROP_GRID} small bodies (boxes by default; Shape on the geometry object picks capsules,
+cylinders or spheres) dropped from 5 m with random velocities onto a walled {ground}. They only collide with the
+mesh, not each other, and none should fall through it.""",
+                  try_="pick another shape: Shape on the geometry object's Sample tab.")
 
 
 @sample("Continuous", "Mesh Drop", SOURCE, frames=300)
@@ -213,8 +214,8 @@ int pt = body({0, 5, 0}, identity);
 setpointattrib(0, "v", pt, {0, -50, 0});
 """, cd=(0.9, 0.6, 0.2), note="a thin plate 1 x 0.1 x 2, across the ridge")
     return finish(s, b, about="""\
-A thin plate thrown down at 50 m/s onto the ridge of a low mesh hump. Box3D's comment: clustering
-contacts by the manifold normal can clip or tunnel here. It should land on the ridge and slide off.""")
+A thin plate thrown down at 50 m/s onto the ridge of a low mesh hump. It should land on the ridge and slide off
+without clipping through.""")
 
 
 @sample("Continuous", "Is Fast", SOURCE, frames=300)
@@ -231,10 +232,10 @@ for (int i = 0; i < 3; ++i) {
     setpointattrib(0, "Cd", pt, hsvtorgb(set(i / 3.0, 0.6, 0.95)));
 }
 """, gravityscale=0.0)
+    # Port notes: the sample's option to make them capsules is off in Box3D too.
     return finish(s, b, about="""\
-Three long posts spinning in the air at 4 rad/s: their tips move 40 m/s, fast enough for Box3D's
-fast-body test, though they hit nothing. They should keep spinning in place.""",
-                  ported="the sample's option to make them capsules is off in Box3D too.")
+Three long posts spin in the air at 4 rad/s. Their tips move at 40 m/s, which counts as fast, but they hit
+nothing, so they should simply keep spinning in place.""")
 
 
 @sample("Continuous", "Stall", SOURCE, frames=180)
@@ -248,27 +249,21 @@ def stall(s):
 // b3CreateRock( 0.25 ): the hull of 10 points on a Fibonacci lattice, the body at (0, 1, -10).
 int n = 10;
 float phi = (1.0 + sqrt(5.0)) / 2.0;
-vector2 cs = set(1.0, 0.0), d = cossin(2.0 * PI / phi);
 vector p[];
 for (int i = 0; i < n; ++i) {
-    float z = 1.0 - (2.0 * i + 1.0) / n, rxy = sqrt(1.0 - z * z);
-    push(p, 0.25 * set(rxy * cs[0], rxy * cs[1], z) + {0, 1, -10});
-    cs = set(d[0] * cs[0] - d[1] * cs[1], d[1] * cs[0] + d[0] * cs[1]);
+    float z = 1.0 - (2.0 * i + 1.0) / n, rxy = sqrt(1.0 - z * z), turn = 2.0 * PI * i / phi;
+    push(p, 0.25 * set(rxy * cos(turn), rxy * sin(turn), z) + {0, 1, -10});
 }
 hull_points("rock", p);
 """, cd=(0.6, 0.5, 0.4), v=(0.0, 0.0, 600.0), w=(0.0, 0.0, 20.0), fastobject=1, rbdbullet_emit=Every(60),
                note="fired again every 60 frames: rbdbullet_emit 1 on frames 1, 61, 121, ... (Emit RBDs)")
+    # Port notes: the sample fires one rock and another at each press of its Launch button, removing the last. Here
+    # the Box3D Solver SOP's Emit RBDs fires one every 60 frames (the rock's rbdbullet_emit), and the earlier rocks
+    # fly on.
     return finish(s, b, about="""\
-A small rock fired at 600 m/s with fastobject on (Box3D's isBullet) at a dense torus mesh of 80000
-triangles. Box3D's comment: continuous collision against a dense mesh can stall the solver, because
-it queries along the whole sweep. The speed is capped at Max Linear Speed (400 m/s, Box3D's default).
-A new rock is fired every second.""",
-                  ported="""\
-the sample fires one rock and another at each press of its Launch button, removing the last. Here the
-Box3D Solver SOP's Emit RBDs fires one every 60 frames (the rock's rbdbullet_emit), and the earlier
-rocks fly on.""",
-                  try_="fire more often: Every(30) in place of Every(60) in continuous.py, or animate "
-                       "rbdbullet_emit in rock_attributes.",
+A small rock is fired at 600 m/s (fastobject on) at a dense torus mesh of 80000 triangles. Checking a fast shape
+against a dense mesh can be slow. A new rock is fired every second.""",
+                  try_="fire more often by animating rbdbullet_emit in rock_attributes.",
                   emit=True)
 
 
@@ -281,9 +276,10 @@ def safety_factor(s):
              cd=(0.9, 0.6, 0.2),
              note=f"dropped from {num(height)} m, ccdthreshold {num(safety)} (Box3D's safetyFactor)",
              ccdthreshold=safety)
+    # Port notes: the sample's overlap readout is dropped, and its Drop button is the scene's start.
     return finish(s, b, about=f"""\
-A cube dropped from {height:g} m with ccdthreshold {safety:g} (Box3D's safetyFactor): continuous collision
-takes over once a frame's motion passes {safety:g} times its size, so it lands with less overlap than
-plain collision leaves.""",
-                  ported="the sample's overlap readout is dropped, and its Drop button is the scene's start.",
-                  try_="ccdthreshold 0 or 1 in cube_points, or a higher drop, and step through the landing.")
+A cube dropped from {height:g} m with ccdthreshold {safety:g}. Continuous collision takes over once a frame's
+motion passes {safety:g} times the cube's size, so it lands with less overlap than normal collision leaves.""",
+                  try_="""\
+set ccdthreshold to 0 or 1 in cube_points, or drop it from higher up, and step through the landing frame by
+frame.""")

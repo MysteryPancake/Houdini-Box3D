@@ -12,7 +12,7 @@ How the project is built, tested and packaged. The digital assets' own notes are
 * Otherwise `find_package(Houdini)` (with `$HFS/toolkit/cmake`) and `houdini_configure_target`, which builds the plugin
   into `~/houdiniX.Y/dso` (`Documents/houdiniX.Y/dso` on Windows; close Houdini to overwrite it there).
 * Post-build steps:
-  * `icons/box3d.svg` to `<dso>/../config/Icons/DOP_<node name>.svg` for every node in `BOX3DDOP_NODES` (Houdini's
+  * `images/box3d.svg` to `<dso>/../config/Icons/DOP_<node name>.svg` for every node in `BOX3DDOP_NODES` (Houdini's
     default icon name is `<TABLE>_<name>`; renaming a node means renaming its icon). The three SOP assets reuse DOP
     icons (`ICON` in their scripts), so they are not in the list.
   * The digital assets (`BOX3DDOP_MAKE_HDA`, default ON), with hython (found at `${Houdini_DIR}/../../bin` or
@@ -65,8 +65,8 @@ How the project is built, tested and packaged. The digital assets' own notes are
 ## Example scenes
 
 `tools/examples/make_examples.py` (or `make_examples.bat`; `--check` also simulates each and prints timings) builds the demo
-scenes listed in its docstring into `examples/<number>_<name>.hip` (`examples/` is git-ignored and holds only what it and the tests build), each from ordinary SOPs and one
-Box3D Packed Object, with a sticky note saying what to try. Not part of the build or the tests. It also builds the
+scenes listed in its docstring into `examples/<number>_<name>.hip` (`examples/` is git-ignored and holds only what it and the tests build), each one geometry object of ordinary SOPs
+feeding a Box3D Solver SOP, with a sticky note saying what to try. Not part of the build or the tests. It also builds the
 ports of Box3D's own samples (`tools/examples/box3d_samples/`, into `examples/<category>/`):
 [sample-port-plan.md](sample-port-plan.md). Names pick a scene, a sample category or `category/sample` (wildcards
 allowed), `--list` lists them, and `--samples` / `--no-samples` keep only the samples / only the scenes. The helpers

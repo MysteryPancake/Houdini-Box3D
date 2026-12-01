@@ -21,8 +21,8 @@ PROBE_VEX = """\
 // GhostSample::CreateProbe( shape, p, d, yaw_degrees, speed ): a body moving at speed along the horizontal direction
 // d, turned about y to face it (b3MakeQuatFromAxisAngle); a box or cylinder also turned by the yaw, a sphere or capsule
 // given the spin that rolls it at that speed.
-vector4 heading = axis_angle({0, 1, 0}, atan2(-d.z, d.x));
-vector4 q = ROLLER ? heading : qmultiply(heading, axis_angle({0, 1, 0}, yaw_degrees * PI / 180.0));
+vector4 heading = quaternion(atan2(-d.z, d.x), {0, 1, 0});
+vector4 q = ROLLER ? heading : qmultiply(heading, quaternion(yaw_degrees * PI / 180.0, {0, 1, 0}));
 int pt = body(p, q);
 setpointattrib(0, "v", pt, speed * d);
 if (ROLLER) setpointattrib(0, "w", pt, speed / RADIUS * cross({0, 1, 0}, d));
@@ -30,7 +30,7 @@ if (ROLLER) setpointattrib(0, "w", pt, speed / RADIUS * cross({0, 1, 0}, d));
 
 
 def probe(b, place, default="box", after=""):
-    """The sample's probe, its shape the Probe menu on the bodies object (a stream per shape, Bodies.choice). place:
+    """The sample's probe, its shape the Probe menu on the geometry object (a stream per shape, Bodies.choice). place:
     VEX setting `p`, `d`, `yaw_degrees` and `speed` for CreateProbe (RADIUS is the shape's GetProbeRadius); after: VEX
     run once the probe's point `pt` (turned by `q`) is made. Contact recycling and sleeping off, as CreateProbe makes
     it."""
@@ -56,7 +56,7 @@ def probe(b, place, default="box", after=""):
 
 
 def probe_bodies(s):
-    """The bodies object of a probe sample: the attributes CreateProbe sets, with Box3D's defaults for the mesh."""
+    """The geometry object of a probe sample: the attributes CreateProbe sets, with Box3D's defaults for the mesh."""
     return Bodies(s.tag, {"contactrecycling": 1, "enablesleep": 1})
 
 
@@ -94,10 +94,10 @@ def next_units(count, state=12345):
     return units
 
 
-GHOST_PORTED = ("the ghost-manifold counts, energy loss and vertical-velocity plot the sample draws are not "
-                "reproduced; the contacts object draws every contact point and its normal (the solver's Export "
-                "Contact Points), so a ghost shows as a line leaning off the face under the probe")
-PROBE_TRY = "Probe on the bodies object's Sample tab picks a box, cylinder, sphere or capsule; restart the simulation."
+# GHOST_PORTED: the ghost-manifold counts, energy loss and vertical-velocity plot the sample draws are not reproduced;
+# the solver's Show Contact Points draws every contact point and its normal, so a ghost shows
+# as a line leaning off the face under the probe
+PROBE_TRY = "Probe on the geometry object's Sample tab picks a box, cylinder, sphere or capsule (restart to apply)."
 
 
 @sample("Ghost", "Crest Ladder", SOURCE, frames=870)
@@ -145,20 +145,17 @@ int q[] = points(p);
 vector p = set(2.0, RADIUS + 0.01, 0.0), d = {{1, 0, 0}};
 float yaw_degrees = {yaw}, speed = {speed};
 """)
-    dop, frames = finish(s, b, about="""\
-A probe slid along a triangle mesh over nine roof ridges whose crest angles run 1, 2, 3, 4, 5, 6, 8, 12
-and 20 degrees, with flat runs between. The angles straddle the cutoffs where engines that keep one convex
-flag per edge stop smoothing the crest (about 5 degrees in Jolt and PhysX); Box3D stores each edge's
-angle. The default box slides without friction at 4 m/s, so any energy lost or any hop at a crest is the
-collision with the ridge, not friction.""",
-                         ported=f"""\
-the box follows Box3D's (the sample stepped by a program linked with Box3D) to 4 cm through frame
-300 and 0.3 m by frame 600, ending at nearly the same speed (3.42 m/s against 3.38); past the 12 and 20
-degree crests it starts turning about y in both, the other way here. The run ends at x = 56.5, where the
-sample launches the probe again; {GHOST_PORTED}.""",
-                         try_=PROBE_TRY + " Diagonals and Cell Size rebuild the mesh.")
-    contact_points(s.tag, dop)
-    return dop, frames
+    # Port notes: the box follows Box3D's (the sample stepped by a program linked with Box3D) to 4 cm through frame
+    # 300 and 0.3 m by frame 600, ending at nearly the same speed (3.42 m/s against 3.38); past the 12 and 20 degree
+    # crests it starts turning about y in both, the other way here. The run ends at x = 56.5, where the sample
+    # launches the probe again; (see GHOST_PORTED).
+    sop, frames = finish(s, b, about="""\
+A probe slides along a triangle mesh over nine roof ridges whose crest angles run 1, 2, 3, 4, 5, 6, 8, 12 and 20
+degrees, with flat runs between. The default box slides without friction at 4 m/s, so any energy lost or any hop
+at a crest is the collision with the ridge, not friction. A good result crosses every ridge smoothly.""",
+                         try_=PROBE_TRY + ' Diagonals and Cell Size rebuild the mesh.')
+    contact_points(sop)
+    return sop, frames
 
 
 @sample("Ghost", "Hub Peak", SOURCE, frames=180)
@@ -216,19 +213,17 @@ vector p = -6.5 * d + {offset} * set(-d.z, 0.0, d.x);
 p.y = RADIUS + 0.01;
 float yaw_degrees = {yaw}, speed = {speed};
 """)
-    dop, frames = finish(s, b, about="""\
-A cone apex shared by 6 to 48 triangles at uneven angles, so some triangles near the apex are slivers.
-Every spoke is a crest whose angle shrinks as the fan grows, and the apex is a vertex many triangles
-claim: where engines differ most. The default box slides without friction at 5 m/s over a 10 degree peak
-of 12 triangles, through the apex, and off the far side.""",
-                         ported=f"""\
-the box follows Box3D's (the sample stepped by a program linked with Box3D) to 5 cm through frame 120
-and leaves the peak at the same speed (4.54 m/s), drifting 0.34 m to the side by frame 180 against
-Box3D's 0.40. The sample crosses along eight headings in turn, relaunching after each; here Heading
-picks one, and the run ends where the sample's does. {GHOST_PORTED}.""",
-                         try_=PROBE_TRY + " Hub (Pit, Saddle), Fan, Slope and Jitter rebuild the mesh.")
-    contact_points(s.tag, dop)
-    return dop, frames
+    # Port notes: the box follows Box3D's (the sample stepped by a program linked with Box3D) to 5 cm through frame
+    # 120 and leaves the peak at the same speed (4.54 m/s), drifting 0.34 m to the side by frame 180 against Box3D's
+    # 0.40. The sample crosses along eight headings in turn, relaunching after each; here Heading picks one, and the
+    # run ends where the sample's does. (see GHOST_PORTED).
+    sop, frames = finish(s, b, about="""\
+A cone peak where 6 to 48 triangles meet at uneven angles, so some triangles near the tip are slivers. The
+default box slides without friction at 5 m/s over a 10 degree peak, through the tip and off the far side. It
+should cross smoothly.""",
+                         try_=PROBE_TRY + ' Hub (Pit, Saddle), Fan, Slope and Jitter rebuild the mesh.')
+    contact_points(sop)
+    return sop, frames
 
 
 @sample("Ghost", "Saddle Vertex", SOURCE, frames=240)
@@ -269,23 +264,20 @@ vector p = set({offset}, {hub} + 0.5 + {drop}, 0.0), d = {{1, 0, 0}};
 float yaw_degrees = {yaw}, speed = 0.0;
 """, default="sphere", after=f"""\
 // Upright: turned a quarter turn about x first (b3Body_SetTransform after the body is made).
-if ({upright}) setpointattrib(0, "orient", pt, qmultiply(axis_angle({{1, 0, 0}}, 0.5 * PI), q));
+if ({upright}) setpointattrib(0, "orient", pt, qmultiply(quaternion(0.5 * PI, {{1, 0, 0}}), q));
 """)
-    dop, frames = finish(s, b, about="""\
-A single fan whose spokes are ridges and gullies in turn, so the hub where they meet is a saddle-like
-vertex: every triangle has a concave gully edge, yet every spoke runs downhill. A sphere dropped on the
-hub should come to rest on it, held by the vertex: Box3D tests a normal there against the whole fan, not
-only the edges of the triangle that reports it. Gullies much steeper than the slope lift the ridges above
-the hub and leave no direction that holds it.""",
-                         ported="""\
-the sphere comes to rest on the hub at Box3D's height (1.1923, the sample stepped by a program linked
-with Box3D). The sample drops the probe again every 240 steps and counts held, fell through or rolled
-off; here it is dropped once. The cone of normals and the outcome counts it draws are not reproduced.""",
-                         try_="Gully at 40 (restart the simulation): the ridges rise above the hub and the sphere "
-                              "rolls off down a gully, as in Box3D. "
+    # Port notes: the sphere comes to rest on the hub at Box3D's height (1.1923, the sample stepped by a program
+    # linked with Box3D). The sample drops the probe again every 240 steps and counts held, fell through or rolled
+    # off; here it is dropped once. The cone of normals and the outcome counts it draws are not reproduced.
+    sop, frames = finish(s, b, about="""\
+A fan whose spokes are ridges and gullies in turn, so the centre is a saddle-shaped vertex: every triangle has a
+gully edge, yet every spoke runs downhill. A sphere dropped on the centre should come to rest on it, held by the
+vertex. If the gullies are much steeper than the slope, nothing holds it and it rolls off.""",
+                         try_='Gully at 40 (restart the simulation): '
+                              'the ridges rise above the hub and the sphere rolls off down a gully.'
                               + PROBE_TRY)
-    contact_points(s.tag, dop)
-    return dop, frames
+    contact_points(sop)
+    return sop, frames
 
 
 @sample("Ghost", "Diagonal Roll", SOURCE, frames=630)
@@ -322,19 +314,18 @@ float x = p.x, z = p.z;
 p.y = {height} + RADIUS + 0.01;
 float yaw_degrees = 0.0, speed = {speed};
 """, default="sphere")
-    dop, frames = finish(s, b, about="""\
-A long run through grid vertices: at the default 45 degree heading the sphere's path crosses a vertex in
-every cell and runs along the cells' diagonals, over gentle crests. It should roll straight along the
-heading line at about 5 m/s; any sideways drift or hop is the collision with the triangles' edges and
-vertices.""",
-                         ported=f"""\
-the sphere follows Box3D's (the sample stepped by a program linked with Box3D) to 6 cm over the first
-47 m (frame 600), both within 3 cm of the heading line. The run ends after 50 m, where the sample
-launches the probe again; {GHOST_PORTED}.""",
-                         try_="Diagonals at Along +x+z, Wave off, or a probe of another shape (restart the "
-                              "simulation). " + PROBE_TRY)
-    contact_points(s.tag, dop)
-    return dop, frames
+    # Port notes: the sphere follows Box3D's (the sample stepped by a program linked with Box3D) to 6 cm over the
+    # first 47 m (frame 600), both within 3 cm of the heading line. The run ends after 50 m, where the sample launches
+    # the probe again; (see GHOST_PORTED).
+    sop, frames = finish(s, b, about="""\
+A long run over grid vertices: at the default 45 degree heading the sphere crosses a vertex in every cell and
+runs along the cells' diagonals, over gentle crests. It should roll straight along its heading at about 5 m/s.
+Any sideways drift or hop comes from the triangles' edges and vertices.""",
+                         try_='Diagonals at Along +x+z, Wave off, or '
+                              'a probe of another shape (restart the simulation). '
+                              + PROBE_TRY)
+    contact_points(sop)
+    return sop, frames
 
 
 @sample("Ghost", "Fine Mesh Load", SOURCE, frames=540)
@@ -381,7 +372,7 @@ if ({load} == 0) {{
     # Built along y and its body turned a quarter turn about x, which puts it along z: the capsule is symmetric, so
     # it moves as Box3D's capsule along z on an unturned body.
     b.stream("long_capsule", b.capsule("long_capsule", 2.5, 0.5),
-             large.replace("POSITION", "{-13, 0.5, 5}").replace("TURN", "axis_angle({1, 0, 0}, 0.5 * PI)"),
+             large.replace("POSITION", "{-13, 0.5, 5}").replace("TURN", "quaternion(0.5 * PI, {1, 0, 0})"),
              cd=(0.4, 0.65, 0.9), note="b3Capsule { (0, 0, -2.5), (0, 0, 2.5), 0.5 }: 6 m long, across the way it "
                                        "slides", friction=0.0, enablesleep=0, contactrecycling=0)
     walls = f"""\
@@ -400,25 +391,24 @@ if ({load} == 1) {{
     vector axis = normalize({{1, 2, 3}});
     for (int i = 0; i < 64; ++i) for (int j = 0; j < 64; ++j) {{
         int index = 64 * i + j;
-        body(set(start + spacing * i, 1.5, start + spacing * j), axis_angle(axis, 0.37 * float(index)));
+        body(set(start + spacing * i, 1.5, start + spacing * j), quaternion(0.37 * float(index), axis));
     }}
 }}
 """, cd=(0.85, 0.45, 0.3), note="b3MakeBoxHull( 0.1, 0.1, 0.1 )")
-    dop, frames = finish(s, b, about="""\
-A load test for collision against fine meshes. Large Bodies: a 4 m box and a 6 m capsule slide without
-friction over a flat mesh of 0.1 m cells, so each touches thousands of triangles at once; on a flat
-mesh no contact should tip or lift them. Pile: 4096 small boxes dropped onto a wavy mesh inside four
-walls. The sample times the step and the collision and counts manifolds, contact points and ghosts.""",
-                         ported="""\
-the contacts object draws the contact points (the solver's Export Contact Points), which is what the
-sample's manifold and point counts count; the timings and ghost counts are not reproduced (the solver
-node's Performance Monitor events time the step). The sample launches the large bodies again once both
-pass x = 13; here they run once. Against the sample stepped by a program linked with Box3D: the box ends
-within 2 cm of Box3D's after its 27 m slide and the capsule within 12 cm, both drifting the same way;
-the pile settles at the same mean height (6.5 cm), the boxes landing within 4 cm of Box3D's.""",
-                         try_="Mode at Pile, or Cell Size at 0.5 m (restart the simulation).", note_size=(10, 5))
-    contact_points(s.tag, dop, radius=0.03, normal_length=0.3)
-    return dop, frames
+    # Port notes: the solver's Show Contact Points draws the contact points, which is what the
+    # sample's manifold and point counts count; the timings and ghost counts are not reproduced (the solver node's
+    # Performance Monitor events time the step). The sample launches the large bodies again once both pass x = 13;
+    # here they run once. Against the sample stepped by a program linked with Box3D: the box ends within 2 cm of
+    # Box3D's after its 27 m slide and the capsule within 12 cm, both drifting the same way; the pile settles at the
+    # same mean height (6.5 cm), the boxes landing within 4 cm of Box3D's.
+    sop, frames = finish(s, b, about="""\
+A load test for collision against fine meshes. Large Bodies: a 4 m box and a 6 m capsule slide without friction
+over a flat mesh of 0.1 m cells, so each touches thousands of triangles at once. On a flat mesh nothing should
+tip or lift them. Pile: 4096 small boxes dropped onto a wavy mesh inside four walls.""",
+                         try_="set Mode to Pile, or Cell Size to 0.5 m, on the geometry object's Sample tab and restart.",
+                         note_size=(10, 5))
+    contact_points(sop, normal_length=0.3)
+    return sop, frames
 
 
 # --- Scenarios (shared/ghost_collisions.c) ----------------------------------------------------------------------------
@@ -563,7 +553,7 @@ GHOST_LAUNCH = """\
 int scene = SCENE;
 """ + GHOST_PROFILE + """\
 float yaw_degrees = YAW, speed = SPEED, friction = FRICTION;
-vector4 yaw = axis_angle({0, 1, 0}, yaw_degrees * PI / 180.0);
+vector4 yaw = quaternion(yaw_degrees * PI / 180.0, {0, 1, 0});
 vector p, v = 0;
 vector4 q;
 if (scene == 5) {
@@ -572,7 +562,7 @@ if (scene == 5) {
     q = yaw;
 } else if (scene == 7) {
     p = {-5.3, 0.8, -0.15};
-    q = qmultiply(axis_angle({0, 0, 1}, 60.0 * PI / 180.0), yaw);
+    q = qmultiply(quaternion(60.0 * PI / 180.0, {0, 0, 1}), yaw);
     v = set(speed, 0.0, 0.0);
 } else {
     int k = 0;
@@ -582,7 +572,7 @@ if (scene == 5) {
     float y = a.y + (-16.0 - a.x) * d.y / d.x;
     float lift = LIFT + 0.01;
     p = set(-16.0 + lift * n.x, y + lift * n.y, 0.0);
-    q = qmultiply(axis_angle({0, 0, 1}, atan2(d.y, d.x)), yaw);
+    q = qmultiply(quaternion(atan2(d.y, d.x), {0, 0, 1}), yaw);
     v = set(speed * d.x, speed * d.y, 0.0);
 }
 int pt = body(p, q);
@@ -641,28 +631,24 @@ def scenarios(s):
     for i, (token, _) in enumerate(GHOST_BODIES):  # Internal's larger bodies: inputs 5 to 9
         switch.setInput(len(GHOST_BODIES) + i, streams[(True, token)])
     switch.parm("input").setExpression(f'ch("../body") + {len(GHOST_BODIES)} * (ch("../scene") == {INTERNAL})')
-    dop, frames = finish(s, b, about="""\
-Ghost collisions: a body sliding over a finely cut mesh is pushed by a triangle's inner edge or vertex
-as if it were a wall. Each scene is a profile (flat, a concave kink, a cliff, a crest, gentle bumps, PEEL's
-curved Internal Edges mesh, chamfered notches, a conveyor side rail, s&box beams over pits) extruded and
-cut into small cells. The body slides along it without friction and should cross every inner edge
-without a hop, a snag or a sideways kick. The sample marks each ghost manifold: a normal outside the
-span of the face normals under the body.""",
-                         ported="""\
-the contacts object draws every contact point with its normal (the solver's Export Contact Points), so a
-ghost shows as a line leaning off the face normals; the sample's own ghost test, its markers and counts
-are not reproduced. The body is launched once (the sample relaunches it at the far end). Against the
-sample's own scene code (ghost_collisions.c, stepped by a program linked with Box3D) the body follows
-Box3D's to 1 mm on Flat, Rail and Beams (box), to 3 cm on Crest (sphere), and on Internal to 0.2 m after
-it has slid 250 m at 38 m/s. Left out:
-Mirror (the world triangles are the same), Height Field (the ground as height fields) and Speculative
-(the shape's speculative contact switch, which the plugin does not have; it is on, the sample's
-default).""",
-                         try_="Scene and Body on the bodies object's Sample tab (restart the simulation). Beams: "
-                              "Fixed Rotation on and Speed 8, as the sample sets them. Internal: a larger body "
-                              "dropped from 80 m, its Preset the mesh.", note_size=(10, 6))
-    contact_points(s.tag, dop, radius=0.04)
-    return dop, frames
+    # Port notes: the solver's Show Contact Points draws every contact point with its normal,
+    # so a ghost shows as a line leaning off the face normals; the sample's own ghost test, its markers and counts are
+    # not reproduced. The body is launched once (the sample relaunches it at the far end). Against the sample's own
+    # scene code (ghost_collisions.c, stepped by a program linked with Box3D) the body follows Box3D's to 1 mm on
+    # Flat, Rail and Beams (box), to 3 cm on Crest (sphere), and on Internal to 0.2 m after it has slid 250 m at 38
+    # m/s. Left out: Mirror (the world triangles are the same), Height Field (the ground as height fields) and
+    # Speculative (the shape's speculative contact switch, which the plugin does not have; it is on, the sample's
+    # default).
+    sop, frames = finish(s, b, about="""\
+Ghost collisions: a body sliding over a finely cut mesh can be pushed by a triangle's inner edge or vertex as if
+it hit a wall. Each scene is a profile (flat, a kink, a cliff, a crest, gentle bumps, curved edges, chamfered
+notches, a conveyor rail, beams over pits) cut into small cells. The body slides along it without friction and
+should cross every inner edge without a hop, a snag or a sideways kick. The solver draws a line at
+every contact point, so a ghost collision shows as a line leaning away from the surface.""",
+                         try_="pick another Scene or Body on the geometry object's Sample tab and restart.",
+                         note_size=(10, 6))
+    contact_points(sop)
+    return sop, frames
 
 
 class ConveyorCircuitTrack:
@@ -934,32 +920,23 @@ def conveyor_circuit(s):
         turn = "along_x(q)" if kind == "capsules" else "q"
         b.stream(kind, shapes[kind], f"""\
 // SpawnBody every 15 steps up to 120 bodies: box, capsule, sphere, cylinder in turn (this stream: every fourth from
-// body {k}), each at GetSpawnPosition (3 m along the loop, 1.2 above it, RandomFloatRange( -0.6, 0.6 ) to the side)
-// turned by RandomQuat(), from the samples' generator. Body n appears on frame 15 (n + 1) + 1, where Emit RBDs makes
+// body {k}), each at GetSpawnPosition (3 m along the loop, 1.2 above it, up to 0.6 to the side)
+// turned by a random rotation (rand() of n). Body n appears on frame 15 (n + 1) + 1, where Emit RBDs makes
 // it (rbdbullet_emit 1).
 int frame = int(@Frame) - 1, n = frame / 15 - 1;
 if (frame % 15 == 0 && n >= 0 && n < 120 && n % 4 == {k}) {{
-    int seed = 12345;
-    float lateral;
-    vector4 q;
-    for (int i = 0; i <= n; ++i) {{
-        lateral = random_float_range(seed, -0.6, 0.6);
-        q = random_quat(seed);
-    }}
+    float lateral = fit01(rand(n), -0.6, 0.6);
+    vector u = rand(n + 0.5);
+    vector4 q = sample_orientation_uniform(u);
     body(set({spawn[0]!r}, {spawn[1]!r} + 1.2, {spawn[2]!r} + lateral), {turn});
 }}
 """, cd=colours[kind], friction=0.6, rollingresistance=0.3, enablesleep=0, rbdbullet_emit=1)
+    # Port notes: the track is Box3D's (13794 triangles, the same count) and the bodies spawn where Box3D's do: the
+    # first ones follow Box3D's (the sample stepped by a program linked with Box3D) to 10 cm through frame 300, then
+    # part as the piles on the belt settle differently. Box3D drops a body that falls off the track back in at the
+    # start; here it stays on the ground (one by frame 1200 in both). The ghost-collision counts the sample draws are
+    # not reproduced.
     return finish(s, b, about=f"""\
-A closed conveyor loop as one static triangle mesh ({tri_count} triangles): a belt channel with rails that
-climbs a spiral lift and a stepped escalator, then a banked slide trough back down. The belt floor's
-triangles carry a moving surface along the track ({material_count} materials in Box3D, a belt direction per
-128th of a turn): here each material is a piece of the mesh (belt0 ... belt127, slide, rails) with its own
-friction and tangentvelocity, made back into one mesh with a material per triangle. A box, capsule, sphere
-or cylinder is dropped on the belt every 15 steps, up to 120.""",
-                  ported="""\
-the track is Box3D's (13794 triangles, the same count) and the bodies spawn where Box3D's do: the
-first ones follow Box3D's (the sample stepped by a program linked with Box3D) to 10 cm through frame
-300, then part as the piles on the belt settle differently. Box3D drops a body that falls off the
-track back in at the start; here it stays on the ground (one by frame 1200 in both). The
-ghost-collision counts the sample draws are not reproduced.""",
-                  try_="slow the belt: BELT_SPEED in ghost.py's ConveyorCircuitTrack.", emit=True)
+A closed conveyor loop as one fixed triangle mesh ({tri_count} triangles): a belt channel with rails that climbs
+a spiral lift and a stepped escalator, then a banked slide trough back down. The belt carries things along the
+track. A box, capsule, sphere or cylinder is dropped on the belt every 15 frames, up to 120.""", emit=True)

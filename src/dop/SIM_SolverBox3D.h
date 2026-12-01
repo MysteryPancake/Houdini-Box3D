@@ -85,9 +85,18 @@ public:
 	GETSET_DATA_FUNCS_F( "gluecompoundload",
 						 GlueCompoundLoad ); // inertial load on a compound's bonds
 
-	// Guide (the node's Guides tab): every body's collision shapes.
+	// Guide (the node's Guide Options tab). Show Guide is Houdini's own master
+	// switch: no guide is built while it is off. Then every body's collision
+	// shapes ...
 	GET_GUIDE_FUNC_B( SIM_NAME_SHOWGUIDE, ShowGuide, false );
+	GET_GUIDE_FUNC_B( "showshapes", ShowShapes, true );
 	GET_GUIDE_FUNC_V3( SIM_NAME_COLOR, Color, ( 0.2, 0.8, 1.0 ) );
+	// ... and the last step's contact points (needs Export Contact Points): a
+	// point at each one and a line against its normal.
+	GET_GUIDE_FUNC_B( "showcontacts", ShowContacts, false );
+	GET_GUIDE_FUNC_F( "contactlength", ContactLength, 0.1 );
+	GET_GUIDE_FUNC_B( "contactbyimpulse", ContactByImpulse, false );
+	GET_GUIDE_FUNC_F( "contactimpulsescale", ContactImpulseScale, 1.0 );
 
 protected:
 	explicit SIM_SolverBox3D( const SIM_DataFactory* factory );
@@ -98,7 +107,8 @@ protected:
 
 	int getRequestedCacheSubclass() const override;
 
-	// One guide per object (SIM_GuidePerObject): its bodies' collision shapes.
+	// One guide per object (SIM_GuidePerObject): its bodies' collision shapes
+	// and contact points.
 	SIM_Guide* createGuideObjectSubclass() const override;
 	void buildGuideGeometrySubclass( const SIM_RootData& root, const SIM_Options& options, const GU_DetailHandle& gdh,
 									 UT_DMatrix4* xform, const SIM_Time& t ) const override;

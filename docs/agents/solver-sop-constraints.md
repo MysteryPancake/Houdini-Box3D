@@ -16,8 +16,8 @@ and rules: [CLAUDE.md](../../CLAUDE.md).
   (`<name>_defaultparmop`, linked to the node's and driving each promoted setting's `parmop_*` menu: 0 initial, 1
   always, 2 never, so a Set Always one acts every step). `SOP_DEFAULTS` gives Glue, Hard, Soft and Spring settings RBD
   Bullet Solver's defaults (its SOP uses 1 where SideFX's nodes have their own: Glue Strength and Half-life 1, Soft
-  stiffness and thresholds 1, Spring damping 1, Hard CFM and ERP 1), `SOP_DATA_NAMES` and `SOP_ENABLED` its Spring
-  (named `Spring`, off), `PIECE_DEFAULTS` the Pieces Bounce (0.25): a `strength` attribute multiplies the setting in
+  stiffness and thresholds 1, Spring damping 1, Hard CFM and ERP 1), `SOP_DATA_NAMES` its Spring
+  (named `Spring`; every relationship is enabled by default), `PIECE_DEFAULTS` the Pieces Bounce (0.25): a `strength` attribute multiplies the setting in
   both solvers, so the same scene breaks at the same impulse (`glue_fracture_vs_bullet`). Cone Twist keeps the node's
   defaults: Bullet makes no joint from them on a line without `constraint_type` rotation or all
   (`bullet_cone_twist_goal`), so there is nothing to match.

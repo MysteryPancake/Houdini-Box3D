@@ -76,7 +76,8 @@ def test_solver_sop_impacts():
 def test_solver_sop_contacts():
     """With Show Contact Points on (the Visualization tab), a box resting on the ground leaves its contact points in
     the guide: on the ground, N pointing from the box down into it, separation about 0 and some impulse; each drawn
-    with a Normal Length line. Turned off by an expression on frame 31 (no reset), the data is gone that frame."""
+    with a Normal Length line, or with Scale by Impulse a line Impulse Scale times the point's impulse long (none for a
+    point with no impulse). Turned off by an expression on frame 31 (no reset), the data is gone that frame."""
     pieces, _ = packed_boxes("sop_contact_pieces", [{"size": (1, 1, 1), "center": (0, 1, 0)}])
     ground, _ = packed_boxes("sop_contact_ground", [GROUND])
     sop = solver_sop("sop_contact", geometry=pieces, collision=ground)
@@ -102,10 +103,33 @@ def test_solver_sop_contacts():
     after = got[31][0] if got.get(31) else None
     off = len(after.points()) if after is not None else 0
     ok = attribs and len(on_ground) >= 4 and down and touching and pushed > 0 and pieces_ok and         lines == len(points) and off == 0
-    return [Result("solver_sop_contacts", Result.PASS if ok else Result.FAIL,
-                   f"frame 30: {len(points)} point(s), {len(on_ground)} on the ground (expected >= 4), attributes "
-                   f"{attribs}, N down {down}, touching {touching}, impulse {pushed:.4g} (> 0), piece 0 {pieces_ok}, "
-                   f"{lines} line(s); off on frame 31: {off} point(s) (expected 0)")]
+    results = [Result("solver_sop_contacts", Result.PASS if ok else Result.FAIL,
+                      f"frame 30: {len(points)} point(s), {len(on_ground)} on the ground (expected >= 4), attributes "
+                      f"{attribs}, N down {down}, touching {touching}, impulse {pushed:.4g} (> 0), piece 0 "
+                      f"{pieces_ok}, {lines} line(s); off on frame 31: {off} point(s) (expected 0)")]
+
+    # Scale by Impulse: each line is the point's impulse times Impulse Scale long, a point with none has no line.
+    set_parm(sop, ["contactbyimpulse"], 1)
+    set_parm(sop, ["contactimpulsescale"], 2.0)
+
+    def lengths(s, f):
+        if f < 30:
+            return None
+        geo = drawn.geometry()
+        sizes = [prim.vertex(0).point().position().distanceTo(prim.vertex(1).point().position())
+                 for prim in geo.prims() if prim.numVertices() == 2]
+        # The lines' far ends are points of their own with no impulse: only the contact points have one.
+        impulses = [pt.attribValue("impulse") for pt in geo.points() if pt.attribValue("impulse") > 0]
+        return sorted(sizes), sorted(2.0 * v for v in impulses)
+
+    scaled = play(sop, 30, lengths).get(30)
+    drawn_lengths, expected = scaled if scaled else ([], [])
+    close_all = len(drawn_lengths) > 0 and all(abs(a - b) < 1e-3 * max(1.0, b) for a, b in zip(drawn_lengths, expected))
+    results.append(Result("solver_sop_contacts", Result.PASS if close_all and len(drawn_lengths) == len(expected)
+                          else Result.FAIL,
+                          f"Scale by Impulse x 2: {len(drawn_lengths)} line(s) of length {drawn_lengths[:4]}, expected "
+                          f"2 x impulse of the {len(expected)} point(s) that pushed: {expected[:4]}"))
+    return results
 
 
 def test_solver_sop_forces():
@@ -778,7 +802,7 @@ def test_solver_sop_layout():
             "Contact Points"])
     for label, names in (("Geometry", ["exportshapes", "shapecolor"]), ("Ground", ["showground", "shadeground"]),
                          ("Collision Geometry", ["showcollision", "showcollisionshapes", "collisioncolor"]),
-                         ("Contact Points", ["exportcontacts", "contactnormallength"])):
+                         ("Contact Points", ["exportcontacts", "contactnormallength", "contactbyimpulse", "contactimpulsescale"])):
         sub_folder = by_path.get(("Visualization", "Visualize Geometries", label))
         expect(f"Visualize Geometries / {label}", [pt.name() for pt in sub_folder.parmTemplates()] if sub_folder
                else None, names)

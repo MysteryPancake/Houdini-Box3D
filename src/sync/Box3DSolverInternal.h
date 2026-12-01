@@ -843,6 +843,19 @@ void applySpeedLimits( Box3DSharedState& st, std::vector<b3dop::BodyMove>& event
 // static bodies). Nothing if no Box3D world has the object's bodies.
 void buildCollisionGuide( const SIM_Object& obj, GU_Detail& out, const UT_Vector3& color );
 
+// The guide's contact points: the object's kContactsDataName points (Export
+// Contact Points) drawn into `out`: a point at each, red where it pushed and
+// yellow where it is speculative, and a line against its normal, `length` long
+// or with `byImpulse` its impulse times `impulseScale` (none for a point with no
+// impulse). Added to what `out` holds; nothing if the object has no such data.
+struct ContactGuideOptions
+{
+	float length = 0.1f;
+	bool byImpulse = false;
+	float impulseScale = 1.0f;
+};
+void buildContactGuide( const SIM_Object& obj, GU_Detail& out, const ContactGuideOptions& options );
+
 // Export Collision Shapes: the same shapes as world-space polylines (Cd = the
 // dimming, white when awake) in each object's kShapesDataName geometry,
 // rewritten every step. The solver's lock is held by the caller; poses are the

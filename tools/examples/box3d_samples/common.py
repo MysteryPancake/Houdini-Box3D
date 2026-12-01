@@ -9,13 +9,13 @@ scenes do. The plan, and which samples are ported: docs/agents/sample-port-plan.
 import math
 import os
 import re
+import random
 import shutil
-import struct
 
 import hou
 
-from scene_kit import (SetupError, build_dops, cooked_geometry, create, display, fix_constraint_names, network_sop,
-                       num, set_parm, tidy, vec)
+from scene_kit import (SetupError, apply_joint_settings, cooked_geometry, create, display, network_sop, num, set_parm,
+                       sim_geo, tidy, vec)
 from b3dtest import set_menu_token  # on the path once scene_kit is imported
 
 # ---------------------------------------------------------------------------
@@ -101,6 +101,12 @@ def box3d_world(solver, gravity=GRAVITY, **parms):
 BODY_ATTRIBUTES = ["name", "active", "bullet_georep", "bullet_autofit", "Cd"]
 
 
+# What a Ground Box takes from a sample's attributes (the Solver SOP's Physical settings), and the filter attributes it
+# does not take.
+GROUND_MATERIAL = ("friction", "bounce", "rollingresistance", "tangentvelocity")
+GROUND_FILTER_ATTRIBS = ("collision_categorybits", "collision_maskbits", "collision_groupindex")
+
+
 class Every(int):
     """An int attribute that is 1 on frames 1, 1 + n, 1 + 2n, ... and 0 between: `rbdbullet_emit` for bodies a sample
     fires again every n steps (finish's Emit RBDs). Every(0) is never: a body made once."""
@@ -122,77 +128,10 @@ def vex_literal(value):
     raise SetupError(f"no VEX type for the attribute default {value!r}")
 
 
-RANDOM_FUNCTIONS = """\
-// The samples' random numbers (shared/utils.h) as Box3D computes them, to the bit: XorShift32 on `seed`, which each
-// call moves on (VEX passes it by reference). VEX ints are 32 bits, and shrz is C's unsigned right shift. A seed
-// above 2^31 is written as its signed 32-bit value (vex_seed). random_quat needs cossin (VEX_FUNCTIONS).
-int random_int(int seed) {
-    seed ^= shl(seed, 13);
-    seed ^= shrz(seed, 17);
-    seed ^= shl(seed, 5);
-    return seed & 32767;  // RandomInt: x % ( RAND_LIMIT + 1 )
-}
-// RandomIntRange( lo, hi ): lo to hi, both included.
-int random_int_range(int seed; int lo; int hi) { return lo + random_int(seed) % (hi - lo + 1); }
-// RandomFloatRange( lo, hi ).
-float random_float_range(int seed; float lo; float hi) {
-    float r = random_int(seed);
-    r /= 32767.0;
-    return (hi - lo) * r + lo;
-}
-// RandomVec3( lo, hi ) (RandomVec3Uniform: a float for both): x, then y, then z.
-vector random_vec3(int seed; vector lo; vector hi) {
-    float x = random_float_range(seed, lo.x, hi.x);
-    float y = random_float_range(seed, lo.y, hi.y);
-    float z = random_float_range(seed, lo.z, hi.z);
-    return set(x, y, z);
-}
-// RandomQuat(): Shoemake's uniform rotation, its angles through b3ComputeCosSin.
-vector4 random_quat(int seed) {
-    float u1 = random_float_range(seed, 0.0, 1.0);
-    float u2 = random_float_range(seed, 0.0, 2.0 * 3.14159265359);
-    float u3 = random_float_range(seed, 0.0, 2.0 * 3.14159265359);
-    float a = sqrt(1.0 - u1), b = sqrt(u1);
-    vector2 cs2 = cossin(u2), cs3 = cossin(u3);
-    vector4 q;
-    q.x = a * cs2[1]; q.y = a * cs2[0]; q.z = b * cs3[1]; q.w = b * cs3[0];
-    return q;
-}
-"""
-
-
-def vex_seed(seed):
-    """A g_randomSeed as the VEX int that holds its 32 bits (RANDOM_FUNCTIONS)."""
-    return seed - (1 << 32) if seed >= 1 << 31 else seed
-
-
 VEX_FUNCTIONS = """\
-// b3ComputeCosSin( radians ): Box3D's (cos, sin), a rational approximation normalised to length 1. Not exact (40
-// degrees through b3MakeQuatFromAxisAngle is 40.149), so the samples' rotations use it to start where Box3D's do.
-vector2 cossin(float radians) {
-    float x = radians - 2.0 * PI * rint(radians / (2.0 * PI));  // b3UnwindAngle
-    float pi2 = PI * PI;
-    float c, s, y, y2;
-    if (x < -0.5 * PI) { y = x + PI; y2 = y * y; c = -(pi2 - 4.0 * y2) / (pi2 + y2); }
-    else if (x > 0.5 * PI) { y = x - PI; y2 = y * y; c = -(pi2 - 4.0 * y2) / (pi2 + y2); }
-    else { y2 = x * x; c = (pi2 - 4.0 * y2) / (pi2 + y2); }
-    if (x < 0.0) { y = x + PI; s = -16.0 * y * (PI - y) / (5.0 * pi2 - 4.0 * y * (PI - y)); }
-    else s = 16.0 * x * (PI - x) / (5.0 * pi2 - 4.0 * x * (PI - x));
-    float m = sqrt(s * s + c * c);
-    vector2 cs = m > 0.0 ? set(c / m, s / m) : set(0.0, 0.0);
-    return cs;
-}
-// b3MakeQuatFromAxisAngle( axis, angle ): a rotation of about angle radians about axis, as Box3D makes it.
-vector4 axis_angle(vector axis; float angle) {
-    vector2 cs = cossin(0.5 * angle);
-    vector a = normalize(axis);
-    vector4 q;
-    q.x = cs[1] * a.x; q.y = cs[1] * a.y; q.z = cs[1] * a.z; q.w = cs[0];
-    return q;
-}
 // Box3D capsules here run along the body's x; Houdini's run along y. This turns one built along y to x.
 vector4 along_x(vector4 q) { return qmultiply(q, quaternion(radians(-90.0), {0, 0, 1})); }
-""" + RANDOM_FUNCTIONS
+"""
 
 
 POLYGON_FUNCTIONS = """\
@@ -310,7 +249,7 @@ EXPLODE_VEX = """\
 // sizes it: with AutoFit the packed geometry's bounds (a box is the bounds, a sphere their half width, a capsule along
 // y within them), without it bullet_primS / bullet_radius / bullet_length about bullet_primT. A hull (convexhull) is
 // its polygons, read from the unpacked bodies (input 1, each polygon named for its body). Unscaled bodies.
-// The Explosion controls are on the bodies object's Sample tab.
+// The Explosion controls are on the geometry object's Sample tab.
 
 // The body's attributes, read with point(), not @ bindings: a binding would add the ones a body lacks (mass,
 // computemass ...) to every body, at 0. point() reads 0 for a missing one; those whose default is not 0 are checked.
@@ -494,22 +433,22 @@ v@w += cross(closest - com, impulse) / inertia * rot;
 
 
 class Bodies:
-    """The geometry object holding a sample's rigid bodies. Each stream is one shape copied onto the points
+    """A sample's rigid bodies, nodes of its geometry object (sim_geo). Each stream is one shape copied onto the points
     its VEX makes: body(p, q) adds a dynamic body, static_body(p, q) a static one, each returning its point for
     setpointattrib calls (friction, v, ...). Every point carries the same attributes (`attribs` with
     Box3D's material defaults), so the Merge never fills one in with 0."""
 
     def __init__(self, tag, attribs=None):
         self.tag = tag
-        self.geo = create(hou.node("/obj"), "geo", f"{tag}_bodies")
-        for child in self.geo.children():
-            child.destroy()
+        self.geo = sim_geo(tag)
         self.merge = create(self.geo, "merge", "all_bodies")
         self.attribs = {**BOX3D_MATERIAL, **(attribs or {})}
         self.streams = []  # (point wrangle or packed output, finish callback)
         self.count = 0
         self.explosion = None  # explode()'s settings
         self.offset = None  # far()'s world offset
+        self.alphas = {}  # body name -> f@Alpha, from mesh(alpha=...)
+        self.ground_box = None  # ground()'s Ground Box: its size, the height of its top and its material
 
     # --- shapes (SOPs), in Box3D's terms -------------------------------------------------------
 
@@ -635,7 +574,7 @@ class Bodies:
                 axis, angle = turn
                 if sorted(abs(a) for a in axis) != [0.0, 0.0, 1.0]:
                     raise SetupError(f"{name}: a mesh turns about x, y or z, not {axis}")
-                set_parm(place, "r", tuple(a * box3d_degrees(angle) for a in axis))
+                set_parm(place, "r", tuple(a * math.degrees(angle) for a in axis))
             set_parm(place, "t", tuple(offset))
             last = place
         named = create(self.geo, "name", f"{name}_named")
@@ -670,7 +609,7 @@ class Bodies:
 int ix = @ptnum % {int(x_count) + 1}, iz = @ptnum / {int(x_count) + 1};
 float omega_x = 2.0 * PI * {num(column_frequency)} * {num(cell)};
 float omega_z = 2.0 * PI * {num(row_frequency)} * {num(cell)};
-@P.y = {num(amplitude)} * cossin(omega_x * ix)[1] * cossin(omega_z * iz)[1];
+@P.y = {num(amplitude)} * sin(omega_x * ix) * sin(omega_z * iz);
 """)
         return self._mesh_piece(name, wave, note, **place)
 
@@ -833,9 +772,12 @@ addpointattrib(0, "w", {{0, 0, 0}});
                  f"i@active = {int(active)};",
                  f's@bullet_georep = "{rep}";',
                  "i@bullet_autofit = 1;",
-                 f"v@Cd = {vec(cd)};",
-                 f"v@v = {vec(v)};",
-                 f"v@w = {vec(w)};"]
+                 f"v@Cd = {vec(cd)};"]
+        # Velocities only when set: a missing v or w is zero.
+        if any(v):
+            lines.append(f"v@v = {vec(v)};")
+        if any(w):
+            lines.append(f"v@w = {vec(w)};")
         self._check_defaults(defaults)
         for name, value in {**self.attribs, **defaults}.items():
             t, lit = vex_literal(value)
@@ -850,11 +792,14 @@ addpointattrib(0, "w", {{0, 0, 0}});
         self.merge.setInput(len(self.merge.inputs()), last)
         return last
 
-    def mesh(self, tag, shapes, cd=(0.45, 0.5, 0.55), note="", **defaults):
+    def mesh(self, tag, shapes, cd=(0.45, 0.5, 0.55), note="", alpha=None, **defaults):
         """Static triangle meshes (b3CreateMeshShape on a static body), each name one static body of bullet_georep
         "concave": the solver makes one Box3D mesh of its triangles. shapes: a list of SOPs from the mesh builders
         (grid_mesh, wave_mesh, box_mesh, torus_mesh, drum_mesh, cone_mesh), or VEX building other meshes with
-        points() and tri(), welded() (a triangle soup) (MESH_FUNCTIONS)."""
+        points() and tri(), welded() (a triangle soup) (MESH_FUNCTIONS). alpha: the mesh is drawn with this
+        f@Alpha (see-through, to show what is inside); `tag` must be the body's name."""
+        if alpha is not None:
+            self.alphas[tag] = float(alpha)
         if isinstance(shapes, str):
             return self.polygons(tag, shapes, cd=cd, active=0, note=note, rep="concave", **defaults)
         source = shapes[0]
@@ -873,20 +818,21 @@ addpointattrib(0, "w", {{0, 0, 0}});
         before the move (the file's own space, `rotation` defined), setting s@name per piece and the pieces'
         own attributes (friction, tangentvelocity, ...): per-triangle materials of the one mesh. path: a geometry
         the builder wrote (cache_geometry) in place of a Box3D mesh file, its primitives already named as pieces.
-        Box3D's loader keeps only a file's triangles: a Blast drops its other faces, so `pieces` counts triangles
-        as Box3D numbers them (its materialIndices). mirror: the names of three toggles (toggle()), each a scale of
+        Box3D's loader triangulates the file's other faces (tinyobj's triangulate, with earcut): a Divide does the
+        same, so `pieces` counts triangles as Box3D numbers them (its materialIndices). mirror: the names of three toggles (toggle()), each a scale of
         -1 along its axis when on (the mesh shape's scale, in the body's axes); an odd number on reverses the faces,
         as Box3D does for a reflecting scale."""
         read = create(self.geo, "file", f"{tag}_file")
         set_parm(read, "file", path or cached_mesh_file(file_name))
         last = read
         if path is None and _has_non_triangles(file_name):
-            blast = create(self.geo, "blast", f"{tag}_triangles")
-            blast.setInput(0, last)
-            set_parm(blast, "group", "@intrinsic:vertexcount!=3")
-            set_parm(blast, "grouptype", 4)  # primitives
-            _comment(blast, "Box3D's OBJ loader (samples/mesh_loader.cpp) skips every face but triangles.")
-            last = blast
+            divide = create(self.geo, "divide", f"{tag}_triangles")
+            divide.setInput(0, last)
+            set_parm(divide, "removesh", 0)
+            set_parm(divide, "convex", 1)
+            set_parm(divide, "numsides", 3)
+            _comment(divide, "Box3D's OBJ loader (samples/mesh_loader.cpp) triangulates every other face.")
+            last = divide
         if pieces:
             split = create(self.geo, "attribwrangle", f"{tag}_pieces")
             split.setInput(0, last)
@@ -946,15 +892,25 @@ addpointattrib(0, "w", {{0, 0, 0}});
             raise SetupError("shifted: a fitted box / sphere / capsule is fitted along the body's axes; turn the body")
         return move, rep
 
-    def ground(self, extent, note="", **defaults):
-        """Sample::AddGroundBox( extent ): a static box of half extents (extent, 1, extent) whose top is y = 0."""
-        return self.stream("ground", self.box("ground", extent, 1.0, extent),
-                           "static_body({0, -1, 0}, identity);", cd=(0.35, 0.36, 0.38),
-                           note=note or f"Sample::AddGroundBox( {num(extent)} ): the static ground, its top at y = 0",
-                           **defaults)
+    def ground(self, extent, note="", named=False, half_height=1.0, top=0.0, **defaults):
+        """Sample::AddGroundBox( extent ): a static box of half extents (extent, half_height, extent) whose top is at
+        `top` (y = 0). It is the Box3D Solver SOP's Ground Box (Size 2 * extent by 2 * half_height by 2 * extent), with
+        the sample's material on the ground's Physical settings, unless `named`: then a static body named `ground<n>`
+        that joints can name (Door's hinges), or when the sample's filter attributes would apply to the ground (the
+        Ground Box has Box3D Data's own filter)."""
+        values = {**self.attribs, **defaults}
+        if named or any(name in values for name in GROUND_FILTER_ATTRIBS):
+            return self.stream("ground", self.box("ground", extent, half_height, extent),
+                               f"static_body({{0, {num(top - half_height)}, 0}}, identity);", cd=(0.35, 0.36, 0.38),
+                               note=note or f"Sample::AddGroundBox( {num(extent)} ): the static ground, its top at "
+                                            f"y = {num(top)}", **defaults)
+        self.ground_box = {"extent": extent, "half_height": half_height, "note": note,
+                           "size": (2.0 * extent, 2.0 * half_height, 2.0 * extent), "top": top,
+                           **{name: values[name] for name in GROUND_MATERIAL if name in values}}
+        return None
 
     def _sample_parms(self, templates):
-        """Adds parameters to the Sample tab of the bodies object (made on first use)."""
+        """Adds parameters to the Sample tab of the geometry object (made on first use)."""
         group = self.geo.parmTemplateGroup()
         folder = group.findFolder("Sample")
         if folder is None:
@@ -1031,9 +987,24 @@ addpointattrib(0, "w", {{0, 0, 0}});
         self.offset = tuple(float(c) for c in offset)
 
     def finish(self):
-        """Shows the merged bodies; returns the SOP path. Checks every body has a name."""
+        """Shows the merged bodies; returns the SOP path. Checks every body has a name. A Ground Box in a far()
+        scene becomes a body that moves with the others (the Ground Box stays at the origin)."""
+        if self.ground_box and self.offset:
+            box, self.ground_box = self.ground_box, None
+            self.ground(box["extent"], note=box["note"], named=True, half_height=box["half_height"], top=box["top"],
+                        **{k: v for k, v in box.items() if k in GROUND_MATERIAL})
         null = create(self.geo, "null", "OUT_bodies")
-        last = self._explosion(self.merge) if self.explosion else self.merge
+        last = self.merge
+        if self.alphas:
+            see = create(self.geo, "attribwrangle", "see_through")
+            see.setInput(0, self.merge)
+            set_parm(see, "class", 0)  # points
+            set_parm(see, "snippet", "// Packed primitives draw with their point's Alpha: the walls are see-through.\n"
+                     + "f@Alpha = 1.0;\n"
+                     + "".join(f'if (s@name == "{name}") f@Alpha = {num(alpha)};\n'
+                               for name, alpha in self.alphas.items()))
+            last = see
+        last = self._explosion(last) if self.explosion else last
         null.setInput(0, far_shift(last, self.offset) if self.offset else last)
         display(null)
         geo = cooked_geometry(null)
@@ -1044,17 +1015,18 @@ addpointattrib(0, "w", {{0, 0, 0}});
         return null.path()
 
 
-def far_shift(source, offset):
+def far_shift(source, offset, prefix=""):
     """Bodies.far's move: an Attribute Cast making P 64-bit after `source` and a Python SOP adding `offset` in
-    double (hou.Vector3 is double). Returns the Python SOP."""
+    double (hou.Vector3 is double). The nodes' names start with `prefix`, for a second move in the same network.
+    Returns the Python SOP."""
     parent = source.parent()
-    cast = create(parent, "attribcast", "P_64bit")
+    cast = create(parent, "attribcast", f"{prefix}P_64bit")
     cast.setInput(0, source)
     set_parm(cast, "numcasts", 1)
     set_parm(cast, "class1", "point")
     set_parm(cast, "attribs1", "P")
     set_parm(cast, "precision1", "fpreal64")
-    shift = create(parent, "python", "far_offset")
+    shift = create(parent, "python", f"{prefix}far_offset")
     shift.setInput(0, cast)
     set_parm(shift, "python", f"""\
 # b3OffsetPos( base, p ): every point moved by the sample's base in double (P is 64-bit, as is hou.Vector3).
@@ -1079,13 +1051,6 @@ def _comment(node, text):
         node.setGenericFlag(hou.nodeFlag.DisplayComment, True)
 
 
-def box3d_degrees(radians):
-    """The angle b3MakeQuatFromAxisAngle( axis, radians ) turns by, in degrees: its half angle through
-    b3ComputeCosSin, so not exact (VEX axis_angle)."""
-    c, s = cos_sin(0.5 * radians)
-    return math.degrees(2.0 * math.atan2(s, c))
-
-
 # ---------------------------------------------------------------------------
 # Finishing a sample
 # ---------------------------------------------------------------------------
@@ -1097,339 +1062,198 @@ def motion_locks(names_and_points, constraint_name="motionlock"):
     return [("", p, n, p, constraint_name) for n, p in names_and_points]
 
 
-def key_parm(node, parm_name, frames):
-    """Keyframes [(frame, value)] on node's parameter, each held until the next (constant()): a sample's key held
-    down or a setting its Step() changes at a time. Its operation menu goes to Set Always, as Houdini sets it when
-    a key is made by hand: at Set Initial the data keeps the first frame's value."""
-    parm = node.parm(parm_name) if node is not None else None
-    if parm is None:
-        raise SetupError(f"{node.path() if node else '?'}: no parameter {parm_name} to key")
-    set_menu_token(node, f"parmop_{parm_name}", "always")
-    parm.deleteAllKeyframes()
-    for frame, value in frames:
-        key = hou.Keyframe()
-        key.setFrame(frame)
-        key.setValue(value)
-        key.setExpression("constant()", hou.exprLanguage.Hscript)
-        parm.setKeyframe(key)
-
-
-def step_script(dop, solver_node, vex):
-    """A sample's Step() before b3World_Step: a SOP Solver running `vex` over the bodies' points, then the Box3D
-    Solver, in a Multiple Solver. The solver takes a changed v / w as an edit and sets the body's velocity before it
-    steps."""
-    ss = create(dop, "sopsolver", "step_script")
+def step_script(sop, vex, after=False):
+    """A sample's Step() as a SOP Solver in the Solver SOP's FORCES subnet: `vex` runs over the bodies' points before
+    each Box3D step (on PRESOLVE), or after it with `after` (POSTSOLVE), as another step of the Multiple Solver. The
+    solver takes a changed v / w as an edit and sets the body's velocity before it steps."""
+    forces = sop.node("dopnet/FORCES")
+    ss = create(forces, "sopsolver", "step_script")
     wrangle = ss.createNode("attribwrangle", "step")
-    set_parm(wrangle, "snippet", "// The sample's Step(), before each Box3D step.\n" + vex.strip() + "\n")
+    set_parm(wrangle, "snippet", "// The sample's Step(), " + ("after" if after else "before") + " each Box3D step.\n"
+             + vex.strip() + "\n")
     out = next((c for c in ss.children() if c.type().name() == "output"), None)
     if out is None:
         raise SetupError(f"{ss.path()}: no Output SOP inside the SOP Solver")
     wrangle.setInput(0, out.input(0))
     out.setInput(0, wrangle)
-    multi = create(dop, "multisolver", "step_then_solve")
-    multi.setInput(0, solver_node.inputs()[0])
-    multi.setInput(1, ss)
-    for node in solver_node.outputs():
-        for i, upstream in enumerate(node.inputs()):
-            if upstream == solver_node:
-                node.setInput(i, multi)
-    solver_node.setInput(0, None)
-    multi.setInput(2, solver_node)
+    ss.setName("after_step" if after else "step_script")
+    forces.node("POSTSOLVE" if after else "PRESOLVE").setInput(0, ss)
+    forces.layoutChildren()
     return ss
 
 
-SOLVER_NOTE = ("The solver runs as Box3D's sample app: 60 fps with Substeps 1 and Constraint Iterations 4 (one Box3D "
-               "step of 4 substeps a frame), gravity -10, Box3D's contact settings and friction / bounce mixing, "
-               "Bounding Box Inertia off.")
+# The solver's settings are Box3D's sample app's: 60 fps with Substeps 1 and Constraint Iterations 4 (one Box3D step of
+# 4 substeps a frame), gravity -10, Box3D's contact settings and friction / bounce mixing, Bounding Box Inertia off.
+SOLVER_NOTE = "The Box3D Solver is set up to match Box3D's own sample app, so the scene behaves as it does there."
 
 
-def finish(s, bodies, about, ported="", try_="", joints=None, lines=None, solver=None, gravity=GRAVITY,
-           note_size=(10, 6), emit=False, statics=(), step=None, keys=None, network_vex=None):
-    """The DOP network around the bodies, the solver set as Box3D runs, the frame range and the notes.
-    joints: [(relationship type, node name, {parm: value}, constraint_name)] for the network `lines`
-    (network_sop's (name_a, pos_a, name_b, pos_b, constraint_name[, orient])). emit: a Box3D Solver SOP with Emit RBDs
-    in place of the DOP network, for samples that make bodies again during the run (their `rbdbullet_emit`: Every).
-    statics: SOP paths of colliders (height_field) for Static Object DOPs merged in, with Box3D's material.
-    step: VEX run over the bodies' points before each Box3D step (step_script), for a sample whose Step() sets
-    v, w, force, awake, enabled or dead. keys: {(relationship node name, parm): [(frame, value)]}, keyframes held
-    until the next (a key the sample's Step() presses: joint settings are live). network_vex: a primitive wrangle
-    after the network's lines, for joint settings as primitive attributes named like the node's parameters (the
-    node's Attributes Replace Values on): a setting the sample's Step() changes every step, by @Frame."""
-    if emit:
-        if lines or step:
-            raise SetupError(f"{s.tag}: emit takes no joints or step script")
-        return _finish_emit(s, bodies, _note_text(s, about, ported, try_), solver, gravity, note_size)
-    path = bodies.finish()
-    network, joint_nodes, wanted = None, None, {}
-    if lines:
-        network = network_sop(f"{s.tag}_network", lines)
-        joint_nodes = []
-        for type_name, node_name, parms, cname in joints:
-            joint_nodes.append((type_name, node_name, parms))
-            wanted[cname] = node_name
-    network_out = network
-    if network and network_vex:
-        lines_node = hou.node(network)
-        settings = create(lines_node.parent(), "attribwrangle", "joint_settings")
-        settings.setInput(0, lines_node)
-        set_parm(settings, "class", 1)  # primitives: one per joint
-        set_parm(settings, "snippet", network_vex.strip() + "\n")
-        display(settings)
-        network_out = settings.path()
-    if network and bodies.offset:  # the joints' anchors move with the bodies, in double
-        shifted = far_shift(hou.node(network_out), bodies.offset)
-        display(shifted)
-        network_out = shifted.path()
-    dop, solver_node, data_names = build_dops(f"{s.tag}_sim", path, joints=joint_nodes, network_path=network_out)
-    if network:
-        fix_constraint_names(network, data_names, wanted)
-    for (node_name, parm_name), frames in (keys or {}).items():
-        key_parm(dop.node(node_name), parm_name, frames)
-    if statics:
-        merge = create(dop, "merge", "with_colliders")
-        merge.setInput(0, solver_node.inputs()[0])
-        for i, sop_path in enumerate(statics):
-            static = create(dop, "staticobject", f"collider{i}")
-            set_parm(static, "soppath", sop_path)
-            set_parm(static, "friction", BOX3D_MATERIAL["friction"])
-            set_parm(static, "bounce", BOX3D_MATERIAL["bounce"])
-            merge.setInput(i + 1, static)
-        solver_node.setInput(0, merge)
-    if step:
-        step_script(dop, solver_node, step)
-    box3d_world(solver_node, gravity=gravity, **(solver or {}))
-    tidy(s.frames, _note_text(s, about, ported, try_), dop, note_size=note_size)
-    inner = dop.findStickyNote("how_it_works")  # tidy's note in the DOP network (a sticky note is not a node)
-    if inner is not None:
-        inner.setText(inner.text() + "\n\n" + SOLVER_NOTE)
-        inner.setSize(hou.Vector2(6, 3.5))
-    return dop, s.frames
-
-
-CONTACT_COLOUR_VEX = """\
-// One of the solver's contact points (Export Contact Points: the Box3DContacts data, one point per manifold point of
-// the last Box3D step): red where it pushed this step, yellow where it is only speculative.
-v@Cd = f@impulse > 0 ? {1, 0.1, 0} : {1, 0.85, 0};
-"""
-
-CONTACT_LINES_VEX = """\
-// A line from each contact point in the direction the contact pushes the piece (against N, which points from the
-// piece into what it touches): Normal Length long, or with Scale by Impulse its impulse (N s) times Impulse Scale.
-float len = chi("../by_impulse") ? f@impulse * chf("../impulse_scale") : chf("../normal_length");
-if (len > 0) {
-    int q = addpoint(0, v@P - v@N * len);
-    setpointattrib(0, "Cd", q, v@Cd);
-    addprim(0, "polyline", @ptnum, q);
-}
-"""
-
-
-def contact_points(tag, dop, radius=0.05, normal_length=0.5, by_impulse=False, impulse_scale=1.0):
-    """The sample's contact points drawn as it draws them: Export Contact Points on the solver (its Visualization
-    tab) and an object `<tag>_contacts` importing the pieces' Box3DContacts data (a DOP Import, Fetch Geometry),
-    a ball of `radius` at each point (CONTACT_COLOUR_VEX) and a line (CONTACT_LINES_VEX). The line's settings are
-    on the object's Contacts tab."""
-    set_parm(dop.node("box3d_solver"), "exportcontacts", 1)
-    geo = create(hou.node("/obj"), "geo", f"{tag}_contacts")
-    for child in geo.children():
-        child.destroy()
-    group = geo.parmTemplateGroup()
-    group.append(hou.FolderParmTemplate("contacts", "Contacts", [
-        hou.FloatParmTemplate("normal_length", "Normal Length", 1, default_value=(normal_length,), min=0.0, max=2.0,
-                              help="The length of each point's line, in the direction the contact pushes."),
-        hou.ToggleParmTemplate("by_impulse", "Scale by Impulse", default_value=by_impulse,
-                               help="Make each line its point's impulse long instead (N s, times Impulse Scale)."),
-        hou.FloatParmTemplate("impulse_scale", "Impulse Scale", 1, default_value=(impulse_scale,), min=0.0,
-                              max=10.0, help="Metres of line per N s of impulse, with Scale by Impulse.")]))
-    geo.setParmTemplateGroup(group)
-    fetch = create(geo, "dopimport", "contact_points")
-    set_parm(fetch, "doppath", dop.path())
-    set_parm(fetch, "objpattern", "pieces")
-    set_menu_token(fetch, "importstyle", "fetch")  # Fetch Geometry: the data itself, not the object's geometry
-    set_parm(fetch, "geodatapath", "Box3DContacts")
-    for toggle in ("pack", "adddopobjectpath", "doposxform", "dogeoxform", "keepworldspacepos"):
-        set_parm(fetch, toggle, 0)
-    colour = create(geo, "attribwrangle", "colour")
-    colour.setInput(0, fetch)
-    set_parm(colour, "snippet", CONTACT_COLOUR_VEX)
-    lines = create(geo, "attribwrangle", "lines")
-    lines.setInput(0, colour)
-    set_parm(lines, "snippet", CONTACT_LINES_VEX)
-    ball = create(geo, "sphere", "ball")
-    ball.parmTuple("rad").set((radius, radius, radius))
-    balls = create(geo, "copytopoints", "balls")
-    balls.setInput(0, ball)
-    balls.setInput(1, colour)
-    both = create(geo, "merge", "balls_and_lines")
-    both.setInput(0, balls)
-    both.setInput(1, lines)
-    display(both)
-    geo.layoutChildren()
-    return geo
-
-
-def _note_text(s, about, ported, try_):
-    text = f"{s.name.upper()}\nBox3D sample {s.category} / {s.name} (extern/box3d/samples/{s.source})\n\n" \
-           f"{about.strip()}"
-    if ported:
-        text += f"\n\nPort: {ported.strip()}"
-    if try_:
-        text += f"\n\nTry: {try_.strip()}"
-    return text
-
-
-def _finish_emit(s, bodies, text, solver, gravity, note_size):
-    """finish with emit: the bodies into a Box3D Solver SOP with Emit RBDs on. Each frame it adds the bodies whose
-    `rbdbullet_emit` is 1 again as new ones (renamed `<name>_<frame * 100>`); those at 0 are made once, on the first
-    frame. Returns (the solver SOP, frames)."""
-    path = bodies.finish()
-    sim = create(hou.node("/obj"), "geo", f"{s.tag}_sim")
-    for child in sim.children():
-        child.destroy()
-    source = create(sim, "object_merge", "bodies")
-    set_parm(source, "objpath1", path)
+def finish(s, bodies, about, try_="", joints=None, lines=None, solver=None, gravity=GRAVITY,
+           note_size=(10, 6), emit=False, statics=(), step=None, keys=None, network_vex=None, after_step=None,
+           transfer=""):
+    """The scene around the bodies: the sample's one geometry object (sim_geo) holding the bodies, the joints and a Box3D
+    Solver SOP (the bodies in, the joints in its second input, the simulated bodies out), set as Box3D runs, the frame
+    range and the notes. Returns (the solver SOP, frames).
+    joints: [(relationship type, node name, {setting: value}, constraint_name)] for the network `lines`
+    (network_sop's (name_a, pos_a, name_b, pos_b, constraint_name[, orient])): a type used once has its settings on
+    the SOP, one used with different settings carries them on its lines. emit: Emit RBDs on, for samples that make
+    bodies again during the run (their `rbdbullet_emit`: Every). statics: the SOP path of a height field
+    (height_field), the SOP's Ground Type Height Field with Box3D's material. step, after_step: VEX run over the
+    bodies' points before / after each Box3D step (step_script), for a sample whose Step() sets v, w, force, awake,
+    enabled or dead. keys: {(constraint name, setting): [(frame, value)]}, keyframes held until the next (a key the
+    sample's Step() presses). network_vex: a primitive wrangle after the network's lines, for joint settings as
+    primitive attributes named like the setting (with the node's attributes_replace setting): a setting the sample's
+    Step() changes every step, by @Frame. transfer: attributes the output bodies take from the simulation (a step script
+    that colours them: the Solver SOP's Transfer to Geometry list)."""
+    source = hou.node(bodies.finish())
+    keys = keys or {}
+    sim = bodies.geo
     sop = create(sim, "box3d_solver", "box3d_solver")
     sop.setInput(0, source)
-    set_parm(sop, "useemission", 1)
-    set_parm(sop, "useground", 0)  # the sample's own ground body, if it has one
+    set_parm(sop, "useemission", int(emit))
+    if lines:
+        network_out = network_sop(f"{s.tag}_network", lines, parent=sim)
+        if network_vex:
+            lines_node = hou.node(network_out)
+            settings = create(lines_node.parent(), "attribwrangle", "joint_settings")
+            settings.setInput(0, lines_node)
+            set_parm(settings, "class", 1)  # primitives: one per joint
+            set_parm(settings, "snippet", network_vex.strip() + "\n")
+            network_out = settings.path()
+        if bodies.offset:  # the joints' anchors move with the bodies, in double
+            shifted = far_shift(hou.node(network_out), bodies.offset, prefix="joints_")
+            network_out = shifted.path()
+        network_node, groups = apply_joint_settings(sop, hou.node(network_out), joints, keys)
+        network_out = network_node.path()
+        multi_keyed = any(len(entries) > 1 and any(k[0] in names for k in keys for names, _ in entries)
+                          for entries in groups.values())
+        if network_vex or multi_keyed:
+            set_parm(sop, "constraint_reloadfromsops", 1)  # settings that change every step: the input read again
+        sop.setInput(1, hou.node(network_out))
+    ground = bodies.ground_box
+    if ground:
+        set_parm(sop, "useground", 1)
+        set_parm(sop, "groundsize", ground["size"])
+        set_parm(sop, "ground_pos", (0.0, ground["top"], 0.0))
+    if statics:
+        if len(statics) > 1 or ground:
+            raise SetupError(f"{s.tag}: the Solver SOP's ground is a Ground Box or one height field")
+        set_parm(sop, "useground", 2)
+        set_parm(sop, "groundheightfield", statics[0])
+    if ground or statics:
+        material = {**BOX3D_MATERIAL, **(ground or bodies.attribs)}
+        for name in ("friction", "bounce", "rollingresistance"):
+            set_parm(sop, f"ground_{name}", float(material[name]))
+        set_parm(sop, "ground_tangentvelocity", tuple(material.get("tangentvelocity", (0.0, 0.0, 0.0))))
+    else:
+        set_parm(sop, "useground", 0)
+    if step:
+        step_script(sop, step)
+    if after_step:
+        step_script(sop, after_step, after=True)
+    if transfer:
+        set_parm(sop, "transferattributes", f"age w {transfer}")
     box3d_world(sop, gravity=gravity, **(solver or {}))
     out = create(sim, "null", "OUT")
     out.setInput(0, sop)
     display(out)
-    tidy(s.frames, text, sim, note_size=note_size, shown=[sim])
+    tidy(s.frames, _note_text(s, about, try_), sim, note_size=note_size, shown=[sim])
     inner = sim.findStickyNote("how_it_works")
     if inner is not None:
-        inner.setText("The Box3D Solver SOP simulates the bodies from the bodies object, with Emit RBDs on (Solver "
-                      "tab): every frame it adds the bodies whose rbdbullet_emit is 1 again, as new bodies, which is "
-                      "how this scene fires more of them during the run. Bodies at 0 are made once.\n\n" + SOLVER_NOTE)
+        inner.setText("The Box3D Solver SOP simulates the bodies built in this object (and its joints, in its "
+                      "second input, when it has them). Its Collision tab holds the ground, its other tabs the "
+                      "world settings.\n\n" + SOLVER_NOTE)
         inner.setSize(hou.Vector2(6, 3.5))
     return sop, s.frames
 
 
-class XorShift:
-    """The samples' random numbers (shared/utils.h's RandomFloatRange, mesh_drop.c's own copy): XorShift32 from a
-    seed. Every Sample's constructor sets the global one to RAND_SEED, 12345."""
+def contact_points(sop, normal_length=0.5, by_impulse=False, impulse_scale=1.0):
+    """The sample's contact points drawn as it draws them: the Solver SOP's Show Contact Points (Visualization tab), a
+    red point where a contact pushed and a yellow one where it is only speculative, each with a line against its
+    normal `normal_length` long, or with `by_impulse` its impulse (N s) times `impulse_scale` long."""
+    set_parm(sop, "exportcontacts", 1)
+    set_parm(sop, "contactnormallength", normal_length)
+    set_parm(sop, "contactbyimpulse", int(by_impulse))
+    set_parm(sop, "contactimpulsescale", impulse_scale)
 
-    def __init__(self, seed=12345):
-        self.state = seed
+
+def _flow(text):
+    """A paragraph as one line: the sticky note wraps it to its own width."""
+    return " ".join(text.split())
+
+
+def _note_text(s, about, try_):
+    """The scene's sticky note: what the scene shows, then what to try. For the person opening the scene: no code, no
+    Box3D source names. How the port differs from the sample, and how closely it follows it, goes in a code comment
+    above the sample's finish() call."""
+    text = f"{s.name.upper()}\nFrom the Box3D samples: {s.category} / {s.name}\n\n{_flow(about)}"
+    if try_:
+        text += f"\n\nTry: {_flow(try_)}"
+    return text
+
+
+class Rng(random.Random):
+    """Python's generator with the helpers the builders use for points laid out in Python (a fixed seed, so a rebuilt
+    scene is the same). The VEX streams use rand() instead."""
 
     def float(self, lo, hi):
-        x = self.state
-        x ^= (x << 13) & 0xFFFFFFFF
-        x ^= x >> 17
-        x ^= (x << 5) & 0xFFFFFFFF
-        self.state = x
-        return (hi - lo) * ((x % 32768) / 32767.0) + lo
-
-    def int_range(self, lo, hi):
-        """RandomIntRange( lo, hi ): lo to hi, both included."""
-        x = self.state
-        x ^= (x << 13) & 0xFFFFFFFF
-        x ^= x >> 17
-        x ^= (x << 5) & 0xFFFFFFFF
-        self.state = x
-        return lo + (x % 32768) % (hi - lo + 1)
+        return self.uniform(lo, hi)
 
     def vec3(self, lo, hi):
-        """RandomVec3( lo, hi ), or RandomVec3Uniform when lo and hi are numbers."""
+        """A point with each coordinate between lo and hi (numbers, or a tuple per axis)."""
         lo3 = lo if isinstance(lo, (tuple, list)) else (lo, lo, lo)
         hi3 = hi if isinstance(hi, (tuple, list)) else (hi, hi, hi)
-        return tuple(self.float(a, b) for a, b in zip(lo3, hi3))
+        return tuple(self.uniform(a, b) for a, b in zip(lo3, hi3))
 
     def quat(self):
-        """RandomQuat(): Shoemake's uniform rotation, its angles through b3ComputeCosSin. As (x, y, z, w)."""
-        pi = f32(3.14159265359)  # B3_PI
-        u1 = self.float(0.0, 1.0)
-        u2 = self.float(0.0, 2.0 * pi)
-        u3 = self.float(0.0, 2.0 * pi)
-        a, b = math.sqrt(1.0 - u1), math.sqrt(u1)
-        c2, s2 = cos_sin(u2)
-        c3, s3 = cos_sin(u3)
-        return (a * s2, a * c2, b * s3, b * c3)
+        """A uniform random rotation, as (x, y, z, w)."""
+        q = [self.gauss(0.0, 1.0) for _ in range(4)]
+        length = math.sqrt(sum(c * c for c in q))
+        return tuple(c / length for c in q)
 
 
 def wind_step(speed, frames, lag, about):
     """A step script (finish(step=...)) writing `wind` on every point as Wind's and Chains' Step() make it: speed
     (a VEX expression) along x times its direction plus m_noise, which starts at 0 and each step moves 0.05 of the way
-    to a new RandomVec3( -0.3, 0.3 ) of the samples' generator (VEX_FUNCTIONS' random_vec3, run from the first call
-    each frame).
+    to a new random vector within 0.3 (VEX rand(), run from the first call each frame).
     lag: the step that makes frame F takes Step() call F - lag; before call 1 there is no wind. frames: the noise
     stops changing after that many calls. about: the VEX comment heading it."""
     return f"""{about.strip()}
 {VEX_FUNCTIONS}
-// m_noise before this Step() call: 0 before the first, then each call moves it 0.05 of the way (b3Lerp) to a new
-// RandomVec3( -0.3, 0.3 ) of Box3D's random numbers, from RAND_SEED.
+// The noise before this Step() call: 0 before the first, then each call moves it 0.05 of the way to a new random
+// vector within 0.3 of 0 on each axis (rand() of the call number).
 float speed = {speed};
 vector direction = speed == 0.0 ? {{0, 0, 0}} : set(sign(speed), 0, 0);
-int call = int(rint(@Frame)) - {lag}, seed = 12345;
+int call = int(rint(@Frame)) - {lag};
 vector noise = 0;
 for (int i = 1; i < min(call, {frames}); ++i)
-    noise = (1.0 - 0.05) * noise + 0.05 * random_vec3(seed, {{-0.3, -0.3, -0.3}}, {{0.3, 0.3, 0.3}});
+{{
+    vector r = rand(i);
+    noise = lerp(noise, 0.6 * r - 0.3, 0.05);
+}}
 v@wind = call < 1 ? {{0, 0, 0}} : abs(speed) * (direction + noise);
 """
 
 
-def random_vec3(count, lo, hi, seed=12345):
-    """The first `count` RandomVec3( lo, hi ) of the samples' generator."""
-    rng = XorShift(seed)
-    return [rng.vec3(lo, hi) for _ in range(count)]
-
-
-def f32(x):
-    """x rounded to a 32-bit float, as Box3D's computations hold it."""
-    return struct.unpack("f", struct.pack("f", x))[0]
-
-
-def cos_sin(radians):
-    """b3ComputeCosSin( radians ) as (cos, sin): the VEX `cossin` above, for hulls whose points the builder lists."""
-    x = radians - 2.0 * math.pi * round(radians / (2.0 * math.pi))
-    pi2 = math.pi * math.pi
-    if x < -0.5 * math.pi:
-        y = x + math.pi
-        c = -(pi2 - 4.0 * y * y) / (pi2 + y * y)
-    elif x > 0.5 * math.pi:
-        y = x - math.pi
-        c = -(pi2 - 4.0 * y * y) / (pi2 + y * y)
-    else:
-        c = (pi2 - 4.0 * x * x) / (pi2 + x * x)
-    if x < 0.0:
-        y = x + math.pi
-        s = -16.0 * y * (math.pi - y) / (5.0 * pi2 - 4.0 * y * (math.pi - y))
-    else:
-        s = 16.0 * x * (math.pi - x) / (5.0 * pi2 - 4.0 * x * (math.pi - x))
-    m = math.hypot(s, c)
-    return (c / m, s / m) if m > 0.0 else (0.0, 0.0)
-
-
 def rock_points(radius):
-    """b3CreateRock( radius )'s 10 points (src/hull.c): a Fibonacci lattice, its turns at b3ComputeCosSin, in float."""
-    phi = f32((1.0 + f32(math.sqrt(5.0))) / 2.0)
-    dc, ds = (f32(x) for x in cos_sin(f32(f32(2.0 * f32(math.pi)) / phi)))
-    c, sn = 1.0, 0.0
+    """A rock: 10 points on a Fibonacci lattice over a sphere of the radius."""
+    phi = (1.0 + math.sqrt(5.0)) / 2.0
     points = []
     for i in range(10):
-        z = f32(1.0 - f32((2.0 * i + 1.0) / 10))
-        rxy = f32(math.sqrt(f32(1.0 - f32(z * z))))
-        points.append((f32(f32(radius * rxy) * c), f32(f32(radius * rxy) * sn), f32(radius * z)))
-        c, sn = f32(f32(dc * c) - f32(ds * sn)), f32(f32(ds * c) + f32(dc * sn))
+        z = 1.0 - (2.0 * i + 1.0) / 10
+        rxy = math.sqrt(1.0 - z * z)
+        turn = 2.0 * math.pi * i / phi
+        points.append((radius * rxy * math.cos(turn), radius * rxy * math.sin(turn), radius * z))
     return points
 
 
 def complex_hull_points(radius):
-    """b3CreateComplexHull( radius )'s 32 points (src/hull.c): directions from a fixed LCG (seed 42)."""
-    state = 42
+    """A complex hull: 32 points in random directions on a sphere of the radius (a fixed seed)."""
+    rng = Rng(42)
     points = []
     for _ in range(32):
-        while True:
-            p = []
-            for _ in range(3):
-                state = (state * 2147001325 + 715136305) & 0xFFFFFFFF
-                p.append((state & 0xFFFF) / 65535.0 - 0.5)
-            length_squared = sum(c * c for c in p)
-            if length_squared <= 0.25:
-                break
-        length = math.sqrt(length_squared)
-        points.append(tuple(f32(radius * c / length) for c in p))
+        p = [rng.gauss(0.0, 1.0) for _ in range(3)]
+        length = math.sqrt(sum(c * c for c in p))
+        points.append(tuple(radius * c / length for c in p))
     return points
 
 
@@ -1464,15 +1288,14 @@ def cache_geometry(file_name, geometry):
 
 
 def height_field(tag, columns, rows, scale, origin=(0.0, 0.0, 0.0), heights=""):
-    """A Box3D height field (b3CreateGrid( rows, columns, scale ) and the like) as a HeightField SOP in its own
-    geometry object, for finish(statics=...): samples `scale.x` apart (scale.z must match: a height field's voxels
-    are square) with sample (0, 0) at `origin`, the static body's position, as Box3D puts the field's corner at its
-    body. heights: VEX setting @height from the sample's position (@P), times scale.y; none for a flat field."""
+    """A Box3D height field (b3CreateGrid( rows, columns, scale ) and the like) as a HeightField SOP in the sample's
+    geometry object (sim_geo), for finish(statics=...): samples `scale.x` apart (scale.z must
+    match: a height field's voxels are square) with sample (0, 0) at `origin`, the static body's position, as Box3D
+    puts the field's corner at its body. heights: VEX setting @height from the sample's position (@P), times scale.y;
+    none for a flat field."""
     if abs(scale[0] - scale[2]) > 1e-9:
         raise SetupError(f"{tag}: a height field's x and z spacing must match ({scale})")
-    geo = create(hou.node("/obj"), "geo", f"{tag}_heightfield")
-    for child in geo.children():
-        child.destroy()
+    geo = sim_geo(tag)
     hf = create(geo, "heightfield", "heightfield")
     set_parm(hf, "gridspacing", float(scale[0]))
     set_parm(hf, "sizex", columns * scale[0])
@@ -1488,7 +1311,6 @@ def height_field(tag, columns, rows, scale, origin=(0.0, 0.0, 0.0), heights=""):
         last = wr
     out = create(geo, "null", "OUT_heightfield")
     out.setInput(0, last)
-    display(out)
     cooked_geometry(out)
     return out.path()
 

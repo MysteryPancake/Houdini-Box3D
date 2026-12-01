@@ -757,7 +757,7 @@ def test_rbd_object_inertia_bullet():
     Solver: a flat disc RBD Object spinning freely loses spin under an angular Drag force in proportion to the inverse of
     the inertia the solver gives it. Bullet loses the same with Compute Inertial Tensor on (Use Volume or Use Bounding
     Box) and off, so it does not read either; Box3D's off run is the same as its Use Volume one. Bullet gives the disc the
-    inertia of the box over it plus its margin, as it does a hull: with Bounding Box Inertia on (the default, whole
+    inertia of the box over it plus its margin, as it does a hull: with Bounding Box Inertia on (whole
     objects too) the loss is within 15% of Bullet's, and with it off Box3D's own, smaller inertia loses over 40% more.
     PASS when Bullet's four runs agree within 1%, Box3D's off run matches its Use Volume one and those two bounds hold."""
     cases = (("volume", "sdf", 1), ("volume_off", "sdf", 0), ("bounds", "bbox", 1), ("bounds_off", "bbox", 0))

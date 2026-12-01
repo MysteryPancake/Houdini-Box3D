@@ -63,10 +63,16 @@ Attributes, Aging and Deleting Dead Points. Opened only on the solve thread. Box
 (`Box3DWorld::stepProfile`, `b3World_GetProfile`) is not reported to the monitor: an overridden event adds its time to
 the solver node's, so the parts would count the step twice (a negative event cancelling them was rejected).
 
-**Guide geometry** (`Box3DGuide.cpp`; Guide Options: Show Collision Shapes, Shape Color). A `SIM_GuidePerObject`
+**Guide geometry** (`Box3DGuide.cpp`; Guide Options: Show Guide, the master switch Houdini builds no guide without,
+Show Collision Shapes (`showshapes`, on), Shape Color, Show Contact Points and its settings). A `SIM_GuidePerObject`
 built by `buildCollisionGuide` from the live world (`bodyShapeOutlines`: hulls, spheres, capsules), each body placed at
 the pose the displayed frame's geometry shows, so cached frames draw where the pieces were. Open polylines with `Cd`,
 dimmed for sleeping and static / kinematic bodies. The mutex is only tried: a guide asked for mid-step is skipped.
+Show Contact Points (`showcontacts`; needs Export Contact Points) adds `buildContactGuide`: the object's
+`Box3DContacts` data as it is on the displayed frame (so cached frames draw their own), a point per manifold point
+(`Cd` red where `impulse` > 0, yellow where it is speculative) and a line against `N`, `contactlength` long or with
+`contactbyimpulse` `impulse` x `contactimpulsescale` (none where the impulse is 0). The SOP asset's Show Contact Points
+draws the same from its own import.
 
 **Export Contact Points** (`exportcontacts`, Visualization tab; `Box3DContactExport.cpp`). Each step, after Recording
 Impacts and before the point deletions (`piece` is a point number), every object's `kContactsDataName` (`Box3DContacts`)

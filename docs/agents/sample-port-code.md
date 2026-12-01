@@ -4,7 +4,8 @@ The modules and helpers that build the sample ports. The plan, output layout and
 [sample-port-plan.md](sample-port-plan.md). Index and rules: [CLAUDE.md](../../CLAUDE.md).
 
 * `tools/examples/scene_kit.py`: the helpers `make_examples.py` and the samples share (`Pieces`, `mk`, `network_sop`,
-  `build_dops`, `tidy`, ...).
+  `tidy`, ...), with `sim_geo`, `solver_sop` and `apply_joint_settings`: the 9 numbered scenes and the samples are each one
+  geometry object (`<tag>_sim`, the scene's name for the numbered ones) holding the bodies, the joints and the Box3D Solver SOP.
 * `tools/examples/box3d_samples/`: one module per Box3D source file (`stacking.py` for `sample_stacking.cpp`), one builder
   per sample, registered by `@sample(category, name, source, frames)` in `common.py` (`SAMPLES`, keyed
   `category/sample`). `__init__.py` imports the modules. Not-portable samples get no builder; the tables are their record.
@@ -13,7 +14,10 @@ The modules and helpers that build the sample ports. The plan, output layout and
     where the solver's own differ (`BOX3D_SOLVER`): one Box3D step per frame, so a sample's step counts are frame
     numbers; `b3DefaultWorldDef`'s gravity and contact tuning; friction mixing
     geometric mean and bounce mixing maximum (Box3D's default callbacks); Bounding Box Inertia off.
-  * `Bodies`: the geometry object of a sample's bodies. Shapes in Box3D's terms: `box(hx, hy, hz)` (half extents),
+  * `sim_geo(tag)`: a sample's one geometry object, `<tag>_sim`. Everything is a node in it: the bodies (`Bodies`), the
+    joints (`network_sop(..., parent=)`), a `height_field` and the Box3D Solver SOP, with no Object Merge between them, so the
+    Sample tab's parameters, the joints' wrangles and the solver sit in one network.
+  * `Bodies`: a sample's bodies, nodes of that object. Shapes in Box3D's terms: `box(hx, hy, hz)` (half extents),
     `sphere(r)` (a Sphere primitive, a true sphere), `capsule(h, r)` (along y, a polymesh sphere whose halves two
     Transform SOPs move apart; VEX `along_x` turns it to Box3D's x; set by hand with `bullet_autofit` 0, as AutoFit can
     tilt it), `cylinder(height, radius, y_offset, sides)` (a capped Tube SOP: `b3CreateCylinder`'s points at exact
@@ -33,57 +37,67 @@ The modules and helpers that build the sample ports. The plan, output layout and
     and shows its Box3D call as the node's comment. Faces share their points: a mesh's triangles share vertices and
     edges as Box3D's do, and a hull's faces are one connected piece (the Box3D Solver SOP re-assembles separate faces
     into a body of many hulls).
-    `ground(extent)` is `AddGroundBox`. Every point carries `BOX3D_MATERIAL` (Box3D's shape material defaults) and the
+    `ground(extent)` is `AddGroundBox`: the Solver SOP's Ground Box (Ground Type, `groundsize`, the sample's friction,
+    bounce and rolling resistance on its Physical settings), no body in the bodies. It stays a static body (`ground0`)
+    when `named` (Door: the hinges name it, as a joint's two bodies do not collide), when the sample sets filter
+    attributes (`GROUND_FILTER_ATTRIBS`: the Ground Box has Box3D Data's own filter), or in a `far` scene (the box
+    stays at the origin); a ground that is not a square slab is its own `stream` (Sleep). Every point carries `BOX3D_MATERIAL` (Box3D's shape material defaults) and the
     sample's own attributes with their defaults, so no stream is filled in with 0 by the Merge; a stream's defaults
     must be among them.
-  * VEX `cossin` and `axis_angle` are `b3ComputeCosSin` and `b3MakeQuatFromAxisAngle`, approximation included (40
-    degrees comes out as 40.149): with exact angles bodies start in other places than Box3D's (Inclined Plane's boxes
-    2 cm higher, enough to tumble the one that holds in Box3D).
-  * `finish`: the network (`motion_locks` for `Sample::LockMotion`), the DOP network, `box3d_world`, the notes. With
-    `emit=True` a Box3D Solver SOP with Emit RBDs replaces the DOP network, for samples that make bodies during the
+  * Samples use Houdini's own VEX (`sin`, `cos`, `quaternion(angle, axis)`, `rand`, `fit01`,
+    `sample_orientation_uniform`) and Python's `math`, not Box3D's approximations or random numbers: matching Box3D
+    exactly matters when a sample is first ported, not afterwards. Bodies start near where Box3D's do, not on the same
+    bits, so a sample that depends on the exact start (Inclined Plane's holding box) can differ.
+  * `finish`: the Box3D Solver SOP in the `<tag>_sim` object: the bodies' `OUT_bodies` wired into its first input, the
+    network (`motion_locks` for `Sample::LockMotion`) into its second, `box3d_world`, the notes; it returns the SOP. With `emit=True` Emit RBDs is on, for samples that make bodies during the
     run: bodies whose `rbdbullet_emit` is `Every(n)` (1 on frames 1, 1 + n, ...) are made again then, the rest once.
-    `statics`: Static Objects merged in, such as `height_field` (a HeightField SOP placed as Box3D places a field, its
+    `statics`: a `height_field` (a HeightField SOP placed as Box3D places a field, its
     corner sample at the body's position).
   * More shapes: `Bodies.hull(points)` (one point set copied onto several bodies), `Bodies.compound(boxes)` (box
     hulls on one moving body: named pieces of one packed shape, `concave`; `Bodies.parts` for any hulls, capsules and
     spheres, with a density scale per part), `Bodies.mesh_file` (a mesh from
     `extern/box3d/data/meshes`, copied to `examples/cache` and read `$HIP`-relative, as `LoadTempMesh` reads it, its
-    `weldTolerance` a Fuse; only its triangles, as Box3D's loader skips other faces (a Blast, when the file has
-    any), so `pieces` VEX numbers triangles as Box3D's `materialIndices` do; `rotation` turns it as its body,
+    `weldTolerance` a Fuse; its quads and larger faces triangulated, as Box3D's loader does (a Divide, when the file
+    has any), so `pieces` VEX numbers triangles as Box3D's `materialIndices` do; `rotation` turns it as its body,
     `mirror` names three Sample-tab toggles that each scale it by -1 along an axis (a Switch to a Reverse SOP on
     an odd count, as Box3D reverses a reflected mesh's triangles), `pieces` VEX names its primitives as pieces
     with their own materials, `path` reads a geometry the builder wrote with `cache_geometry` instead;
     `polygons(pack_by=...)` packs bodies by another attribute, so `name` can name the pieces inside). A hull's points come from a program
     linked with Box3D when Box3D builds them (GMod Wheel
     Stack), printed to full precision: `num` writes 9 significant digits, and rounded points can change a hull's faces.
-  * The samples' random numbers (`shared/utils.h`), two ways. In VEX, `RANDOM_FUNCTIONS` (in `VEX_FUNCTIONS`):
-    `random_int`, `random_int_range`, `random_float_range`, `random_vec3`, `random_quat`, XorShift32 with `shl` /
-    `shrz` on a seed each call moves on, equal to Box3D's to the bit (VEX ints are 32 bits; `vex_seed` writes a seed
-    above 2^31); a stream that only places bodies runs it itself (Mesh Drop, Tile Floor, Wave Pile, Conveyor Circuit,
-    Destruction). In Python, `XorShift` (`vec3`, `quat`, `int_range`) and `random_vec3`, where the builder needs the
-    numbers itself (a launcher's targets, hull corners, ragdoll spots);
+  * Random numbers: in VEX, `rand(index)` of the body's number (a vector or vector4 where assigned to one), with
+    `fit01` for a range and `sample_orientation_uniform(rand3)` for a uniform rotation; a stream that only
+    places bodies does it itself (Mesh Drop, Tile Floor, Wave Pile, Destruction). In Python, `Rng` (`vec3`, `quat`,
+    `float`, a fixed seed), where the builder needs the numbers itself (a launcher's targets, hull corners, ragdoll
+    spots);
   * `box_impulse`: the velocity a `b3Body_ApplyLinearImpulse` before the first step gives a box;
-    `complex_hull_points` (`b3CreateComplexHull`), `rock_points` (`b3CreateRock`), `cos_sin` and `f32`, for points a
-    builder lists.
-  * `finish(step=vex)`: `step_script`, a sample's `Step()` before `b3World_Step` (a SOP Solver ahead of the Box3D
-    Solver in a Multiple Solver; a changed `v` / `w` is an edit). `Bodies.slider` / `toggle` / `menu`: a sample's GUI controls, read by the streams' VEX.
-    `wind_step`: the step script writing `wind` as Wind's and Chains' `Step()` do, their noise from `random_vec3`, run
+    `complex_hull_points` and `rock_points`, for points a builder lists.
+  * `finish(step=vex)`: `step_script`, a sample's `Step()` before `b3World_Step` (a SOP Solver in the Solver SOP's
+    FORCES subnet on PRESOLVE, ahead of the Box3D Solver in its Multiple Solver; `after_step` is POSTSOLVE; a changed `v` / `w` is an edit). `Bodies.slider` / `toggle` / `menu`: a sample's GUI controls, read by the streams' VEX.
+    `wind_step`: the step script writing `wind` as Wind's and Chains' `Step()` do, their noise from `rand`, run
     from the first call each frame; its `lag` is whether the sample applies the wind before its world step (Chains) or after it, for the next (Wind).
   * A step script keeps state between steps in point attributes it writes (s&box Ghost Collisions' `walkdirx`, its
-    turn direction), declared among the stream's defaults; live sliders are read by absolute path (`chf("/obj/<tag>_bodies/...")`).
-  * Bodies that come and go with joints (Rain): `finish(emit=True)` takes no joints, so every body is in the scene
+    turn direction), declared among the stream's defaults; live sliders are read by absolute path (`chf("/obj/<tag>_sim/...")`).
+  * Bodies that come and go with joints (Rain): Emit RBDs makes bodies again but not their joints, so every body is in the scene
     from the start, `enabled` 0 until its frame (the step script sets it), then `dead` when it is replaced.
     `Humans(..., extra={attribute: [per person]})` writes such attributes on each bone; `Humans.lines_vex()` is the
     crowd's joints as one VEX loop for `network_sop`, which a call per joint (thousands) would be too much code for VEX to compile.
-  * `events.py`'s `_after_step`: `step_script` with the Multiple Solver's order turned round, for what a `Step()` reads
-    from the step just taken (Move colours by the written-back `awake`); `_hit_markers`: an object keeping a run's
-    first Impacts records (DOP Import Records in a Solver SOP), as Hit keeps its first hit events.
-  * `finish(keys=...)` (`key_parm`): a relationship node's parameter keyed, each key held until the next, for a key the
-    sample's `Step()` presses (Driving's throttle and steering). Its operation menu (`parmop_<name>`) goes to Set
-    Always: at Set Initial, as the nodes start, the joint keeps the first frame's value.
+  * `finish(after_step=vex)`: the same on POSTSOLVE, for what a `Step()` reads from the step just taken (Move colours by
+    the written-back `awake`). `events.py`'s `_hit_markers`: an object keeping a run's first Impacts records (DOP Import
+    Records of the SOP's `dopnet`, in a Solver SOP), as Hit keeps its first hit events.
+  * Joints: the Solver SOP has one relationship node per joint type, its settings the SOP's `<type>_<setting>`
+    parameters (`_joint_settings` in `scene_kit.py`, run by `apply_joint_settings`; the type's Data Name is the lines' `constraint_name`). A type whose nodes (the
+    `joints` list) differ in their settings cannot be one node: `_joint_wrangle` makes each line carry its settings as
+    primitive attributes (the type's Attributes Replace Values on; every setting any of them names, the others at the
+    SOP's value, the lines of other types left unset) and renames its `constraint_name` to the type's Data Name (the
+    `joint_types` wrangle). Nodes of one type with equal settings are one.
+  * `finish(keys=...)`: a setting keyed, each key held until the next, for a key the sample's `Step()` presses
+    (Driving's throttle and steering): a key on the SOP's own parameter with the type's Default Operation Set Always
+    (at Set Initial the joint keeps the first frame's value), or, for a type on its lines, `@Frame` conditions in
+    `joint_types` with Overwrite with SOP on (the input read again every step).
   * `finish(network_vex=...)`: a primitive wrangle (`joint_settings`) after the network's lines, writing settings as
-    attributes named like the node's parameters (the node's Attributes Replace Values on), for one the sample's `Step()`
-    changes every step (Wind Flap's `target_angle`, by `@Frame`).
+    attributes named like the setting (the type's Attributes Replace Values on), for one the sample's `Step()`
+    changes every step (Wind Flap's `target_angle`, by `@Frame`); Overwrite with SOP is on.
   * A `Step()` that sets something after `Sample::Step()` (the world step) sets it for the next step: Wind and Wind Flap
     lag one frame more than Chains, whose `Step()` sets it first.
   * `Bodies.explode`: `b3World_Explode` before the first step, a wrangle (`EXPLODE_VEX`) adding each box, sphere,
@@ -91,14 +105,13 @@ The modules and helpers that build the sample ports. The plan, output layout and
     `shape_scale` (Shape Scale) every shape's `explosionScale`. A hull's mass, inertia, nearest point and projected area
     come from its polygons in an Unpack of the bodies, each polygon named for its body (Attribute Promote).
   * `Bodies.far(offset)`: a World sample's base. `finish` moves the bodies, and the joint network with them, by
-    `far_shift`: an Attribute Cast to a 64-bit `P` and a Python SOP adding the offset in double, after the scene is
+    `far_shift` (the joints' nodes named `joints_...`): an Attribute Cast to a 64-bit `P` and a Python SOP adding the offset in double, after the scene is
     built about the origin in float (the sample's offsets from its base are floats too).
   * `benchmark.py`'s `thin_box_drop` and `wave_drop_mesh`: the thin boxes and wave mesh of `CreateMeshDropBenchmark`
     and `stability.c`'s `CreateMeshDrop` (Benchmark, Determinism and World's mesh drops).
-  * `contact_points(tag, dop)`: a sample's drawn contact points. Export Contact Points on the solver and an object
-    `<tag>_contacts` fetching the pieces' Box3DContacts data (DOP Import), a ball at each point (red if it pushed,
-    yellow if speculative) and a line against `N`, Normal Length long or, with Scale by Impulse, its impulse (the
-    object's Contacts tab).
+  * `contact_points(sop)`: a sample's drawn contact points: the Solver SOP's Show Contact Points (a red point where a
+    contact pushed, yellow where it is speculative, a line against `N` Normal Length long, or with `by_impulse` its
+    impulse times Impulse Scale long).
   * `ghost.py`'s `probe`: `GhostSample::CreateProbe`, a stream per Probe combo shape (`Bodies.choice`) placed by the
     sample's VEX; `GRID_TRIANGLES` and `UP_TRIANGLES` are `AddGrid`'s and `AddUpTriangle`'s triangles for mesh VEX,
     `next_units` the samples' `NextUnit` jitter. `GHOST_PROFILE`, `GHOST_GROUND` and `GHOST_LAUNCH` are

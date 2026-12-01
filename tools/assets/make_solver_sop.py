@@ -128,6 +128,8 @@ from b3d_solver_common import (  # noqa: E402
     SHOW_IMPACTS,
     CONTACTS_TOGGLE,
     CONTACT_NORMAL_LENGTH,
+    CONTACT_BY_IMPULSE,
+    CONTACT_IMPULSE_SCALE,
     VISUALIZE,
     SHOW_GUIDES,
     GUIDE_RADIUS,
@@ -693,7 +695,8 @@ def visualization_tab(shapes, contacts):
     """The Visualization tab's contents, laid out as RBD Bullet Solver's: a Visualize Geometries folder holding
     Geometry (the solver's Export Collision Shapes as Show Collision Shape, and Shape Color), Ground and Collision
     Geometry (Show Geometry, Show Collision Shape and Color for the collider), Constraint Geometry, Impact Data and
-    Contact Points (the solver's Export Contact Points as Show Contact Points, and Normal Length), then the Inspector
+    Contact Points (the solver's Export Contact Points as Show Contact Points, Normal Length, and Scale by Impulse with
+    Impulse Scale), then the Inspector
     folder."""
     if not shapes:
         warn(f"no {SHAPES_TOGGLE} on the solver: Show Collision Shape is not on the Visualization tab")
@@ -764,8 +767,19 @@ def visualization_tab(shapes, contacts):
             CONTACT_NORMAL_LENGTH, "Normal Length", 1, default_value=(0.1,), min=0.0, max=1.0,
             help="Length of the line drawn at each contact point, in the direction it pushes its piece. 0 draws "
                  "points only.")
-        normal_length.setConditional(hou.parmCondType.DisableWhen, f"{{ {CONTACTS_TOGGLE} == 0 }}")
-        contact_items = [show_contacts, normal_length]
+        normal_length.setConditional(hou.parmCondType.DisableWhen,
+                                     f"{{ {CONTACTS_TOGGLE} == 0 }} {{ {CONTACT_BY_IMPULSE} == 1 }}")
+        by_impulse = hou.ToggleParmTemplate(
+            CONTACT_BY_IMPULSE, "Scale by Impulse", default_value=False,
+            help="Draws each line as long as its point's impulse (N s) times Impulse Scale, instead of Normal Length: "
+                 "the harder a contact pushed, the longer its line. Points with no impulse get no line.")
+        by_impulse.setConditional(hou.parmCondType.DisableWhen, f"{{ {CONTACTS_TOGGLE} == 0 }}")
+        impulse_scale = hou.FloatParmTemplate(
+            CONTACT_IMPULSE_SCALE, "Impulse Scale", 1, default_value=(1.0,), min=0.0, max=10.0,
+            help="Length of line per N s of impulse, with Scale by Impulse.")
+        impulse_scale.setConditional(hou.parmCondType.DisableWhen,
+                                     f"{{ {CONTACTS_TOGGLE} == 0 }} {{ {CONTACT_BY_IMPULSE} == 0 }}")
+        contact_items = [show_contacts, normal_length, by_impulse, impulse_scale]
     else:
         warn(f"no {CONTACTS_TOGGLE} on the solver: Show Contact Points is not on the Visualization tab")
     # Visualize Geometries has Visualize Geometries as its header checkbox (the toggle just before the folder). Its

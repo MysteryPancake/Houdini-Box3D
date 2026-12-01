@@ -28,10 +28,8 @@ SOP_DEFAULTS = {
     ("soft", "plasticthreshold"): 1.0, ("soft", "angularplasticthreshold"): 1.0,
     ("spring", "damping"): 1.0,
 }
-# The same for a folder's Data Name and Enable: RBD Bullet Solver calls the Spring "Spring" (SideFX's node
-# "ConRelSpring") and leaves it off.
+# The same for a folder's Data Name: RBD Bullet Solver calls the Spring "Spring" (SideFX's node "ConRelSpring").
 SOP_DATA_NAMES = {"spring": "Spring"}
-SOP_ENABLED = {"spring": False}
 
 
 def folder_label(node):
@@ -81,7 +79,7 @@ def head_templates(node, name):
     data_name = node.parm("dataname")
     default_op = node.parm("defaultparmop")
     items = [hou.ToggleParmTemplate(
-        enable_name(name), "Enable", default_value=SOP_ENABLED.get(name, True),
+        enable_name(name), "Enable", default_value=True,
         help="Off leaves this constraint type out of the simulation.")]
     links = []
     if data_name is not None:

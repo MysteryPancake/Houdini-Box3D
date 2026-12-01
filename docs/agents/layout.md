@@ -9,7 +9,7 @@ test.bat              Runs the Houdini checks (tests/houdini/run_tests.py) with 
 bench.bat             Runs the benchmarks (tests/houdini/bench.py) with hython (Windows)
 make_examples.bat     Builds the example scenes (tools/examples/make_examples.py) with hython (Windows)
 extern/box3d/         Box3D submodule, the author's fork (MysteryPancake/Box3D-Fork; static lib, EXCLUDE_FROM_ALL)
-icons/box3d.svg       Node icon; the build copies it to config/Icons as DOP_<node name>.svg for every node
+images/box3d.svg      Node icon; the build copies it to config/Icons as DOP_<node name>.svg for every node
 src/                  The include root: includes are written "core/Box3DWorld.h" (bare name within a folder)
   core/               Houdini-free; built as b3dop_core and covered by the tests
     Box3DMath.h         Header-only: unit constants, finite checks, small copies, 3-vector and quaternion

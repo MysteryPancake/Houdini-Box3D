@@ -22,7 +22,7 @@ constraint attribute updates: [solver-sop-constraints.md](solver-sop-constraints
   to their own Disable When) with Geometry (Show Collision Shape, Shape Color), Ground and Collision Geometry (Show
   Geometry, Show Collision Shape, Color), Show Constraints (`SHOW_CONSTRAINTS`, off), Constraint Geometry (False Color
   Mode `FALSE_COLOR_MODE`, Attribute, Show Guides `SHOW_GUIDES`, Guide Radius), Impact Data (Show Impacts, off), Contact Points (Show Contact Points,
-  the solver's `CONTACTS_TOGGLE`, off; Normal Length `CONTACT_NORMAL_LENGTH`), then Inspector, as RBD Bullet Solver's; its Display Visualization Geometry master toggle, Show Active / Sleeping
+  the solver's `CONTACTS_TOGGLE`, off; Normal Length `CONTACT_NORMAL_LENGTH`, Scale by Impulse `CONTACT_BY_IMPULSE`, Impulse Scale `CONTACT_IMPULSE_SCALE`), then Inspector, as RBD Bullet Solver's; its Display Visualization Geometry master toggle, Show Active / Sleeping
   colouring and the constraint guide folders have no counterpart), then Advanced and Output always last; the solver's
   parameters are regrouped by name (`SOLVER_FOLDERS`, `IMPACT_SPEED`, `SHAPES_TOGGLE`, `CONTACTS_TOGGLE`, pulled with `pull`), whichever
   DOP tab holds them: the DOP's tabs and folders follow this layout (Contacts, Sleeping and Aging folders on the

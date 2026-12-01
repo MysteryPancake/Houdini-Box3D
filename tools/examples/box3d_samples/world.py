@@ -9,11 +9,11 @@ from .benchmark import MESH_DROP_ATTRIBS, thin_box_drop, wave_drop_mesh
 from .common import Bodies, finish, sample, vec
 from .human import Humans
 from .joints import node
-from .ragdoll import RAGDOLL_PORTED, RAGDOLL_TRY, joint_attribs
+from .ragdoll import RAGDOLL_TRY, joint_attribs
 
 SOURCE = "sample_world.cpp"
 
-FRAME_IT = ("select the bodies object and press F in the viewport (with the mouse over it) to frame the scene, "
+FRAME_IT = ("select the geometry object and press F in the viewport (with the mouse over it) to frame the scene, "
             "which sits {where} from the origin.")
 
 
@@ -29,18 +29,16 @@ for (int i = 0; i < 6; ++i)
     body(set(0.02 * (i & 1 ? 1.0 : -1.0), 0.5 + 1.0 * i, 0.0), identity);
 """, cd=(0.9, 0.6, 0.2))
     b.far((offset, 0.0, 0.0))
+    # Port notes: the bodies have a 64-bit P (an Attribute Cast and a Python SOP adding the offset in double, the
+    # far_offset node), which the Box3D Packed Object and the solver keep. It matches Box3D's (the sample built by a
+    # program linked with Box3D) to 0.1 mm at every frame and sleeps on frame 33 as Box3D's does. The height readout
+    # is not drawn: the top box's P.y (5.492 in both) is it.
     return finish(s, b, about="""\
-A stack of six unit boxes, each skewed 2 cm the other way to the one below, on a ground box 10,000 km
-along x. With double precision world positions it settles exactly as a stack at the origin does; a
-float position there is a metre apart from the next, and the stack would snap to that grid and jitter.
-The sample's buttons rebuild it at 0, 10, 100, 1000 or 10,000 km.""",
-                  ported="""\
-the bodies have a 64-bit P (an Attribute Cast and a Python SOP adding the offset in double, the
-far_offset node), which the Box3D Packed Object and the solver keep. It matches Box3D's (the sample
-built by a program linked with Box3D) to 0.1 mm at every frame and sleeps on frame 33 as Box3D's
-does. The height readout is not drawn: the top box's P.y (5.492 in both) is it.""",
-                  try_="another offset: far_offset's Python on the bodies object (0 for the origin). "
-                       + FRAME_IT.format(where="10,000 km"))
+A stack of six boxes, each shifted 2 cm the other way to the one below, on a ground 10,000 km from the origin.
+With double precision positions it settles exactly like a stack at the origin. With ordinary floats it would
+jitter, because positions that far out are a metre apart.""",
+                  try_="another offset: far_offset's Python on the geometry object (0 for the origin). "
+                       + FRAME_IT.format(where='10,000 km'))
 
 
 @sample("World", "Far Motion Lock", SOURCE, frames=600)
@@ -60,22 +58,18 @@ def far_motion_lock(s):
     # Each lock from the world at its anchor (base + (-6 + 4 i, 0, 0)) to the box's point there.
     lines = [("", (-6.0 + 4.0 * i, 0.0, 0.0), f"boxes{i}", (-6.0 + 4.0 * i, 0.0, 0.0), name)
              for i, (name, *_) in enumerate(presets)]
+    # Port notes: the boxes and the joint network have a 64-bit P (the far_offset nodes), which the Box3D Packed
+    # Object, the Constraint Network and the solver keep; the locks go to the world at their anchor, as Box3D's go to
+    # a body at the origin. The push is a step script writing force (2 cos(step / 60) along x and -z), the sample's
+    # b3Body_ApplyForceToCenter before each step. Every box follows Box3D's (the sample run by a program linked with
+    # Box3D) to 1 micrometre through frame 600. The lock error readout is not drawn: the held boxes' P stay on their
+    # lines and planes (within 0.1 mm in y, as Box3D's).
     return finish(s, b, about="""\
-Four boxes held by motion lock joints 10,000 km out along x, y and z, the joints' other body the world
-origin, so each joint spans the whole distance. Left to right: on a line along z (it slides only
-along z), on a plane (y held), at a point on its corner (it can only turn about it), and planar (z held,
-turning only about z: it falls freely in x and y). A push of up to 2 N swings back and forth along x
-and -z every step. Double precision keeps each lock's anchors exact, so their error stays at solver
-noise: a float subtraction there would let gravity sag the boxes by up to half a metre.""",
-                  ported="""\
-the boxes and the joint network have a 64-bit P (the far_offset nodes), which the Box3D Packed Object,
-the Constraint Network and the solver keep; the locks go to the world at their anchor, as Box3D's go
-to a body at the origin. The push is a step script writing force (2 cos(step / 60) along x and -z),
-the sample's b3Body_ApplyForceToCenter before each step. Every box follows Box3D's (the sample run by a
-program linked with Box3D) to 1 micrometre through frame 600. The lock error readout is not drawn:
-the held boxes' P stay on their lines and planes (within 0.1 mm in y, as Box3D's).""",
-                  try_="lock and unlock axes on the line, plane, corner and planar nodes (live). "
-                       + FRAME_IT.format(where="17,000 km"),
+Four boxes held by motion locks 10,000 km out, each in its own way (left to right: on a line along z, on a
+plane, at a point on a corner, and planar). A small push swings back and forth along x and -z every step. Double
+precision keeps the locks accurate, so the boxes stay on their lines and planes.""",
+                  try_='set lock_x, lock_y, lock_z or lock_angular_xy to 0 or 1 for the line, plane, corner and planar locks in the joint_types wrangle of the geometry object. '
+                       + FRAME_IT.format(where='17,000 km'),
                   joints=joints, lines=lines,
                   step="// m_stepIndex counts the Step() calls before this one: frame F's step is call F - 2.\n"
                        "float push = 2.0 * cos((@Frame - 2) / 60.0);\nv@force = set(push, 0, -push);")
@@ -98,14 +92,13 @@ for (int i = 0; i < {count}; ++i) {{
 }}
 """, cd=(0.9, 0.6, 0.2), note="density 100", density=100.0)
     b.far((offset, 0.0, 0.0))
+    # Port notes: the bodies have a 64-bit P (the far_offset node), which the Box3D Packed Object and the solver keep.
+    # It matches Box3D's (the sample built by a program linked with Box3D) to 0.1 mm at every frame and sleeps on
+    # frame 103 as Box3D's does.
     return finish(s, b, about=f"""\
-A pyramid of {count * (count + 1) // 2} unit boxes ({count} on the bottom row) built 10,000 km along x. It
-stands as the same pyramid does at the origin: the contact solver works on positions relative to
-each body, which double precision world positions keep exact.""",
-                  ported="the bodies have a 64-bit P (the far_offset node), which the Box3D Packed Object and the "
-                         "solver keep. It matches Box3D's (the sample built by a program linked with Box3D) to 0.1 mm "
-                         "at every frame and sleeps on frame 103 as Box3D's does.",
-                  try_=FRAME_IT.format(where="10,000 km"))
+A pyramid of {count * (count + 1) // 2} boxes built 10,000 km from the origin. It stands as the same pyramid
+does at the origin, because double precision positions stay exact.""",
+                  try_=FRAME_IT.format(where='10,000 km'))
 
 
 @sample("World", "Far Ragdolls", SOURCE, frames=480)
@@ -119,19 +112,17 @@ def far_ragdolls(s):
     people = [((0.15 * (i - 0.5 * count), 2.0 + 0.25 * i, 0.15 * (0.5 * count - i)), i) for i in range(count)]
     crowd = Humans(b, people, friction_torque=10.0, hertz=0.5, damping_ratio=0.7)
     b.far((offset, 0.0, 0.0))
+    # Port notes: (see RAGDOLL_PORTED in ragdoll.py) The bodies and the joint network have a 64-bit P (the far_offset
+    # and joints_far_offset nodes), which the Box3D Packed Object, the Constraint Network and the solver
+    # keep: the scene moves exactly as it does with far_offset at 0, as Box3D's does at 1000 km and at the origin. The
+    # ragdolls start 0.15 m apart, overlapping their neighbours, and the bodies are made bone by bone, not ragdoll by
+    # ragdoll as in Box3D, so their contacts are solved in another order from the first step: the heap parts from
+    # Box3D's (a program linked with Box3D), half its bones coming to rest over 0.6 m from Box3D's, each bone as far
+    # from its parent as in Box3D to 2 cm.
     return finish(s, b, about=f"""\
-{count} ragdolls dropped in a rising diagonal line onto a grid mesh 1000 km along x: they fall one
-after another into a heap. Friction motors of 10 N m and soft springs (0.5 Hz). The joints hold
-their bones together there as at the origin: each joint works on its anchors relative to its bodies.""",
-                  ported=RAGDOLL_PORTED + """
-The bodies and the joint network have a 64-bit P (the far_offset nodes on the bodies and network
-objects), which the Box3D Packed Object, the Constraint Network and the solver keep: the scene
-moves exactly as it does with far_offset at 0, as Box3D's does at 1000 km and at the origin. The
-ragdolls start 0.15 m apart, overlapping their neighbours, and the bodies are made bone by bone, not
-ragdoll by ragdoll as in Box3D, so their contacts are solved in another order from the first step:
-the heap parts from Box3D's (a program linked with Box3D), half its bones coming to rest over 0.6 m
-from Box3D's, each bone as far from its parent as in Box3D to 2 cm.""",
-                  try_=RAGDOLL_TRY + " " + FRAME_IT.format(where="1000 km"), joints=crowd.nodes(),
+{count} ragdolls dropped in a rising diagonal line onto a grid mesh 1000 km from the origin: they fall one after
+another into a heap. The joints hold their bones together there just as at the origin.""",
+                  try_=RAGDOLL_TRY + ' Also, ' + FRAME_IT.format(where='1000 km'), joints=crowd.nodes(),
                   lines=crowd.lines())
 
 
@@ -142,14 +133,11 @@ def far_mesh_drop(s):
     wave_drop_mesh(b, 40)
     thin_box_drop(b, grid, -0.25 * grid, 0.5)
     b.far((offset, 0.0, offset))
+    # Port notes: the boxes and the mesh have a 64-bit P (the far_offset node), which the Box3D Packed Object and the
+    # solver keep; the mesh's triangles are made relative to its first point. The boxes land exactly as in Determinism
+    # / Mesh Drop (the same scene at the origin) and all sleep by frame 221 (Box3D's 223, at the origin too). The
+    # failure readout is not drawn: every box is asleep (v and w 0) by frame 300.
     return finish(s, b, about=f"""\
-The Mesh Drop determinism scene 1000 km out along both x and z: {grid * grid} thin boxes thrown down with
-random velocities onto a 40 m wave mesh, colliding with the mesh only. Continuous collision and the
-contact solver work relative to each body, so the boxes settle as they do at the origin. The sample
-reports a failure if any body still moves after 300 steps.""",
-                  ported="""\
-the boxes and the mesh have a 64-bit P (the far_offset node), which the Box3D Packed Object and the
-solver keep; the mesh's triangles are made relative to its first point. The boxes land exactly as
-in Determinism / Mesh Drop (the same scene at the origin) and all sleep by frame 221 (Box3D's 223,
-at the origin too). The failure readout is not drawn: every box is asleep (v and w 0) by frame 300.""",
-                  try_=FRAME_IT.format(where="1000 km"))
+The Mesh Drop determinism scene 1000 km from the origin: {grid * grid} thin boxes thrown down onto a 40 m wave
+mesh, colliding only with the mesh. They settle as they do at the origin.""",
+                  try_=FRAME_IT.format(where='1000 km'))

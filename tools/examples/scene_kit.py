@@ -1,9 +1,9 @@
 """Scene-building helpers shared by make_examples.py and the Box3D sample ports (box3d_samples/).
 
-A scene's bodies live in one geometry object (Pieces): one Copy to Points stream per shape, packed, one
-packed primitive per body. network_sop makes a constraint network, build_dops the DOP network around a
-Box3D Packed Object and a Box3D Solver, and tidy sets the frame range, lays the nodes out and adds the
-sticky notes. Run inside hython (make_examples.bat).
+A scene is one geometry object (sim_geo) holding everything: its bodies (Pieces: one Copy to Points stream per
+shape, packed, one packed primitive per body), its joints (network_sop, apply_joint_settings), a height field
+and the Box3D Solver SOP (solver_sop) that simulates them. tidy sets the frame range, lays the nodes out and adds
+the sticky notes. Run inside hython (make_examples.bat).
 """
 
 import colorsys
@@ -101,13 +101,17 @@ def mk(p, name, orient=(0, 0, 0, 1), cd=(0.7, 0.7, 0.7), active=1, density=1000.
             f'{num(density)}, "{georep}");')
 
 
-class Pieces:
-    """The geometry object holding a scene's rigid bodies."""
+def sim_geo(tag):
+    """The scene's one geometry object, `<tag>_sim`: the bodies, the joints, a height field and the Box3D Solver SOP
+    are all nodes in it (made on first use)."""
+    return hou.node(f"/obj/{tag}_sim") or create(hou.node("/obj"), "geo", f"{tag}_sim")
 
-    def __init__(self, name):
-        self.geo = create(hou.node("/obj"), "geo", name)
-        for child in self.geo.children():
-            child.destroy()
+
+class Pieces:
+    """A scene's rigid bodies, nodes of its geometry object (sim_geo)."""
+
+    def __init__(self, tag):
+        self.geo = sim_geo(tag)
         self.merge = create(self.geo, "merge", "all_pieces")
         self.count = 0
 
@@ -224,17 +228,20 @@ def ground(pieces, size=40.0):
                  "a static box for the floor (active 0); its top is at y = 0")
 
 
-def network_sop(name, lines):
-    """A constraint network: one polyline per joint between two pieces' anchor points.
+def network_sop(name, lines, parent=None):
+    """A constraint network: one polyline per joint between two pieces' anchor points. It is a geometry object of
+    its own, or with `parent` (a geometry object) its nodes in that one (`name` is then unused).
     lines: (name_a, pos_a, name_b, pos_b, constraint_name[, orient[, orient_b]]), or a string of VEX calling
     joint( name_a, pos_a, name_b, pos_b, constraint_name ) or joint_turned( ..., constraint_name, orient_a, orient_b ). An empty name pins to the
     world. Both points sit where the joint is; constraint_name picks the relationship node. The
     optional orient (a quaternion, on both ends) turns the joint's axes: a revolute hinge turns
     about its z axis, a prismatic slides along x, and so on. orient_b, when given, is the second
     end's (a joint whose two frames start apart: Box3D's localFrameA and localFrameB)."""
-    geo = create(hou.node("/obj"), "geo", name)
-    for child in geo.children():
-        child.destroy()
+    geo = parent
+    if geo is None:
+        geo = create(hou.node("/obj"), "geo", name)
+        for child in geo.children():
+            child.destroy()
     wr = create(geo, "attribwrangle", "constraint_lines")
     set_parm(wr, "class", 0)
     turned = any(("joint_turned(" in line) if isinstance(line, str) else len(line) > 5 for line in lines)
@@ -271,77 +278,180 @@ def network_sop(name, lines):
         else:
             code.append(f'joint("{a}", {vec(pa)}, "{b}", {vec(pb)}, "{cname}");')
     set_parm(wr, "snippet", "\n".join(code))
-    display(wr)
-    geo.setDisplayFlag(False)
+    if parent is None:
+        display(wr)
+        geo.setDisplayFlag(False)
     return wr.path()
 
 
 # ---------------------------------------------------------------------------
-# DOP network
+# The Box3D Solver SOP
 # ---------------------------------------------------------------------------
 
-
-def packed_pieces(dop, pieces_path, name="pieces"):
-    """The pieces' DOP object: a Box3D Packed Object (the asset the build makes), which keeps the
-    points' own attributes (density ...) and writes only the settings changed on it (none here), with
-    Inherit Velocity on so the points' v is used. Without the asset: an RBD Packed Object, the same."""
-    try:
-        obj = dop.createNode("box3d_packedobject", name)
-    except hou.OperationFailed:
-        print("  (no Box3D Packed Object asset: using RBD Packed Object)")
-        obj = create(dop, "rbdpackedobject", name)
-    # Inherit Velocity is off on both: the scenes throw things with the points' own v (the building's ball).
-    set_parm(obj, ["inheritvelocity", "usepointvelocity", "inheritvel"], 1)
-    set_parm(obj, "soppath", pieces_path)
-    return obj
+UNSET_FLOAT = "-3.4028235e38"  # kUnsetFloat (Box3DJoints.h): a primitive attribute that leaves the setting alone
+UNSET_INT = "-1"
 
 
-def build_dops(name, pieces_path, joints=None, network_path=None, solver_parms=None, keep_velocity=False):
-    """Box3D Packed Object -> (Constraint Network) -> Box3D Solver -> Output.
-    joints: [(relationship node type, node name, {parm: value}[, comment])] for the constraint
-    network; a parm key may be a tuple of candidate names, and the comment is shown on the node.
-    keep_velocity: unused (the pieces always keep their points' v). Returns (dopnet, solver,
-    {node name: Data Name})."""
-    del keep_velocity
-    dop = create(hou.node("/obj"), "dopnet", name)
-    obj = packed_pieces(dop, pieces_path)
-    last, data_names = obj, {}
-    if joints:
-        rels = []
-        for type_name, node_name, parms, *comment in joints:
-            rel = create(dop, type_name, node_name)
-            for parm, value in parms.items():
-                set_parm(rel, parm, value)
-            if comment:
-                rel.setComment(comment[0])
-                rel.setGenericFlag(hou.nodeFlag.DisplayComment, True)
-            dn = next((rel.parm(n) for n in ("dataname", "data_name", "DataName") if rel.parm(n)), None)
-            data_names[node_name] = dn.eval() if dn is not None else None
-            rels.append(rel)
-        net = create(dop, "constraintnetwork", "constraint_network")
-        net.setInput(0, obj)
-        set_parm(net, ["soppath", "constraintsoppath", "geosoppath"], network_path or "")
-        if len(rels) == 1:
-            net.setInput(1, rels[0])
+def _joint_type(type_name):
+    """'box3d_revoluteconrel' -> 'revolute', 'glueconrel' -> 'glue': the Solver SOP's relationship (its settings are
+    <type>_<setting>)."""
+    kind = type_name.removeprefix("box3d_").removesuffix("conrel")
+    return {"bulletsoft": "soft"}.get(kind, kind)
+
+
+def _joint_groups(joints):
+    """{type: [(constraint names, settings)]} for finish's joints: nodes of one type with the same settings are one
+    group (the Solver SOP has one node per type, so a group is a Data Name and its settings)."""
+    groups = {}
+    for type_name, _node_name, parms, cname in joints:
+        settings = {k: v for k, v in parms.items() if k != "dataname"}
+        entries = groups.setdefault(_joint_type(type_name), [])
+        for names, other in entries:
+            if other == settings:
+                names.append(cname)
+                break
         else:
-            m = create(dop, "merge", "relationships")
-            for i, r in enumerate(rels):
-                m.setInput(i, r)
-            net.setInput(1, m)
-        last = net
-    solver = create(dop, "box3d_solver", "box3d_solver")
-    solver.setInput(0, last)
-    for parm, value in (solver_parms or {}).items():
-        set_parm(solver, parm, value)
-    out = create(dop, "output", "output")
-    out.setInput(0, solver)
+            entries.append(([cname], settings))
+    return groups
+
+
+def _vex_value(value):
+    if isinstance(value, (tuple, list)):
+        raise SetupError(f"a per-line vector setting {value!r} is not made yet")
+    return num(value) if isinstance(value, float) else str(int(value))
+
+
+def _joint_wrangle(sop, groups, keys):
+    """VEX for the types with several groups of settings (the Solver SOP has one node per type): each line gets its
+    group's settings as primitive attributes (the type's Attributes Replace Values on, every setting any group names
+    written, the rest at the SOP's value) and the type's Data Name as its constraint_name. keys:
+    {(constraint name, setting): [(frame, value)]} become values by @Frame. '' if no type has several groups."""
+    kinds, body = {}, []
+    for type_name, entries in groups.items():
+        if len(entries) < 2:
+            continue
+        set_parm(sop, f"{type_name}_attributes_replace", 1)
+        data_name = sop.parm(f"{type_name}_dataname").eval()
+        settings = sorted({k for _, st in entries for k in st})
+        for names, st in entries:
+            lines = []
+            for key in settings:
+                parm = sop.parm(f"{type_name}_{key}")
+                if parm is None:
+                    raise SetupError(f"{sop.path()}: no setting {type_name}_{key}")
+                kind = "f" if parm.parmTemplate().type() == hou.parmTemplateType.Float else "i"
+                if kinds.setdefault(key, kind) != kind:
+                    raise SetupError(f"{sop.path()}: setting {key} is a float on one joint type, an int on another")
+                value = st.get(key, parm.eval())
+                if kind == "f":
+                    value = float(value)
+                frames = next((keys[(n, key)] for n in names if (n, key) in keys), None)
+                if frames:
+                    decl = "float" if kind == "f" else "int"
+                    lines.append(f"{decl} k_{key} = {_vex_value(frames[0][1])};")
+                    lines += [f"if (@Frame >= {f}) k_{key} = {_vex_value(v)};" for f, v in frames[1:]]
+                    lines.append(f'setprimattrib(0, "{key}", i, k_{key});')
+                else:
+                    lines.append(f'setprimattrib(0, "{key}", i, {_vex_value(value)});')
+            cond = " || ".join(f'c == "{name}"' for name in names)
+            body.append(f'if ({cond}) {{\n        ' + "\n        ".join(lines)
+                        + f'\n        setprimattrib(0, "constraint_name", i, "{data_name}");\n    }}')
+    if not body:
+        return ""
+    declare = [f'addprimattrib(0, "{k}", {UNSET_FLOAT if kind == "f" else UNSET_INT});' for k, kind in kinds.items()]
+    return ("// Each joint's own settings: the Solver SOP has one node per joint type, so the lines that differ carry\n"
+            "// them as attributes (Attributes Replace Values on the type). A line of another type leaves them unset.\n"
+            + "\n".join(declare) + "\nfor (int i = 0; i < nprimitives(0); ++i) {\n"
+            '    string c = prim(0, "constraint_name", i);\n    ' + "\n    else ".join(body) + "\n}\n")
+
+
+def _joint_settings(sop, groups, keys):
+    """The types with one group of settings: the Solver SOP's own parameters (<type>_<setting>), its Data Name the
+    lines'; keys on them held until the next, with the type's Default Operation Set Always. Returns {constraint name: the name the
+    type's SOP node has}, for nodes of a type with the same settings."""
+    renames = {}
+    for type_name, entries in groups.items():
+        if len(entries) != 1:
+            continue
+        names, settings = entries[0]
+        set_parm(sop, f"{type_name}_dataname", names[0])
+        renames.update({n: names[0] for n in names[1:]})
+        for key, value in settings.items():
+            candidates = key if isinstance(key, tuple) else (key,)
+            set_parm(sop, [f"{type_name}_{k}" for k in candidates], value)
+        for (key_name, key), frames in keys.items():
+            if key_name not in names:
+                continue
+            parm = sop.parm(f"{type_name}_{key}")
+            if parm is None:
+                raise SetupError(f"{sop.path()}: no setting {type_name}_{key} to key")
+            set_parm(sop, f"{type_name}_defaultparmop", 1)
+            parm.deleteAllKeyframes()
+            for frame, value in frames:
+                keyframe = hou.Keyframe()
+                keyframe.setFrame(frame)
+                keyframe.setValue(value)
+                keyframe.setExpression("constant()", hou.exprLanguage.Hscript)
+                parm.setKeyframe(keyframe)
+    return renames
+
+
+def apply_joint_settings(sop, network, joints, keys=None):
+    """The joints' settings on the Solver SOP, for the network node `network` (its lines' constraint_name the joints'
+    last item): a type used once has its settings on the SOP, one used with different settings carries them on its
+    lines. joints: [(relationship type, node name, {setting: value}, constraint_name)]; keys: {(constraint name,
+    setting): [(frame, value)]}. Returns (the node to wire into the SOP's second input, the joint groups)."""
+    keys = keys or {}
+    groups = _joint_groups(joints)
+    renames = _joint_settings(sop, groups, keys)
+    code = _joint_wrangle(sop, groups, keys)
+    if renames or code:
+        types = create(network.parent(), "attribwrangle", "joint_types")
+        types.setInput(0, network)
+        set_parm(types, "class", 0)
+        set_parm(types, "snippet", "".join(
+            f'// {old} is one node of the Solver SOP with {new}: the same settings.\n'
+            f'for (int i = 0; i < nprimitives(0); ++i)\n    if (prim(0, "constraint_name", i) == "{old}")\n'
+            f'        setprimattrib(0, "constraint_name", i, "{new}");\n' for old, new in renames.items()) + code)
+        network = types
+    return network, groups
+
+
+def solver_sop(pieces, network=None, joints=None, ground_field=None, parms=None):
+    """The Box3D Solver SOP in the pieces' geometry object: the pieces (Pieces.finish) in its first input, the joints in
+    its second, a null `OUT` after it with the display flag. network: the constraint lines' wrangle (network_sop) and
+    joints the settings for them (apply_joint_settings); ground_field: a HeightField SOP path, the SOP's Height Field
+    ground (otherwise it has no ground of its own: the scene's static pieces are the floor); parms: solver settings."""
+    geo = pieces.geo
+    sop = create(geo, "box3d_solver", "box3d_solver")
+    sop.setInput(0, geo.node("OUT_pieces"))
+    if network is not None:
+        lines, _groups = apply_joint_settings(sop, hou.node(network), joints or [])
+        sop.setInput(1, lines)
+    if ground_field:
+        set_parm(sop, "useground", 2)
+        set_parm(sop, "groundheightfield", ground_field)
+    else:
+        set_parm(sop, "useground", 0)
+    for name, value in (parms or {}).items():
+        set_parm(sop, name, value)
+    out = create(geo, "null", "OUT")
+    out.setInput(0, sop)
     display(out)
-    return dop, solver, data_names
+    return sop
 
 
-def tidy(frames, note, dop, note_size=(9, 6), shown=()):
-    """Frame range, layout, hide the source geometry and add the sticky notes. shown: geometry objects to keep
-    visible (a SOP solver's); the inner note goes in `dop`, the DOP network or that object."""
+def finish_scene(sop, frames, note, note_size=(9, 6)):
+    """A scene's frame range, layout and notes (tidy), the Solver SOP's geometry object the one shown. Returns
+    (the solver SOP, frames), what a scene builder returns."""
+    geo = sop.parent()
+    tidy(frames, note, geo, note_size=note_size, shown=[geo])
+    return sop, frames
+
+
+def tidy(frames, note, geo, note_size=(9, 6), shown=()):
+    """Frame range, layout, hide the other geometry objects and add the sticky notes. shown: geometry objects to keep
+    visible (the scene's); the inner note goes in `geo`, the scene's geometry object."""
     try:
         hou.playbar.setFrameRange(1, frames)
         hou.playbar.setPlaybackRange(1, frames)
@@ -351,40 +461,21 @@ def tidy(frames, note, dop, note_size=(9, 6), shown=()):
     obj = hou.node("/obj")
     for node in obj.children():
         if node.type().name() == "geo" and node not in shown:
-            node.setDisplayFlag(False)  # the DOP network shows the simulated pieces
+            node.setDisplayFlag(False)
         if node.isNetwork() and node.children():
+            node.layoutChildren()
+    # The networks inside those (a SOP Solver's, inside the Solver SOP) too: Houdini lays out only one level.
+    for node in obj.allSubChildren():
+        if node.isNetwork() and node.children() and node.parent() != obj:
             node.layoutChildren()
     obj.layoutChildren()
     sticky = obj.createStickyNote("about_this_scene")
     sticky.setText(note.strip())
     sticky.setSize(hou.Vector2(*note_size))
     place_note_left(obj, sticky)
-    inner = dop.createStickyNote("how_it_works")
-    inner.setText("Box3D Packed Object reads the pieces from the geometry object (one packed primitive per "
-                  "body). The Box3D Solver simulates them; its tabs hold the world settings "
+    inner = geo.createStickyNote("how_it_works")
+    inner.setText("The Box3D Solver SOP simulates the bodies built in this object (one packed primitive per body), "
+                  "and its joints in its second input when it has them. Its tabs hold the world settings "
                   "(substeps, gravity, sleeping, friction / bounce mixing).")
     inner.setSize(hou.Vector2(6, 2.5))
-    place_note_left(dop, inner)
-
-
-def fix_constraint_names(network_path, data_names, wanted):
-    """Points the network's constraint_name values at the relationship nodes' Data Names."""
-    mapping = {k: data_names.get(v) or k for k, v in wanted.items()}
-    if all(k == v for k, v in mapping.items()):
-        return
-    wr = hou.node(network_path)
-    code = wr.parm("snippet").eval()
-    for k, v in mapping.items():
-        # The constraint_name argument: last in joint(), before the orient in joint_turned().
-        code = code.replace(f'"{k}");', f'"{v}");').replace(f'"{k}", vector4', f'"{v}", vector4')
-    wr.parm("snippet").set(code)
-
-
-def create_any(parent, type_names, name):
-    """The first of type_names that exists (node type names vary between Houdini versions)."""
-    for t in type_names:
-        try:
-            return parent.createNode(t, name)
-        except hou.OperationFailed:
-            continue
-    raise SetupError(f"none of the node types {type_names} exist in {parent.path()}")
+    place_note_left(geo, inner)

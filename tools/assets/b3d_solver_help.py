@@ -172,7 +172,9 @@ it. Under Impact Data, Show Impacts draws the impact points (needs Add Impact Da
 
 Show Collision Shape draws the pieces' collision shapes, which costs time every step. Under Collision Geometry,
 Show Geometry draws the Collision input, and Show Collision Shape and Color draw its collision shapes. Show Ground draws
-the Ground Collision. The Inspector shows the chosen attributes of the piece under the cursor.
+the Ground Collision. Show Contact Points draws each contact point of the last step as a line Normal Length long, or
+with Scale by Impulse as long as its impulse times Impulse Scale. The Inspector shows the chosen attributes of the
+piece under the cursor.
 
 == Advanced ==
 

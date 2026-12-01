@@ -33,30 +33,19 @@ foreach (vector p; at) body(p, identity);
              ("", (-3.5, 10, 0), "boxes1", (-3.5, 10, 0), "slider"),
              ("", (1.5, 10, 0), "boxes2", (1.5, 10, 0), "hinge"),
              ("", (6.5, 10, 0), "boxes3", (6.5, 10, 0), "weld")]
+    # Port notes: Box3D's joint events become Breakable on the nodes: a broken line goes into the network's broken
+    # group. The sample's motor and wheel joints are compiled out (#if 0), so the boxes are 10 m apart in two places.
     return finish(s, b, about="""\
-Four boxes on breakable joints to the world, left to right: a 2 m distance joint at its top, a prismatic
-joint (slides along x), a revolute joint at its left edge (swings down) and a weld with a 2 Hz angular
-spring (sags and bounces). Each breaks past 3000 N or 10000 N m, which the boxes' weight never reaches:
-in the sample you pull them with the mouse to break them.""",
-                  ported="""\
-Box3D's joint events become Breakable on the nodes: a broken line goes into the network's broken group.
-The sample's motor and wheel joints are compiled out (#if 0), so the boxes are 10 m apart in two places.""",
-                  try_="lower Break Force on a node below the box's weight (4 kg: 40 N): that joint breaks.",
+Four boxes on breakable joints to the world: a distance joint at the top, a prismatic joint (slides along x), a
+revolute joint at the left edge (swings down) and a weld with a spring in its rotation (sags and bounces). Each
+joint breaks only past a very large force, which the boxes' weight never reaches, so nothing breaks until you
+lower the limit.""",
+                  try_="""\
+lower Break Force in one of the joint types' settings in the Box3D Solver (Advanced tab, Constraints) below the box's weight (40 N) and that joint breaks.""",
                   joints=joints, lines=lines)
 
 
-def _after_step(dop, vex):
-    """`vex` over the bodies' points after each Box3D step (step_script with the Multiple Solver's order turned
-    round), for what a sample's Step() reads from the step it just took, such as its events."""
-    solver = dop.node("box3d_solver")
-    script = step_script(dop, solver, vex)
-    multi = script.outputs()[0]
-    multi.setInput(1, solver)
-    multi.setInput(2, script)
-    return script
-
-
-def _hit_markers(tag, dop):
+def _hit_markers(tag, sop):
     """HitEvent's markers: an object keeping the first HIT_EVENTS impact records of the run (a Solver SOP adding each
     frame's records from DOP Import Records to the last frame's), a yellow ball at each."""
     geo = create(hou.node("/obj"), "geo", f"{tag}_impacts")
@@ -65,7 +54,7 @@ def _hit_markers(tag, dop):
     solver = create(geo, "solver", "first_hits")
     inner = solver.node("d/s")
     records = inner.createNode("dopimportrecords", "this_frame")
-    for parm, value in (("doppath", dop.path()), ("objpattern", "*"), ("datapath", "Impacts"),
+    for parm, value in (("doppath", sop.node("dopnet").path()), ("objpattern", "*"), ("datapath", "Impacts"),
                         ("record", "Impacts"), ("posfield", "position")):
         records.parm(parm).set(value)
     both = inner.createNode("merge", "kept_then_new")
@@ -136,26 +125,24 @@ setpointattrib(0, "w", pt, {vec((0.0, 0.0, -scale))});
 """, cd=(0.9, 0.6, 0.2) if k % 2 == 0 else (0.4, 0.65, 0.9), rollingresistance=0.2)
     lines = [(f"tier{k}_0", (0.0, h, 0.0), f"tier{k + 1}_0", (0.0, h, 0.0), "welds")
              for k, h in enumerate(weld_heights)]
-    dop, frames = finish(s, b, about="""\
-A tower of 22 capsules (each smaller than the one below it, leaning a little the other way), three to a
-body, the eight bodies welded end to end with a 10 Hz angular spring. It stands on a large grid mesh
-already spinning about its foot, slower towards the top, so it topples, bends and slaps down. Every
-contact that hits at over 1 m/s is a hit event: in the sample a yellow marker and the approach speed.""",
-                         ported="""\
-Box3D's hit events become Impacts: the pieces' Add Impact Data (Object tab) records the step's
-contacts, with the solver's Impact Min Speed 1 (Box3D's hitEventThreshold). The impacts object keeps the
-first 32 records of the run, as the sample keeps its first 32 events, and shows each as a yellow ball
-(first_hits: a Solver SOP adding each frame's records, read by DOP Import Records, whose impulse and other
-fields are point attributes). The tower follows Box3D's (the sample stepped by a program linked with
-Box3D) to 2 mm and falls asleep on the same frame, 331. The first hits come on frame 250 in both: Box3D
-has 18 hit events in all (one per pair of shapes), the records here one per contact point.""",
-                         try_="raise Impact Min Speed on the Box3D Solver: fewer, harder impacts are left.",
+    # Port notes: Box3D's hit events become Impacts: the pieces' Add Impact Data (Object tab) records the step's
+    # contacts, with the solver's Impact Min Speed 1 (Box3D's hitEventThreshold). The impacts object keeps the first
+    # 32 records of the run, as the sample keeps its first 32 events, and shows each as a yellow ball (first_hits: a
+    # Solver SOP adding each frame's records, read by DOP Import Records, whose impulse and other fields are point
+    # attributes). The tower follows Box3D's (the sample stepped by a program linked with Box3D) to 2 mm and falls
+    # asleep on the same frame, 331. The first hits come on frame 250 in both: Box3D has 18 hit events in all (one per
+    # pair of shapes), the records here one per contact point.
+    sop, frames = finish(s, b, about="""\
+A tower of 22 capsules, leaning a little, with every three welded into a body, starts spinning about its foot,
+slower towards the top, so it topples, bends and slaps down onto a grid mesh. Every contact that hits faster
+than 1 m/s is recorded as an impact and shown as a yellow ball.""",
+                         try_="raise Impact Min Speed on the Box3D Solver to keep fewer, harder impacts.",
                          joints=[node("weld", "welds", enable_angular_spring=1, angular_stiffness=10.0,
                                       angular_damping_ratio=2.0)],
                          lines=lines, solver={"impactminspeed": 1.0})
-    dop.node("pieces").parm("addimpact").set(1)
-    _hit_markers(s.tag, dop)
-    return dop, frames
+    sop.parm("addimpact").set(1)
+    _hit_markers(s.tag, sop)
+    return sop, frames
 
 
 @sample("Events", "Move", SOURCE, frames=300)
@@ -169,21 +156,18 @@ int pt = body({0, 1, 0}, identity);
 setpointattrib(0, "v", pt, {-10, 0, 0});
 setpointattrib(0, "w", pt, {0, 0, 1});
 """, cd=(0.9, 0.6, 0.2), note="the big box")
-    dop, frames = finish(s, b, about="""\
-A 20 m pole hanging 1 m over the ground, already swinging about its foot (the foot at rest, the top
-moving at 20 m/s). It falls, crashes down and comes to rest. Box3D sends a move event for every step
-it moves and one when it falls asleep, which the sample prints.""",
-                         ported="""\
-the move events are the pole's points: a SOP Solver after each step (sleep_colour) colours it orange
-while it moves and blue once the solver writes awake 0, when it has fallen asleep. The pole follows
-Box3D's (the sample stepped by a program linked with Box3D) to 1 mm and falls asleep on the same frame,
-132.""",
-                         try_="watch awake on the pole's point in the Geometry Spreadsheet as it settles.")
-    _after_step(dop, """\
-// MoveEvent's Step() reads the move events: blue once the step left the body asleep.
+    # Port notes: the move events are the pole's points: a SOP Solver after each step (sleep_colour) colours it orange
+    # while it moves and blue once the solver writes awake 0, when it has fallen asleep. The pole follows Box3D's (the
+    # sample stepped by a program linked with Box3D) to 1 mm and falls asleep on the same frame, 132.
+    sop, frames = finish(s, b, about="""\
+A 20 m pole hangs 1 m above the ground, already swinging about its foot (the top moves at 20 m/s). It falls,
+crashes down and comes to rest. It is orange while it moves and turns blue once it falls asleep.""",
+                         try_="watch awake on the pole's point in the Geometry Spreadsheet as it settles.",
+                         transfer="Cd", after_step="""// MoveEvent's Step() reads the move events: blue once the step left the body asleep.
 @Cd = i@awake ? {0.9, 0.6, 0.2} : {0.3, 0.45, 0.9};
-""").setName("sleep_colour")
-    return dop, frames
+""")
+    sop.node("dopnet/FORCES/after_step").setName("sleep_colour")
+    return sop, frames
 
 
 @sample("Events", "Persistent Contact", SOURCE, frames=840)
@@ -197,19 +181,18 @@ def persistent_contact(s):
 int pt = body({-18, 1, 0.5}, identity);
 setpointattrib(0, "v", pt, {4, 0, 0});
 """, cd=(0.85, 0.45, 0.3), note="density 20, rolling resistance 0.01", density=20.0, rollingresistance=0.01)
-    dop, frames = finish(s, b, about="""\
-A heavy ball dropped onto a flat triangle mesh while moving at 4 m/s. It skids, starts to roll and rolls
-across the grid's triangles. The sample keeps the first contact that begins (contact begin events) and
-draws its manifold points each step, each with a line as long as the point's normal impulse, until the
-contact ends: the contact persists as the ball crosses one triangle after another.""",
-                         ported="""\
-the contact is drawn from the solver's Export Contact Points (Visualization tab) in the contacts
-object: a red ball at each point that pushed, a yellow one at a speculative point, each with a line its
-impulse long (Scale by Impulse on the object's Contacts tab), as the sample draws them. The ball has only
-this one contact, so every point it exports is the sample's; the begin and end events that pick it are not
-needed. The ball and its contact follow Box3D's (the sample stepped by a program linked with Box3D) to
-1 mm through frame 800: one point, its impulse the ball's weight over a step (1.745 N s). The impulse labels
-are not drawn: read impulse on the contacts object's points.""",
-                         try_="turn Scale by Impulse off on the contacts object to see every point's normal instead.")
-    contact_points(s.tag, dop, by_impulse=True)
-    return dop, frames
+    # Port notes: the contact is drawn by the solver's Show Contact Points (Visualization tab): a red point where
+    # a contact pushed, a yellow one at a speculative point, each with a line its impulse long (Scale by Impulse), as
+    # the sample draws them. The ball has only this one
+    # contact, so every point it exports is the sample's; the begin and end events that pick it are not needed. The
+    # ball and its contact follow Box3D's (the sample stepped by a program linked with Box3D) to 1 mm through frame
+    # 800: one point, its impulse the ball's weight over a step (1.745 N s). The impulse labels are not drawn: read
+    # impulse on the solver's Contact Points guide.
+    sop, frames = finish(s, b, about="""\
+A heavy ball dropped onto a flat triangle mesh while moving sideways at 4 m/s. It skids, starts to roll and
+rolls across the mesh's triangles. Its contact points are drawn every step, each with a line as long as the
+force it pushes with: red where it pushes, yellow where it only might.""",
+                         try_="turn Scale by Impulse off in the Box3D Solver's Visualization tab (Contact Points) to see "
+                              "every point's direction instead.")
+    contact_points(sop, by_impulse=True)
+    return sop, frames

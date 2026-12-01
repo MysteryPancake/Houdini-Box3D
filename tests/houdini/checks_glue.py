@@ -201,26 +201,19 @@ def test_glue_compound_hit():
     sys.modules["make_examples"] = examples
     spec.loader.exec_module(examples)
 
-    def ball_x(sim, f):
-        for obj in sim.objects():
-            geo = obj.geometry()
-            if geo is not None and geo.findPointAttrib("name") is not None:
-                for pt in geo.points():
-                    if pt.attribValue("name") == "ball":
-                        return pt.position()[0]
-        return None
+    from checks_sop_common import named_positions, play
+
+    def ball_x(sop, f):
+        return named_positions(sop.geometry(0))["ball"][0]
 
     def run(compound, strength, start_x, frames, hit_frame):
         """(the ball's speed between hit_frame - 1 and hit_frame, its x on the last frame)"""
         hou.hipFile.clear(suppress_save_prompt=True)
-        dop, _frames = examples.scene_building(start_x)
-        solver = next(n for n in dop.allSubChildren()
-                      if "box3d" in n.type().name().lower() and "solver" in n.type().name().lower())
-        glue = next(n for n in dop.allSubChildren() if "glue" in n.type().name().lower() and n.parm("strength") is not None)
-        glue.parm("strength").set(strength)
-        solver.parm("gluecompound").set(1 if compound else 0)
+        sop, _frames = examples.scene_building(start_x)
+        sop.parm("glue_strength").set(strength)
+        sop.parm("gluecompound").set(1 if compound else 0)
         try:
-            xs = step(dop, frames, ball_x)
+            xs = play(sop, frames, ball_x)
         finally:
             # The runner lays the scene out for review after the test, which takes over 10 GB cooked this far: the
             # copy it saves is kept on the first frame.

@@ -20,14 +20,14 @@ numbers the port does not reproduce.
 | Explosion | built | `b3World_Explode` on hull cylinders over a walled grid mesh, the Explode button before the first frame: starting `v` / `w` (`Bodies.explode`, its `explosionScale` 2 the Shape Scale) |
 | Height Field | no | Ray and shape casts over a height field; nothing moves |
 | Falling Trees | built | 50 trees of 22 cylinder hulls each (`Bodies.parts`) toppling onto a wave mesh, their `v` from the hulls' centre of mass; the Height Field checkbox and finer grids dropped |
-| Mesh Drop | built | Boxes on a static wave mesh, starting velocities from `random_vec3` |
+| Mesh Drop | built | Boxes on a static wave mesh, starting velocities from `rand` |
 | Village | work | One baked static compound (tiles, wave meshes, capsule and sphere props): separate static pieces; bodies dropped on it; the cast curtain (queries) dropped |
 | Sensor | no | Sensor shapes and events, custom filter callback |
 | Washer | built | Kinematic drum of 40 hulls spun at a constant rate: an animated `concave` piece |
 | Large World | built | Static floor boxes, a sphere dropped every few steps: the debug build's sizes (`STATIC_FLOOR_*` in `benchmark.py`), spheres emitted (`emit`) |
 | Hull | no | Hull build timing, no simulation |
 | Chains | built | Capsule chains (spherical joints, springs, friction motors) on a wave mesh; Box3D's wind on the last link (`airdensity`, `windlift`, `windmaxspeed`), its noise a step script writing `wind` (`wind_step`) |
-| Destruction | built | A 20 x 20 x 20 box grid, half its cells empty (`random_int_range`), exploded as made (`Bodies.explode`) and replaced every 140 steps: Emit RBDs and `life` (Enable Aging) |
+| Destruction | built | A 20 x 20 x 20 box grid, half its cells empty (`rand`), exploded as made (`Bodies.explode`) and replaced every 140 steps: Emit RBDs and `life` (Enable Aging) |
 | Junkyard | built | Kinematic cylinder pushed round a circle (`SetTargetTransform`) through 10584 rocks (`rock_points`): an animated stream |
 | Convex Pile | built | Hulls of 32 random points (`complex_hull_points`) |
 | Spinner | built | Inward cylinder mesh, paddle on a revolute motor to the mesh's body |
@@ -99,10 +99,10 @@ All **no**: they show queries or narrow-phase tools, not a simulation.
 |---|---|---|
 | Thin Wall | built | Fast sphere, capsule and box against a thin wall (`v`, `w`) |
 | Bounce House | built | Ball bouncing inside four static walls (hulls of one body: four static boxes), `bounce`, no gravity |
-| Spinning Stick | built | Fast spinning stick, its spin the sample's first `RandomVec3` (`random_vec3`) |
+| Spinning Stick | built | Fast spinning stick, its spin a random vector (`rand`) |
 | Bullet vs Stack | built | A `fastobject` sphere fired into a stack by key: emitted at a frame with its `v` (`emit`) |
 | Needle Mesh | built | A thin plate thrown onto four needle meshes (open cones) |
-| Mesh Drop | built | `mesh_drop.c`'s 1024 bodies on a walled wave mesh: one generation, a fixed seed (`random_vec3`), the Shape menu; readouts dropped |
+| Mesh Drop | built | `mesh_drop.c`'s 1024 bodies on a walled wave mesh: one generation, a fixed seed (`rand`), the Shape menu; readouts dropped |
 | Rough Mesh Drop | built | Same, rough mesh |
 | Hump Mesh | built | A thin plate thrown onto the ridge of a custom mesh |
 | Is Fast | built | Long boxes spinning in the air under the fast-body test (its capsule option is off) |
@@ -114,7 +114,7 @@ All **no**: they show queries or narrow-phase tools, not a simulation.
 | Sample | Verdict | What it uses / why |
 |---|---|---|
 | Falling Ragdolls | built | `Humans` groups on grid and torus meshes; the hash check dropped |
-| Wave Pile | built | Spheres, capsules, boxes and rocks (`rock_points`) on a wave height field (`height_field`), jitter and rotations from `random_vec3` and `random_quat`; the hash check dropped |
+| Wave Pile | built | Spheres, capsules, boxes and rocks (`rock_points`) on a wave height field (`height_field`), jitter and rotations from `rand`; the hash check dropped |
 | Query Spawn | no | Spawn points come from world queries during the run |
 | Mesh Drop | built | `stability.c`'s thin boxes on a wave mesh (`thin_box_drop`, as Benchmark's); the hash check dropped |
 
@@ -138,8 +138,8 @@ Capsule Mass).
 ## Ghost (`sample_ghost.cpp`, `shared/ghost_collisions.c`)
 
 All **built**: the probes cross custom meshes (VEX) as in Box3D, the Probe combo and sliders on the Sample tab
-(`ghost.py`'s `probe`), one run each, and every contact point drawn (`contact_points`: Export Contact Points,
-[solver.md](solver.md)), where a ghost shows as a leaning normal. The ghost-manifold counts, energy readouts and the
+(`ghost.py`'s `probe`), one run each, and every contact point drawn (`contact_points`: Show Contact Points,
+[solver-sop-io.md](solver-sop-io.md)), where a ghost shows as a leaning normal. The ghost-manifold counts, energy readouts and the
 probes' relaunches are not reproduced.
 
 | Sample | What it uses |

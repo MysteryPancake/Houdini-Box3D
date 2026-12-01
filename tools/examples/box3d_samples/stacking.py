@@ -20,10 +20,10 @@ while (Nb > 0) {
     float z = z0;
     for (int i = 0; i < Nb; i++) {
         if (i != Nb - 1)
-            body(set(z + 0.25, y + cardHeight - 0.015, 0.0), axis_angle({0, 0, 1}, angle2));
-        body(set(z, y, 0.0), axis_angle({0, 0, 1}, angle1));
+            body(set(z + 0.25, y + cardHeight - 0.015, 0.0), quaternion(angle2, {0, 0, 1}));
+        body(set(z, y, 0.0), quaternion(angle1, {0, 0, 1}));
         z += 0.175;
-        body(set(z, y, 0.0), axis_angle({0, 0, 1}, angle0));
+        body(set(z, y, 0.0), quaternion(angle0, {0, 0, 1}));
         z += 0.175;
     }
     y += cardHeight * 2.0 - 0.03;
@@ -32,9 +32,8 @@ while (Nb > 0) {
 }
 """, cd=(0.9, 0.88, 0.8), note="b3MakeBoxHull( 0.001, 0.2, 0.1 ) cards", friction=0.7, rollingresistance=0.05)
     return finish(s, b, about="""\
-A card house: five rows of cards leaning in pairs, 2 mm thick, with flat cards across the top of each
-pair. Friction 0.7 and a little rolling resistance hold it up. (Box3D's own comment says the box
-hull's minimum thickness limits this test.)""", try_="lower the cards' friction in cards_points.")
+A card house: five rows of thin cards leaning in pairs, with flat cards across the top of each pair. Friction
+and a little rolling resistance hold it up.""", try_="lower the cards' friction in cards_points.")
 
 
 @sample("Stacking", "Sphere Stack", SOURCE, frames=300)
@@ -50,8 +49,7 @@ for (int i = 0; i < 30; ++i) {
     y += 3.0 * r;
 }
 """, cd=(0.85, 0.45, 0.3), rollingresistance=0.1)
-    return finish(s, b, about="30 spheres dropped in a column, rolling resistance 0.1. Exactly in line, they "
-                              "land on each other and balance.",
+    return finish(s, b, about="30 spheres dropped in a column. Exactly in line, they land on each other and balance.",
                   try_="offset one sphere a little in x in spheres_points.")
 
 
@@ -70,13 +68,11 @@ for (int i = 0; i < 20; ++i) {
 """, cd=(0.4, 0.65, 0.9), note="b3Capsule { (-1, 0, 0), (1, 0, 0), 0.5 }: built along y, turned to x",
              fixedrotation=1)
     lines = motion_locks([(f"capsules{i}", (0.0, 0.75 + i, 0.0)) for i in range(20)])
-    return finish(s, b, about="""\
-20 capsules stacked one on another. Each is held in the xy plane and cannot turn: Sample::LockMotion
-with linearZ and e_fixedRotation.""", ported="""\
-a Box3D Motion Lock to the world locks z, as the sample's joint does; e_fixedRotation is the
-fixedrotation point attribute.""",
-                  try_="set fixedrotation to 0 in capsules_points: the stack still stands, as each capsule rests along a "
-                       "line on the one below, but they settle a little off level and the top 0.09 lower.",
+    # Port notes: a Box3D Motion Lock to the world locks z, as the sample's joint does; e_fixedRotation is the
+    # fixedrotation point attribute.
+    return finish(s, b, about="20 capsules stacked one on another. Each is held in the xy plane and cannot turn.",
+                  try_="""\
+set fixedrotation to 0 in capsules_points: the stack still stands, but the capsules settle a little off level.""",
                   joints=[("box3d_motionlockconrel", "lock_plane",
                            {"lock_x": 0, "lock_y": 0, "lock_z": 1, "lock_angular_xy": 0}, "motionlock")],
                   lines=lines)
@@ -86,10 +82,10 @@ fixedrotation point attribute.""",
 def single_box(s):
     b = Bodies(s.tag)
     b.ground(20.0)
-    b.stream("cube", b.box("cube", 0.5, 0.5, 0.5), "body({0, 0.5, 0}, identity);  // b3MakeCubeHull( 0.5 )",
+    b.stream("cube", b.box("cube", 0.5, 0.5, 0.5), "body({0, 2.5, 0}, identity);  // b3MakeCubeHull( 0.5 ), dropped 2 m (the sample starts it resting)",
              cd=(0.9, 0.6, 0.2))
-    return finish(s, b, about="One cube resting on the ground. It should stay exactly still.",
-                  ported="the sample prints the cube's position; select it in the viewport to read it.")
+    # Port notes: the sample prints the cube's position; select it in the viewport to read it.
+    return finish(s, b, about="One cube dropped 2 m onto the ground. It should land and then stay exactly still.")
 
 
 @sample("Stacking", "Cylinder", SOURCE, frames=300)
@@ -99,8 +95,9 @@ def cylinder(s):
     b.stream("cylinder", b.cylinder("cylinder", 1.0, 0.25, 0.0, 12), "body({0, 2, 0}, identity);",
              cd=(0.5, 0.75, 0.45), note="b3CreateCylinder( 1, 0.25, 0, 12 ): its base at the body's origin",
              rollingresistance=0.05)
-    return finish(s, b, about="A 12-sided cylinder hull dropped on its end.",
-                  try_="give it a spin: add setpointattrib(0, \"w\", 0, {0, 5, 0}); in cylinder_points.")
+    return finish(s, b, about="A 12-sided cylinder dropped on its end.",
+                  try_="""\
+give it a spin: add setpointattrib(0, "w", 0, {0, 5, 0}); in cylinder_points.""")
 
 
 @sample("Stacking", "Cylinder Stack", SOURCE, frames=300)
@@ -129,8 +126,8 @@ float a = 0.5;
 for (int i = 0; i < 40; ++i)
     body(set(0.0, 1.5 * a + 2.5 * a * i, 0.0), identity);
 """, cd=(0.9, 0.6, 0.2), rollingresistance=0.1)
-    return finish(s, b, about="A column of 40 cubes dropped onto each other. Box3D keeps it standing.",
-                  try_="lower Constraint Iterations on the Box3D Solver to 1 and see the stack sway.")
+    return finish(s, b, about="A column of 40 cubes dropped onto each other. It stays standing.",
+                  try_="lower Constraint Iterations on the Box3D Solver to 1 and watch the stack sway.")
 
 
 @sample("Stacking", "Jenga Stack", SOURCE, frames=600)
@@ -144,13 +141,13 @@ for (int i = 0; i < 30; ++i) {
     float alpha = (i & 1) == 1 ? 0.0 : 0.5 * PI;
     float x = (i & 1) == 0 ? h - 2.0 * r : 0.0;
     float z = (i & 1) == 0 ? 0.0 : h - 2.0 * r;
-    body(set(x, (2.1 * i + 0.5) * r, z), axis_angle({0, 1, 0}, alpha));
-    body(set(-x, (2.1 * i + 0.5) * r, -z), axis_angle({0, 1, 0}, alpha));
+    body(set(x, (2.1 * i + 0.5) * r, z), quaternion(alpha, {0, 1, 0}));
+    body(set(-x, (2.1 * i + 0.5) * r, -z), quaternion(alpha, {0, 1, 0}));
 }
 """, cd=(0.85, 0.7, 0.45), rollingresistance=0.05)
+    # Port notes: the sample's Capsule option (capsule blocks) is not built; this is its default, Hull.
     return finish(s, b, about="A Jenga tower: 30 layers of two blocks, each layer crossing the one below.",
-                  ported="the sample's Capsule option (capsule blocks) is not built; this is its default, Hull.",
-                  try_="in blocks_points, swap a block out from a middle layer.")
+                  try_="swap a block out of a middle layer in blocks_points.")
 
 
 @sample("Stacking", "Dominoes", SOURCE, frames=900)
@@ -165,11 +162,10 @@ def dominoes(s):
 for (int ring = 0; ring < 30; ++ring) {{
     float radius = 7.0 + 1.1 * ring;
     for (float alpha = 0; alpha <= 360.0; alpha += 2.0) {{
-        vector2 cs = cossin(radians(alpha));  // b3ComputeCosSin
-        float c = cs[0], sn = cs[1];
+        float c = cos(radians(alpha)), sn = sin(radians(alpha));
         vector normal = set(c, 0.0, sn);
         vector position = set(radius * c, 0.8, radius * sn) - alpha / 630.0 * normal;
-        int pt = body(position, axis_angle({{0, 1, 0}}, -radians(alpha)));
+        int pt = body(position, quaternion(-radians(alpha), {{0, 1, 0}}));
         setpointattrib(0, "Cd", pt, hsvtorgb(set(ring / 30.0, 0.55, 0.95)));
         if (alpha == 0.0) {{
             // b3Body_ApplyLinearImpulse( (0, 0, 25) ) at its top, as the velocity it gives
@@ -179,12 +175,11 @@ for (int ring = 0; ring < 30; ++ring) {{
     }}
 }}
 """, note="b3MakeBoxHull( 0.2, 0.8, 0.05 ) dominoes")
+    # Port notes: the sample's push is b3Body_ApplyLinearImpulse( (0, 0, 25) ) at the domino's top; here it is the
+    # velocity that gives (v {num(v[2])} along z, w {num(w[0])} about x).
     return finish(s, b, about="""\
 5430 dominoes in 30 rings. The first of each ring is pushed over and the fall runs round every ring.""",
-                  ported=f"""\
-the sample's push is b3Body_ApplyLinearImpulse( (0, 0, 25) ) at the domino's top; here it is the
-velocity that gives (v {num(v[2])} along z, w {num(w[0])} about x).""",
-                  try_="fewer rings (ring < 30 in dominoes_points) for a quicker scene.")
+                  try_="use fewer rings (ring < 30 in dominoes_points) for a quicker scene.")
 
 
 @sample("Stacking", "Wedge", SOURCE, frames=240)
@@ -204,9 +199,8 @@ face("wedge", array(q[3], q[2], q[4], q[5]));
 face("wedge", array(q[0], q[4], q[2]));
 face("wedge", array(q[1], q[3], q[5]));
 """, cd=(0.85, 0.55, 0.3))
-    return finish(s, b, about="""\
-A wedge whose lower edge lands on the ground. Box3D's comment: this shape can get a wrong contact
-manifold if not handled correctly. It tips over onto one of its sloped faces.""")
+    return finish(s, b, about="A wedge whose lower edge lands on the ground. It tips over onto one of its "
+                  "sloped faces.")
 
 
 @sample("Stacking", "Arch", SOURCE, frames=600)
@@ -253,8 +247,8 @@ for (int i = 0; i < 4; ++i)
     body(set(0.0, 0.5 + top + 1.0 * i, 0.0), identity);
 """, cd=(0.6, 0.55, 0.5), density=200.0)
     return finish(s, b, about="""\
-A free-standing stone arch of 17 hull stones (density 200), with four blocks stacked on the keystone.
-Nothing holds the stones but friction and their weight.""",
+A free-standing stone arch of 17 stones, with four blocks stacked on the keystone. Nothing holds the stones but
+friction and their weight.""",
                   try_="lower friction in stones_attributes; raise Substeps if it creeps.")
 
 
@@ -278,8 +272,8 @@ for (int i = 0; i < count; ++i) {{
     x += 1.01;
 }}
 """, cd=(0.9, 0.85, 0.75), density=density, friction=0.6)
-    return finish(s, b, about="A row of 15 light dominoes (density 4), the first pushed over.",
-                  ported="the push is the velocity b3Body_ApplyLinearImpulse gives the first domino.")
+    # Port notes: the push is the velocity b3Body_ApplyLinearImpulse gives the first domino.
+    return finish(s, b, about="A row of 15 light dominoes, the first pushed over.")
 
 
 @sample("Stacking", "Pyramid2D", SOURCE, frames=600)
@@ -299,11 +293,11 @@ for (int row = 0; row < size; ++row)
     for row in range(size):
         for column in range(size - row):
             centres.append((f"boxes{len(centres)}", ((-10.0 + 2.0 * column + row) * a, (1.5 + 2.5 * row) * a, 0.0)))
+    # Port notes: the lock is a Box3D Motion Lock relationship (Lock Z and Lock Tilt) from each box to the world, one
+    # network line per box.
     return finish(s, b, about="""\
-A pyramid kept two-dimensional: each box is held in the xy plane and turns only about z
-(Sample::LockMotion with linearZ and e_spinZ).""", ported="""\
-the lock is a Box3D Motion Lock relationship (Lock Z and Lock Tilt) from each box to the world, one network
-line per box.""", try_="turn Lock Tilt off on lock_plane and see the boxes topple out of the plane.",
+A pyramid of boxes kept two-dimensional: each box is held in one plane and turns only about z.""",
+                  try_="turn Lock Tilt off on lock_plane and see the boxes topple out of the plane.",
                   joints=[("box3d_motionlockconrel", "lock_plane",
                            {"lock_x": 0, "lock_y": 0, "lock_z": 1, "lock_angular_xy": 1}, "motionlock")],
                   lines=motion_locks(centres))
@@ -324,7 +318,7 @@ for (int row = 0; row < 3; ++row) {
         float flatY = row == 1 ? h.z : h.y;
         float dropY = 20.0 * flatY;
         if (BOX_FLAT == (row == 1 ? 2 : 1)) body(set(x, flatY, z), identity);
-        if (BOX_DROP == (row == 0 ? 1 : 2)) body(set(x, dropY, z), axis_angle(axis, angle));
+        if (BOX_DROP == (row == 0 ? 1 : 2)) body(set(x, dropY, z), quaternion(angle, axis));
         x += 1.0;
     }
 }
@@ -334,5 +328,5 @@ for (int row = 0; row < 3; ++row) {
     b.stream("box2", b.box("box2", 0.2, 0.04, 0.02), "#define BOX_FLAT 2\n#define BOX_DROP 2\n" + loop,
              cd=(0.4, 0.65, 0.9), note="b3MakeBoxHull( 0.2, 0.04, 0.02 ) sticks")
     return finish(s, b, about="""\
-Thin sticks dropped across thin sticks at 21 angles, in three rows: a test of edge-on-edge contact.
-Each pair should settle crossed, without jitter.""")
+Thin sticks dropped across thin sticks at 21 angles, in three rows: a test of edge-on-edge contact. Each pair
+should settle crossed, without jitter.""")

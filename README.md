@@ -1,4 +1,4 @@
-<img src="./icons/box3d.svg?raw=true" width="64" align="left">
+<img src="./images/box3d.svg?raw=true" width="64" align="left">
 
 # Houdini Box3D
 

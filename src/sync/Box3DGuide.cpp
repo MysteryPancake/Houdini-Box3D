@@ -704,6 +704,46 @@ void buildCollisionGuide( const SIM_Object& obj, GU_Detail& out, const UT_Vector
 	lines.write( out );
 }
 
+void buildContactGuide( const SIM_Object& obj, GU_Detail& out, const ContactGuideOptions& options )
+{
+	const SIM_Geometry* geo = dynamic_cast<const SIM_Geometry*>( obj.getConstNamedSubData( kContactsDataName ) );
+	if ( !geo )
+		return;
+	SIM_GeometryAutoReadLock geoLock( geo );
+	const GU_Detail* gdp = geoLock.getGdp();
+	if ( !gdp || gdp->getNumPoints() == 0 )
+		return;
+	const GA_ROHandleV3 normal( gdp, GA_ATTRIB_POINT, "N" );
+	const GA_ROHandleF impulse( gdp, GA_ATTRIB_POINT, "impulse" );
+	if ( !normal.isValid() || !impulse.isValid() )
+		return;
+	const UT_Vector3 pushed( 1.0f, 0.1f, 0.0f );
+	const UT_Vector3 speculative( 1.0f, 0.85f, 0.0f );
+	const GA_Size count = gdp->getNumPoints();
+	const GA_Offset first = out.appendPointBlock( count );
+	GA_RWHandleV3 pointColor( out.addFloatTuple( GA_ATTRIB_POINT, "Cd", 3 ) );
+	if ( pointColor.isValid() )
+		pointColor.getAttribute()->setTypeInfo( GA_TYPE_COLOR );
+	Lines lines;
+	for ( GA_Size i = 0; i < count; ++i )
+	{
+		const GA_Offset off = gdp->pointOffset( GA_Index( i ) );
+		const UT_Vector3 pos = gdp->getPos3( off );
+		const float push = impulse.get( off );
+		const UT_Vector3& color = push > 0.0f ? pushed : speculative;
+		out.setPos3( first + static_cast<GA_Offset>( i ), pos );
+		if ( pointColor.isValid() )
+			pointColor.set( first + static_cast<GA_Offset>( i ), color );
+		const float length = options.byImpulse ? push * options.impulseScale : options.length;
+		if ( length > 0.0f )
+		{
+			lines.begin( color );
+			lines.add( { pos, pos - normal.get( off ) * length } );
+		}
+	}
+	lines.write( out );
+}
+
 void exportCollisionShapes( Box3DSharedState& st, SIM_ObjectArray& objects )
 {
 	// Nothing moved, no body was scanned or came or went (a sleeping scene): the

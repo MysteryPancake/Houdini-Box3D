@@ -14,7 +14,7 @@ verdict for every sample: [sample-port-table-a.md](sample-port-table-a.md) (Benc
 * A sample builds its world in its constructor; `Step()` may script it per step (kinematic targets, forces, spawning);
   `UpdateGui()` sliders and `Keyboard()` change it live; `Render()` draws readouts. Box3D's sample app steps at 60 Hz
   with 4 substeps (`SampleContext` in `sample.h`) and gravity (0, -10, 0) (`b3DefaultWorldDef`).
-  `AddGroundBox( extent )` is a static box whose top is at y = 0, as `ground()` in `make_examples.py`.
+  `AddGroundBox( extent )` is a static box whose top is at y = 0: the Solver SOP's Ground Box in the ports (`Bodies.ground`).
 * 209 registrations, two of them compiled out (`#if 0`: Benchmark / Large World's first copy, Ragdoll / Pose) and one
   only with `BOX3D_INTERNAL_BENCHMARKS` (Benchmark / SAT vs GJK).
 
@@ -36,8 +36,16 @@ ported ones **built** in place of their verdict.
   each step is a step script writing `wind`. Per-triangle mesh materials are named pieces
   of the mesh with their own `friction` / `tangentvelocity` ([piece-settings.md](piece-settings.md)): Box3D sets them
   by built-triangle number, which a program linked with Box3D maps back to the source's faces (Conveyor Mesh).
-* Readouts the samples draw (energy, ghost counts, hashes, profile counters) are not reproduced. The sticky note says
-  what to look at instead. Contact points a sample draws are the solver's Export Contact Points (`contact_points`).
+* Readouts the samples draw (energy, ghost counts, hashes, profile counters) are not reproduced. The port notes (below)
+  say what is dropped; the sticky note says what to look at instead. Contact points a sample draws are the Solver SOP's Show Contact Points (`contact_points`).
+
+## The notes
+
+A scene's sticky note is for the person opening it: `finish(about=..., try_=...)` says in plain language what the scene
+shows and what to try, with no function names, attribute jargon or Box3D source files. How the port differs from the
+sample, and how closely it follows Box3D (the comparison in "Checking a port"), is for maintainers: a `# Port notes:` comment above
+the sample's `finish` call. Notes several samples share are comment blocks named like their old constants
+(`RAGDOLL_PORTED` in `ragdoll.py`), which the samples' comments refer to.
 
 ## Output layout
 
@@ -59,12 +67,12 @@ The modules and helpers (`scene_kit.py`, `box3d_samples/`, `common.py`, `human.p
 A port is checked against Box3D itself: a small C program linked with `build/box3d/src/Release/box3d.lib` (compiled
 with `NDEBUG`) builds the sample as its C++ does, steps it at 60 Hz with 4 substeps and prints the same measurements
 as a hython script reading the scene's DOP object each frame (rest heights, rebound peaks, distances travelled).
-Sticky notes state only what that comparison showed.
+The port notes state only what that comparison showed.
 
 * The program needs `/MD` (the library's runtime). A packed point's `P` is the body origin
   (`b3Body_GetPosition`, not the centre of mass), and frame f is the state after f - 1 steps.
 * Ties between contact points can go the other way in Houdini (Hollow Box: one of four side cylinders drifts down
-  where Box3D's drifts up), as the hull's vertex order differs; the sticky note says so.
+  where Box3D's drifts up), as the hull's vertex order differs; the port notes say so.
 
 ## Mapping a sample
 
@@ -84,8 +92,9 @@ Sticky notes state only what that comparison showed.
   ragdoll's) give each end its own (`network_sop`'s `orient_b`). Frames that differ only by a free turn (the wheel's spin axis) make the same joint.
   A joint to the sample's ground or mesh body names that body (`ground0`, `drum`), not the world, when its other body
   touches it: a joint's bodies do not collide (Door's bottom edge, Spinner's paddle ends).
-  One relationship node per distinct setting (`joints.node`: its Data Name its own name, since nodes of one type share
-  a default one), or primitive attributes named like the parameters (Attributes Replace Values). `hertz` is
+  One relationship node per distinct setting (`joints.node`: its Data Name its own name), which `finish` puts on the
+  Solver SOP's own settings when its type is used once and on the lines as primitive attributes otherwise
+  ([sample-port-code.md](sample-port-code.md)), or primitive attributes named like the parameters (Attributes Replace Values). `hertz` is
   Stiffness, angles and angular velocities in degrees, `constraintHertz` -> `constraint_stiffness`,
   `forceThreshold` / `torqueThreshold` -> Breakable (Box3D only reports them; the samples destroy the joint).
   A sample's joint sliders and checkboxes are the node's parameters, set to the sample's starting values.
@@ -94,7 +103,7 @@ Sticky notes state only what that comparison showed.
   Distance. Joint tuning has no world setting: Constraint Stiffness per node.
 * GUI sliders: the defaults are baked in; the one worth playing with becomes a spare parameter on the pieces' object, as
   Count in `scene_many_bodies`. Radio buttons that pick a body are `Bodies.choice`: a stream per option (`merged=False`)
-  into a Switch SOP read from a menu on the bodies object's Sample tab (Mesh's Shape). Parameters a sample changes at a
+  into a Switch SOP read from a menu on the geometry object's Sample tab (Mesh's Shape). Parameters a sample changes at a
   time become keyframes (`finish(keys=...)`; joint settings are live); a joint setting it changes every step, a
   primitive attribute on the network (`finish(network_vex=...)`).
 * Sticky note: what the sample shows, `Box3D sample <Category> / <Name> (samples/sample_<file>.cpp)`, what was

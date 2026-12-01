@@ -15,7 +15,7 @@ is updated: [bodies.md](bodies.md). Index and rules: [CLAUDE.md](../../CLAUDE.md
 * **Mass** (`computemass`, `density`, `inertialtensorstiffness`): `boxDensity` = density with computemass, else
   mass / volume. With computemass the mass is written to `mass` on creation, rebuild or change.
 * **Bounding Box Inertia** (solver parameter `boundsinertia`, `Box3DSharedState::shapeBoundsInertia` ->
-  `BodyProps::shapeBoundsInertia`, Advanced › Mass & Inertia, on by default in the DOP and the Solver SOP): Bullet takes a convex hull's inertia
+  `BodyProps::shapeBoundsInertia`, Advanced › Mass & Inertia, off by default in the DOP and the Solver SOP): Bullet takes a convex hull's inertia
   from the solid box over its bounding box plus the collision margin, which is much larger than the hull's own, so
   its pieces spin more slowly. With the toggle on `applyBodyMass` gives a body whose shapes are hulls (or several
   shapes) that box's inertia: `Box3DWorld::boundsInertiaExtentsByHandle` measures the shapes' extents in the rest
