@@ -88,6 +88,7 @@ is updated: [bodies.md](bodies.md). Index and rules: [CLAUDE.md](../../CLAUDE.md
   appends them in event order serially, so the records do not depend on the threads. `addPointImpact` is most of the
   cost, so a frame's time grows with the manifold points in contact. A glued piece run in a compound gets its records
   too ([glue-compound.md](glue-compound.md)).
+* **Touch data** (Add Touch Data): per-point touch attributes from Box3D's begin / end touch events, in [touch-data.md](touch-data.md).
 * **Dead** (`dead`): never stamped, so the body goes. With Reap Dead Points the point is queued as a `Box3DDeletion`;
   `deleteDeadPoints` resolves all queued points before deleting any, then bumps data ids and forces a scan. A packed
   point goes with its primitive, a loose point alone; a polygon's point (which aging can mark dead) is kept.

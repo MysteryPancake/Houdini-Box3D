@@ -51,7 +51,8 @@ public:
 	GETSET_DATA_FUNCS_F( "windlift", WindLift );
 	GETSET_DATA_FUNCS_F( "windmaxspeed", WindMaxSpeed );
 	GETSET_DATA_FUNCS_F( "ccdthreshold", CcdThreshold );
-	GETSET_DATA_FUNCS_B( "addimpact", AddImpact ); // Impacts data
+	GETSET_DATA_FUNCS_B( "addimpact", AddImpact );	   // Impacts data
+	GETSET_DATA_FUNCS_B( "touchevents", TouchEvents ); // touch point attributes
 	GETSET_DATA_FUNCS_I( "defaultshape",
 						 // 0 box, 1 sphere, 2 convexhull, 3 concave, 4 capsule,
 						 // 5 none, 6 plane, 7 cylinder, 8 compound

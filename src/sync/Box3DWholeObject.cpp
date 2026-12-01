@@ -290,6 +290,7 @@ Box3DObjectSync& beginWholeObjectSync( Box3DSharedState& st, int objectId, bool 
 	os.visited = st.syncStamp;
 	os.liveStamp = st.syncStamp;
 	os.addImpact = addImpact;
+	os.touchEvents = false; // no points to write them on
 	os.wholeObject = true;
 	os.canSkip = false;
 	os.propsKnown = false;

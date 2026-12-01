@@ -641,6 +641,7 @@ struct Box3DObjectSync
 	bool anyDeforming = false;							 // deforming bodies: never skip
 	bool anyDriven = false;								 // a moved animated body (velocity to clear): never skip
 	bool addImpact = false;								 // Box3D Data "Add Impact Data"
+	bool touchEvents = false;							 // Box3D Data "Add Touch Data" (Box3DTouches.cpp)
 	// The point attributes last reported as overriding this object's Box3D Data
 	// (noteOverriddenData): reported again only when the set changes.
 	std::string overridesReported;

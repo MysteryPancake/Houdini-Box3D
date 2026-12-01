@@ -1358,6 +1358,7 @@ void syncObject( Box3DSharedState& st, const SIM_Object& obj, SyncCounts& c, Ste
 	Box3DObjectSync& os = st.objectSync[objectId];
 	os.visited = st.syncStamp;
 	os.addImpact = addImpact;
+	os.touchEvents = dataNode && dataNode->getTouchEvents();
 	os.wholeObject = false;
 	const Box3DSyncFingerprint fpNow = [&] {
 		UT_PerfMonAutoSolveEvent perf( progress.solver, "Pre-Solve}/{Updating Bodies}/{Checking Changes" );

@@ -406,6 +406,80 @@ int Box3DWorld::getContactImpulseSums( std::vector<ContactImpulseSum>& out ) con
 	return static_cast<int>( out.size() );
 }
 
+namespace
+{
+
+// One side of a touch event: its body, shape and user data, or zeros when the
+// shape is gone (an end event may name one that was destroyed).
+void touchSide( b3ShapeId shape, BodyHandle& body, uint64_t& key, void*& userData )
+{
+	if ( !b3Shape_IsValid( shape ) )
+	{
+		body = 0;
+		key = 0;
+		userData = nullptr;
+		return;
+	}
+	const b3BodyId id = b3Shape_GetBody( shape );
+	body = b3StoreBodyId( id );
+	key = b3StoreShapeId( shape );
+	userData = b3Body_GetUserData( id );
+}
+
+} // namespace
+
+int Box3DWorld::getTouchEvents( std::vector<TouchEvent>& out, bool append ) const
+{
+	if ( !append )
+		out.clear();
+	if ( !isValid() )
+		return 0;
+	const b3ContactEvents ev = b3World_GetContactEvents( myImpl->worldId );
+	const size_t before = out.size();
+	out.reserve( before + static_cast<size_t>( ev.beginCount ) + static_cast<size_t>( ev.endCount ) );
+	for ( int i = 0; i < ev.beginCount + ev.endCount; ++i )
+	{
+		const bool begin = i < ev.beginCount;
+		const b3ShapeId sa = begin ? ev.beginEvents[i].shapeIdA : ev.endEvents[i - ev.beginCount].shapeIdA;
+		const b3ShapeId sb = begin ? ev.beginEvents[i].shapeIdB : ev.endEvents[i - ev.beginCount].shapeIdB;
+		TouchEvent t;
+		t.begin = begin;
+		touchSide( sa, t.a, t.shapeA, t.userDataA );
+		touchSide( sb, t.b, t.shapeB, t.userDataB );
+		if ( t.a || t.b )
+			out.push_back( t );
+	}
+	return static_cast<int>( out.size() - before );
+}
+
+int Box3DWorld::touchingByHandle( BodyHandle h, std::vector<TouchingBody>& out ) const
+{
+	out.clear();
+	if ( !h )
+		return 0;
+	const b3BodyId id = b3LoadBodyId( h );
+	if ( !b3Body_IsValid( id ) )
+		return 0;
+	thread_local std::vector<b3ContactData> data;
+	const int n = fetchContacts( id, data );
+	out.reserve( static_cast<size_t>( n ) );
+	for ( int i = 0; i < n; ++i )
+	{
+		const b3ContactData& cd = data[static_cast<size_t>( i )];
+		const bool thisIsA = sameBody( b3Shape_GetBody( cd.shapeIdA ), id );
+		const b3ShapeId mine = thisIsA ? cd.shapeIdA : cd.shapeIdB;
+		const b3ShapeId theirs = thisIsA ? cd.shapeIdB : cd.shapeIdA;
+		const b3BodyId other = b3Shape_GetBody( theirs );
+		TouchingBody t;
+		t.other = b3StoreBodyId( other );
+		t.shape = b3StoreShapeId( mine );
+		t.otherShape = b3StoreShapeId( theirs );
+		t.otherUserData = b3Body_GetUserData( other );
+		out.push_back( t );
+	}
+	return static_cast<int>( out.size() );
+}
+
 int Box3DWorld::getHitContacts( std::vector<HitContact>& out ) const
 {
 	out.clear();

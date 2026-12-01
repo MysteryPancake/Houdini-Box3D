@@ -61,6 +61,14 @@ struct Box3DImpactGroup
 	std::vector<Box3DImpactHit> hits;
 };
 
+// What Add Touch Data last wrote for one piece (Box3DTouches.cpp).
+struct Box3DTouchState
+{
+	std::vector<int> now;	// the `id`s it touched at the end of the last frame (-1: not a piece), sorted
+	bool fresh = true;		// not written yet: what it touched before is read from its point
+	bool transient = false; // touchbegan or touchended is not empty, so the next frame clears them
+};
+
 // Export Collision Shapes: one body's outline in body space (xyz per point;
 // `idx` the points of every polyline, `ends` the cumulative count of it after
 // each) and where its points and polylines sit in the object's exported
@@ -349,6 +357,14 @@ struct Box3DSharedState
 	// The frame has more than one Box3D step: the hits carry their `key`, so a
 	// later step can find them.
 	bool impactKeys = false;
+	// Add Touch Data (Box3DTouches.cpp): the frame's touch events, appended after every Box3D step; what each
+	// piece touched (key: makeBodyKey); the pieces not written yet and those with a began / ended list to clear;
+	// the objects that asked, and the body version that was last looked at.
+	std::vector<b3dop::TouchEvent> touchEvents;
+	std::unordered_map<uint64_t, Box3DTouchState> touchStates;
+	std::vector<uint64_t> touchFresh, touchTransient;
+	std::vector<int> touchTracked;
+	uint64_t touchBodyVersion = ~static_cast<uint64_t>( 0 );
 
 	double stampTime = 0.0; // SIM_Engine::getSimulationTime() at the last solve
 	bool stamped = false;
@@ -382,7 +398,10 @@ struct Box3DSharedState
 			   stepEvents.capacity() * sizeof( b3dop::BodyMove ) +
 			   impulseEvents.capacity() * sizeof( b3dop::ContactImpulse ) +
 			   impactGroups.capacity() * sizeof( Box3DImpactGroup ) +
-			   pointWrites.capacity() * sizeof( Box3DPointWrite ) + deletions.capacity() * sizeof( Box3DDeletion );
+			   touchEvents.capacity() * sizeof( b3dop::TouchEvent ) + mapBytes( touchStates ) +
+			   ( touchFresh.capacity() + touchTransient.capacity() ) * sizeof( uint64_t ) +
+			   touchTracked.capacity() * sizeof( int ) + pointWrites.capacity() * sizeof( Box3DPointWrite ) +
+			   deletions.capacity() * sizeof( Box3DDeletion );
 	}
 
 	std::mutex mutex;

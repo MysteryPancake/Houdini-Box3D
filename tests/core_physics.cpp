@@ -710,6 +710,7 @@ const TestCase kTests[] = {
 	{ "external_forces", testExternalForces },
 	{ "wind", testWind },
 	{ "contact_recycling", testContactRecycling },
+	{ "touch_events", testTouchEvents },
 	{ "surface_material", testSurfaceMaterial },
 	{ "world_settings", testWorldSettings },
 	{ "hull_cache", testHullCache },

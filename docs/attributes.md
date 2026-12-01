@@ -40,6 +40,7 @@ All are optional except `P`. A missing one uses the Box3D Data value. Every step
 | `bullet_georep`, `densityscale` | string / float | Primitive attributes inside a `concave` piece: each named part's own shape and density (see [Shapes](shapes.md)) |
 | `friction`, `bounce`, `rollingresistance`, `tangentvelocity`, `collision_*` | various | Primitive attributes inside a `concave` piece: that part's own value in place of the point's |
 | `pscale` / `scale` | float / vector | Size of the shape on plain points. On packed pieces, a Box3D Packed Object bakes it into the piece |
+| `touchcount`, `touchids`, `touchbegan`, `touchended` | int / int arrays | Written with Add Touch Data on Box3D Data (Solver SOP: list them in Transfer Attributes). `touchids` holds the `id` of every piece the body touches (-1 for what has no point, such as a collision mesh), `touchbegan` and `touchended` those that started or stopped touching this frame, and `touchcount` how many it touches. A pair that touched and separated inside one frame (Substeps) is in both, and so is a pair whose contact was rebuilt, as for a piece with `deforming` on or a changed filter. Touching is Box3D's own, so it starts a hair before bodies meet. `id`s are not told apart between objects |
 | `deforming` | int | Nonzero = rebuild the collision shape every step |
 | `bullet_autofit_valid` | int | `0` = rebuild the collision shape once |
 | `force` / `torque` | vector | Applied for one step, then cleared |

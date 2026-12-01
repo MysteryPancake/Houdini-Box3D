@@ -852,6 +852,87 @@ void testWind()
 	std::printf( "wind checks done\n" );
 }
 
+// Touch events: a box dropped on a floor begins touching once, the floor is listed by touchingByHandle, and it
+// stops when the box is thrown up or the floor is deleted while they touch.
+void testTouchEvents()
+{
+	using namespace b3dop;
+	const float qid[4] = { 0, 0, 0, 1 };
+	const float dt = 1.0f / 60.0f;
+	WorldSettings ws;
+	ws.enableSleep = false;
+	ShapeSpec slab;
+	slab.halfExtents[0] = 20;
+	slab.halfExtents[2] = 20;
+	ShapeSpec cube;
+	BodySettings stat;
+	stat.type = BodySettings::Type::Static;
+	BodySettings dyn;
+	int boxTag = 7;
+
+	KeyedWorld w;
+	CHECK( w.create( ws ) );
+	const double gp[3] = { 0, -0.5, 0 }, bp[3] = { 0, 0.55, 0 };
+	const BodyHandle floorBody = w.createBody( stat, gp, qid );
+	const BodyHandle box = w.createBody( dyn, bp, qid, &boxTag );
+	CHECK( floorBody && box && w.createShape( floorBody, stat, slab ) && w.createShape( box, dyn, cube ) );
+
+	std::vector<TouchEvent> events;
+	std::vector<TouchingBody> touching;
+	CHECK( w.touchingByHandle( box, touching ) == 0 );
+	int begins = 0, ends = 0;
+	for ( int i = 0; i < 60; ++i )
+	{
+		w.step( dt );
+		w.getTouchEvents( events );
+		for ( const TouchEvent& e : events )
+		{
+			( e.begin ? begins : ends ) += 1;
+			CHECK( ( e.a == box && e.b == floorBody ) || ( e.a == floorBody && e.b == box ) );
+			CHECK( e.shapeA && e.shapeB );
+			const void* boxData = e.a == box ? e.userDataA : e.userDataB;
+			CHECK( boxData == &boxTag );
+		}
+	}
+	CHECK( begins == 1 && ends == 0 );
+	CHECK( w.touchingByHandle( box, touching ) == 1 );
+	CHECK( touching[0].other == floorBody && touching[0].shape && touching[0].otherShape );
+
+	// Box3D clears the events every step: appending keeps the earlier step's.
+	const float up[3] = { 0, 8, 0 }, none[3] = { 0, 0, 0 };
+	CHECK( w.setVelocityByHandle( box, up, none ) );
+	w.step( dt );
+	w.getTouchEvents( events );
+	const int first = static_cast<int>( events.size() );
+	w.step( dt );
+	w.getTouchEvents( events, true );
+	CHECK( static_cast<int>( events.size() ) >= first );
+	int endsSeen = 0;
+	for ( const TouchEvent& e : events )
+		endsSeen += e.begin ? 0 : 1;
+	CHECK( endsSeen == 1 );
+	CHECK( w.touchingByHandle( box, touching ) == 0 );
+
+	// Settled again, then the floor is deleted: the box's side of the end event names the box, the floor's is gone.
+	for ( int i = 0; i < 120; ++i )
+		w.step( dt );
+	CHECK( w.touchingByHandle( box, touching ) == 1 );
+	w.destroyBody( floorBody );
+	w.step( dt );
+	w.getTouchEvents( events );
+	int deleted = 0;
+	for ( const TouchEvent& e : events )
+		if ( !e.begin )
+		{
+			CHECK( ( e.a == box && e.b == 0 ) || ( e.b == box && e.a == 0 ) );
+			++deleted;
+		}
+	CHECK( deleted == 1 );
+	CHECK( w.touchingByHandle( box, touching ) == 0 );
+	CHECK( w.touchingByHandle( 0, touching ) == 0 );
+	std::printf( "touch events checks done\n" );
+}
+
 // Contact recycling: world distance + per-body toggle.
 void testContactRecycling()
 {

@@ -35,6 +35,7 @@ void testKinematicBounce();
 void testExternalForces();
 void testWind();
 void testContactRecycling();
+void testTouchEvents();
 void testSurfaceMaterial();
 void testWorldSettings();
 void testSleepEnable();

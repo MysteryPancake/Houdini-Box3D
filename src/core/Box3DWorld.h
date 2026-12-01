@@ -240,6 +240,26 @@ struct HitContact
 	float approachSpeed = 0.0f;		 // m/s, > 0
 };
 
+// A pair of shapes that began or stopped touching in the last step
+// (getTouchEvents). A side whose shape was destroyed since (a body deleted while
+// touching) has handle 0 and shape 0.
+struct TouchEvent
+{
+	BodyHandle a = 0, b = 0;
+	uint64_t shapeA = 0, shapeB = 0;				 // as ContactImpulse names them
+	void *userDataA = nullptr, *userDataB = nullptr; // of the bodies
+	bool begin = false;								 // else the shapes stopped touching
+};
+
+// One body a body touches (touchingByHandle): its handle and user data, and the
+// shape of each side the contact is between.
+struct TouchingBody
+{
+	BodyHandle other = 0;
+	uint64_t shape = 0, otherShape = 0; // as ContactImpulse names them
+	void* otherUserData = nullptr;
+};
+
 // The normal impulse the last step's contact points carried between two bodies
 // (getContactImpulseSums).
 struct ContactImpulseSum
@@ -786,6 +806,18 @@ public:
 	// getContactsByHandle gives for all awake bodies at once, seen once per
 	// contact). `out` is cleared first. Valid until the next step.
 	int getContactImpulseEvents( std::vector<ContactImpulse>& out ) const;
+
+	// The pairs of shapes that began touching in the last step, then those that
+	// stopped (a destroyed shape or a contact Box3D destroyed between steps
+	// included). Box3D clears them every step, so `append` adds to `out` (the
+	// frame's earlier steps) instead of clearing it first.
+	int getTouchEvents( std::vector<TouchEvent>& out, bool append = false ) const;
+
+	// The bodies `h` is touching now, one record per touching contact (several
+	// for a compound or a body with several shapes), in Box3D's order. `out` is
+	// cleared first. Touching is Box3D's own: the contact has a manifold point,
+	// speculative ones included.
+	int touchingByHandle( BodyHandle h, std::vector<TouchingBody>& out ) const;
 
 	// The same events as one record per body pair: the points of one contact
 	// follow each other, so runs of the same two bodies are added up. Fewer

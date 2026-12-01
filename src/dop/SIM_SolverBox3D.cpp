@@ -555,6 +555,7 @@ SIM_Solver::SIM_Result SIM_SolverBox3D::solveObjectsSubclass( SIM_Engine& engine
 	st->brokenCollected = false;
 	st->hitsCollected = false;
 	st->impactsCollected = false;
+	st->touchEvents.clear();
 	st->impactKeys = n > 1;
 	const char* const kNonFiniteForce = "body(ies) got a non-finite force or torque from a Force DOP; it was "
 										"ignored";
@@ -585,6 +586,7 @@ SIM_Solver::SIM_Result SIM_SolverBox3D::solveObjectsSubclass( SIM_Engine& engine
 			UT_PerfMonAutoSolveEvent e( this, "Stepping Simulation}/{Glue Hits" );
 			collectGlueHits( *st );
 		}
+		collectTouches( *st );
 		st->world.getMoveEvents( st->moves ); // read once: write-back and impacts
 		applyAccelLimits( *st, st->moves, subDt );
 		applySpeedLimits( *st, st->moves );
@@ -641,6 +643,7 @@ SIM_Solver::SIM_Result SIM_SolverBox3D::solveObjectsSubclass( SIM_Engine& engine
 					UT_PerfMonAutoSolveEvent e( this, "Stepping Simulation}/{Glue Hits" );
 					collectGlueHits( *st );
 				}
+				collectTouches( *st ); // every step's events: Box3D clears them
 				st->world.getMoveEvents( events );
 				applyAccelLimits( *st, events, subDt );
 				applySpeedLimits( *st, events );
@@ -700,6 +703,10 @@ SIM_Solver::SIM_Result SIM_SolverBox3D::solveObjectsSubclass( SIM_Engine& engine
 	{
 		UT_PerfMonAutoSolveEvent perf( this, "Post-Solve}/{Recording Impacts" );
 		recordImpacts( *st, objects, engine.getSimulationTime() );
+	}
+	{
+		UT_PerfMonAutoSolveEvent perf( this, "Post-Solve}/{Recording Touches" );
+		recordTouches( *st, objects );
 	}
 	// The contact points name their pieces by point number: before the deletions.
 	if ( getExportContacts() )

@@ -1002,7 +1002,8 @@ bool Box3DWorld::setVelocityByHandle( BodyHandle h, const float linear[3], const
 
 void* Box3DWorld::bodyUserDataByHandle( BodyHandle h ) const
 {
-	return h ? b3Body_GetUserData( b3LoadBodyId( h ) ) : nullptr;
+	// A handle kept for a while may name a body destroyed since.
+	return h && b3Body_IsValid( b3LoadBodyId( h ) ) ? b3Body_GetUserData( b3LoadBodyId( h ) ) : nullptr;
 }
 
 void Box3DWorld::setBodyUserData( BodyHandle h, void* userData )

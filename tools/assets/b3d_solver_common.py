@@ -32,7 +32,8 @@ COLLIDER_FOLDERS = ["Shape", "Material", "CCD & Contacts"]  # the collision obje
 # Of the collider's CCD & Contacts folder only Contact Recycling acts on a Static / Kinematic body
 # (shown as Collider Contacts); the rest, and the pieces' Allow Sleeping, are left out: on the SOP the
 # solver's Allow Sleeping is the one switch for every body. Their inner values stay at the defaults.
-COLLIDER_DROPPED = {"ccdthreshold", "fastobject", "enablesleep", "startasleep", "sleepthreshold", "addimpact"}
+COLLIDER_DROPPED = {"ccdthreshold", "fastobject", "enablesleep", "startasleep", "sleepthreshold", "addimpact",
+                    "touchevents"}
 COLLIDER_RELABEL = {"CCD & Contacts": "Contacts"}
 PIECES_DROPPED = {"enablesleep"}
 

@@ -162,6 +162,95 @@ def test_impacts_substeps():
                              for s, m in results) + " (expected at most 6 records, sums within 40%)")]
 
 
+def touch_data(sim, obj_name, names):
+    """{piece name: {touchcount, touchids, touchbegan, touchended}} of the object's points on this frame."""
+    return {n: point_attributes(sim, obj_name, n, ["touchcount", "touchids", "touchbegan", "touchended"])
+            for n in names}
+
+
+def test_touch_data():
+    """With Add Touch Data, a box dropped on another one resting on the ground: the lower one touches the ground (a piece
+    of another object, id 0) from the start and the box (id 11) once it lands, and `touchbegan` holds that id on the landing frame only; the
+    upper one touches id 10. Substeps 1 and 4 land on the same frame (within one), and without the option no touch
+    attributes are written."""
+    results, landed = [], {}
+    for substeps in (1, 4):
+        tag = f"touch{substeps}"
+        path, names = packed_boxes(tag + "_pieces", [
+            {"size": (1, 1, 1), "center": (0, 0.505, 0), "attrs": {"id": 10, "bounce": 0.0}},
+            {"size": (1, 1, 1), "center": (0, 1.9, 0), "attrs": {"id": 11, "bounce": 0.0}}])
+        dop = new_dopnet(tag)
+        obj = packed_object(dop, "pieces", path, computemass=0, mass=1.0)
+        data = box3d_data(dop, obj, "data", touchevents=1)
+        solver = box3d_solver(dop, merge(dop, [ground_object(dop, tag + "_ground", bounce=0.0), data]))
+        set_parm(solver, ["substeps"], substeps)
+        finish(dop, solver)
+        track = step(dop, 24, lambda sim, f: touch_data(sim, "pieces", names))
+        low, high = names
+        land = next((f for f in sorted(track) if track[f][high]["touchids"] == (10,)), None)
+        landed[substeps] = land
+        if land is None:
+            results.append(Result("touch_data", Result.FAIL, f"Substeps {substeps}: the upper box never touched id 10; "
+                                  f"last frame {track[24]}"))
+            continue
+        a, b = track[land][low], track[land][high]
+        after = track[land + 1][high]
+        ground = track[2][low]
+        ok = (ground["touchids"] == (0,) and ground["touchcount"] == 1
+              and a["touchids"] == (0, 11) and a["touchcount"] == 2 and a["touchbegan"] == (11,)
+              and b["touchcount"] == 1 and b["touchbegan"] == (10,) and b["touchended"] == ()
+              and after["touchbegan"] == () and after["touchids"] == (10,))
+        results.append(Result("touch_data", Result.PASS if ok else Result.FAIL,
+                              f"Substeps {substeps}: landed on frame {land}; lower {a}; upper {b}; the frame after "
+                              f"{after}; the lower one's first frames {ground}"))
+    if landed.get(1) and landed.get(4):
+        results.append(Result("touch_data", Result.PASS if abs(landed[1] - landed[4]) <= 1 else Result.FAIL,
+                              f"landing frame {landed[1]} with Substeps 1, {landed[4]} with Substeps 4"))
+    path, names = packed_boxes("touch_off_pieces", [{"size": (1, 1, 1), "center": (0, 0.505, 0)}])
+    dop = new_dopnet("touch_off")
+    finish(dop, box3d_solver(dop, merge(dop, [ground_object(dop, "touch_off_ground"),
+                                              packed_object(dop, "pieces", path)])))
+    off = step(dop, 3, lambda sim, f: touch_data(sim, "pieces", names))[3][names[0]]
+    results.append(Result("touch_data", Result.PASS if all(v is None for v in off.values()) else Result.FAIL,
+                          f"Add Touch Data off: {off}"))
+    return results
+
+
+def test_touch_data_ended():
+    """Add Touch Data when contacts stop: a box thrown up off the ground (id 0, another object) has it in `touchended`
+    on the frame it leaves and touches nothing after, and a box resting on one that is deleted (aging) has the lower
+    one's id in `touchended` when it goes, and never touches it again."""
+    results = []
+    path, names = packed_boxes("touch_up_pieces", [
+        {"size": (1, 1, 1), "center": (0, 0.505, 0), "attrs": {"id": 10, "v": (0.0, 6.0, 0.0)}}])
+    dop = new_dopnet("touch_up")
+    obj = packed_object(dop, "pieces", path, keep_velocity=True)
+    data = box3d_data(dop, obj, "data", touchevents=1)
+    finish(dop, box3d_solver(dop, merge(dop, [ground_object(dop, "touch_up_ground"), data])))
+    track = step(dop, 24, lambda sim, f: touch_data(sim, "pieces", names)[names[0]])
+    left = next((f for f in sorted(track) if track[f]["touchended"] == (0,)), None)
+    ok = left is not None and track[24]["touchids"] == () and track[24]["touchcount"] == 0
+    results.append(Result("touch_data_ended", Result.PASS if ok else Result.FAIL,
+                          f"thrown up: touchended (0,) on frame {left}; frame 24 {track[24]} (expected nothing touched)"))
+
+    path, names = packed_boxes("touch_gone_pieces", [
+        {"size": (1, 1, 1), "center": (0, 0.505, 0), "attrs": {"id": 10, "life": 0.5, "age": 0.0}},
+        {"size": (1, 1, 1), "center": (0, 1.51, 0), "attrs": {"id": 11, "life": 100.0, "age": 0.0}}])
+    dop = new_dopnet("touch_gone")
+    obj = packed_object(dop, "pieces", path, computemass=0, mass=1.0)
+    data = box3d_data(dop, obj, "data", touchevents=1)
+    solver = box3d_solver(dop, merge(dop, [ground_object(dop, "touch_gone_ground"), data]))
+    set_parm(solver, ["enableaging"], 1)
+    finish(dop, solver)
+    track = step(dop, 30, lambda sim, f: touch_data(sim, "pieces", names)[names[1]])
+    ended = next((f for f in sorted(track) if track[f] and 10 in (track[f]["touchended"] or ())), None)
+    later = [track[f]["touchids"] for f in sorted(track) if ended and f > ended and track[f]]
+    ok = ended is not None and all(10 not in (ids or ()) for ids in later)
+    results.append(Result("touch_data_ended", Result.PASS if ok else Result.FAIL,
+                          f"box under it deleted: touchended holds 10 on frame {ended}, never touched again {ok}"))
+    return results
+
+
 # ---------------------------------------------------------------------------
 # mass written only with computemass (status: mass is written only with computemass)
 # ---------------------------------------------------------------------------
@@ -398,6 +487,8 @@ TESTS = {
     "velocity_edit": test_velocity_edit,
     "impacts": test_impacts,
     "impacts_substeps": test_impacts_substeps,
+    "touch_data": test_touch_data,
+    "touch_data_ended": test_touch_data_ended,
     "mass_written": test_mass_written,
     "aging": test_aging,
     "point_force": test_point_force,

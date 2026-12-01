@@ -91,6 +91,9 @@ b3ShapeDef shapeDefFor( const BodySettings& b, bool updateMass, const ShapeOverr
 	def.baseMaterial.tangentVelocity = makeVec3( tangent );
 	def.filter = toB3Filter( o ? o->filterOver( p.filter ) : p.filter );
 	def.enableHitEvents = true; // for the Impacts speed filter; costs nothing without a threshold
+	// Begin / end touch events (getTouchEvents): a push per contact that starts or stops touching. A contact has
+	// them when either of its shapes does, so a static shape needs none.
+	def.enableContactEvents = true;
 	return def;
 }
 
@@ -271,6 +274,7 @@ int Box3DWorld::copyShapesByHandle( BodyHandle src, BodyHandle dst, const float 
 		def.baseMaterial = b3Shape_GetSurfaceMaterial( s );
 		def.filter = b3Shape_GetFilter( s );
 		def.enableHitEvents = true;
+		def.enableContactEvents = true;
 		b3ShapeId made = b3_nullShapeId;
 		switch ( b3Shape_GetType( s ) )
 		{

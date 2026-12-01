@@ -748,6 +748,15 @@ void collectImpacts( Box3DSharedState& st, bool append );
 void mergeMoveEvents( Box3DSharedState& st, const std::vector<b3dop::BodyMove>& events,
 					  std::unordered_map<b3dop::BodyHandle, size_t>& slot, bool mayRepeat );
 void recordImpacts( Box3DSharedState& st, SIM_ObjectArray& objects, const SIM_Time& now );
+// Add Touch Data: the point attributes written by recordTouches, and the pieces' touching state. collectTouches reads
+// a Box3D step's begin / end events (appended: the frame's steps), recordTouches writes the frame's result.
+inline constexpr const char* kTouchCountName = "touchcount";
+inline constexpr const char* kTouchIdsName = "touchids";
+inline constexpr const char* kTouchBeganName = "touchbegan";
+inline constexpr const char* kTouchEndedName = "touchended";
+bool wantsTouches( const Box3DSharedState& st );
+void collectTouches( Box3DSharedState& st );
+void recordTouches( Box3DSharedState& st, SIM_ObjectArray& objects );
 void writePointAttrs( Box3DSharedState& st, SIM_ObjectArray& objects );
 // The detail attribute (the next unused id) that marks an object's `id` as made by the solver.
 inline constexpr const char* kAutoIdName = "box3d_autoid";

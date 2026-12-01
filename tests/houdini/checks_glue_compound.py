@@ -34,15 +34,15 @@ def tag(prefix):
 
 
 def glue_scene(name, pieces, lines, strength, compound=True, keep_velocity=False, packed_parms=None, impacts=False,
-               export_shapes=False):
+               export_shapes=False, touch=False):
     """A DOP network of packed boxes joined by Glue lines. pieces: as packed_boxes. lines: (piece index, point, piece
     index, point) each, the Glue's Strength `strength`. compound: the solver's Glue as One Body. impacts: Add Impact Data
-    on the pieces. export_shapes: the solver's Export Collision Shapes. Returns (dop, piece names)."""
+    on the pieces. export_shapes: the solver's Export Collision Shapes. touch: Add Touch Data on the pieces. Returns (dop, piece names)."""
     dop = new_dopnet(name)
     path, names = packed_boxes(name + "_pieces", pieces)
     obj = packed_object(dop, "pieces", path, keep_velocity=keep_velocity, **(packed_parms or {}))
-    if impacts:
-        obj = box3d_data(dop, obj, "data", addimpact=1)
+    if impacts or touch:
+        obj = box3d_data(dop, obj, "data", addimpact=1 if impacts else 0, touchevents=1 if touch else 0)
     glue = create(dop, "glueconrel", "glue")
     set_parm(glue, ["strength"], strength)
     spec = [(names[a], pa, names[b], pb, "Glue") for a, pa, b, pb in lines]
@@ -411,7 +411,33 @@ def test_glue_compound_impacts():
                    f"(expected within 10%)")]
 
 
+def test_glue_compound_touch():
+    """Add Touch Data on a row of 3 glued boxes landing on the ground (point 3): as one body and as welds every box
+    ends up touching just the ground (a glued compound's pieces are told apart by their shapes), and the landing
+    frame is in the same place within one frame."""
+    rows, ok, landed = [], True, {}
+    for compound in (True, False):
+        dop, _names = landing_row("glue_touch", compound, touch=True)
+
+        def sample(sim, f):
+            geo = sim.findObject("pieces").geometry()
+            if geo.findPointAttrib("touchids") is None:
+                return None
+            return [tuple(p.attribValue("touchids")) for p in geo.points()[:3]]
+
+        track = step(dop, 30, sample)
+        landed[compound] = next((f for f in sorted(track) if track[f] and all(t == (3,) for t in track[f])), None)
+        final = track[30]
+        good = landed[compound] is not None and final is not None and all(t == (3,) for t in final)
+        ok = ok and good
+        rows.append(f"{'one body' if compound else 'welds'}: every box touches the ground from frame {landed[compound]}, "
+                    f"frame 30 {final} ({'ok' if good else 'wrong'}; expected (3,) each)")
+    ok = ok and None not in landed.values() and abs(landed[True] - landed[False]) <= 1
+    return [Result("glue_compound_touch", Result.PASS if ok else Result.FAIL, "; ".join(rows))]
+
+
 TESTS = {
+    "glue_compound_touch": test_glue_compound_touch,
     "glue_compound_guide": test_glue_compound_guide,
     "glue_compound_impacts": test_glue_compound_impacts,
     "glue_compound_id": test_glue_compound_id,

@@ -31,7 +31,8 @@ anchors. Identity is `(object id, id)`: an object with no `id` gets one (see "Id
 
 Written: `P`, `orient`, `v`, `w` and packed transforms (awake dynamic bodies), `awake` (if it exists), `restxform` /
 `pivot` / `orient` on new packed bodies without a rest ([bodies.md](bodies.md)), `bullet_autofit_valid`, `mass`
-(computemass), `age` / `dead` (aging), `compound_id` (Write Compound IDs: `queueCompoundIds`), `force` / `torque`
+(computemass), `age` / `dead` (aging), `compound_id` (Write Compound IDs: `queueCompoundIds`), `touchcount` / `touchids` / `touchbegan` / `touchended` (Add Touch
+Data: [touch-data.md](touch-data.md)), `force` / `torque`
 zeroed once applied; `dead` points lose their body, and are deleted with `reapdead` (on by default) or kept, frozen.
 Constraint networks get `broken`, feedback ([joint-networks.md](joint-networks.md)) and live frames
 ([joint-live-frames.md](joint-live-frames.md)); whole objects their `Position` data ([whole-object.md](whole-object.md)).
@@ -87,6 +88,6 @@ Export Contact Points), Advanced (folders Stability, Mass & Inertia, Ground: Box
 (folder Impact Data); its guide
 parameters are a plain list on Houdini's own Guide Options tab (so the solver's tabs sit inside Data Options). Box3D
 Data and the joint nodes use simple folders: Box3D Data's are Shape, Body, Material, CCD & Contacts (CCD Threshold,
-Fast Object, Contact Recycling, Add Impact Data), Sleep (Allow Sleeping, Start Asleep, Sleep Threshold) and Wind. A
+Fast Object, Contact Recycling, Add Impact Data, Add Touch Data), Sleep (Allow Sleeping, Start Asleep, Sleep Threshold) and Wind. A
 function-local static, because Houdini keeps pointers into it. Menu tokens are "0", "1", ... in item order (read as
 ints).

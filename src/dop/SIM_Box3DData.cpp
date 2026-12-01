@@ -134,6 +134,9 @@ const SIM_DopDescription* SIM_Box3DData::getDescription()
 			.toggle( "addimpact", "Add Impact Data", false,
 					 "Record impacts in Impacts data on the object. Costs extra time "
 					 "and memory. Filter by speed with the solver's Impact Min Speed." )
+			.toggle( "touchevents", "Add Touch Data", false,
+					 "Write touchcount, touchids, touchbegan and touchended on the points: "
+					 "which pieces each touches, and which started or stopped this frame." )
 			.folder( "Sleep" )
 			.toggle( "enablesleep", "Allow Sleeping", true,
 					 "Let resting bodies stop simulating until touched. Needs the "

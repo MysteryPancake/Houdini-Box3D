@@ -226,6 +226,7 @@ add_library(Box3DDOP SHARED
     src/sync/Box3DPostStep.cpp
     src/sync/Box3DWriteBack.cpp
     src/sync/Box3DImpacts.cpp
+    src/sync/Box3DTouches.cpp
     src/sync/Box3DForces.cpp
     src/sync/Box3DMotion.cpp
     src/sync/Box3DGuide.cpp
