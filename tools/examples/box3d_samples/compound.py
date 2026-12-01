@@ -56,8 +56,8 @@ vector eye = {vec(EYE)};
 vector target = targets[shot % len(targets)];
 vector origin = eye + 2.0 * normalize(target - eye);  // the pick ray's origin plus twice its direction
 float t = distance(origin, target) / {num(speed)};
-int pt = body(origin, identity);
-setpointattrib(0, "v", pt, (target - origin) / t + set(0.0, 5.0 * t, 0.0));
+v@P = origin;
+v@v = (target - origin) / t + set(0.0, 5.0 * t, 0.0);
 """, cd=(0.85, 0.45, 0.3), note="launched balls: density 4000 (4 x Box3D's default), fastobject (isBullet)",
              density=4000.0, fastobject=1, rbdbullet_emit=Every(every))
 
@@ -78,7 +78,7 @@ def simple(s):
     baked_compound(b, "slab", f'hull_points("slab", array({", ".join(vec(c) for c in corners)}));',
                    note="a baked compound of one offset box hull on a static body at (2, -1, 0) turned 45 degrees",
                    cd=(0.55, 0.6, 0.65))
-    b.stream("ball", b.sphere("ball", 0.25), "body({0, 2, 0}, identity);", cd=(0.85, 0.45, 0.3))
+    b.stream("ball", b.sphere("ball", 0.25), "v@P = {0, 2, 0};", cd=(0.85, 0.45, 0.3))
     # Port notes: the compound's one box hull is placed in world space (the body's origin is the compound's centre:
     # the same collision). Contact Recycle Distance is 0 as in the sample; its tree height readout is dropped.
     return finish(s, b, about="""\
@@ -162,7 +162,7 @@ for (int i = 0; i < {grid}; ++i) for (int j = 0; j < {grid}; ++j) {{
                                                     c + set(e.x, e.y, e.z), c + set(-e.x, e.y, e.z)));
 }}
 """, note="2500 boxes in one baked compound: a floor of tiles at uneven heights", cd=(0.55, 0.6, 0.65))
-    b.stream("ball", b.sphere("ball", 0.25), "body({3, 12, 0}, identity);", cd=(0.85, 0.45, 0.3))
+    b.stream("ball", b.sphere("ball", 0.25), "v@P = {3, 12, 0};", cd=(0.85, 0.45, 0.3))
     # Port notes: the tiles are the 2500 pieces of one baked compound on one static body. The byte count and tree
     # readouts are dropped.
     return finish(s, b, about="""\

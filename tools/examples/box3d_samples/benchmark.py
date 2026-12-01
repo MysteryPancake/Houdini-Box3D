@@ -4,8 +4,8 @@ kinematic bodies as animated pieces. Each is the C++ loop in VEX, at the sizes B
 
 import math
 
-from .common import (MESH_FUNCTIONS, POLYGON_FUNCTIONS, VEX_FUNCTIONS, Bodies, complex_hull_points, create, finish, num,
-                     rock_points, sample, set_parm, vec, wind_step)
+from .common import (MESH_FUNCTIONS, POLYGON_FUNCTIONS, VEX_FUNCTIONS, Bodies, complex_hull_points, create, finish,
+                     make_points, num, rock_points, sample, set_parm, vec, wind_step)
 from .compound import baked_compound
 from .human import Humans
 from .joints import node
@@ -24,14 +24,14 @@ def large_pyramid(s):
     b.stream("boxes", b.box("boxes", 0.5, 0.5, 0.5), f"""\
 // A pyramid of unit boxes, {count} on the bottom row: {count * (count + 1) // 2} bodies.
 float h = 0.5, shift = h;
-for (int i = 0; i < {count}; ++i) {{
-    float y = (2.0 * i + 1.0) * shift;
-    for (int j = i; j < {count}; ++j) {{
-        float x = (i + 1.0) * shift + 2.0 * (j - i) * shift - h * {count};
-        body(set(x, y, 0.0), identity);
-    }}
+// Row i has {count} - i boxes: take the rows off ptnum until it falls inside one.
+int i = 0, k = @ptnum;
+while (k >= {count} - i) {{
+    k -= {count} - i;
+    i++;
 }}
-""", cd=(0.9, 0.6, 0.2), note="density 100", density=100.0)
+v@P = set((i + 1.0) * shift + 2.0 * k * shift - h * {count}, (2.0 * i + 1.0) * shift, 0.0);
+""", count * (count + 1) // 2, cd=(0.9, 0.6, 0.2), note="density 100", density=100.0)
     # Port notes: (see NO_SLEEP)
     return finish(s, b, about=f"""\
 A pyramid of {count * (count + 1) // 2} unit boxes ({count} on the bottom row). It only stays up if the solver
@@ -41,6 +41,7 @@ copes with a tall stack, so it is a hard stacking test. Sleeping is off, so it k
 @sample("Benchmark", "Wide Pyramid", SOURCE, frames=600)
 def wide_pyramid(s):
     height = 15
+    wide_count = sum((height - (i + 1) // 2 - i // 2) ** 2 for i in range(height))
     b = Bodies(s.tag)
     b.ground(100.0)
     b.stream("boxes", b.box("boxes", 0.975, 0.975, 0.975), f"""\
@@ -48,15 +49,21 @@ def wide_pyramid(s):
 // and 0.5 m apart vertically.
 int height = {height};
 float boxSize = 2.0, separation = 0.5, half = 0.5 * boxSize;
-for (int i = 0; i < height; ++i)
-    for (int j = i / 2; j < height - (i + 1) / 2; ++j)
-        for (int k = i / 2; k < height - (i + 1) / 2; ++k) {{
-            float x = -height + boxSize * j + ((i & 1) ? half : 0.0);
-            float y = 1.0 + (boxSize + separation) * i;
-            float z = -height + boxSize * k + ((i & 1) ? half : 0.0);
-            body(set(x, y, z), identity);
-        }}
-""", cd=(0.9, 0.6, 0.2))
+// Layer i is a square of height - (i + 1) / 2 - i / 2 boxes a side, rows of j then k: take the layers off ptnum
+// until it falls inside one.
+int i = 0, n = @ptnum;
+int side = height - (i + 1) / 2 - i / 2;
+while (n >= side * side) {{
+    n -= side * side;
+    i++;
+    side = height - (i + 1) / 2 - i / 2;
+}}
+int j = i / 2 + n / side, k = i / 2 + n % side;
+float x = -height + boxSize * j + ((i & 1) ? half : 0.0);
+float y = 1.0 + (boxSize + separation) * i;
+float z = -height + boxSize * k + ((i & 1) ? half : 0.0);
+v@P = set(x, y, z);
+""", wide_count, cd=(0.9, 0.6, 0.2))
     return finish(s, b, about="""\
 A stepped pyramid of 2 m boxes, 15 layers high, each layer one box narrower than the one below. The boxes fall
 onto each other and settle.""")
@@ -73,22 +80,20 @@ def many_pyramids(s):
 int baseCount = {base};
 float extent = {num(extent)}, groundExtent = {num(ground)};
 float baseWidth = 2.0 * extent * baseCount;
-float baseZ = -groundExtent + 2.0 * extent;
 float deltaZ = 2.0 * (groundExtent - 2.0 * extent) / ({rows} - 1.0);
-for (int row = 0; row < {rows}; ++row) {{
-    for (int column = 0; column < {columns}; ++column) {{
-        float centerX = -groundExtent + column * (baseWidth + 2.0 * extent) + 2.0 * extent;
-        for (int i = 0; i < baseCount; ++i) {{
-            float y = (2.0 * i + 1.0) * extent;
-            for (int j = i; j < baseCount; ++j) {{
-                float x = (i + 1.0) * extent + 2.0 * (j - i) * extent + centerX - 0.5;
-                body(set(x, y, baseZ), identity);
-            }}
-        }}
-    }}
-    baseZ += deltaZ;
+// Each pyramid is {base * (base + 1) // 2} boxes: the pyramids go along x (column), then along z (row).
+int pyramid = @ptnum / {base * (base + 1) // 2}, k = @ptnum % {base * (base + 1) // 2};
+int row = pyramid / {columns}, column = pyramid % {columns};
+float baseZ = -groundExtent + 2.0 * extent + row * deltaZ;
+float centerX = -groundExtent + column * (baseWidth + 2.0 * extent) + 2.0 * extent;
+// Row i of a pyramid has baseCount - i boxes: take the rows off k until it falls inside one.
+int i = 0;
+while (k >= baseCount - i) {{
+    k -= baseCount - i;
+    i++;
 }}
-""", cd=(0.9, 0.6, 0.2), note="density 100, no sleeping", density=100.0)
+v@P = set((i + 1.0) * extent + 2.0 * k * extent + centerX - 0.5, (2.0 * i + 1.0) * extent, baseZ);
+""", rows * columns * base * (base + 1) // 2, cd=(0.9, 0.6, 0.2), note="density 100, no sleeping", density=100.0)
     # Port notes: (see NO_SLEEP)
     return finish(s, b, about=f"""\
 A {rows} x {columns} field of small pyramids ({rows * columns * base * (base + 1) // 2} boxes in all) on one
@@ -102,12 +107,10 @@ def joint_grid(s):
     b.stream("balls", b.sphere("balls", 0.4), f"""\
 // A {n} x {n} grid of spheres hanging in the xy plane: column k at x = k, row i at y = -i. The top row
 // (i = 0) is static.
-for (int k = 0; k < {n}; ++k)
-    for (int i = 0; i < {n}; ++i) {{
-        vector p = set(float(k), -float(i), 0.0);
-        if (i == 0) static_body(p, identity); else body(p, identity);
-    }}
-""", cd=(0.4, 0.65, 0.9), note="radius 0.4, category 2 and mask ~2: the spheres never collide with each other",
+int k = @ptnum / {n}, i = @ptnum % {n};
+v@P = set(float(k), -float(i), 0.0);
+if (i == 0) i@group_static = 1;
+""", n * n, cd=(0.4, 0.65, 0.9), note="radius 0.4, category 2 and mask ~2: the spheres never collide with each other",
              collision_categorybits=2, collision_maskbits=-3, enablesleep=0)
     joint_vex = f"""\
 // A spherical joint from each sphere to the one above it (half a unit up) and to the one to its left (half a unit
@@ -141,11 +144,9 @@ def falling_boxes(s):
     b.stream("boxes", b.box("boxes", 0.5, 0.5, 0.5), f"""\
 // {n} layers of 8 x 8 boxes spaced 2 m apart, the lowest 2.5 m up, all falling at once.
 float a = 0.5;
-for (int i = 0; i < {n}; ++i)
-    for (int j = 0; j < 8; ++j)
-        for (int k = 0; k < 8; ++k)
-            body(set(-16.0 * a + 4.0 * a * j, 4.0 * a * i + 5.0 * a, -16.0 * a + 4.0 * a * k), identity);
-""", cd=(0.9, 0.6, 0.2))
+int i = @ptnum / 64, j = @ptnum / 8 % 8, k = @ptnum % 8;
+v@P = set(-16.0 * a + 4.0 * a * j, 4.0 * a * i + 5.0 * a, -16.0 * a + 4.0 * a * k);
+""", n * 64, cd=(0.9, 0.6, 0.2))
     return finish(s, b, about=f"""\
 {n * 64} boxes in a grid of 8 x 8 columns {n} high, all dropped at once. They land on each other and the ground
 in one tumbling pile.""")
@@ -165,11 +166,9 @@ def candy_cups(s):
                                                   "at the body's origin and one of radius 0.95 a metre above"),
              """\
 // 16 layers of 16 x 16 cups 2.5 m apart, one metre a layer.
-for (int i = 0; i < 16; ++i)
-    for (int j = 0; j < 16; ++j)
-        for (int k = 0; k < 16; ++k)
-            body(set(-10.0 + 2.5 * j, 1.0 * i, -10.0 + 2.5 * k), identity);
-""", cd=(0.85, 0.45, 0.3))
+int i = @ptnum / 256, j = @ptnum / 16 % 16, k = @ptnum % 16;
+v@P = set(-10.0 + 2.5 * j, 1.0 * i, -10.0 + 2.5 * k);
+""", 16 ** 3, cd=(0.85, 0.45, 0.3))
     return finish(s, b, about="""\
 4096 small cup-shaped convex pieces in 16 layers, dropped into one pile. A test of many small convex shapes.""")
 
@@ -184,11 +183,9 @@ def convex_pile(s):
              """\
 // 80 layers of 8 x 8 rocks, 4 m apart: a grid tall enough to collapse into a pile.
 float amplitude = 2.0, scatter = 2.0 * amplitude;
-for (int layer = 0; layer < 80; ++layer)
-    for (int z = 0; z < 8; ++z)
-        for (int x = 0; x < 8; ++x)
-            body(set((x - 4.0) * scatter, amplitude + 2.0 * amplitude * layer, (z - 4.0) * scatter), identity);
-""", cd=(0.55, 0.6, 0.65))
+int layer = @ptnum / 64, z = @ptnum / 8 % 8, x = @ptnum % 8;
+v@P = set((x - 4.0) * scatter, amplitude + 2.0 * amplitude * layer, (z - 4.0) * scatter);
+""", 80 * 64, cd=(0.55, 0.6, 0.65))
     return finish(s, b, about="""\
 5120 large rock-shaped pieces (every rock is the same shape) stacked 80 layers high and dropped into one pile.
 Based on a benchmark from PEEL.""")
@@ -201,16 +198,14 @@ def thin_box_drop(b, grid, first, spacing):
     b.stream("boxes", b.box("boxes", 0.02, 0.2, 0.04), f"""\
 // A {grid} x {grid} grid {num(spacing)} m apart over the mesh, 5 m up, each with random starting velocities: v within
 // 1 m/s and w within 5 rad/s on each axis (rand() of the body's index).
-int index = 0;
-for (int i = 0; i < {grid}; ++i) for (int j = 0; j < {grid}; ++j) {{
-    int pt = body(set({num(first)} + {num(spacing)} * i, 5.0, {num(first)} + {num(spacing)} * j), identity);
-    vector r = rand(index), s = rand(index + 0.5);  // three random numbers each
-    setpointattrib(0, "v", pt, 2.0 * r - 1.0);
-    setpointattrib(0, "w", pt, 10.0 * s - 5.0);
-    setpointattrib(0, "Cd", pt, hsvtorgb(set(index / {float(grid * grid)}, 0.55, 0.95)));
-    index += 1;
-}}
-""", note="b3MakeBoxHull( 0.02, 0.2, 0.04 ), rolling resistance 0.1", rollingresistance=0.1, collision_categorybits=2,
+int index = @ptnum;
+int i = index / {grid}, j = index % {grid};
+v@P = set({num(first)} + {num(spacing)} * i, 5.0, {num(first)} + {num(spacing)} * j);
+vector r = rand(index), s = rand(index + 0.5);  // three random numbers each
+v@v = 2.0 * r - 1.0;
+v@w = 10.0 * s - 5.0;
+v@Cd = hsvtorgb(set(index / {float(grid * grid)}, 0.55, 0.95));
+""", grid * grid, note="b3MakeBoxHull( 0.02, 0.2, 0.04 ), rolling resistance 0.1", rollingresistance=0.1, collision_categorybits=2,
              collision_maskbits=1)
 
 
@@ -323,23 +318,23 @@ for (int i = 8; i < {grid}; i += 16) {{
 // {body_grid * body_grid} bodies on a {body_grid} x {body_grid} grid {num(spacing)} m apart, the first body at
 // {num(offset)}, 2 to 6 m up, spinning at up to 2 rad/s about each axis; every 20th starts at 20 m going down at 80 m/s
 // (fast enough to need continuous collision). Body n has the shape n % 3: sphere, capsule, cube.
-for (int index = 0; index < {body_grid * body_grid}; ++index) {{
-    if (index % 3 != SHAPE) continue;
-    float y = fit01(rand(index), 2.0, 6.0);
-    vector v = 0;
-    if (index % 20 == 0) {{ y = 20.0; v = {{0, -80, 0}}; }}
-    int pt = body(set({num(offset)} + {num(spacing)} * (index / {body_grid}), y,
-                      {num(offset)} + {num(spacing)} * (index % {body_grid})), ORIENT);
-    setpointattrib(0, "v", pt, v);
-    setpointattrib(0, "w", pt, fit01(rand(index + 0.37), -2.0, 2.0));
-}}
+int index = 3 * @ptnum + SHAPE;  // the body's number: this stream makes every third
+float y = fit01(rand(index), 2.0, 6.0);
+if (index % 20 == 0) {{ y = 20.0; v@v = {{0, -80, 0}}; }}
+v@P = set({num(offset)} + {num(spacing)} * (index / {body_grid}), y, {num(offset)} + {num(spacing)} * (index % {body_grid}));
+vector spin = rand(index + 0.37);  // three random numbers
+v@w = fit01(spin, {{-2, -2, -2}}, {{2, 2, 2}});
+ORIENT
 """
 
     def shape_loop(k, orient):
         return loop.replace("SHAPE", str(k)).replace("ORIENT", orient)
-    b.stream("spheres", b.sphere("spheres", 0.3), shape_loop(0, "identity"), cd=(0.9, 0.6, 0.2))
-    b.stream("capsules", b.capsule("capsules", 0.3, 0.2), shape_loop(1, "along_x(identity)"), cd=(0.4, 0.65, 0.9))
-    b.stream("cubes", b.box("cubes", 0.3, 0.3, 0.3), shape_loop(2, "identity"), cd=(0.5, 0.8, 0.5))
+
+    bodies = body_grid * body_grid
+    b.stream("spheres", b.sphere("spheres", 0.3), shape_loop(0, ""), len(range(0, bodies, 3)), cd=(0.9, 0.6, 0.2))
+    b.stream("capsules", b.capsule("capsules", 0.3, 0.2), shape_loop(1, "p@orient = along_x(p@orient);"),
+             len(range(1, bodies, 3)), cd=(0.4, 0.65, 0.9))
+    b.stream("cubes", b.box("cubes", 0.3, 0.3, 0.3), shape_loop(2, ""), len(range(2, bodies, 3)), cd=(0.5, 0.8, 0.5))
     # Port notes: Box3D's compound has four child kinds; the plugin's takes hulls and primitives, so the 36 wave
     # patches (its mesh children) are separate static mesh bodies at the same places. The cast curtain (world shape
     # casts against the compound, drawn in the sample and counted) is not reproduced. The sample's random numbers are
@@ -384,15 +379,12 @@ def falling_trees(s):
 // {TREE_COUNT} trees in a row along z, 3 m apart from z = -70, each standing on its body's origin 1 m up and
 // already falling: spun about z at 0.25 to 0.5 rad/s, every other one the other way, its base at rest (v is
 // the spin times the centre of mass's {num(centre_y)} m above the origin).
-float spin = -0.5;
-for (int i = 0; i < {TREE_COUNT}; ++i) {{
-    int pt = body(set(0.0, 1.0, -70.0 + 3.0 * i), identity);
-    float w = (0.5 + 0.5 * i / {TREE_COUNT}.0) * spin;
-    setpointattrib(0, "w", pt, set(0.0, 0.0, w));
-    setpointattrib(0, "v", pt, set(-w * {num(centre_y)}, 0.0, 0.0));
-    spin = -spin;
-}}
-""", cd=(0.45, 0.7, 0.35), note="22 hulls b3CreateCylinder( l + 2r, r, y - r, 6 ) on one body, density 1, "
+float spin = @ptnum % 2 == 0 ? -0.5 : 0.5;
+v@P = set(0.0, 1.0, -70.0 + 3.0 * @ptnum);
+float w = (0.5 + 0.5 * @ptnum / {TREE_COUNT}.0) * spin;
+v@w = set(0.0, 0.0, w);
+v@v = set(-w * {num(centre_y)}, 0.0, 0.0);
+""", TREE_COUNT, cd=(0.45, 0.7, 0.35), note="22 hulls b3CreateCylinder( l + 2r, r, y - r, 6 ) on one body, density 1, "
                                 "friction 0.9, rolling resistance 0.05, sleep threshold 0.2",
              density=1.0, friction=0.9, rollingresistance=0.05, sleepthreshold=0.2)
     # Port notes: each tree is the 22 hulls as named pieces of one packed shape (bullet_georep concave: Bodies.parts).
@@ -409,6 +401,9 @@ sideways. They crash down across the mesh and roll to a stop.""")
 def spinner(s):
     radius, half_depth, y_center, segments = 12.0, 1.0, 12.0, 90
     half_length = 0.5 * radius
+    # How many balls fit along z and along x, as the sample's grid fills them (z first, then x, then y).
+    balls_z = int(2.0 * (half_depth - 2.0 * 0.2) / 0.55) + 1
+    balls_x = int(2.0 * (math.sqrt(radius * radius - (y_center - 2.0) ** 2) - 2.0 * 0.55) / 0.55) + 1
     b = Bodies(s.tag, {"enablesleep": 1})
     b.mesh("drum", [b.drum_mesh("drum", radius, half_depth, segments, offset=(0.0, y_center, 0.0),
                                 note=f"CreateInwardCylinderMesh( {num(radius)}, {num(half_depth)}, {num(y_center)}, "
@@ -416,27 +411,17 @@ def spinner(s):
                                      "along z. Every triangle faces the axis, which holds the contents in.")],
            friction=0.1, alpha=0.5)
     b.stream("paddle", b.box("paddle", 0.3, half_length + 0.1, half_depth + 0.1),
-             f"body({{0, {num(y_center - half_length)}, 0}}, identity);", cd=(0.9, 0.6, 0.2),
+             f"v@P = {{0, {num(y_center - half_length)}, 0}};", cd=(0.9, 0.6, 0.2),
              note="a bar 12.2 m long on a motor at its middle, friction 0, no sleeping", friction=0.0, enablesleep=0)
     b.stream("balls", b.sphere("balls", 0.2), f"""\
 // 1500 small balls in a grid from the cylinder's low side, filling z, then x, then y, as the sample does.
 float spacing = 0.55, yStart = 2.0, radius = 0.2;
 float chordHalfWidth = sqrt({num(radius * radius)} - ({num(y_center)} - yStart) * ({num(y_center)} - yStart));
 float xLimit = chordHalfWidth - 2.0 * spacing, zLimit = {num(half_depth)} - 2.0 * radius;
-float x = -xLimit, y = yStart, z = -zLimit;
-for (int i = 0; i < 1500; ++i) {{
-    body(set(x, y, z), identity);
-    z += spacing;
-    if (z > zLimit) {{
-        z = -zLimit;
-        x += spacing;
-        if (x > xLimit) {{
-            x = -xLimit;
-            y += spacing;
-        }}
-    }}
-}}
-""", cd=(0.4, 0.65, 0.9), note="radius 0.2, density 0.25, friction 0.1, bounce 0.1", density=0.25, friction=0.1,
+// A row along z holds {balls_z} balls, a layer {balls_x} rows along x.
+int iz = @ptnum % {balls_z}, ix = @ptnum / {balls_z} % {balls_x}, iy = @ptnum / {balls_z * balls_x};
+v@P = set(-xLimit + spacing * ix, yStart + spacing * iy, -zLimit + spacing * iz);
+""", 1500, cd=(0.4, 0.65, 0.9), note="radius 0.2, density 0.25, friction 0.1, bounce 0.1", density=0.25, friction=0.1,
              bounce=0.1)
     # Port notes: the motor joins the paddle to the drum's body, as in the sample, not to the world: a joint's bodies
     # do not collide, and the paddle is longer and wider than the drum (its ends would catch on the floor and caps).
@@ -479,16 +464,16 @@ for (int i = 0; i < 36; ++i) {
 // The kinematic drum (active 0, animated 1): it starts at (0, 21, 0) turning at 25 degrees a second about z, with a
 // small drift of (0.001, -0.002, 0) m/s, and nothing changes its velocity. A kinematic body has no mass, so it turns
 // about its origin.
-kinematic_body({0, 21, 0} + {0.001, -0.002, 0} * @Time, quaternion(radians(25.0) * @Time, {0, 0, 1}));
+v@P = {0, 21, 0} + {0.001, -0.002, 0} * @Time;
+p@orient = quaternion(radians(25.0) * @Time, {0, 0, 1});
+i@group_kinematic = 1;
 """, cd=(0.55, 0.6, 0.65), note="40 hulls on one kinematic body")
     b.stream("cubes", b.box("cubes", a, a, a), f"""\
 // A {grid} x {grid} x {grid} block of cubes {num(4 * a)} m apart inside the drum.
-for (int i = 0; i < {grid}; ++i)
-    for (int j = 0; j < {grid}; ++j)
-        for (int k = 0; k < {grid}; ++k)
-            body(set({num(-2 * a * grid)} + {num(4 * a)} * i, {num(-2 * a * grid + 21)} + {num(4 * a)} * j,
-                     {num(-2 * a * grid)} + {num(4 * a)} * k), identity);
-""", cd=(0.85, 0.45, 0.3), note=f"b3MakeBoxHull( {num(a)}, {num(a)}, {num(a)} )")
+int i = @ptnum / {grid * grid}, j = @ptnum / {grid} % {grid}, k = @ptnum % {grid};
+v@P = set({num(-2 * a * grid)} + {num(4 * a)} * i, {num(-2 * a * grid + 21)} + {num(4 * a)} * j,
+          {num(-2 * a * grid)} + {num(4 * a)} * k);
+""", grid ** 3, cd=(0.85, 0.45, 0.3), note=f"b3MakeBoxHull( {num(a)}, {num(a)}, {num(a)} )")
     # Port notes: the drum is an animated piece (active 0, animated 1) whose pose drum_points sets from the time, as
     # Box3D's kinematic body moves at its starting velocities. Its 40 hulls are named pieces of one packed shape
     # (bullet_georep concave). The drum is open at both ends, as in Box3D: cubes that reach an end fall out. The pile
@@ -505,26 +490,23 @@ def junkyard(s):
     layers, radius = 24, 35.0
     b = Bodies(s.tag, {"animated": 0})
     b.ground(120.0)
-    b.stream("walls_x", b.box("walls_x", 1.0, 8.0, 50.0), "static_body({-50, 7, 0}, identity);\n"
-             "static_body({50, 7, 0}, identity);", cd=(0.55, 0.6, 0.65),
+    b.stream("walls_x", b.box("walls_x", 1.0, 8.0, 50.0), "i@group_static = 1;", [(-50, 7, 0), (50, 7, 0)], cd=(0.55, 0.6, 0.65),
              note="four walls around the yard (in Box3D offset box hulls on the ground body)")
-    b.stream("walls_z", b.box("walls_z", 50.0, 8.0, 1.0), "static_body({0, 7, -50}, identity);\n"
-             "static_body({0, 7, 50}, identity);", cd=(0.55, 0.6, 0.65))
+    b.stream("walls_z", b.box("walls_z", 50.0, 8.0, 1.0), "i@group_static = 1;", [(0, 7, -50), (0, 7, 50)], cd=(0.55, 0.6, 0.65))
     b.stream("rocks", b.hull("rocks", rock_points(1.5), note="b3CreateRock( 1.5 ): the hull of 10 points on a "
                                                             "Fibonacci lattice, the same for every rock"),
              f"""\
 // {layers} layers of 21 x 21 rocks, 4 m apart, from 25 m up.
-for (int y = 0; y < {layers}; ++y)
-    for (int x = 0; x <= 20; ++x)
-        for (int z = 0; z <= 20; ++z)
-            body(set(-40.0 + 4.0 * x, 4.0 * y + 25.0, -40.0 + 4.0 * z), identity);
-""", cd=(0.6, 0.5, 0.4))
+int y = @ptnum / 441, x = @ptnum / 21 % 21, z = @ptnum % 21;
+v@P = set(-40.0 + 4.0 * x, 4.0 * y + 25.0, -40.0 + 4.0 * z);
+""", layers * 441, cd=(0.6, 0.5, 0.4))
     b.stream("pusher", b.cylinder("pusher", 24.0, 4.0, 0.0, 16), f"""\
 // The kinematic pusher (active 0, animated 1): a cylinder of radius 4 and 24 high, moved each step by
 // b3Body_SetTargetTransform round a circle of radius {num(radius)} at -6 degrees a second (StepJunkyard), without
 // turning. The pose at time T is the one set for the step ending at T.
 float degrees = -6.0 * @Time;
-kinematic_body(set({num(radius)} * cos(radians(degrees)), 0.0, {num(radius)} * sin(radians(degrees))), identity);
+v@P = set({num(radius)} * cos(radians(degrees)), 0.0, {num(radius)} * sin(radians(degrees)));
+i@group_kinematic = 1;
 """, cd=(0.75, 0.55, 0.85), note="b3CreateCylinder( 24, 4, 0, 16 ) on a kinematic body")
     # Port notes: the pusher is an animated piece (active 0, animated 1) posed from pusher_points, as the sample's
     # b3Body_SetTargetTransform each step. The pile settles as Box3D's does, not body for body: after 15 s the rocks'
@@ -545,18 +527,15 @@ def chains(s):
     b.stream("links", b.capsule("links", extent, 0.125), f"""\
 // {grid} x {grid} chains 2 m apart, each {links} capsule links hanging down from y = 3.5: the top link static, the
 // others dynamic. Chain c's links are chain<c>_0 (top) to chain<c>_{links - 1}; the bottom one takes the wind.
-for (int row = 0; row < {grid}; ++row)
-    for (int column = 0; column < {grid}; ++column)
-        for (int i = 0; i < {links}; ++i) {{
-            vector p = set(-{grid}.0 + 2.0 * row, (1.0 - 2.0 * i) * {num(extent)} + 3.0, -{grid}.0 + 2.0 * column);
-            int pt = i == 0 ? static_body(p, identity) : body(p, identity);
-            setpointattrib(0, "name", pt, sprintf("chain%d_%d", row * {grid} + column, i));
-            if (i == {links - 1}) {{  // the bottom link: the Box3D Configure gives it the wind of b3Shape_ApplyWind
-                setpointgroup(0, "bottom", pt, 1);
-                setpointattrib(0, "Cd", pt, {{0.9, 0.6, 0.2}});
-            }}
-        }}
-""", cd=(0.6, 0.62, 0.66), note=f"b3Capsule {{ (0, -{num(extent)}, 0), (0, {num(extent)}, 0), 0.125 }}",
+int row = @ptnum / {links} / {grid}, column = @ptnum / {links} % {grid}, i = @ptnum % {links};
+v@P = set(-{grid}.0 + 2.0 * row, (1.0 - 2.0 * i) * {num(extent)} + 3.0, -{grid}.0 + 2.0 * column);
+s@name = sprintf("chain%d_%d", row * {grid} + column, i);
+if (i == 0) i@group_static = 1;
+if (i == {links - 1}) {{  // the bottom link: the Box3D Configure gives it the wind of b3Shape_ApplyWind
+    i@group_bottom = 1;
+    v@Cd = {{0.9, 0.6, 0.2}};
+}}
+""", grid * grid * links, cd=(0.6, 0.62, 0.66), note=f"b3Capsule {{ (0, -{num(extent)}, 0), (0, {num(extent)}, 0), 0.125 }}",
              groups={"bottom": {"airdensity": 1.225, "windlift": 1.0, "windmaxspeed": 20.0}})
     joints = f"""\
 // A spherical joint between each pair of links in a chain, where they meet (frame A 0.25 below the upper link's
@@ -592,17 +571,13 @@ def explosion(s):
     b = Bodies(s.tag)
     b.mesh("ground", [b.grid_mesh("ground", 40, 40, 1.0, note="b3CreateGridMesh( 40, 40, 1 ): a flat 40 x 40 mesh at "
                                   "y = 0, walled by four box hulls on the same static body.")])
-    b.stream("walls_x", b.box("walls_x", 20.0, 1.0, 0.1), "static_body({0, 1, -20}, identity);\n"
-             "static_body({0, 1, 20}, identity);", cd=(0.55, 0.6, 0.65),
+    b.stream("walls_x", b.box("walls_x", 20.0, 1.0, 0.1), "i@group_static = 1;", [(0, 1, -20), (0, 1, 20)], cd=(0.55, 0.6, 0.65),
              note="b3MakeTransformedBoxHull( 20, 1, 0.1 ) at z = -20 and 20, on the mesh's body in Box3D")
-    b.stream("walls_z", b.box("walls_z", 0.1, 1.0, 20.0), "static_body({-20, 1, 0}, identity);\n"
-             "static_body({20, 1, 0}, identity);", cd=(0.55, 0.6, 0.65))
+    b.stream("walls_z", b.box("walls_z", 0.1, 1.0, 20.0), "i@group_static = 1;", [(-20, 1, 0), (20, 1, 0)], cd=(0.55, 0.6, 0.65))
     b.stream("cylinders", b.cylinder("cylinders", 0.5, 0.2, 0.0, 15), f"""\
 // A {2 * n + 1} x {2 * n + 1} grid of upright cylinders 1 m apart, standing on the mesh.
-for (int i = -{n}; i <= {n}; ++i)
-    for (int k = -{n}; k <= {n}; ++k)
-        body(set(i, 0.0, k), identity);
-""", cd=(0.9, 0.6, 0.2), note="b3CreateCylinder( 0.5, 0.2, 0, 15 ): 15 sides, which Box3D picks over 16 to avoid "
+v@P = set(@ptnum / {2 * n + 1} - {n}, 0.0, @ptnum % {2 * n + 1} - {n});
+""", (2 * n + 1) ** 2, cd=(0.9, 0.6, 0.2), note="b3CreateCylinder( 0.5, 0.2, 0, 15 ): 15 sides, which Box3D picks over 16 to avoid "
                               "manifold degeneracies")
     b.explode((0.0, -4.0, 0.0), 16.0, 0.0, 1000.0, shape_scale=2.0)
     # Port notes: the sample waits for its Explode button; here it goes off before the first frame (the explode
@@ -638,23 +613,15 @@ def destruction(s):
 // (rbdbullet_emit 0: the solver makes them once); the next are added on frames {1 + every}, {1 + 2 * every}, ... where
 // Emit RBDs makes them (rbdbullet_emit 1). A batch lives {every} steps (life), so the last batch is gone as the next
 // is made, as the sample's DestroyBodies().
-void spawn(int batch; int emit) {{
-    int cell = batch * {n ** 3};
-    for (int i = 0; i < {n}; ++i)
-        for (int j = 0; j < {n}; ++j)
-            for (int k = 0; k < {n}; ++k) {{
-                if (rand(cell++) < 0.5)
-                    continue;
-                vector p = set(2.0 * i - {n} + 1.0, 2.0 * j + 1.0, 2.0 * k - {n} + 1.0) * {num(a)};
-                setpointattrib(0, "rbdbullet_emit", body(p, {{0, 0, 0, 1}}), emit);
-            }}
-}}
+// The points exist on those frames only, one for each cell; the empty cells (the group `empty`) are deleted after.
 int frame = int(@Frame) - 1;
-if (frame == 0)
-    spawn(0, 0);
-else if (frame % {every} == 0)
-    spawn(frame / {every}, 1);
-""", cd=(0.9, 0.6, 0.2), note=f"b3MakeBoxHull( {num(0.8 * a)} ): boxes 0.2 m across, a new batch every {every} frames",
+int batch = frame / {every};
+int cell = batch * {n ** 3} + @ptnum;
+int i = @ptnum / {n * n}, j = @ptnum / {n} % {n}, k = @ptnum % {n};
+v@P = set(2.0 * i - {n} + 1.0, 2.0 * j + 1.0, 2.0 * k - {n} + 1.0) * {num(a)};
+i@rbdbullet_emit = frame == 0 ? 0 : 1;
+if (rand(cell) < 0.5) i@group_empty = 1;
+""", f"(($F - 1) % {every} == 0) * {n ** 3}", cd=(0.9, 0.6, 0.2), drop="empty", note=f"b3MakeBoxHull( {num(0.8 * a)} ): boxes 0.2 m across, a new batch every {every} frames",
              life=(every - 0.5) / 60.0)
     b.explode((0.0, 2.0 * DESTRUCTION_EXTENT, 0.0), DESTRUCTION_EXTENT, 0.5 * DESTRUCTION_EXTENT, 1000.0)
     # Port notes: the first batch is the scene's bodies; the later ones are emitted by the Box3D Solver SOP's Emit
@@ -695,11 +662,10 @@ def large_world(s):
     b = Bodies(s.tag, {"rbdbullet_emit": 0})
     b.stream("floor", b.box("floor", 0.5 * cell, 0.25, 0.5 * cell), f"""\
 // A {grid} x {grid} floor of static boxes, a body each, {num(cell)} m square and 0.5 m thick, their middles at y = 0.
-for (int i = 0; i < {grid}; ++i)
-    for (int j = 0; j < {grid}; ++j)
-        static_body(set({num(-half_span)} + (i + 0.5) * {num(cell)}, 0.0, {num(-half_span)} + (j + 0.5) * {num(cell)}),
-                    identity);
-""", cd=(0.55, 0.6, 0.65), note="invokeContactCreation on each (the solver's statics act so)")
+int i = @ptnum / {grid}, j = @ptnum % {grid};
+v@P = set({num(-half_span)} + (i + 0.5) * {num(cell)}, 0.0, {num(-half_span)} + (j + 0.5) * {num(cell)});
+i@group_static = 1;
+""", grid * grid, cd=(0.55, 0.6, 0.65), note="invokeContactCreation on each (the solver's statics act so)")
     frames = ", ".join(str(f) for f, _ in drops)
     points = ", ".join(vec(p) for _, p in drops)
     b.stream("spheres", b.sphere("spheres", 0.5), f"""\
@@ -708,8 +674,8 @@ for (int i = 0; i < {grid}; ++i)
 int frames[] = array({frames});
 vector at[] = array({points});
 foreach (int i; int f; frames)
-    if (int(@Frame) == f) body(at[i], identity);
-""", cd=(0.85, 0.45, 0.3), rbdbullet_emit=1)
+    if (int(@Frame) == f) v@P = at[i];
+""", " + ".join(f"($F == {f})" for f, _ in drops), cd=(0.85, 0.45, 0.3), rbdbullet_emit=1)
     # Port notes: the floor and the drops are the sample's debug-build sizes ({grid} x {grid} boxes, {spheres} spheres
     # every {interval} steps); its release build has a million floor boxes and 100 spheres, one every 5 steps. The
     # Box3D Solver SOP's Emit RBDs makes each sphere on the frame after StepLargeWorld adds it; each comes to rest on
@@ -732,19 +698,22 @@ def sleep(s):
     pitch = base_width + 4.0
     span = pitch * (SLEEP_PYRAMIDS - 1)
     b = Bodies(s.tag, {"awake": 1, "sleepthreshold": 0.05})
-    b.stream("ground", b.box("ground", 0.5 * span + base_width, 1.0, 4.0), "static_body({0, -1, 0}, identity);",
+    b.stream("ground", b.box("ground", 0.5 * span + base_width, 1.0, 4.0), "v@P = {0, -1, 0};\ni@group_static = 1;",
              cd=(0.35, 0.36, 0.38), note=f"b3MakeBoxHull( {num(0.5 * span + base_width)}, 1, 4 ) at (0, -1, 0): "
                                          "a long ground under the row of pyramids")
     b.stream("boxes", b.box("boxes", 0.5, 0.5, 0.5), f"""\
 // CreateSleepPyramid: {SLEEP_PYRAMIDS} pyramids of unit boxes in a row along x, {SLEEP_BASE} on the bottom row
 // ({per_pyramid} bodies each), {num(pitch)} m apart. Each pyramid's first box (bottom left) is its body A.
-for (int k = 0; k < {SLEEP_PYRAMIDS}; ++k) {{
-    float centre_x = {num(-0.5 * span)} + k * {num(pitch)} - {num(0.5 * base_width)};
-    for (int i = 0; i < {SLEEP_BASE}; ++i)
-        for (int j = i; j < {SLEEP_BASE}; ++j)
-            body(set((i + 1.0) * 0.5 + (j - i) + centre_x, (2.0 * i + 1.0) * 0.5, 0.0), identity);
+int pyramid = @ptnum / {per_pyramid}, n = @ptnum % {per_pyramid};
+float centre_x = {num(-0.5 * span)} + pyramid * {num(pitch)} - {num(0.5 * base_width)};
+// Row i has {SLEEP_BASE} - i boxes: take the rows off n until it falls inside one.
+int i = 0;
+while (n >= {SLEEP_BASE} - i) {{
+    n -= {SLEEP_BASE} - i;
+    i++;
 }}
-""", cd=(0.9, 0.6, 0.2), note="sleep threshold 1 m/s", sleepthreshold=1.0)
+v@P = set((i + 1.0) * 0.5 + n + centre_x, (2.0 * i + 1.0) * 0.5, 0.0);
+""", SLEEP_PYRAMIDS * per_pyramid, cd=(0.9, 0.6, 0.2), note="sleep threshold 1 m/s", sleepthreshold=1.0)
     # Port notes: the sample wakes a pyramid by making a filter joint between its bottom left box and the box above it
     # and destroying it at once (which also makes Box3D split the island again). Here step_script (in the Solver SOP's
     # FORCES subnet, a SOP Solver before the Box3D Solver) sets awake 1 on that box, which wakes its island the same way, before the
@@ -811,9 +780,8 @@ def rain(s):
                        f"{num(size / 8.0)} ), side by side as the cells' bodies are: one {8 * n} x {8 * n} grid")
     torus = b.torus_mesh("torus", 16, 16, 0.25 * size, 1.0, note="b3CreateTorusMesh( 16, 16, 3.75, 1 ): a ring "
                          "standing in the xy plane, half under the floor")
-    centres = create(b.geo, "attribwrangle", "cell_centres")
-    set_parm(centres, "class", 0)
-    set_parm(centres, "snippet", f"vector at[] = array({cells});\nforeach (vector p; at) addpoint(0, p);\n")
+    centres = make_points(b.geo, "cell_centres", [(n * n, f"vector at[] = array({cells});\nv@P = at[@ptnum];")],
+                          lambda offset, number: "", "One point at the middle of each cell.")
     copies = create(b.geo, "copytopoints", "tori")
     copies.setInput(0, torus)
     copies.setInput(1, centres)

@@ -6,7 +6,7 @@ every body to the nearest metre at 1e7.
 """
 
 from .benchmark import MESH_DROP_ATTRIBS, thin_box_drop, wave_drop_mesh
-from .common import Bodies, finish, sample, vec
+from .common import Bodies, finish, sample
 from .human import Humans
 from .joints import node
 from .ragdoll import RAGDOLL_TRY, joint_attribs
@@ -25,9 +25,8 @@ def far_stack(s):
     b.stream("boxes", b.box("boxes", 0.5, 0.5, 0.5), """\
 // Six unit boxes stacked from the ground, each skewed 2 cm along x the other way to the one below: a float build
 // would drift rather than balance by luck.
-for (int i = 0; i < 6; ++i)
-    body(set(0.02 * (i & 1 ? 1.0 : -1.0), 0.5 + 1.0 * i, 0.0), identity);
-""", cd=(0.9, 0.6, 0.2))
+v@P = set(0.02 * (@ptnum & 1 ? 1.0 : -1.0), 0.5 + 1.0 * @ptnum, 0.0);
+""", 6, cd=(0.9, 0.6, 0.2))
     b.far((offset, 0.0, 0.0))
     # Port notes: the bodies have a 64-bit P (an Attribute Cast and a Python SOP adding the offset in double, the
     # far_offset node), which the Box3D Packed Object and the solver keep. It matches Box3D's (the sample built by a
@@ -50,8 +49,8 @@ def far_motion_lock(s):
     b = Bodies(s.tag, {"enablesleep": 0})
     centres = [tuple(c - a for c, a in zip((-6.0 + 4.0 * i, 0.0, 0.0), local))
                for i, (*_, local) in enumerate(presets)]
-    b.stream("boxes", b.box("boxes", 0.5, 0.5, 0.5), "// Four unit boxes, each held by its own motion lock.\n"
-             + "".join(f"body({vec(c)}, identity);\n" for c in centres), cd=(0.9, 0.6, 0.2), note="no sleeping")
+    b.stream("boxes", b.box("boxes", 0.5, 0.5, 0.5), "// Four unit boxes, each held by its own motion lock.", centres,
+             cd=(0.9, 0.6, 0.2), note="no sleeping")
     b.far((offset, offset, offset))
     joints = [node("motionlock", name, lock_x=x, lock_y=y, lock_z=z, lock_angular_xy=r)
               for name, x, y, z, r, _ in presets]
@@ -83,14 +82,14 @@ def far_pyramid(s):
     b.stream("boxes", b.box("boxes", 0.5, 0.5, 0.5), f"""\
 // A pyramid of unit boxes, {count} on the bottom row: {count * (count + 1) // 2} bodies.
 float h = 0.5, shift = h;
-for (int i = 0; i < {count}; ++i) {{
-    float y = (2.0 * i + 1.0) * shift;
-    for (int j = i; j < {count}; ++j) {{
-        float x = (i + 1.0) * shift + 2.0 * (j - i) * shift - h * {count};
-        body(set(x, y, 0.0), identity);
-    }}
+// Row i has {count} - i boxes: take the rows off ptnum until it falls inside one.
+int i = 0, k = @ptnum;
+while (k >= {count} - i) {{
+    k -= {count} - i;
+    i++;
 }}
-""", cd=(0.9, 0.6, 0.2), note="density 100", density=100.0)
+v@P = set((i + 1.0) * shift + 2.0 * k * shift - h * {count}, (2.0 * i + 1.0) * shift, 0.0);
+""", count * (count + 1) // 2, cd=(0.9, 0.6, 0.2), note="density 100", density=100.0)
     b.far((offset, 0.0, 0.0))
     # Port notes: the bodies have a 64-bit P (the far_offset node), which the Box3D Packed Object and the solver keep.
     # It matches Box3D's (the sample built by a program linked with Box3D) to 0.1 mm at every frame and sleeps on

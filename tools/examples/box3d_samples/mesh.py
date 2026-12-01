@@ -40,11 +40,11 @@ def grid(s):
                                      "mesh at y = 0.")])
     at = "{0.1, 1, -0.1}"
     falling_shape(b, "cylinder", [
-        ("sphere", b.sphere("sphere", 0.5), f"body({at}, identity);", "radius 0.5", {"rollingresistance": 0.05}),
-        ("capsule", z_capsule(b), f"body({at}, identity);", Z_CAPSULE_NOTE,
+        ("sphere", b.sphere("sphere", 0.5), f"v@P = {at};", "radius 0.5", {"rollingresistance": 0.05}),
+        ("capsule", z_capsule(b), f"v@P = {at};", Z_CAPSULE_NOTE,
          {"rollingresistance": 0.05}),
-        ("box", b.box("box", 0.5, 0.5, 0.5), f"body({at}, identity);", "b3MakeBoxHull( 0.5, 0.5, 0.5 )", {}),
-        ("cylinder", b.cylinder("cylinder", 1.0, 0.25, 0.0, 15), f"body({at}, identity);",
+        ("box", b.box("box", 0.5, 0.5, 0.5), f"v@P = {at};", "b3MakeBoxHull( 0.5, 0.5, 0.5 )", {}),
+        ("cylinder", b.cylinder("cylinder", 1.0, 0.25, 0.0, 15), f"v@P = {at};",
          "b3CreateCylinder( 1, 0.25, 0, 15 ): its base at the body's origin",
          {"rollingresistance": 0.02, "angulardamping": 0.1}),
     ])
@@ -64,13 +64,13 @@ def big_box(s):
                                     "whose top is at y = 0.")], friction=0.5)
     at = "{0.5, 0, 0}"
     falling_shape(b, "cylinder", [
-        ("sphere", b.sphere("sphere", 0.5), f"body({at}, identity);", "radius 0.5, its centre on the mesh",
+        ("sphere", b.sphere("sphere", 0.5), f"v@P = {at};", "radius 0.5, its centre on the mesh",
          {"rollingresistance": 0.05}),
-        ("capsule", z_capsule(b), f"body({at}, identity);", Z_CAPSULE_NOTE,
+        ("capsule", z_capsule(b), f"v@P = {at};", Z_CAPSULE_NOTE,
          {"rollingresistance": 0.1}),
-        ("box", b.box("box", 0.5, 0.5, 0.5), f"body({at}, identity);", "b3MakeBoxHull( 0.5 ), its centre on the mesh",
+        ("box", b.box("box", 0.5, 0.5, 0.5), f"v@P = {at};", "b3MakeBoxHull( 0.5 ), its centre on the mesh",
          {"rollingresistance": 0.05}),
-        ("cylinder", b.cylinder("cylinder", 0.3, 0.15, 0.0, 32), "body({0.5, 1, 0}, identity);",
+        ("cylinder", b.cylinder("cylinder", 0.3, 0.15, 0.0, 32), "v@P = {0.5, 1, 0};",
          "b3CreateCylinder( 0.3, 0.15, 0, 32 ): its base on the mesh", {"rollingresistance": 0.05}),
     ])
     # Port notes: the sample's sliders scale the mesh; the port keeps it unscaled.
@@ -90,12 +90,12 @@ def box(s):
                                         "turned 45 degrees about y: a 2 m box mesh half sunk in the ground, its top "
                                         "at y = 1.")])
     falling_shape(b, "box", [
-        ("sphere", b.sphere("sphere", 0.5), "body({0, 3, 0}, identity);", "radius 0.5", {}),
-        ("capsule", b.capsule("capsule", 0.5, 0.1), "body({0, 3, 0}, along_x(identity));",
+        ("sphere", b.sphere("sphere", 0.5), "v@P = {0, 3, 0};", "radius 0.5", {}),
+        ("capsule", b.capsule("capsule", 0.5, 0.1), "v@P = {0, 3, 0};\np@orient = along_x(p@orient);",
          "b3Capsule { (-0.5, 0, 0), (0.5, 0, 0), 0.1 }: built along y, turned to x", {}),
-        ("box", b.box("box", 0.5, 0.5, 0.5), "body({0, 3, 0}, identity);",
+        ("box", b.box("box", 0.5, 0.5, 0.5), "v@P = {0, 3, 0};",
          "b3MakeBoxHull( 0.5, 0.5, 0.5 ), resting on the mesh's top", {}),
-        ("cylinder", b.cylinder("cylinder", 1.0, 0.75, 0.0, 8), "body({0, 2.5, 0}, identity);",
+        ("cylinder", b.cylinder("cylinder", 1.0, 0.75, 0.0, 8), "v@P = {0, 2.5, 0};",
          "b3CreateCylinder( 1, 0.75, 0, 8 ): its base at the body's origin, on the box", {}),
     ])
     # Port notes: the sample's sliders scale the mesh; the port keeps it unscaled.
@@ -123,7 +123,7 @@ def voxel(s):
     body = tuple(a - o for a, o in zip((5020.27734, 3506.22559, -6986.48584), VOXEL_ORIGIN))
     hull = [(0.01 * y, 0.01 * z, 0.01 * x) for x, y, z in VOXEL_HULL]
     b.stream("cylinder", b.hull("cylinder", hull, note="a rough 2 m cylinder of 16 points"),
-             f"body({vec(body)}, {vec((0.664546967, 0.669287264, 0.135021493, 0.303646326))});",
+             f"v@P = {vec(body)};\np@orient = {vec((0.664546967, 0.669287264, 0.135021493, 0.303646326))};",
              cd=(0.5, 0.75, 0.45), rollingresistance=0.1)
     # Port notes: the sample puts the mesh {VOXEL_ORIGIN} m from the origin, which needs Box3D's double precision;
     # here it is at the origin. The weld is a Fuse SOP (voxels_welded). The OBJ is copied to examples/cache.
@@ -141,22 +141,22 @@ def hollow_box(s):
     b.stream("cylinders", b.cylinder("cylinders", 1.0, 0.25, 0.0, 8), """\
 // Six cylinders, one against each wall, some sunk into it: the floor's starts 0.2 below it.
 vector at[] = array({0, -10.2, 0}, {0, 9.2, 0}, {-9.8, 0, 0}, {9.8, 0, 0}, {0, 0, -9.8}, {0, 0, 9.8});
-foreach (vector p; at) body(p, identity);
-""", cd=(0.5, 0.75, 0.45), note="b3CreateCylinder( 1, 0.25, 0, 8 ): its base at the body's origin",
+v@P = at[@ptnum];
+""", 6, cd=(0.5, 0.75, 0.45), note="b3CreateCylinder( 1, 0.25, 0, 8 ): its base at the body's origin",
              gravityscale=0.0, enablesleep=0)
     b.stream("capsules", b.shifted(b.capsule("capsules", 0.5, 0.25), (0.0, 0.5, 0.0)), """\
 // Eight capsules from the body's origin up 1 m, against the walls, floor and ceiling.
 vector at[] = array({0, -10.2, 2}, {0, 9.2, 2}, {0, -9.9, 4}, {0, 8.9, 4},
                     {-9.8, 2, 0}, {9.8, 2, 0}, {0, 2, -9.8}, {0, 2, 9.8});
-foreach (vector p; at) body(p, identity);
-""", cd=(0.4, 0.65, 0.9), note="b3Capsule { (0, 0, 0), (0, 1, 0), 0.25 }: from the body's origin up",
+v@P = at[@ptnum];
+""", 8, cd=(0.4, 0.65, 0.9), note="b3Capsule { (0, 0, 0), (0, 1, 0), 0.25 }: from the body's origin up",
              gravityscale=0.0, enablesleep=0)
     # Port notes: the four cylinders against the side walls drift inwards at 0.5 m/s and up, as in Box3D, but one of
     # them drifts down: which contact point wins a tie depends on the order of the hull's vertices.
     return finish(s, b, about="""\
 Cylinders and capsules against the inside of a hollow box mesh, with no gravity and sleeping off. Those that
 start sunk into a wall are pushed out by the mesh and drift off it; the others stay where they are.""",
-                  try_="give the bodies gravity: set gravityscale to 1 in cylinders_points and capsules_points.")
+                  try_="give the bodies gravity: set gravityscale to 1 in the cylinders_configure and capsules_configure nodes.")
 
 
 def _inscribed_radius(subdivisions):
@@ -216,7 +216,7 @@ for (int level = 0; level < {subdivisions}; ++level) {{
 int q[] = welded(tris, 1e-4);
 for (int i = 0; i < len(q); i += 3) tri("cavity", q[i], q[i + 2], q[i + 1]);
 """, cd=(0.55, 0.6, 0.65))
-    b.stream("ball", b.sphere("ball", radius), "body({0, 0, 0}, identity);", cd=(0.9, 0.6, 0.2),
+    b.stream("ball", b.sphere("ball", radius), "v@P = {0, 0, 0};", cd=(0.9, 0.6, 0.2),
              note=f"radius {radius:.4f}: the cavity's {cavity:.4f} plus {fit:g} mm")
     # Port notes: the sample's readouts (manifolds, speed, offset from the centre, steps to sleep) are dropped: select
     # the ball to see its position and whether it sleeps. Its Kick button is a starting v.
@@ -250,12 +250,12 @@ def reflection(s):
     b.mesh_file("building", "building.obj", weld=0.002, offset=(-10.0, 0.0, 0.0), pieces=BUILDING_MATERIALS)
     b.mesh_file("mirrored", "building.obj", weld=0.002, offset=(10.0, 0.0, 0.0), pieces=BUILDING_MATERIALS,
                 mirror=mirror, cd=(0.5, 0.45, 0.55))
-    b.stream("sphere", b.sphere("sphere", 0.5), "body({6, 15, 0}, identity);", cd=COLOURS["sphere"],
+    b.stream("sphere", b.sphere("sphere", 0.5), "v@P = {6, 15, 0};", cd=COLOURS["sphere"],
              rollingresistance=0.2)
     b.stream("capsule", capsule_shape(b, "capsule", (-0.5, 0.5, 0.0), (0.5, 0.0, 0.0), 0.25),
-             "body({9, 15, 0}, identity);", cd=COLOURS["capsule"],
+             "v@P = {9, 15, 0};", cd=COLOURS["capsule"],
              note="b3Capsule { (-0.5, 0.5, 0), (0.5, 0, 0), 0.25 }", rollingresistance=0.2)
-    b.stream("box", b.box("box", 0.25, 0.5, 0.75), "body({12, 15, 0}, identity);", cd=COLOURS["box"],
+    b.stream("box", b.box("box", 0.25, 0.5, 0.75), "v@P = {12, 15, 0};", cd=COLOURS["box"],
              rollingresistance=0.2)
     people = Humans(b, [((-14.0 + 1.5 * i, 8.0, 0.0), i) for i in range(20)], friction_torque=5.0, hertz=1.0,
                     damping_ratio=0.7)

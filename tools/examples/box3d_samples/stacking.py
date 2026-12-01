@@ -9,28 +9,31 @@ SOURCE = "sample_stacking.cpp"
 def card_house(s):
     b = Bodies(s.tag, {"friction": 0.6, "rollingresistance": 0.0})
     b.ground(10.0)
-    b.stream("cards", b.box("cards", 0.001, 0.2, 0.1), """\
-// Five rows of leaning cards, each row topped by flat cards (From PEEL).
-float cardHeight = 0.2;
-float angle0 = radians(25.0), angle1 = radians(-25.0), angle2 = 0.5 * PI;
-int Nb = 5;
-float z0 = 0.0;
-float y = cardHeight - 0.02;
-while (Nb > 0) {
-    float z = z0;
-    for (int i = 0; i < Nb; i++) {
-        if (i != Nb - 1)
-            body(set(z + 0.25, y + cardHeight - 0.015, 0.0), quaternion(angle2, {0, 0, 1}));
-        body(set(z, y, 0.0), quaternion(angle1, {0, 0, 1}));
-        z += 0.175;
-        body(set(z, y, 0.0), quaternion(angle0, {0, 0, 1}));
-        z += 0.175;
-    }
-    y += cardHeight * 2.0 - 0.03;
-    z0 += 0.175;
-    Nb--;
-}
-""", cd=(0.9, 0.88, 0.8), note="b3MakeBoxHull( 0.001, 0.2, 0.1 ) cards", friction=0.7, rollingresistance=0.05)
+    # Five rows (From PEEL), the first 5 pairs of leaning cards wide and each next one pair fewer, a row a part of the
+    # stream: each pair is a flat card across its top (but the last pair's), then its two leaning cards.
+    rows = []
+    for row in range(5):
+        pairs = 5 - row
+        rows.append((3 * pairs - 1, f"""\
+// Row {row}: {pairs} pairs of leaning cards, a flat card across the top of each pair but the last.
+int pairs = {pairs};
+int pair = @ptnum / 3, slot = @ptnum % 3;
+if (pair == pairs - 1) slot += 1;  // the last pair has no flat card
+float z = {num(0.175 * row)} + pair * 0.35;
+float y = {num(0.18 + row * 0.37)};
+if (slot == 0) {{
+    v@P = set(z + 0.25, y + 0.185, 0.0);
+    p@orient = quaternion(0.5 * PI, {{0, 0, 1}});
+}} else if (slot == 1) {{
+    v@P = set(z, y, 0.0);
+    p@orient = quaternion(radians(-25.0), {{0, 0, 1}});
+}} else {{
+    v@P = set(z + 0.175, y, 0.0);
+    p@orient = quaternion(radians(25.0), {{0, 0, 1}});
+}}
+"""))
+    b.stream("cards", b.box("cards", 0.001, 0.2, 0.1), rows, cd=(0.9, 0.88, 0.8),
+             note="b3MakeBoxHull( 0.001, 0.2, 0.1 ) cards", friction=0.7, rollingresistance=0.05)
     return finish(s, b, about="""\
 A card house: five rows of thin cards leaning in pairs, with flat cards across the top of each pair. Friction
 and a little rolling resistance hold it up.""", try_="lower the cards' friction in cards_points.")
@@ -43,12 +46,8 @@ def sphere_stack(s):
     b.stream("spheres", b.sphere("spheres", 0.5), """\
 // 30 spheres one above the other, a radius apart: they fall into a column and topple.
 float r = 0.5;
-float y = 1.5 * r;
-for (int i = 0; i < 30; ++i) {
-    body(set(0.0, y, 0.0), identity);
-    y += 3.0 * r;
-}
-""", cd=(0.85, 0.45, 0.3), rollingresistance=0.1)
+v@P = set(0.0, 1.5 * r + 3.0 * r * @ptnum, 0.0);
+""", 30, cd=(0.85, 0.45, 0.3), rollingresistance=0.1)
     return finish(s, b, about="30 spheres dropped in a column. Exactly in line, they land on each other and balance.",
                   try_="offset one sphere a little in x in spheres_points.")
 
@@ -60,12 +59,9 @@ def capsule_stack(s):
     b.stream("capsules", b.capsule("capsules", 1.0, 0.5), """\
 // 20 capsules lying along x, one above the other.
 float r = 0.5;
-float y = 1.5 * r;
-for (int i = 0; i < 20; ++i) {
-    body(set(0.0, y, 0.0), along_x(identity));
-    y += 2.0 * r;
-}
-""", cd=(0.4, 0.65, 0.9), note="b3Capsule { (-1, 0, 0), (1, 0, 0), 0.5 }: built along y, turned to x",
+v@P = set(0.0, 1.5 * r + 2.0 * r * @ptnum, 0.0);
+p@orient = along_x(p@orient);
+""", 20, cd=(0.4, 0.65, 0.9), note="b3Capsule { (-1, 0, 0), (1, 0, 0), 0.5 }: built along y, turned to x",
              fixedrotation=1)
     lines = motion_locks([(f"capsules{i}", (0.0, 0.75 + i, 0.0)) for i in range(20)])
     # Port notes: a Box3D Motion Lock to the world locks z, as the sample's joint does; e_fixedRotation is the
@@ -82,7 +78,7 @@ set fixedrotation to 0 in capsules_points: the stack still stands, but the capsu
 def single_box(s):
     b = Bodies(s.tag)
     b.ground(20.0)
-    b.stream("cube", b.box("cube", 0.5, 0.5, 0.5), "body({0, 2.5, 0}, identity);  // b3MakeCubeHull( 0.5 ), dropped 2 m (the sample starts it resting)",
+    b.stream("cube", b.box("cube", 0.5, 0.5, 0.5), "v@P = {0, 2.5, 0};  // b3MakeCubeHull( 0.5 ), dropped 2 m (the sample starts it resting)",
              cd=(0.9, 0.6, 0.2))
     # Port notes: the sample prints the cube's position; select it in the viewport to read it.
     return finish(s, b, about="One cube dropped 2 m onto the ground. It should land and then stay exactly still.")
@@ -92,12 +88,12 @@ def single_box(s):
 def cylinder(s):
     b = Bodies(s.tag)
     b.ground(10.0)
-    b.stream("cylinder", b.cylinder("cylinder", 1.0, 0.25, 0.0, 12), "body({0, 2, 0}, identity);",
+    b.stream("cylinder", b.cylinder("cylinder", 1.0, 0.25, 0.0, 12), "v@P = {0, 2, 0};",
              cd=(0.5, 0.75, 0.45), note="b3CreateCylinder( 1, 0.25, 0, 12 ): its base at the body's origin",
              rollingresistance=0.05)
     return finish(s, b, about="A 12-sided cylinder dropped on its end.",
                   try_="""\
-give it a spin: add setpointattrib(0, "w", 0, {0, 5, 0}); in cylinder_points.""")
+give it a spin: add v@w = {0, 5, 0}; in cylinder_points.""")
 
 
 @sample("Stacking", "Cylinder Stack", SOURCE, frames=300)
@@ -108,11 +104,9 @@ def cylinder_stack(s):
 // Ten cylinders stacked on their ends, each scaled by one of four scales (b3CreateTransformedHullShape).
 // Copy to Points scales each copy by the point's scale; the mirrors (negative scales) change nothing here.
 vector scales[] = array({1, 1, 1}, {0.75, 1, 1}, {1.2, 1, 0.9}, {0.9, 0.9, 0.9});
-for (int i = 0; i < 10; ++i) {
-    int pt = body(set(0.0, 0.0 + 1.1 * i, 0.0), identity);
-    setpointattrib(0, "scale", pt, scales[i % 4]);
-}
-""", cd=(0.5, 0.75, 0.45), note="b3CreateCylinder( 1, 0.5, 0, 15 )")
+v@P = set(0.0, 1.1 * @ptnum, 0.0);
+v@scale = scales[@ptnum % 4];
+""", 10, cd=(0.5, 0.75, 0.45), note="b3CreateCylinder( 1, 0.5, 0, 15 )")
     return finish(s, b, about="Ten 15-sided cylinders of four sizes stacked on their ends.")
 
 
@@ -123,9 +117,8 @@ def box_stack(s):
     b.stream("cubes", b.box("cubes", 0.5, 0.5, 0.5), """\
 // 40 cubes, a quarter of their size apart: they fall onto each other into one tall stack.
 float a = 0.5;
-for (int i = 0; i < 40; ++i)
-    body(set(0.0, 1.5 * a + 2.5 * a * i, 0.0), identity);
-""", cd=(0.9, 0.6, 0.2), rollingresistance=0.1)
+v@P = set(0.0, 1.5 * a + 2.5 * a * @ptnum, 0.0);
+""", 40, cd=(0.9, 0.6, 0.2), rollingresistance=0.1)
     return finish(s, b, about="A column of 40 cubes dropped onto each other. It stays standing.",
                   try_="lower Constraint Iterations on the Box3D Solver to 1 and watch the stack sway.")
 
@@ -137,14 +130,14 @@ def jenga_stack(s):
     b.stream("blocks", b.box("blocks", 1.0, 0.1, 0.1), """\
 // 30 layers of two blocks, each layer turned 90 degrees from the one below.
 float h = 1.0, r = 0.1;
-for (int i = 0; i < 30; ++i) {
-    float alpha = (i & 1) == 1 ? 0.0 : 0.5 * PI;
-    float x = (i & 1) == 0 ? h - 2.0 * r : 0.0;
-    float z = (i & 1) == 0 ? 0.0 : h - 2.0 * r;
-    body(set(x, (2.1 * i + 0.5) * r, z), quaternion(alpha, {0, 1, 0}));
-    body(set(-x, (2.1 * i + 0.5) * r, -z), quaternion(alpha, {0, 1, 0}));
-}
-""", cd=(0.85, 0.7, 0.45), rollingresistance=0.05)
+int i = @ptnum / 2;
+float sign = @ptnum % 2 == 0 ? 1.0 : -1.0;  // the two blocks of a layer sit on either side
+float alpha = (i & 1) == 1 ? 0.0 : 0.5 * PI;
+float x = (i & 1) == 0 ? h - 2.0 * r : 0.0;
+float z = (i & 1) == 0 ? 0.0 : h - 2.0 * r;
+v@P = set(sign * x, (2.1 * i + 0.5) * r, sign * z);
+p@orient = quaternion(alpha, {0, 1, 0});
+""", 60, cd=(0.85, 0.7, 0.45), rollingresistance=0.05)
     # Port notes: the sample's Capsule option (capsule blocks) is not built; this is its default, Hull.
     return finish(s, b, about="A Jenga tower: 30 layers of two blocks, each layer crossing the one below.",
                   try_="swap a block out of a middle layer in blocks_points.")
@@ -159,27 +152,25 @@ def dominoes(s):
     b.stream("dominoes", b.box("dominoes", *half), f"""\
 // 30 rings of dominoes, one every 2 degrees, each ring spiralling in a little so its last domino
 // stands inside its first. The first domino of each ring is pushed over.
-for (int ring = 0; ring < 30; ++ring) {{
-    float radius = 7.0 + 1.1 * ring;
-    for (float alpha = 0; alpha <= 360.0; alpha += 2.0) {{
-        float c = cos(radians(alpha)), sn = sin(radians(alpha));
-        vector normal = set(c, 0.0, sn);
-        vector position = set(radius * c, 0.8, radius * sn) - alpha / 630.0 * normal;
-        int pt = body(position, quaternion(-radians(alpha), {{0, 1, 0}}));
-        setpointattrib(0, "Cd", pt, hsvtorgb(set(ring / 30.0, 0.55, 0.95)));
-        if (alpha == 0.0) {{
-            // b3Body_ApplyLinearImpulse( (0, 0, 25) ) at its top, as the velocity it gives
-            setpointattrib(0, "v", pt, {vec(v)});
-            setpointattrib(0, "w", pt, {vec(w)});
-        }}
-    }}
+int ring = @ptnum / 181;
+float alpha = 2.0 * (@ptnum % 181);
+float radius = 7.0 + 1.1 * ring;
+float c = cos(radians(alpha)), sn = sin(radians(alpha));
+vector normal = set(c, 0.0, sn);
+v@P = set(radius * c, 0.8, radius * sn) - alpha / 630.0 * normal;
+p@orient = quaternion(-radians(alpha), {{0, 1, 0}});
+v@Cd = hsvtorgb(set(ring / 30.0, 0.55, 0.95));
+if (alpha == 0.0) {{
+    // b3Body_ApplyLinearImpulse( (0, 0, 25) ) at its top, as the velocity it gives
+    v@v = {vec(v)};
+    v@w = {vec(w)};
 }}
-""", note="b3MakeBoxHull( 0.2, 0.8, 0.05 ) dominoes")
+""", 30 * 181, note="b3MakeBoxHull( 0.2, 0.8, 0.05 ) dominoes")
     # Port notes: the sample's push is b3Body_ApplyLinearImpulse( (0, 0, 25) ) at the domino's top; here it is the
     # velocity that gives (v {num(v[2])} along z, w {num(w[0])} about x).
     return finish(s, b, about="""\
 5430 dominoes in 30 rings. The first of each ring is pushed over and the fall runs round every ring.""",
-                  try_="use fewer rings (ring < 30 in dominoes_points) for a quicker scene.")
+                  try_="use fewer dominoes (lower the count in dominoes_generate, 181 to a ring) for a quicker scene.")
 
 
 @sample("Stacking", "Wedge", SOURCE, frames=240)
@@ -243,9 +234,8 @@ prism("keystone", array(ps1[8] + back, ps2[8] + back, ps2[8] * m + back, ps1[8] 
     b.stream("blocks", b.box("blocks", 2.0, 0.5, 0.5), f"""\
 // Four blocks stacked on the keystone.
 float top = {num(ps2[8][1] * 0.25)};
-for (int i = 0; i < 4; ++i)
-    body(set(0.0, 0.5 + top + 1.0 * i, 0.0), identity);
-""", cd=(0.6, 0.55, 0.5), density=200.0)
+v@P = set(0.0, 0.5 + top + 1.0 * @ptnum, 0.0);
+""", 4, cd=(0.6, 0.55, 0.5), density=200.0)
     return finish(s, b, about="""\
 A free-standing stone arch of 17 stones, with four blocks stacked on the keystone. Nothing holds the stones but
 friction and their weight.""",
@@ -260,18 +250,13 @@ def double_domino(s):
     b.ground(20.0)
     b.stream("dominoes", b.box("dominoes", *half), f"""\
 // 15 dominoes 1.01 apart, the first pushed over.
-int count = 15;
-float x = -0.5 * count;
-for (int i = 0; i < count; ++i) {{
-    int pt = body(set(x, 0.5, 0.0), identity);
-    if (i == 0) {{
-        // b3Body_ApplyLinearImpulse( (0.2, 0, 0) ) at its top, as the velocity it gives
-        setpointattrib(0, "v", pt, {vec(v)});
-        setpointattrib(0, "w", pt, {vec(w)});
-    }}
-    x += 1.01;
+v@P = set(-0.5 * 15 + 1.01 * @ptnum, 0.5, 0.0);
+if (@ptnum == 0) {{
+    // b3Body_ApplyLinearImpulse( (0.2, 0, 0) ) at its top, as the velocity it gives
+    v@v = {vec(v)};
+    v@w = {vec(w)};
 }}
-""", cd=(0.9, 0.85, 0.75), density=density, friction=0.6)
+""", 15, cd=(0.9, 0.85, 0.75), density=density, friction=0.6)
     # Port notes: the push is the velocity b3Body_ApplyLinearImpulse gives the first domino.
     return finish(s, b, about="A row of 15 light dominoes, the first pushed over.")
 
@@ -285,10 +270,14 @@ def pyramid_2d(s):
 // A pyramid 12 boxes wide in the xy plane.
 float a = {num(a)};
 int size = {size};
-for (int row = 0; row < size; ++row)
-    for (int column = 0; column < size - row; ++column)
-        body(set((-10.0 + 2.0 * column + row) * a, (1.5 + 2.5 * row) * a, 0.0), identity);
-""", cd=(0.9, 0.6, 0.2))
+// Row r has size - r boxes: take the rows off ptnum until it falls inside one.
+int row = 0, column = @ptnum;
+while (column >= size - row) {{
+    column -= size - row;
+    row++;
+}}
+v@P = set((-10.0 + 2.0 * column + row) * a, (1.5 + 2.5 * row) * a, 0.0);
+""", size * (size + 1) // 2, cd=(0.9, 0.6, 0.2))
     centres = []
     for row in range(size):
         for column in range(size - row):
@@ -307,25 +296,31 @@ A pyramid of boxes kept two-dimensional: each box is held in one plane and turns
 def edge_crossing(s):
     b = Bodies(s.tag)
     b.ground(40.0)
-    loop = """\
-// Three rows (z -2, 0, 2) of a flat stick with a stick dropped across it at 21 angles about a tilted axis.
-// Row 0: flat and dropped are box1. Row 1: both box2 (box1 on its side). Row 2: flat box1, dropped box2.
-vector h = {0.2, 0.02, 0.04};
-vector axis = normalize({0.1, 0.9, 0.0});
-for (int row = 0; row < 3; ++row) {
-    float x = -10.0, z = -2.0 + 2.0 * row;
-    for (float angle = -PI; angle < PI + 0.001; angle += 0.1 * PI) {
-        float flatY = row == 1 ? h.z : h.y;
-        float dropY = 20.0 * flatY;
-        if (BOX_FLAT == (row == 1 ? 2 : 1)) body(set(x, flatY, z), identity);
-        if (BOX_DROP == (row == 0 ? 1 : 2)) body(set(x, dropY, z), quaternion(angle, axis));
-        x += 1.0;
-    }
-}
-"""
-    b.stream("box1", b.box("box1", 0.2, 0.02, 0.04), "#define BOX_FLAT 1\n#define BOX_DROP 1\n" + loop,
+
+    def row_of(row, flat, drop):
+        """A part: one row (z -2, 0, 2) of a stick (`flat`, lying) with a stick dropped across it (`drop`) at 21
+        angles about a tilted axis, the part's sticks of this shape in order."""
+        per = int(flat) + int(drop)
+        lines = [f"// Row {row}: " + " and ".join(name for name, on in (("the flat stick", flat), ("the dropped stick", drop))
+                                                  if on) + " of each of 21 angles.",
+                 f"int angle_number = @ptnum / {per};",
+                 "float angle = -PI + angle_number * 0.1 * PI;",
+                 "vector h = {0.2, 0.02, 0.04};",
+                 "vector axis = normalize({0.1, 0.9, 0.0});",
+                 f"float flatY = {'h.z' if row == 1 else 'h.y'};",
+                 f"v@P = set(-10.0 + angle_number, flatY, {num(-2.0 + 2.0 * row)});"]
+        if flat and drop:
+            lines.append("if (@ptnum % 2 == 1) {")
+        if drop:
+            lines += ["    " * (flat and drop) + "v@P.y = 20.0 * flatY;",
+                      "    " * (flat and drop) + "p@orient = quaternion(angle, axis);"]
+        if flat and drop:
+            lines.append("}")
+        return 21 * per, "\n".join(lines)
+
+    b.stream("box1", b.box("box1", 0.2, 0.02, 0.04), [row_of(0, True, True), row_of(2, True, False)],
              cd=(0.9, 0.6, 0.2), note="b3MakeBoxHull( 0.2, 0.02, 0.04 ) sticks")
-    b.stream("box2", b.box("box2", 0.2, 0.04, 0.02), "#define BOX_FLAT 2\n#define BOX_DROP 2\n" + loop,
+    b.stream("box2", b.box("box2", 0.2, 0.04, 0.02), [row_of(1, True, True), row_of(2, False, True)],
              cd=(0.4, 0.65, 0.9), note="b3MakeBoxHull( 0.2, 0.04, 0.02 ) sticks")
     return finish(s, b, about="""\
 Thin sticks dropped across thin sticks at 21 angles, in three rows: a test of edge-on-edge contact. Each pair

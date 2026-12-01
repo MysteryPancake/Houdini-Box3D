@@ -152,7 +152,7 @@ def crash(s):
     b.mesh("grid", [b.grid_mesh("grid", 20, 20, 2.0, offset=(0.0, -1.0, 0.0),
                                 note="b3CreateGridMesh( 20, 20, 2 ) on a static body at (0, -1, 0): a flat 40 x 40 "
                                      "mesh at y = -1.")])
-    b.stream("boxes", b.box("boxes", 0.5, 0.5, 0.5), "body({2, 4, 0}, identity);\nbody({-2, 4, 0}, identity);",
+    b.stream("boxes", b.box("boxes", 0.5, 0.5, 0.5), "// Two cubes 4 m apart.", [(2, 4, 0), (-2, 4, 0)],
              cd=(0.9, 0.6, 0.2))
     # Port notes: the sample adds the weld with its Add Joint button; here it is there from the start.
     return finish(s, b, about="""\
@@ -168,14 +168,14 @@ def multiple_prismatic(s):
     b = Bodies(s.tag)
     b.stream("boxes", b.box("boxes", 0.5, 0.5, 0.5), """\
 // Six cubes in a column, each on a prismatic joint to the one below (the first to the world at the origin).
-for (int i = 0; i < 6; ++i) body(set(0, 0.6 + 1.2 * i, 0), identity);
-""", cd=(0.9, 0.6, 0.2))
+v@P = set(0, 0.6 + 1.2 * @ptnum, 0);
+""", 6, cd=(0.9, 0.6, 0.2))
     lines = [("" if i == 0 else f"boxes{i - 1}", (0, 1.2 * i, 0), f"boxes{i}", (0, 1.2 * i, 0), "sliders")
              for i in range(6)]
     return finish(s, b, about="""\
 A column of six cubes, each sliding along x on the cube below (the first on the world), with limits of 6 m
 either way. Gravity pulls across the sliders, so the column holds still.""",
-                  try_="push them: set v to {3, 0, 0} on one cube in boxes_points.",
+                  try_="push them: set v@v to {3, 0, 0} on one cube in boxes_points.",
                   joints=[node("prismatic", "sliders", constraint_stiffness=240.0, enable_limit=1,
                                lower_translation=-6.0, upper_translation=6.0)], lines=lines)
 
@@ -212,7 +212,7 @@ int idx[] = array(0, 1, 3, 1, 2, 3, 0, 4, 1, 1, 4, 5, 0, 3, 7, 4, 0, 7,
                   4, 7, 5, 6, 5, 7, 1, 5, 2, 6, 2, 5, 3, 2, 7, 6, 7, 2);
 for (int i = 0; i < len(idx); i += 3) tri("platform", p[idx[i]], p[idx[i + 1]], p[idx[i + 2]]);
 """, cd=(0.55, 0.6, 0.65))
-    b.stream("mover", b.box("mover", 0.25, 1.0, 0.25), "body({0, 3.5, 0}, identity);", cd=(0.9, 0.6, 0.2),
+    b.stream("mover", b.box("mover", 0.25, 1.0, 0.25), "v@P = {0, 3.5, 0};", cd=(0.9, 0.6, 0.2),
              note="b3MakeBoxHull( 0.25, 1, 0.25 ): a player-sized box that cannot turn and recycles no contacts",
              fixedrotation=1, contactrecycling=0)
     # Port notes: the height field is a HeightField SOP on a Static Object (the collider0 node); the sample's unused
@@ -222,7 +222,7 @@ for (int i = 0; i < len(idx); i += 3) tri("platform", p[idx[i]], p[idx[i + 1]], 
 A player body from the s&box game (a 2 m tall box that cannot turn) is dropped onto a platform mesh standing on
 a flat height field. It lands on top of the platform and stays there.""",
                   try_="""\
-walk it off the edge: set v to {3, 0, 0} in mover_points. It slides off the top and down the slope, and stops on
+walk it off the edge: set v@v to {3, 0, 0} in mover_points. It slides off the top and down the slope, and stops on
 the field.""",
                   statics=[field])
 
@@ -232,7 +232,7 @@ def capsule_mesh(s):
     b = Bodies(s.tag, {"fixedrotation": 0, "contactrecycling": 1, "enablesleep": 1})
     b.ground(50.0, half_height=0.1, top=0.1, note="b3MakeBoxHull( 50, 0.1, 50 ): a static slab, its top at y = 0.1")
     b.mesh_file("building", "building.obj", weld=0.002, offset=(0.0, 0.1, 0.0))
-    b.stream("capsule", b.capsule("capsule", 0.5, 0.3), "body({0, 4, 10}, identity);", cd=(0.85, 0.3, 0.85),
+    b.stream("capsule", b.capsule("capsule", 0.5, 0.3), "v@P = {0, 4, 10};", cd=(0.85, 0.3, 0.85),
              note="b3Capsule { (0, -0.5, 0), (0, 0.5, 0), 0.3 }: upright, never turning or sleeping, friction 0.3",
              fixedrotation=1, enablesleep=0, contactrecycling=0, friction=0.3)
     # Port notes: the building is building.obj read by a File SOP, its quads and larger faces triangulated
@@ -242,7 +242,7 @@ def capsule_mesh(s):
 A player controller's body, an upright capsule that cannot turn and never sleeps, is dropped beside a building
 mesh on a slab. It lands and stands.""",
                   try_="""\
-walk it into the building: set v to {0, 0, -6} in capsule_points. It slides into the front and stops against it.""")
+walk it into the building: set v@v to {0, 0, -6} in capsule_points. It slides into the front and stops against it.""")
 
 
 @sample("Issues", "s&box Ghost Collisions", SOURCE, frames=600)
@@ -274,7 +274,7 @@ for (int i = 0; i < len(idx); i += 3) tri("floor", p[idx[i]], p[idx[i + 1]], p[i
 """, cd=(0.55, 0.6, 0.65))
     volume = 8.0 * half_width * half_height * half_width
     b.stream("character", b.box("character", half_width, half_height, half_width),
-             f"body(set(-3.5, {num(half_height + 0.1)}, 0.0), identity);", cd=(0.9, 0.6, 0.2),
+             f"v@P = set(-3.5, {num(half_height + 0.1)}, 0.0);", cd=(0.9, 0.6, 0.2),
              note="b3MakeBoxHull( 16, 36, 16 inches ): 500 kg, friction 0, gravity scale 2.03, never turning or "
                   "sleeping, safetyFactor 0.05 (ccdthreshold)",
              density=500.0 / volume, friction=0.0, bounce=0.0, gravityscale=2.03, ccdthreshold=0.05,
@@ -312,8 +312,8 @@ def gmod_wheel_stack(s):
     b.ground(10.0)
     b.stream("wheels", b.hull("wheels", WHEEL_HULL, note="the wheel: one hull of 64 points (WHEEL_HULL)"), f"""\
 // 30 wheels lying flat, stacked {num(spacing)} apart.
-for (int i = 0; i < 30; ++i) body(set(0.0, {num(start)} + i * {num(spacing)}, 0.0), identity);
-""", cd=(0.6, 0.62, 0.66))
+v@P = set(0.0, {num(start)} + @ptnum * {num(spacing)}, 0.0);
+""", 30, cd=(0.6, 0.62, 0.66))
     # Port notes: the sample's profile readout is dropped. Contact Stiffness 240 on the solver is the sample's
     # b3World_SetContactTuning; Box3D caps it at an eighth of the substep rate, 30 Hz at one step of 4 substeps a
     # frame, so here it is 30 either way.
@@ -327,9 +327,9 @@ little (the top wheel ends up about 0.35 m off-centre) and falls asleep standing
 @sample("Issues", "Restitution Overshoot", SOURCE, frames=600)
 def restitution_overshoot(s):
     b = Bodies(s.tag, {"ccdthreshold": -1.0})
-    b.stream("floor", b.box("floor", 0.375, 0.25, 0.375), "static_body({0, -0.25, 0}, identity);",
+    b.stream("floor", b.box("floor", 0.375, 0.25, 0.375), "v@P = {0, -0.25, 0};\ni@group_static = 1;",
              cd=(0.55, 0.6, 0.65), note="a small static block, its top at y = 0, narrower than the box")
-    b.stream("cube", b.box("cube", 0.5, 0.5, 0.5), "body({0, 10, 0}, identity);", cd=(0.9, 0.6, 0.2),
+    b.stream("cube", b.box("cube", 0.5, 0.5, 0.5), "v@P = {0, 10, 0};", cd=(0.9, 0.6, 0.2),
              note="bounce 1, ccdthreshold 0.1 (Box3D's safetyFactor)", bounce=1.0, ccdthreshold=0.1)
     # Port notes: the sample's height and energy readouts are dropped: watch the cube's height (its point's P.y)
     # against the 10 m it started from.
@@ -342,15 +342,15 @@ higher than it fell; now each bounce stays at or below 10 m.""")
 def slide_twist_off_center_shape(s):
     b = Bodies(s.tag)
     b.ground(50.0)
-    b.stream("plane", b.box("plane", 10.0, 0.5, 10.0), "static_body({0, 4, 0}, quaternion(radians(20.0), {1, 0, 0}));",
+    b.stream("plane", b.box("plane", 10.0, 0.5, 10.0), "v@P = {0, 4, 0};\np@orient = quaternion(radians(20.0), {1, 0, 0});\ni@group_static = 1;",
              cd=(0.55, 0.6, 0.65), note="a static slope tilted 20 degrees")
     b.stream("box", b.shifted(b.box("box", 1.0, 0.5, 1.0), (1.0, 0.5, 1.0)), """\
 // b3MakeOffsetBoxHull( 1, 0.5, 1, (1, 0.5, 1) ): the box's centre 1.5 m from the body's origin, which is placed so
 // the box starts where Slide Twist's does, spinning at 25 rad/s about the slope's normal.
-vector4 q = quaternion(radians(20.0), {1, 0, 0});
-vector offset = qrotate(q, {1, 0.5, 1});
-int pt = body(set(-offset.x, 5.0 - offset.y, -offset.z), q);
-setpointattrib(0, "w", pt, 25.0 * qrotate(q, {0, 1, 0}));
+p@orient = quaternion(radians(20.0), {1, 0, 0});
+vector offset = qrotate(p@orient, {1, 0.5, 1});
+v@P = set(-offset.x, 5.0 - offset.y, -offset.z);
+v@w = 25.0 * qrotate(p@orient, {0, 1, 0});
 """, cd=(0.9, 0.6, 0.2), friction=0.3)
     return finish(s, b, about="""\
 Slide Twist with the box's shape off its body's origin: a flat box spinning at 25 rad/s on a 20 degree slope. It
@@ -361,7 +361,7 @@ should behave like Slide Twist's box, because the spin must be about the box's c
 def huge_box(s):
     b = Bodies(s.tag)
     b.ground(400.0)
-    b.stream("cube", b.box("cube", 100.0, 100.0, 100.0), "body({0, 100, 0}, quaternion(0.2, {0, 0, 1}));",
+    b.stream("cube", b.box("cube", 100.0, 100.0, 100.0), "v@P = {0, 100, 0};\np@orient = quaternion(0.2, {0, 0, 1});",
              cd=(0.9, 0.6, 0.2), note="b3MakeCubeHull( 100 ): a 200 m cube, tilted 0.2 rad")
     return finish(s, b, about="""\
 A huge 200 m cube standing tilted on one edge. Its inertia once overflowed; it should tip onto its face and
@@ -374,7 +374,8 @@ def heightfield(s):
     b = Bodies(s.tag)
     b.stream("cylinder", b.cylinder("cylinder", 20.0, 5.0, -10.0, 24), """\
 // b3CreateCylinder( 20, 5, -10, 24 ): 20 m long and 10 across, centred on the body, tilted 45 degrees about x.
-body({50, 20, 50}, quaternion(0.25 * PI, {1, 0, 0}));
+v@P = {50, 20, 50};
+p@orient = quaternion(0.25 * PI, {1, 0, 0});
 """, cd=(0.5, 0.75, 0.45))
     # Port notes: the height field is a HeightField SOP on a Static Object (the collider0 node).
     return finish(s, b, about="""\
@@ -390,11 +391,11 @@ def thin_wall_push_out(s):
                        help_text="Where the mover starts across the wall (inside is -x), as the sample's slider. "
                                  "Restart to see it.")
     b.ground(20.0)
-    b.stream("wall", b.box("wall", 0.1, 1.5, 2.0), "static_body({0, 1.5, 0}, identity);", cd=(0.55, 0.6, 0.65),
+    b.stream("wall", b.box("wall", 0.1, 1.5, 2.0), "v@P = {0, 1.5, 0};\ni@group_static = 1;", cd=(0.55, 0.6, 0.65),
              note="a static wall 0.2 thick: the room is on its -x side")
     b.stream("mover", b.box("mover", 0.5, 0.5, 0.5), f"""\
 // A 1 m box dragged into the wall: it starts overlapping it, Start X across (Start X on the Sample tab).
-body(set({start_x}, 1.5, 0.0), identity);
+v@P = set({start_x}, 1.5, 0.0);
 """, cd=(0.9, 0.6, 0.2), note="friction 0, never sleeping", friction=0.0, enablesleep=0)
     # Sample::LockMotion( linearY, e_spinY ): a motion lock whose frame has z along the world y, locking that
     # position and the tilt about the frame's x and y, so the mover slides on the floor plane and turns about y.
@@ -435,16 +436,16 @@ if (t > 0.0) {
     }
     angle = ease * 8.0 * PI / 180.0 * sin(2.0 * PI * t / period);
 }
-kinematic_body({0, 0, 0}, quaternion(angle, {1, 0, 0}));
+v@P = {0, 0, 0};
+p@orient = quaternion(angle, {1, 0, 0});
+i@group_kinematic = 1;
 """, cd=(0.44, 0.5, 0.56), note="b3MakeBoxHull( 2, 0.25, 10 ) on a kinematic body, friction 1", friction=1.0,
              contactrecycling=hscript(recycling))  # Deck Recycling on the Sample tab
     b.stream("crates", b.box("crates", 0.5, 0.5, 0.5), """\
 // Two crates on the deck 8 m either side of the roll axis: the orange one recycles its contacts, the blue one not.
-for (int i = 0; i < 2; ++i) {
-    int pt = body(set(0.0, 0.75, i == 0 ? 8.0 : -8.0), identity);
-    setpointattrib(0, "Cd", pt, i == 0 ? {1, 0.55, 0} : {0.12, 0.56, 1});
-}
-""", note="friction 1, never sleeping", friction=1.0, enablesleep=0, each={"contactrecycling": [1, 0]})
+v@P = set(0.0, 0.75, @ptnum == 0 ? 8.0 : -8.0);
+v@Cd = @ptnum == 0 ? {1, 0.55, 0} : {0.12, 0.56, 1};
+""", 2, note="friction 1, never sleeping", friction=1.0, enablesleep=0, each={"contactrecycling": [1, 0]})
     # Port notes: the deck is an animated piece (active 0, animated 1) posed by the sample's roll angle;
     # contactrecycling is the sample's enableContactRecycling. The readouts (normal error, slide) are dropped.
     return finish(s, b, about="""\
@@ -463,21 +464,20 @@ def turning_platform(s):
                                    "see it).")
     b.stream("platform", b.box("platform", 4.0, 0.25, 1.5), """\
 // A kinematic platform (active 0, animated 1) at the origin spinning about y at a constant 0.12 rad/s.
-kinematic_body({0, 0, 0}, quaternion(0.12 * @Time, {0, 1, 0}));
+v@P = {0, 0, 0};
+p@orient = quaternion(0.12 * @Time, {0, 1, 0});
+i@group_kinematic = 1;
 """, cd=(0.44, 0.5, 0.56), note="b3MakeBoxHull( 4, 0.25, 1.5 ) on a kinematic body",
              contactrecycling=hscript(recycling))  # Platform Recycling on the Sample tab
     b.stream("boxes", b.box("boxes", 0.25, 0.25, 0.25), """\
 // Two 25 kg boxes 1.75 m either side of the axis, started at the platform's speed so nothing slips: the orange
 // one recycles its contacts, the blue one not.
 vector omega = {0, 0.12, 0};
-for (int i = 0; i < 2; ++i) {
-    vector p = set(i == 0 ? -1.75 : 1.75, 0.5, 0.0);
-    int pt = body(p, identity);
-    setpointattrib(0, "v", pt, cross(omega, p));
-    setpointattrib(0, "w", pt, omega);
-    setpointattrib(0, "Cd", pt, i == 0 ? {1, 0.55, 0} : {0.12, 0.56, 1});
-}
-""", note="density 200 (25 kg), never sleeping", density=200.0, enablesleep=0, each={"contactrecycling": [1, 0]})
+v@P = set(@ptnum == 0 ? -1.75 : 1.75, 0.5, 0.0);
+v@v = cross(omega, @P);
+v@w = omega;
+v@Cd = @ptnum == 0 ? {1, 0.55, 0} : {0.12, 0.56, 1};
+""", 2, note="density 200 (25 kg), never sleeping", density=200.0, enablesleep=0, each={"contactrecycling": [1, 0]})
     # Port notes: the platform is an animated piece (active 0, animated 1) turned by 0.12 rad/s times the time;
     # contactrecycling is the sample's enableContactRecycling. The readouts (radius, slide) are dropped.
     return finish(s, b, about="""\
@@ -497,13 +497,13 @@ def translation_locked_platform(s):
     b.stream("platforms", b.box("platforms", 2.0, half_height, 0.5), f"""\
 // Two 1 kg platforms 0.1 m thick at y = {num(platform_y)} without gravity: the left one static, the right one
 // dynamic and held by a motion lock (its position, and its tilt about x and y: it can turn only about z).
-static_body(set(-3, {num(platform_y)}, 0), identity);
-body(set(3, {num(platform_y)}, 0), identity);
-""", cd=(0.55, 0.6, 0.65), note="density 2.5 (1 kg)", gravityscale=0.0)
+v@P = set(@ptnum == 0 ? -3 : 3, {num(platform_y)}, 0);
+if (@ptnum == 0) i@group_static = 1;
+""", 2, cd=(0.55, 0.6, 0.65), note="density 2.5 (1 kg)", gravityscale=0.0)
     b.stream("spheres", b.sphere("spheres", radius), f"""\
 // A 10 kg sphere 0.1 m above each platform.
-for (int i = 0; i < 2; ++i) body(set(i == 0 ? -3 : 3, {num(platform_y + half_height + radius + 0.1)}, 0), identity);
-""", cd=(0.9, 0.6, 0.2), note="mass 10 (b3Body_SetMassData; the inertia scaled with it)", computemass=0,
+v@P = set(@ptnum == 0 ? -3 : 3, {num(platform_y + half_height + radius + 0.1)}, 0);
+""", 2, cd=(0.9, 0.6, 0.2), note="mass 10 (b3Body_SetMassData; the inertia scaled with it)", computemass=0,
              mass=10.0)
     # Port notes: Sample::LockMotion's motion lock (linear x, y and z, e_spinZ) is a Box3D Motion Lock with Lock X / Y
     # / Z and Lock Angular XY. The sample runs at 50 Hz: the scene is at 50 fps, one Box3D step a frame, with gravity
@@ -524,7 +524,7 @@ into its platform, which sags 2 mm: a heavy body on a light one that is held onl
 def bullet_thin_plate(s):
     b = Bodies(s.tag, {"fastobject": 0, "enablesleep": 1, "rbdbullet_emit": 0})
     b.stream("hull_plate", b.shifted(b.box("hull_plate", 5.0, 0.0125, 0.5), (0.0, -0.0125, 0.0)),
-             "static_body({0, 1, -1}, identity);", cd=(0.55, 0.6, 0.65),
+             "v@P = {0, 1, -1};\ni@group_static = 1;", cd=(0.55, 0.6, 0.65),
              note="a static plate 2.5 cm thick, its top at its body's origin (y = 1)", friction=0.0)
     b.mesh("mesh_plate", [b.box_mesh("mesh_plate", (0.0, -0.0125, 0.0), (5.0, 0.0125, 0.5), offset=(0.0, 1.0, 1.0),
                                      note="The same plate as a box mesh (b3CreateBoxMesh( (0, -0.0125, 0), "
@@ -532,18 +532,16 @@ def bullet_thin_plate(s):
     b.stream("bullets", b.sphere("bullets", 0.01), """\
 // One 1 cm sphere over each plate, fired down at 300 m/s and sideways at 30 (fastobject: Box3D's isBullet), and
 // again every 60 frames: rbdbullet_emit 1 on frames 1, 61, 121, ... (Emit RBDs).
-for (int i = 0; i < 2; ++i) {
-    int pt = body(set(-4.0, 3.0, i == 0 ? -1.0 : 1.0), identity);
-    setpointattrib(0, "v", pt, {30, -300, 0});
-}
-""", cd=(0.85, 0.45, 0.3), friction=0.0, fastobject=1, enablesleep=0, rbdbullet_emit=Every(60))
+v@P = set(-4.0, 3.0, @ptnum == 0 ? -1.0 : 1.0);
+v@v = {30, -300, 0};
+""", 2, cd=(0.85, 0.45, 0.3), friction=0.0, fastobject=1, enablesleep=0, rbdbullet_emit=Every(60))
     # Port notes: the Box3D Solver SOP's Emit RBDs fires the pairs (the spheres' rbdbullet_emit is 1 every 60 frames).
     # The sample removes the last pair when it fires; here they fall on. Its count of shots that cross is dropped:
     # watch for a sphere below its plate before x = 5.
     return finish(s, b, about="""\
 Two 1 cm spheres fired at 300 m/s at plates 2.5 cm thick: a box on the left and a box mesh on the right. Both
 should stop on top of their plate and slide off its end. A new pair is fired every second.""",
-                  try_="fire faster: raise v in bullets_points (the solver's Max Linear Speed caps it at 400 m/s).",
+                  try_="fire faster: raise v@v in bullets_points (the solver's Max Linear Speed caps it at 400 m/s).",
                   emit=True)
 
 
@@ -555,16 +553,16 @@ def static_load(s):
     b.toggle("sleep_b", "B Asleep", True,
                        "On: plate B is put to sleep as A is dropped, as a settled game object would be (the sample's "
                        "checkbox). Restart to see it.")
-    b.stream("wall", b.box("wall", 0.25, 4.0, 3.0), "static_body({-4.25, 4, 0}, identity);", cd=(0.55, 0.6, 0.65),
+    b.stream("wall", b.box("wall", 0.25, 4.0, 3.0), "v@P = {-4.25, 4, 0};\ni@group_static = 1;", cd=(0.55, 0.6, 0.65),
              note="the wall: a static body (the weld to it lives in the game's code)")
-    b.stream("table", b.box("table", 4.0, 1.0, 2.0), "static_body({0, 2, 0}, identity);", cd=(0.35, 0.36, 0.38),
+    b.stream("table", b.box("table", 4.0, 1.0, 2.0), "v@P = {0, 2, 0};\ni@group_static = 1;", cd=(0.35, 0.36, 0.38),
              note="C: the static table top, 8 x 2 x 4, its top at y = 3")
-    b.stream("plate", b.box("plate", 1.5, 0.15, 1.0), "body({1.5, 3.15, 0}, identity);", cd=(0.4, 0.65, 0.9),
+    b.stream("plate", b.box("plate", 1.5, 0.15, 1.0), "v@P = {1.5, 3.15, 0};", cd=(0.4, 0.65, 0.9),
              note="B: a plate 3 x 0.3 x 2 resting on the table, density 1000")
     b.stream("box", b.box("box", 1.0, 1.0, 1.0), f"""\
 // A: a 2 m box Drop Height above the plate, left out of the simulation (Enabled off, the Box3D Configure's) until the
 // sample's DropA() makes it, after 10 steps (step_script).
-body(set(1.5, 3.3 + {drop} + 1.0, 0.0), identity);
+v@P = set(1.5, 3.3 + {drop} + 1.0, 0.0);
 """, cd=(0.9, 0.6, 0.2), note="A: a 2 m box, density 1000 (8000 kg)", enabled=0)
     # Port notes: A is in the scene from the start but disabled (enabled 0); step_script (in the Solver SOP's FORCES subnet, a SOP
     # Solver before the Box3D Solver) enables it and puts B to sleep (awake 0, when B Asleep is on) before the step

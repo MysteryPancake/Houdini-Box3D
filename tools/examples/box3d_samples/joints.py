@@ -33,8 +33,8 @@ def distance_joint(s):
     b.ground(20.0)
     b.stream("balls", b.sphere("balls", 0.25), f"""\
 // {count} sphere(s) of radius 0.25 a joint length apart along x, 20 m up: DistanceJoint's Count {count}.
-for (int i = 0; i < {count}; ++i) body(set({num(length)} * (i + 1), 20, 0), identity);
-""", cd=(0.85, 0.45, 0.3), density=20.0, angulardamping=1.0)
+v@P = set({num(length)} * (@ptnum + 1), 20, 0);
+""", count, cd=(0.85, 0.45, 0.3), density=20.0, angulardamping=1.0)
     lines = [("" if i == 0 else f"balls{i - 1}", (length * i, 20.0, 0.0), f"balls{i}", (length * (i + 1), 20.0, 0.0),
               "rods") for i in range(count)]
     return finish(s, b, about="""\
@@ -51,12 +51,12 @@ are off.""",
 def filter_joint(s):
     b = Bodies(s.tag)
     b.ground(20.0)
-    b.stream("boxes", b.box("boxes", 0.5, 0.5, 0.5), "body({2, 4, 0}, identity);\nbody({-2, 4, 0}, identity);",
+    b.stream("boxes", b.box("boxes", 0.5, 0.5, 0.5), "// Two cubes side by side.", [(2, 4, 0), (-2, 4, 0)],
              cd=(0.9, 0.6, 0.2))
     return finish(s, b, about="""\
 Two cubes joined by a filter joint. It holds nothing, it only stops the pair colliding with each other. They
 fall side by side onto the ground.""",
-                  try_="move one cube over the other in boxes_points: they pass through each other.",
+                  try_="move one cube over the other in boxes_positions: they pass through each other.",
                   joints=[node("filter", "no_collision")], lines=[("boxes0", (2, 4, 0), "boxes1", (-2, 4, 0),
                                                                    "no_collision")])
 
@@ -73,13 +73,14 @@ def motor_joint(s):
 // in the xy plane, turning about z. The sample advances its time by Speed each step before setting the target, so the
 // pose at time T is the path at Speed * T. It collides with nothing (collision_maskbits 0): the sample's has no shape.
 float t = {speed} * @Time;
-vector p = set(6.0 * sin(2.0 * t), 10.0 + 4.0 * sin(t), 0.0);
-kinematic_body(p, quaternion(2.0 * t, {{0, 0, 1}}));
+v@P = set(6.0 * sin(2.0 * t), 10.0 + 4.0 * sin(t), 0.0);
+p@orient = quaternion(2.0 * t, {{0, 0, 1}});
+i@group_kinematic = 1;
 """, cd=(0.75, 0.55, 0.85), note="a small ball to show the target; the sample's target body has no shape",
              collision_maskbits=0)
-    b.stream("box", b.box("box", 1.0, 0.25, 0.25), "body({0, 10, 0}, identity);", cd=(0.9, 0.6, 0.2),
+    b.stream("box", b.box("box", 1.0, 0.25, 0.25), "v@P = {0, 10, 0};", cd=(0.9, 0.6, 0.2),
              note="b3MakeBoxHull( 1, 0.25, 0.25 ): 500 kg")
-    b.stream("spring_box", b.box("spring_box", 0.5, 0.5, 0.5), "body({-2, 2, 0}, identity);", cd=(0.4, 0.65, 0.9),
+    b.stream("spring_box", b.box("spring_box", 0.5, 0.5, 0.5), "v@P = {-2, 2, 0};", cd=(0.4, 0.65, 0.9),
              note="held in the air at its starting pose by a motor joint to the world at its corner (-1.75, 2.25, 0)")
     # Port notes: the target is an animated piece (active 0, animated 1) posed from target_points, and the sample's
     # Speed slider (0 when the sample starts: nothing moves until you drag it) is Speed on the geometry object's Sample
@@ -105,23 +106,24 @@ for the chase joint, in the joint_types wrangle of the geometry object, so the b
 @sample("Joints", "Top Down Friction", SOURCE, frames=300)
 def top_down_friction(s):
     b = Bodies(s.tag, {"gravityscale": 1.0})
-    b.stream("walls_x", b.box("walls_x", 10.0, 0.5, 4.0), "static_body({0, 0, 0}, identity);\n"
-             "static_body({0, 20, 0}, identity);", cd=(0.55, 0.6, 0.65),
+    b.stream("walls_x", b.box("walls_x", 10.0, 0.5, 4.0), "i@group_static = 1;", [(0, 0, 0), (0, 20, 0)], cd=(0.55, 0.6, 0.65),
              note="a closed square in xy, open in z: four box hulls on one static body in Box3D")
-    b.stream("walls_y", b.box("walls_y", 0.5, 10.0, 4.0), "static_body({-10, 10, 0}, identity);\n"
-             "static_body({10, 10, 0}, identity);", cd=(0.55, 0.6, 0.65))
-    grid =[("capsules", b.capsule("capsules", 0.25, 0.25), "k % 4 == 0", "along_x(identity)", (0.4, 0.65, 0.9),
-             "b3Capsule { (-0.25, 0, 0), (0.25, 0, 0), 0.25 }: built along y, turned to x"),
-            ("spheres", b.sphere("spheres", 0.35), "k % 4 == 1", "identity", (0.85, 0.45, 0.3), "radius 0.35"),
-            ("cubes", b.box("cubes", 0.35, 0.35, 0.35), "k % 4 >= 2", "identity", (0.9, 0.6, 0.2),
+    b.stream("walls_y", b.box("walls_y", 0.5, 10.0, 4.0), "i@group_static = 1;", [(-10, 10, 0), (10, 10, 0)], cd=(0.55, 0.6, 0.65))
+    # Body k of the grid is a capsule when k % 4 is 0, a sphere when 1, a cube otherwise: each stream's bodies, by
+    # their number in it, and the grid body that is.
+    grid = [("capsules", b.capsule("capsules", 0.25, 0.25), 25, "4 * @ptnum", "p@orient = along_x(p@orient);",
+             (0.4, 0.65, 0.9), "b3Capsule { (-0.25, 0, 0), (0.25, 0, 0), 0.25 }: built along y, turned to x"),
+            ("spheres", b.sphere("spheres", 0.35), 25, "4 * @ptnum + 1", "", (0.85, 0.45, 0.3), "radius 0.35"),
+            ("cubes", b.box("cubes", 0.35, 0.35, 0.35), 50, "4 * (@ptnum / 2) + 2 + @ptnum % 2", "", (0.9, 0.6, 0.2),
              "b3MakeBoxHull( 0.35, 0.35, 0.35 )")]
-    for tag, shape, test, turn, colour, what in grid:
+    for tag, shape, number, body_k, turn, colour, what in grid:
         b.stream(tag, shape, f"""\
 // The {tag} of a 10 x 10 grid 1 m apart in the xy plane, row by row from (-5, 15): body k is a capsule when k % 4
 // is 0, a sphere when 1, a cube otherwise.
-for (int k = 0; k < 100; ++k)
-    if ({test}) body(set(-5.0 + k % 10, 15.0 - k / 10, 0.0), {turn});
-""", cd=colour, note=f"{what}, restitution 0.8, gravity scale 0", bounce=0.8, gravityscale=0.0)
+int k = {body_k};
+v@P = set(-5.0 + k % 10, 15.0 - k / 10, 0.0);
+{turn}
+""", number, cd=colour, note=f"{what}, restitution 0.8, gravity scale 0", bounce=0.8, gravityscale=0.0)
     b.explode((0.0, 10.0, 0.0), 10.0, 5.0, 10000.0)
     counts, lines = {}, []
     for k in range(100):
@@ -147,8 +149,8 @@ def prismatic(s):
     b = Bodies(s.tag, {"gravityscale": 1.0})
     b.ground(20.0)
     b.stream("box", b.box("box", 0.5, 1.5, 0.25), """\
-int pt = body({0, 4, 0}, identity);
-setpointattrib(0, "v", pt, {10, 0, 0});  // a push along the slider, so it moves (the sample starts at rest)
+v@P = {0, 4, 0};
+v@v = {10, 0, 0};  // a push along the slider, so it moves (the sample starts at rest)
 """, cd=(0.9, 0.6, 0.2), note="no gravity", gravityscale=0.0)
     return finish(s, b, about="""\
 A box hangs from a prismatic joint to the world, 5.5 m up, free to slide along x, with no gravity. It starts with a
@@ -166,8 +168,8 @@ def spherical(s):
     b = Bodies(s.tag, {"gravityscale": 1.0})
     b.ground(20.0)
     b.stream("box", b.box("box", 0.5, 1.5, 0.25), """\
-int pt = body({0, 4, 0}, identity);
-setpointattrib(0, "w", pt, {6, 0, 9});  // a spin, so it moves (the sample starts at rest)
+v@P = {0, 4, 0};
+v@w = {6, 0, 9};  // a spin, so it moves (the sample starts at rest)
 """, cd=(0.9, 0.6, 0.2), note="density 100, no gravity", density=100.0, gravityscale=0.0)
     return finish(s, b, about="""\
 A box hangs from a ball joint to the world, with no gravity. It starts with a spin, and the joint's spring pulls it
@@ -186,11 +188,11 @@ def spherical_motor_frame(s):
     b = Bodies(s.tag, {"gravityscale": 1.0})
     b.ground(20.0)
     turn = vec4(Y_TO_X)
-    b.stream("base", b.box("base", 1.4, 0.3, 0.3), f"static_body({{0, 2, 0}}, {turn});", cd=(0.55, 0.6, 0.65),
+    b.stream("base", b.box("base", 1.4, 0.3, 0.3), f"v@P = {{0, 2, 0}};\np@orient = {turn};\ni@group_static = 1;", cd=(0.55, 0.6, 0.65),
              note="the neck, turned so its x is down (kinematic in the sample, its spin speed 0)")
     head = b.compound("head", [("skull", (0.5, 0.5, 0.5), (0, 0, 0)), ("nose", (0.1, 0.1, 0.25), (0, 0, 0.75))])
     b.stream("head", head,
-             f"body({{0, 4, 0}}, {turn});", cd=(0.9, 0.6, 0.2),
+             f"v@P = {{0, 4, 0}};\np@orient = {turn};", cd=(0.9, 0.6, 0.2),
              note="a cube and a nose (b3MakeOffsetBoxHull): two hulls on one body, no gravity", gravityscale=0.0)
     # Port notes: the neck is a static body: the sample's is kinematic, spun by its Base Speed slider (0 at the
     # start). The head's two hulls are named pieces of one packed shape (bullet_georep concave).
@@ -208,18 +210,16 @@ way the nose points, so the head spins steadily about its nose.""",
 def parallel_spring(s):
     b = Bodies(s.tag)
     b.ground(20.0)
-    b.stream("walls_x", b.box("walls_x", 20.0, 5.0, 0.1), "static_body({0, 4, -20}, identity);\n"
-             "static_body({0, 4, 20}, identity);", cd=(0.55, 0.6, 0.65),
+    b.stream("walls_x", b.box("walls_x", 20.0, 5.0, 0.1), "i@group_static = 1;", [(0, 4, -20), (0, 4, 20)], cd=(0.55, 0.6, 0.65),
              note="four static walls (in Box3D box hulls on one static body at (0, -1, 0))")
-    b.stream("walls_z", b.box("walls_z", 0.1, 5.0, 20.0), "static_body({-20, 4, 0}, identity);\n"
-             "static_body({20, 4, 0}, identity);", cd=(0.55, 0.6, 0.65))
-    b.stream("box", b.box("box", 0.5, 1.5, 0.25), "body({0, 4, 0}, quaternion(0.25 * PI, {1, 0, 0}));",
+    b.stream("walls_z", b.box("walls_z", 0.1, 5.0, 20.0), "i@group_static = 1;", [(-20, 4, 0), (20, 4, 0)], cd=(0.55, 0.6, 0.65))
+    b.stream("box", b.box("box", 0.5, 1.5, 0.25), "v@P = {0, 4, 0};\np@orient = quaternion(0.25 * PI, {1, 0, 0});",
              cd=(0.9, 0.6, 0.2), note="tilted 45 degrees about x")
     return finish(s, b, about="""\
 A tilted box on a parallel joint to the world: a spring holds its axis at the angle it started at. It falls to
 the ground and lands still tilted, its axis kept parallel as it slides. Walls keep it in.""",
                   try_=TRY_NODE.format(kind='Parallel', what='change Limit Torque')
-                       + ' Throw it: set v in box_points.',
+                       + ' Throw it: set v@v in box_points.',
                   joints=[node("parallel", "keep_tilt", stiffness=10.0, damping_ratio=0.7, max_torque=5000.0,
                                collide_connected=1)],
                   lines=[("", (0, -1, 0), "box0", (0, 4, 0), "keep_tilt", Z_TO_Y)])
@@ -230,8 +230,8 @@ def revolute(s):
     b = Bodies(s.tag)
     b.ground(20.0)
     b.stream("box", b.box("box", 0.5, 1.5, 0.25), """\
-int pt = body({0, 4, 0}, identity);
-setpointattrib(0, "w", pt, {0, 0, 3});  // a push, so it swings (the sample starts at rest)
+v@P = {0, 4, 0};
+v@w = {0, 0, 3};  // a push, so it swings (the sample starts at rest)
 """, cd=(0.9, 0.6, 0.2))
     return finish(s, b, about="""\
 A box hangs from a hinge (a revolute joint) to the world at its top, turning about z. It starts with a push and
@@ -248,8 +248,8 @@ def weld(s):
     b = Bodies(s.tag, {"gravityscale": 1.0})
     b.ground(20.0)
     b.stream("box", b.box("box", 0.5, 1.5, 0.25), """\
-int pt = body({0, 4, 0}, identity);
-setpointattrib(0, "w", pt, {10, 0, 0});  // a kick, so it wobbles (the sample starts at rest)
+v@P = {0, 4, 0};
+v@w = {10, 0, 0};  // a kick, so it wobbles (the sample starts at rest)
 """, cd=(0.9, 0.6, 0.2), note="no gravity", gravityscale=0.0)
     return finish(s, b, about="""\
 A box welded to the world at its top, with no gravity: rigid in position, with a spring in its rotation. It starts
@@ -265,7 +265,7 @@ with a kick and wobbles back and forth about the weld.""",
 def wheel(s):
     b = Bodies(s.tag)
     b.ground(20.0)
-    b.stream("wheel", b.cylinder("wheel", 0.25, 0.4, 0.0, 12), f"body({{0, 2, 0}}, {vec4(Y_TO_Z)});",
+    b.stream("wheel", b.cylinder("wheel", 0.25, 0.4, 0.0, 12), f"v@P = {{0, 2, 0}};\np@orient = {vec4(Y_TO_Z)};",
              cd=(0.3, 0.3, 0.32), note="b3CreateCylinder( 0.25, 0.4, 0, 12 ), its axis turned to z")
     # Port notes: the joint's frames are one orientation on both ends; Box3D's differ by a turn about the spin axis,
     # which is free.
@@ -289,10 +289,11 @@ def ball_and_chain(s):
     b = Bodies(s.tag)
     b.stream("links", b.capsule("links", extent, 0.125), f"""\
 // {links} capsule links along x from the world anchor at the origin.
-for (int i = 0; i < {links}; ++i) body(set({num(extent)} * (1 + 2 * i), 0, 0), along_x(identity));
-""", cd=(0.6, 0.62, 0.66), note="b3Capsule { (-0.5, 0, 0), (0.5, 0, 0), 0.125 }: built along y, turned to x")
+v@P = set({num(extent)} * (1 + 2 * @ptnum), 0, 0);
+p@orient = along_x(p@orient);
+""", links, cd=(0.6, 0.62, 0.66), note="b3Capsule { (-0.5, 0, 0), (0.5, 0, 0), 0.125 }: built along y, turned to x")
     ball_x = (1.0 + 2.0 * links) * extent + radius - extent
-    b.stream("ball", b.sphere("ball", radius), f"body({{{num(ball_x)}, 0, 0}}, identity);", cd=(0.85, 0.45, 0.3))
+    b.stream("ball", b.sphere("ball", radius), f"v@P = {{{num(ball_x)}, 0, 0}};", cd=(0.85, 0.45, 0.3))
     lines = [("" if i == 0 else f"links{i - 1}", (2 * extent * i, 0, 0), f"links{i}", (2 * extent * i, 0, 0),
               "chain") for i in range(links)]
     lines.append((f"links{links - 1}", (2 * extent * links, 0, 0), "ball0", (2 * extent * links, 0, 0), "chain"))
@@ -311,8 +312,8 @@ def bridge(s):
     b.ground(60.0)
     b.stream("planks", b.box("planks", a, 0.125, 0.5), f"""\
 // {count} planks 0.25 wide, 20 m up, edge to edge along x.
-for (int i = 0; i < {count}; ++i) body(set({num(xbase)} + {num(a)} * (1 + 2 * i), 20, 0), identity);
-""", cd=(0.65, 0.5, 0.35), density=20.0, lineardamping=0.1, angulardamping=0.1)
+v@P = set({num(xbase)} + {num(a)} * (1 + 2 * @ptnum), 20, 0);
+""", count, cd=(0.65, 0.5, 0.35), density=20.0, lineardamping=0.1, angulardamping=0.1)
     lines = []
     for i in range(count + 1):
         left, right = ("" if i == 0 else f"planks{i - 1}"), ("" if i == count else f"planks{i}")
@@ -335,8 +336,8 @@ def fold_out(s):
     b.ground(20.0)
     b.stream("boards", b.box("boards", half, 0.1, 0.25), f"""\
 // Six boards 4 m long, stacked {num(spacing)} apart, each hinged to the one below at alternate ends.
-for (int i = 0; i < 6; ++i) body(set(0, {num(0.5 * spacing)} + i * {num(spacing)}, 0), identity);
-""", cd=(0.65, 0.5, 0.35), density=2000.0)
+v@P = set(0, {num(0.5 * spacing)} + @ptnum * {num(spacing)}, 0);
+""", 6, cd=(0.65, 0.5, 0.35), density=2000.0)
     lines = []
     for i in range(6):
         x = half if i & 1 else -half
@@ -359,9 +360,9 @@ def door(s):
     b.stream("door", b.box("door", *half), f"""\
 // The door: 1.5 x 3 x 0.2 m, 900 kg, its bottom edge on the ground. It starts with the velocity the sample's Impulse
 // button gives it: {num(magnitude)} N s along -z at the middle of its free edge (b3Body_ApplyLinearImpulse).
-int pt = body({{0, 1.5, 0}}, identity);
-setpointattrib(0, "v", pt, {vec(v)});
-setpointattrib(0, "w", pt, {vec(w)});
+v@P = {{0, 1.5, 0}};
+v@v = {vec(v)};
+v@w = {vec(w)};
 """, cd=(0.6, 0.45, 0.3), note="density 1000, gravity scale 2", density=density, gravityscale=2.0)
     hinge = node("revolute", "hinges", constraint_stiffness=120.0, constraint_damping_ratio=0.0, enable_limit=1,
                  lower_angle=-90.0, upper_angle=90.0, enable_spring=1, stiffness=1.0, damping_ratio=0.5,
@@ -377,7 +378,7 @@ on them.""",
                   try_=TRY_NODE.format(kind='Revolute',
                                        what='change Constraint Stiffness or Constraint Damping Ratio, '
                                             'or turn off Enable Limit')
-                       + ' For one hinge only, delete the top line in the constraint_lines wrangle. For a harder blow, scale v and w '
+                       + ' For one hinge only, delete the top line in the constraint_lines wrangle. For a harder blow, scale v@v and v@w '
                          'in door_points.',
                   joints=[hinge], lines=lines)
 
@@ -390,11 +391,11 @@ def motion_lock_joint(s):
     b.ground(20.0)
     b.stream("boxes", b.box("boxes", 1.0, 0.5, 0.25), """\
 // Four boxes 4 m up, each held by a different motion lock to the world at its centre.
-for (int i = 0; i < 4; ++i) body(set(-9.0 + 6.0 * i, 4, 0), identity);
-""", cd=(0.9, 0.6, 0.2), enablesleep=0)
-    b.stream("platform", b.box("platform", 2.0, 0.05, 0.5), "body({0, 8, 6}, identity);", cd=(0.55, 0.6, 0.65),
+v@P = set(-9.0 + 6.0 * @ptnum, 4, 0);
+""", 4, cd=(0.9, 0.6, 0.2), enablesleep=0)
+    b.stream("platform", b.box("platform", 2.0, 0.05, 0.5), "v@P = {0, 8, 6};", cd=(0.55, 0.6, 0.65),
              note="mass 1 (b3Body_SetMassData; the inertia scaled with it)", enablesleep=0, computemass=0, mass=1.0)
-    b.stream("ball", b.sphere("ball", 0.5), "body({0, 9, 6}, identity);", cd=(0.85, 0.45, 0.3),
+    b.stream("ball", b.sphere("ball", 0.5), "v@P = {0, 9, 6};", cd=(0.85, 0.45, 0.3),
              note="mass 10", enablesleep=0, computemass=0, mass=10.0)
     joints = [node("motionlock", name, collide_connected=1, lock_x=x, lock_y=y, lock_z=z, lock_angular_xy=r)
               for name, x, y, z, r in presets]
@@ -426,11 +427,9 @@ def locked_joints(s):
     b.ground(20.0)
     b.stream("boxes", b.box("boxes", 1.0, 1.0, 0.5), f"""\
 // Six boxes 10 m up, 5 m apart along x, one per joint type: {", ".join(kinds)}.
-for (int i = 0; i < {len(kinds)}; ++i) {{
-    int pt = body(set(-12.5 + 5.0 * i, 10, 0), identity);
-    setpointattrib(0, "w", pt, {{1, 0.5, 1.5}});  // a spin, so they move (the sample starts them at rest)
-}}
-""", cd=(0.9, 0.6, 0.2), note="density 1, angular damping 0.5, never sleeping", density=1.0, angulardamping=0.5,
+v@P = set(-12.5 + 5.0 * @ptnum, 10, 0);
+v@w = {{1, 0.5, 1.5}};  // a spin, so they move (the sample starts them at rest)
+""", len(kinds), cd=(0.9, 0.6, 0.2), note="density 1, angular damping 0.5, never sleeping", density=1.0, angulardamping=0.5,
              enablesleep=0)
     joints = [node("distance", "distance", collide_connected=1),
               node("motor", "motor", collide_connected=1, max_spring_force=1000.0, max_spring_torque=20.0),
@@ -484,16 +483,15 @@ int column = int(rint((@P.x + 20.0) / 4.0)), row = int(rint((@P.z + 20.0) / 4.0)
 @height = sin(2.0 * PI * 0.02 * row) * sin(2.0 * PI * 0.04 * column);
 """)
     b = Bodies(s.tag, {"fastrotation": 0})
-    b.stream("chassis", b.box("chassis", 2.0, 0.5, 1.0), "body({0, 2.5, 0}, identity);", cd=(0.85, 0.3, 0.25),
+    b.stream("chassis", b.box("chassis", 2.0, 0.5, 1.0), "v@P = {0, 2.5, 0};", cd=(0.85, 0.3, 0.25),
              note="b3MakeBoxHull( 2, 0.5, 1 ), density 0.5", density=0.5)
     wheel_vex = f"""\
 // The four wheels, their axles along z (the body's y turned to z): front left, front right, rear left, rear right.
 // Every wheel shape names its bodies wheels0 to wheels3, so the joints find them whichever the Wheels menu picks.
 vector at[] = array(set(1.5, 2, 0.8), set(1.5, 2, -0.8), set(-1.5, 2, 0.8), set(-1.5, 2, -0.8));
-foreach (vector p; at) {{
-    int pt = body(p, {vec4(Y_TO_Z)});
-    setpointattrib(0, "name", pt, sprintf("wheels%d", pt));
-}}
+v@P = at[@ptnum];
+p@orient = {vec4(Y_TO_Z)};
+s@name = sprintf("wheels%d", @ptnum);
 """
     wheel = dict(cd=(0.2, 0.2, 0.22), merged=False, density=2.0, friction=3.0, fastrotation=1)
     shapes = [("sphere", "Sphere", b.sphere("sphere", 0.4), "a sphere of radius 0.4"),
@@ -501,7 +499,7 @@ foreach (vector p; at) {{
                                                                        "0.4 }"),
               ("cylinder", "Cylinder", b.cylinder("cylinder", 0.375, 0.4, -0.1875, 16),
                "b3CreateCylinder( 0.375, 0.4, -0.1875, 16 ): the Sides slider at 16")]
-    b.choice("wheels", "Wheels", [(token, label, b.stream(token, shape, wheel_vex, note=f"{note}; density 2, "
+    b.choice("wheels", "Wheels", [(token, label, b.stream(token, shape, wheel_vex, 4, note=f"{note}; density 2, "
                                                           "friction 3, fastrotation", **wheel))
                                   for token, label, shape, note in shapes])
     speed = -math.degrees(30.0)  # the rear wheels' Spin Speed while W is held: -Speed rad/s
@@ -633,14 +631,14 @@ for (int k = 0; k < len(caps); k += 3) {{
     xs, ys = [x for x, _ in STAIRWELL], [y for _, y in STAIRWELL]
     half = (0.5 * (max(xs) - min(xs)), 0.5 * (max(ys) - min(ys)), 0.05)
     centre = (0.5 * (max(xs) + min(xs)), 0.5 * (max(ys) + min(ys)), -2.05)
-    b.stream("back_wall", b.box("back_wall", *half), f"static_body({vec(centre)}, identity);", cd=(0.56, 0.74, 0.56),
+    b.stream("back_wall", b.box("back_wall", *half), f"v@P = {vec(centre)};\ni@group_static = 1;", cd=(0.56, 0.74, 0.56),
              note="the back wall: a 0.1 m box behind the far side of the stairwell over its whole extent (in Box3D an "
                   "offset box hull on the stairwell's body)")
     driver_at, follower_at = (-4.25, 9.75, 0.0), (-2.25, 10.75, 0.0)
     gears = [("driver", driver_at, g["radius"] + g["tooth_half_height"], "driven by its motor"),
              ("follower", follower_at, g["radius"] + g["tooth_half_width"], "turned by the driver")]
     for tag, at, tooth, what in gears:
-        b.stream(tag, _gear_shape(b, tag, tooth), f"body({vec(at)}, identity);", cd=(0.55, 0.27, 0.07),
+        b.stream(tag, _gear_shape(b, tag, tooth), f"v@P = {vec(at)};", cd=(0.55, 0.27, 0.07),
                  note=f"the {tag} gear, {what}: a disk and 16 teeth at z = -1.5 and 1.5 and an axle between them, "
                       "friction 0.1", friction=0.1)
     attach = (follower_at[0] + g["radius"] + 2.0 * g["tooth_half_width"] + g["tooth_radius"], follower_at[1])
@@ -649,11 +647,10 @@ for (int k = 0; k < len(caps); k += 3) {{
 // Two chains of {GEAR_LINKS} capsule links hanging from the follower's rim at x = {num(attach[0])}, one at each gear's
 // depth (links0 to links{GEAR_LINKS - 1} at z = -1.5, then z = 1.5), the first link's top at y = {num(attach[1])}.
 float depths[] = array(-{num(g["z"])}, {num(g["z"])});
-foreach (float z; depths)
-    for (int i = 0; i < {GEAR_LINKS}; ++i)
-        body(set({num(attach[0])}, {num(attach[1] - LINK_HALF)} - {num(2.0 * LINK_HALF)} * i, z), identity);
-""", cd=(0.69, 0.77, 0.87), note="b3Capsule { (0, -0.07, 0), (0, 0.07, 0), 0.05 }")
-    b.stream("door", b.box("door", 0.05, DOOR_HALF_HEIGHT, 1.95), f"body({vec(door_at)}, identity);",
+int i = @ptnum % {GEAR_LINKS};
+v@P = set({num(attach[0])}, {num(attach[1] - LINK_HALF)} - {num(2.0 * LINK_HALF)} * i, depths[@ptnum / {GEAR_LINKS}]);
+""", 2 * GEAR_LINKS, cd=(0.69, 0.77, 0.87), note="b3Capsule { (0, -0.07, 0), (0, 0.07, 0), 0.05 }")
+    b.stream("door", b.box("door", 0.05, DOOR_HALF_HEIGHT, 1.95), f"v@P = {vec(door_at)};",
              cd=(0.0, 0.55, 0.55), note="the gate: b3MakeBoxHull( 0.05, 1.5, 1.95 ), half the default density, "
                                         "friction 0.1", density=500.0, friction=0.1)
     b.stream("rocks", b.hull("rocks", rock_points(0.3), "b3CreateRock( 0.3 )"), """\
@@ -661,21 +658,14 @@ foreach (float z; depths)
 // up from 6.5 - 0.25 i, each with a random z, rotation and colour (rand() of the rock's number).
 vector colours[] = array({0.502, 0.502, 0.502}, {0.863, 0.863, 0.863}, {0.827, 0.827, 0.827}, {0.467, 0.533, 0.6},
                          {0.663, 0.663, 0.663});
-int n = 0;
-float x = -5.0;
-for (int i = 0; i < 12; ++i) {
-    float y = 6.5 - 0.25 * i;
-    for (int j = 0; j < 10; ++j) {
-        float z = fit01(rand(n), -1.65, 0.35);
-        vector u = rand(n + 0.3);
-        int pt = body(set(x, y, z), sample_orientation_uniform(u));
-        setpointattrib(0, "Cd", pt, colours[int(rand(n + 0.6) * 5)]);
-        y += 0.2;
-        ++n;
-    }
-    x += 0.3;
-}
-""", cd=(0.5, 0.5, 0.5), note="rolling resistance 0.3", rollingresistance=0.3)
+int n = @ptnum;
+int i = n / 10, j = n % 10;  // the column, and the rock in it
+float z = fit01(rand(n), -1.65, 0.35);
+vector u = rand(n + 0.3);
+v@P = set(-5.0 + 0.3 * i, 6.5 - 0.25 * i + 0.2 * j, z);
+p@orient = sample_orientation_uniform(u);
+v@Cd = colours[int(rand(n + 0.6) * 5)];
+""", 120, cd=(0.5, 0.5, 0.5), note="rolling resistance 0.3", rollingresistance=0.3)
     turn45 = (0.0, 0.0, math.sin(0.125 * math.pi), math.cos(0.125 * math.pi))  # 45 degrees about z: the follower shaft's frame
     lines = [("", driver_at, "driver0", driver_at, "driver_shaft"),
              ("", follower_at, "follower0", follower_at, "follower_shaft", turn45, (0.0, 0.0, 0.0, 1.0))]

@@ -7,7 +7,7 @@ import hou
 from b3dtest import set_menu_token
 from scene_kit import create, display, set_parm
 
-from .common import Bodies, contact_points, finish, num, sample, step_script, vec
+from .common import Bodies, contact_points, finish, num, sample, vec
 from .human import capsule_shape
 from .joints import node
 
@@ -22,8 +22,8 @@ def joint(s):
     b.stream("boxes", b.box("boxes", 1.0, 1.0, 0.5), """\
 // Four boxes 10 m up (the sample's motor and wheel joint boxes, at -7.5 and 12.5, are compiled out).
 vector at[] = array({-12.5, 10, 0}, {-2.5, 10, 0}, {2.5, 10, 0}, {7.5, 10, 0});
-foreach (vector p; at) body(p, identity);
-""", cd=(0.9, 0.6, 0.2), note="density 1, sleep off", density=1.0, enablesleep=0)
+v@P = at[@ptnum];
+""", 4, cd=(0.9, 0.6, 0.2), note="density 1, sleep off", density=1.0, enablesleep=0)
     breaks = {"collide_connected": 1, "breakable": 1, "force_threshold": 3000.0, "torque_threshold": 10000.0}
     joints = [node("distance", "rope", **breaks), node("prismatic", "slider", **breaks),
               node("revolute", "hinge", **breaks),
@@ -119,9 +119,8 @@ def hit(s):
 // Tier {k} of the chain: b3Capsule
 {listed}
 // on a body at the origin, spun at {num(scale)} rad/s about -z through it.
-int pt = body({{0, 0, 0}}, identity);
-setpointattrib(0, "v", pt, {vec(v)});
-setpointattrib(0, "w", pt, {vec((0.0, 0.0, -scale))});
+v@v = {vec(v)};
+v@w = {vec((0.0, 0.0, -scale))};
 """, cd=(0.9, 0.6, 0.2) if k % 2 == 0 else (0.4, 0.65, 0.9), rollingresistance=0.2)
     lines = [(f"tier{k}_0", (0.0, h, 0.0), f"tier{k + 1}_0", (0.0, h, 0.0), "welds")
              for k, h in enumerate(weld_heights)]
@@ -152,9 +151,9 @@ def move(s):
     b.stream("pole", b.shifted(b.box("pole", 0.5, 10.0, 0.5), (0.0, 10.0, 0.0)), """\
 // b3MakeTransformedBoxHull( 0.5, 10, 0.5, (0, 10, 0) ): a 20 m pole standing on its body's origin, 1 m up.
 // It turns at 1 rad/s about z with its base at rest: v = (-10, 0, 0) at its middle, 10 m above the base.
-int pt = body({0, 1, 0}, identity);
-setpointattrib(0, "v", pt, {-10, 0, 0});
-setpointattrib(0, "w", pt, {0, 0, 1});
+v@P = {0, 1, 0};
+v@v = {-10, 0, 0};
+v@w = {0, 0, 1};
 """, cd=(0.9, 0.6, 0.2), note="the big box")
     # Port notes: the move events are the pole's points: a SOP Solver after each step (sleep_colour) colours it orange
     # while it moves and blue once the solver writes awake 0, when it has fallen asleep. The pole follows Box3D's (the
@@ -178,8 +177,8 @@ def persistent_contact(s):
                                      "materials unused)")])
     b.stream("ball", b.sphere("ball", 0.5), """\
 // A ball of radius 0.5 dropped from 0.5 above the grid while moving along x at 4 m/s.
-int pt = body({-18, 1, 0.5}, identity);
-setpointattrib(0, "v", pt, {4, 0, 0});
+v@P = {-18, 1, 0.5};
+v@v = {4, 0, 0};
 """, cd=(0.85, 0.45, 0.3), note="density 20, rolling resistance 0.01", density=20.0, rollingresistance=0.01)
     # Port notes: the contact is drawn by the solver's Show Contact Points (Visualization tab): a red point where
     # a contact pushed, a yellow one at a speculative point, each with a line its impulse long (Scale by Impulse), as

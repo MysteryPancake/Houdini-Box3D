@@ -15,7 +15,7 @@ import shutil
 import hou
 
 from scene_kit import (Expr, SetupError, apply_joint_settings, configurable, configure, cooked_geometry, create,
-                       display, network_sop, num, set_parm, sim_geo, tidy, vec)
+                       display, make_points, network_sop, num, place_above, set_parm, sim_geo, terrain_geo, tidy, vec)
 from b3dtest import set_menu_token  # on the path once scene_kit is imported
 
 # ---------------------------------------------------------------------------
@@ -100,8 +100,8 @@ def box3d_world(solver, gravity=GRAVITY, **parms):
 # is already turned by it. The body's shape, type and material are not attributes of the point: a Box3D Configure after
 # the copy writes them (scene_kit.configure).
 BODY_ATTRIBUTES = ["name", "Cd"]
-# The point groups a stream's bodies can be put in by body() and its siblings, for the Configure entries that name them.
-BODY_GROUPS = {"static_body": "static", "kinematic_body": "kinematic"}
+# The point groups a stream's bodies can be put in (`i@group_static = 1`), for the Configure entries that name them.
+BODY_GROUPS = ("static", "kinematic")
 
 
 def hscript(channel):
@@ -453,10 +453,10 @@ v@w += cross(closest - com, impulse) / inertia * rot;
 
 
 class Bodies:
-    """A sample's rigid bodies, nodes of its geometry object (sim_geo). Each stream is one shape copied onto the points
-    its VEX makes: body(p, q) adds a dynamic body, static_body(p, q) a static one, each returning its point for
-    setpointattrib calls (friction, v, ...). Every point carries the same attributes (`attribs` with
-    Box3D's material defaults), so the Merge never fills one in with 0."""
+    """A sample's rigid bodies, nodes of its geometry object (sim_geo). Each stream is one shape copied onto points made
+    by nodes (Point Generate, or an Add SOP), a point wrangle setting each body's attributes from its @ptnum. Every
+    point carries the same attributes (`attribs` with Box3D's material defaults), so the Merge never fills one in
+    with 0."""
 
     def __init__(self, tag, attribs=None):
         self.tag = tag
@@ -632,6 +632,36 @@ float omega_z = 2.0 * PI * {num(row_frequency)} * {num(cell)};
 """)
         return self._mesh_piece(name, wave, note, **place)
 
+    def surface_mesh(self, name, width, depth, x_count, z_count, diagonals=0, height="", note="", **place):
+        """A triangulated Grid SOP of width by depth about the origin, `x_count` by `z_count` cells, its points raised
+        by the VEX `height` (a float expression of x and z), for a mesh whose size or shape a Sample-tab parameter
+        sets. width, depth, x_count, z_count and diagonals take a number or an HScript expression (a slider's
+        `ch("../cell_size")`); diagonals is how each cell is split: 0 from its corner (0, 0) to (1, 1), 1 the other
+        way, 2 alternating (the Diagonals combo). place: _mesh_piece's scale, turn and offset."""
+        grid = create(self.geo, "grid", f"{name}_grid")
+        set_menu_token(grid, "orient", "zx")
+        # A slider's or menu's channel as VEX reads it (`chi(`) is `ch(` in HScript.
+        def hs(value):
+            return str(value).replace("chi(", "ch(")
+
+        # Grid's cols and rows count points, a cell more than the cells.
+        for parm, value in (("sizex", width), ("sizey", depth), ("cols", f"({x_count}) + 1"),
+                            ("rows", f"({z_count}) + 1")):
+            grid.parm(parm).setExpression(hs(value), hou.exprLanguage.Hscript)
+        # Grid's Triangles, Reverse Triangles and Alternating Triangles are the three splits.
+        splits = ("triangles", "revtriangles", "alttriangles")
+        if isinstance(diagonals, str):
+            grid.parm("surftype").setExpression(f"3 + 3 * ({hs(diagonals)} == 1) + 2 * ({hs(diagonals)} == 2)",
+                                                hou.exprLanguage.Hscript)
+        else:
+            set_menu_token(grid, "surftype", splits[diagonals])
+        last = grid
+        if height:
+            last = create(self.geo, "attribwrangle", f"{name}_height")
+            last.setInput(0, grid)
+            set_parm(last, "snippet", f"float x = @P.x, z = @P.z;\n@P.y = {height};\n")
+        return self._mesh_piece(name, last, note, **place)
+
     def box_mesh(self, name, centre, extent, inward=False, note="", **place):
         """b3CreateBoxMesh( center, extent ): a Box SOP of half extents `extent` about `centre`, triangulated;
         inward is b3CreateHollowBoxMesh (the triangles reversed)."""
@@ -693,13 +723,6 @@ float omega_z = 2.0 * PI * {num(row_frequency)} * {num(cell)};
                 raise SetupError(f"{self.tag}: stream default {name!r} is not one of the sample's attributes "
                                  f"{sorted(self.attribs)}: add it to Bodies(attribs=...)")
 
-    def _declarations(self, defaults):
-        """The point attributes a stream's wrangle declares: the sample's attributes that Box3D Configure does not write
-        (a body's emission and life), each with its default, so the Merge never fills one in with 0."""
-        self._check_defaults(defaults)
-        return "\n".join(f'addpointattrib(0, "{name}", {vex_literal(value)[1]});'
-                         for name, value in {**self.attribs, **defaults}.items() if not configurable(name))
-
     def _entries(self, rep, prim, defaults, groups=None, each=None, kinds=()):
         """A stream's Box3D Configure entries (scene_kit.configure): the settings of every body (its shape `rep`, the
         sample's attributes with this stream's `defaults`, `prim` for a shape set by hand), then one entry for each
@@ -718,45 +741,54 @@ float omega_z = 2.0 * PI * {num(row_frequency)} * {num(cell)};
             entries += [(point_numbers(n), {name: value}) for value, n in numbers.items()]
         return entries
 
-    def stream(self, tag, shape, vex, cd=(0.7, 0.7, 0.7), note="", merged=True, groups=None, each=None, **defaults):
-        """Copies `shape` (from box(), sphere(), ...) onto the bodies the VEX makes, then a Box3D Configure writes their
-        settings. defaults: this stream's values of the sample's attributes (friction=0.7, ...). merged False: left
-        out of the bodies, for choice(). body(p, q) adds a dynamic body, static_body(p, q) a static one and
-        kinematic_body(p, q) a kinematic one (each returns its point, for velocities). groups: {a point group the VEX
-        puts bodies in with setpointgroup, or a group pattern (`@name=box3`): the settings of those bodies, as
-        attributes}. each: {attribute: [value for body 0, body 1, ...]}, values that differ from body to body."""
+    def _header(self, tag, cd, defaults):
+        """The point wrangle's first lines, for every part of a stream: the attributes each body's point has before
+        the sample's VEX changes them (a name numbered across the stream, no turn, the stream's colour, at rest, and
+        the sample's attributes Box3D Configure does not write, at their defaults), so the Merge never fills one in
+        with 0."""
+        self._check_defaults(defaults)
+        extras = "\n".join(f"{t}@{name} = {lit};" for name, value in {**self.attribs, **defaults}.items()
+                           if not configurable(name) for t, lit in [vex_literal(value)])
+
+        def header(offset, number):
+            return f"""\
+// One Box3D body for each point: its position, turn, colour and velocities. Its shape and settings are the Box3D
+// Configure's, picked by the point group `static` or `kinematic` a body is in.
+{VEX_FUNCTIONS}
+s@name = sprintf("{tag}%d", @ptnum + {offset});
+p@orient = {{0, 0, 0, 1}};
+v@Cd = {vec(cd)};
+v@v = {{0, 0, 0}};
+v@w = {{0, 0, 0}};
+{extras}"""
+
+        return header
+
+    def stream(self, tag, shape, vex, count=1, cd=(0.7, 0.7, 0.7), note="", merged=True, groups=None, each=None,
+               drop=None, **defaults):
+        """Copies `shape` (from box(), sphere(), ...) onto the bodies' points, then a Box3D Configure writes their
+        settings. The points are made by nodes, `count` of them (an int, an HScript expression, or a list of positions;
+        or `vex` a list of (count, vex) parts for a stream of several), and a point wrangle running `vex` sets
+        each one from its @ptnum: `v@P`, `p@orient`, `v@Cd`, `s@name`, `v@v`, `v@w` and the sample's attributes
+        (starting from the defaults above). `i@group_static = 1` or `i@group_kinematic = 1` makes it a static or
+        kinematic body. defaults: this stream's values of the sample's attributes (friction=0.7, ...). merged False:
+        left out of the bodies, for choice(). groups: {a point group the VEX puts bodies in (`i@group_name = 1`), or
+        a group pattern (`@name=box3`): the settings of those bodies, as attributes}. each: {attribute: [value for
+        body 0, body 1, ...]}, values that differ from body to body. drop: a point group the VEX puts points in
+        (`i@group_empty = 1`) that no body is made for: a Blast SOP deletes them before the copy."""
         sop, rep, *rest = shape
         prim = rest[0] if rest else {}  # a shape set by hand: its bullet_* attributes
-        kinds = [group for call, group in BODY_GROUPS.items() if f"{call}(" in vex]
+        parts = vex if isinstance(vex, list) else [(count, vex)]
+        text = "\n".join(v for _, v in parts)
+        kinds = [group for group in BODY_GROUPS if f"group_{group}" in text]
         entries = self._entries(rep, prim, defaults, groups, each, kinds)
-        pts = create(self.geo, "attribwrangle", f"{tag}_points")
-        set_parm(pts, "class", 0)  # detail: the code adds the points
-        prelude = f"""\
-#define TAG "{tag}"
-// One Box3D body: a point at p turned by q. Its shape and settings are the Box3D Configure's, picked by the point group
-// `kind` the body is in.
-int add_body(vector p; vector4 q; string kind) {{
-    int pt = addpoint(0, p);
-    setpointattrib(0, "name", pt, sprintf("%s%d", TAG, pt));
-    setpointattrib(0, "orient", pt, q);
-    setpointattrib(0, "Cd", pt, {vec(cd)});
-    if (kind != "") setpointgroup(0, kind, pt, 1);
-    return pt;
-}}
-int body(vector p; vector4 q) {{ return add_body(p, q, ""); }}   // dynamic
-int static_body(vector p; vector4 q) {{ return add_body(p, q, "static"); }}
-int kinematic_body(vector p; vector4 q) {{ return add_body(p, q, "kinematic"); }}
-{VEX_FUNCTIONS}
-addpointattrib(0, "name", "");
-vector4 identity = {{0, 0, 0, 1}};  // a typed variable: set() with four floats could also be a matrix2
-addpointattrib(0, "orient", identity);
-setattribtypeinfo(0, "point", "orient", "quaternion");
-addpointattrib(0, "Cd", {vec(cd)});
-addpointattrib(0, "v", {{0, 0, 0}});
-addpointattrib(0, "w", {{0, 0, 0}});
-{self._declarations(defaults)}
-"""
-        set_parm(pts, "snippet", (f"// {note}\n" if note else "") + prelude + "\n" + vex.strip() + "\n")
+        pts = make_points(self.geo, tag, parts, self._header(tag, cd, defaults), note)
+        if drop:
+            blast = create(self.geo, "blast", f"{tag}_without_{drop}")
+            blast.setInput(0, pts)
+            set_parm(blast, "group", drop)
+            set_menu_token(blast, "grouptype", "points")
+            pts = blast
         copy = create(self.geo, "copytopoints", f"{tag}_copy")
         copy.setInput(0, sop)
         copy.setInput(1, pts)
@@ -968,7 +1000,7 @@ addpointattrib(0, "w", {{0, 0, 0}});
         values = {**self.attribs, **defaults}
         if named or any(name in values for name in GROUND_FILTER_ATTRIBS):
             return self.stream("ground", self.box("ground", extent, half_height, extent),
-                               f"static_body({{0, {num(top - half_height)}, 0}}, identity);", cd=(0.35, 0.36, 0.38),
+                               f"v@P = {{0, {num(top - half_height)}, 0}};\ni@group_static = 1;", cd=(0.35, 0.36, 0.38),
                                note=note or f"Sample::AddGroundBox( {num(extent)} ): the static ground, its top at "
                                             f"y = {num(top)}", **defaults)
         self.ground_box = {"extent": extent, "half_height": half_height, "note": note,
@@ -1065,7 +1097,7 @@ addpointattrib(0, "w", {{0, 0, 0}});
         if self.alphas:
             see = create(self.geo, "attribwrangle", "see_through")
             see.setInput(0, self.merge)
-            set_parm(see, "class", 0)  # points
+            set_parm(see, "class", 2)  # points: Alpha is a point attribute, a detail wrangle would make a detail one
             set_parm(see, "snippet", "// Packed primitives draw with their point's Alpha: the walls are see-through.\n"
                      + "f@Alpha = 1.0;\n"
                      + "".join(f'if (s@name == "{name}") f@Alpha = {num(alpha)};\n'
@@ -1144,8 +1176,13 @@ def step_script(sop, vex, after=False):
     wrangle.setInput(0, out.input(0))
     out.setInput(0, wrangle)
     ss.setName("after_step" if after else "step_script")
-    forces.node("POSTSOLVE" if after else "PRESOLVE").setInput(0, ss)
-    forces.layoutChildren()
+    output_name = "POSTSOLVE" if after else "PRESOLVE"
+    forces.node(output_name).setInput(0, ss)
+    place_above(forces, output_name, [ss])  # not layoutChildren: the asset's own FORCES layout stays
+    # The wrangle takes the Output's place in the SOP Solver, the Output one row down.
+    x, y = out.position()
+    wrangle.setPosition(hou.Vector2(x, y))
+    out.setPosition(hou.Vector2(x, y - 1.5))
     return ss
 
 
@@ -1223,7 +1260,8 @@ def finish(s, bodies, about, try_="", joints=None, lines=None, solver=None, grav
     out = create(sim, "null", "OUT")
     out.setInput(0, sop)
     display(out)
-    tidy(s.frames, _note_text(s, about, try_), sim, note_size=note_size, shown=[sim])
+    terrain = [hou.node(path).parent() for path in statics]  # the height field's object, shown beside the bodies'
+    tidy(s.frames, _note_text(s, about, try_), sim, note_size=note_size, shown=[sim, *terrain])
     inner = sim.findStickyNote("how_it_works")
     if inner is not None:
         inner.setText("The Box3D Solver SOP simulates the bodies built in this object (and its joints, in its "
@@ -1356,13 +1394,14 @@ def cache_geometry(file_name, geometry):
 
 def height_field(tag, columns, rows, scale, origin=(0.0, 0.0, 0.0), heights=""):
     """A Box3D height field (b3CreateGrid( rows, columns, scale ) and the like) as a HeightField SOP in the sample's
-    geometry object (sim_geo), for finish(statics=...): samples `scale.x` apart (scale.z must
+    terrain object (terrain_geo, shown beside the simulation's, since the Solver SOP draws only its bodies), for
+    finish(statics=...): samples `scale.x` apart (scale.z must
     match: a height field's voxels are square) with sample (0, 0) at `origin`, the static body's position, as Box3D
     puts the field's corner at its body. heights: VEX setting @height from the sample's position (@P), times scale.y;
     none for a flat field."""
     if abs(scale[0] - scale[2]) > 1e-9:
         raise SetupError(f"{tag}: a height field's x and z spacing must match ({scale})")
-    geo = sim_geo(tag)
+    geo = terrain_geo(tag)
     hf = create(geo, "heightfield", "heightfield")
     set_parm(hf, "gridspacing", float(scale[0]))
     set_parm(hf, "sizex", columns * scale[0])
@@ -1378,6 +1417,7 @@ def height_field(tag, columns, rows, scale, origin=(0.0, 0.0, 0.0), heights=""):
         last = wr
     out = create(geo, "null", "OUT_heightfield")
     out.setInput(0, last)
+    display(out)
     cooked_geometry(out)
     return out.path()
 

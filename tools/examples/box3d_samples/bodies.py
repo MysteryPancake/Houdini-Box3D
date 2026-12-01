@@ -31,49 +31,52 @@ def body_type(s):
                                        "changing it.")
     enabled = b.toggle("enable", "Enable", True, "Off: the left post, the right crate and the floater are left out "
                                                  "of the simulation (b3Body_Disable). Restart after changing it.")
-    switched = f"""\
-// The sample's Type radio buttons (0 static, 1 kinematic, 2 dynamic) for the bodies it switches: they are in the point
-// group `switched`, whose Body Type the Box3D Configure reads from the same menu.
-#define KIND ({kind})
-int kind = KIND;
-int switched(vector p) {{
-    return add_body(p, {{0, 0, 0, 1}}, "switched");
-}}
-"""
+    # The sample's Type radio buttons (0 static, 1 kinematic, 2 dynamic) for the bodies it switches: they are in the point
+    # group `switched`, whose Body Type the Box3D Configure reads from the same menu.
     switch = {"switched": {"bodytype": hscript(kind)}}
-    b.stream("posts", b.box("posts", 0.5, 2.0, 0.5), switched + """\
-int left = body({-2, 3, 0}, identity);  // always dynamic
-setpointgroup(0, "left", left, 1);  // the one Enable switches off
-switched({3, 3, 0});  // the right post
-""", cd=(0.55, 0.6, 0.65), note="b3MakeBoxHull( 0.5, 2, 0.5 ), density 1: the two posts the platform hangs from",
+    b.stream("posts", b.box("posts", 0.5, 2.0, 0.5), """\
+if (@ptnum == 0) {
+    v@P = {-2, 3, 0};  // always dynamic
+    i@group_left = 1;  // the one Enable switches off
+} else {
+    v@P = {3, 3, 0};  // the right post
+    i@group_switched = 1;
+}
+""", 2, cd=(0.55, 0.6, 0.65), note="b3MakeBoxHull( 0.5, 2, 0.5 ), density 1: the two posts the platform hangs from",
              density=1.0, groups={**switch, "left": {"enabled": hscript(enabled)}})
     # b3MakeTransformedBoxHull( 0.5, 4, 0.5, { (4, 0, 0), a quarter turn about z } ): a bar 8 long along x, its middle
     # 4 to the right of the body's origin.
-    b.stream("platform", b.shifted(b.box("platform", 4.0, 0.5, 0.5), (4.0, 0.0, 0.0)), switched + """\
+    b.stream("platform", b.shifted(b.box("platform", 4.0, 0.5, 0.5), (4.0, 0.0, 0.0)), f"""\
 // The platform's body origin is its left end. Kinematic, it slides along x at 3 m/s, turned back when past x = -14
 // or 6 (checked before each step, as the sample's Step()): the pose after the steps up to this time.
-vector p = {-4, 5, 0};
-if (kind == 1) {
+int kind = {kind};
+v@P = {{-4, 5, 0}};
+if (kind == 1) {{
     float vx = -3.0;
-    for (int i = 0; i < int(rint(@Time * 60.0)); ++i) {
-        if ((p.x < -14.0 && vx < 0.0) || (p.x > 6.0 && vx > 0.0)) vx = -vx;
-        p.x += vx / 60.0;
-    }
-}
-switched(p);
+    for (int i = 0; i < int(rint(@Time * 60.0)); ++i) {{
+        if ((@P.x < -14.0 && vx < 0.0) || (@P.x > 6.0 && vx > 0.0)) vx = -vx;
+        @P.x += vx / 60.0;
+    }}
+}}
+i@group_switched = 1;
 """, cd=(0.65, 0.5, 0.35), note="density 2", density=2.0, groups=switch)
-    b.stream("crates", b.box("crates", 0.75, 0.75, 0.75), switched + """\
-body({-3, 8, 0}, identity);  // always dynamic
-int right = switched({2, 8, 0});
-setpointgroup(0, "right", right, 1);  // the one Enable switches off
-""", cd=(0.9, 0.6, 0.2), note="b3MakeBoxHull( 0.75, 0.75, 0.75 ), density 2: payloads dropped on the platform",
+    b.stream("crates", b.box("crates", 0.75, 0.75, 0.75), """\
+if (@ptnum == 0) {
+    v@P = {-3, 8, 0};  // always dynamic
+} else {
+    v@P = {2, 8, 0};
+    i@group_switched = 1;
+    i@group_right = 1;  // the one Enable switches off
+}
+""", 2, cd=(0.9, 0.6, 0.2), note="b3MakeBoxHull( 0.75, 0.75, 0.75 ), density 2: payloads dropped on the platform",
              density=2.0, groups={**switch, "right": {"enabled": hscript(enabled)}})
     b.stream("debris", b.shifted(b.capsule("debris", 0.5, 0.25), (0.5, 0.0, 0.0), (0.0, 0.0, 90.0)),
-             switched + "switched({8, 0.2, 0});", cd=(0.4, 0.65, 0.9),
+             "v@P = {8, 0.2, 0};\ni@group_switched = 1;", cd=(0.4, 0.65, 0.9),
              note="b3Capsule { (0, 0, 0), (1, 0, 0), 0.25 }, density 2, lying on the ground", density=2.0,
              groups=switch)
-    b.stream("floater", b.shifted(b.sphere("floater", 0.25), (0.0, 0.5, 0.0)), switched + """\
-switched({-8, 12, 0});
+    b.stream("floater", b.shifted(b.sphere("floater", 0.25), (0.0, 0.5, 0.0)), """\
+v@P = {-8, 12, 0};
+i@group_switched = 1;
 """, cd=(0.85, 0.45, 0.3), note="a sphere of radius 0.25 half a metre above its body's origin, density 2, gravity "
                                  "scale 0", density=2.0, gravityscale=0.0,
              groups={"switched": {"bodytype": hscript(kind), "enabled": hscript(enabled)}})
@@ -101,16 +104,14 @@ def spinning_book(s):
     b.stream("books", b.box("books", 0.35, 0.08, 0.5), """\
 // Three books floating 2 m up, each spun about one of its axes at 5 rad/s (0.01 about the others).
 vector spins[] = array({5, 0.01, 0.01}, {0.01, 5, 0.01}, {0.01, 0.01, -5});
-for (int i = 0; i < 3; ++i) {
-    int pt = body(set(-2.0 + 2.0 * i, 2.0, 0.0), identity);
-    setpointattrib(0, "w", pt, spins[i]);
-}
-""", cd=(0.85, 0.45, 0.3), note="b3MakeBoxHull( 0.35, 0.08, 0.5 ), gravity scale 0", gravityscale=0.0)
+v@P = set(-2.0 + 2.0 * @ptnum, 2.0, 0.0);
+v@w = spins[@ptnum];
+""", 3, cd=(0.85, 0.45, 0.3), note="b3MakeBoxHull( 0.35, 0.08, 0.5 ), gravity scale 0", gravityscale=0.0)
     return finish(s, b, about="""\
 Three books (boxes with three different side lengths) spin in the air with no gravity, each about one of its own
 axes. The centre and right books keep turning steadily. The left one, spinning about its middle axis, flips end
 over end every few seconds (the tennis racket effect).""",
-                  try_="give the centre book some spin about x too: change w in books_points.")
+                  try_="give the centre book some spin about x too: change v@w in books_points.")
 
 
 @sample("Bodies", "Gyroscopic Torque", SOURCE, frames=900)
@@ -122,8 +123,9 @@ def gyroscopic_torque(s):
     b.stream("spinner", shape, """\
 // A cylinder with a bar across its base, laid on its side (-90 degrees about x) 2 m up and spun at
 // (0.01, 0.01, 10) rad/s: mostly about the world z, which is the cylinder's axis turned.
-int pt = body({0, 2, 0}, quaternion(-0.5 * PI, {1, 0, 0}));
-setpointattrib(0, "w", pt, {0.01, 0.01, 10});
+v@P = {0, 2, 0};
+p@orient = quaternion(-0.5 * PI, {1, 0, 0});
+v@w = {0.01, 0.01, 10};
 """, cd=(0.4, 0.65, 0.9), note="b3CreateCylinder( 0.6, 0.15, 0, 32 ) and b3MakeBoxHull( 1, 0.05, 0.1 ) on one body; "
                                "gravity scale 0", gravityscale=0.0)
     # Port notes: the body's two hulls are named pieces of one packed shape (bullet_georep concave: Bodies.parts). The
@@ -152,15 +154,12 @@ def gyroscopic_precession(s):
                                              "at the body origin")
     b.stream("tops", top, """\
 // 8 x 8 tops 6 m apart, tilted 15 degrees about z, their tips 2 m up, each spun at 75 rad/s about its own axis.
-vector4 q = quaternion(15.0 * PI / 180.0, {0, 0, 1});
-vector spin = qrotate(q, {0, 75, 0});
-for (int x = 0; x < 8; ++x)
-    for (int z = 0; z < 8; ++z) {
-        int pt = body(set((x - 4) * 6.0, 2.0, (z - 4) * 6.0), q);
-        setpointattrib(0, "w", pt, spin);
-        setpointattrib(0, "Cd", pt, hsvtorgb(set((8 * x + z) / 64.0, 0.55, 0.95)));
-    }
-""", note="rolling resistance 0.1; fastrotation 1, as the spin is past Box3D's speed cap", rollingresistance=0.1,
+int x = @ptnum / 8, z = @ptnum % 8;
+v@P = set((x - 4) * 6.0, 2.0, (z - 4) * 6.0);
+p@orient = quaternion(15.0 * PI / 180.0, {0, 0, 1});
+v@w = qrotate(p@orient, {0, 75, 0});
+v@Cd = hsvtorgb(set(@ptnum / 64.0, 0.55, 0.95));
+""", 64, note="rolling resistance 0.1; fastrotation 1, as the spin is past Box3D's speed cap", rollingresistance=0.1,
              fastrotation=1)
     # Port notes: the sample's readout (the first top's precession rate against the heavy top formula) is dropped.
     # fastrotation lifts Box3D's cap on how far a body turns in a step (45 degrees: 47 rad/s here), as the sample's
@@ -178,10 +177,10 @@ def spinning_capsule(s):
     b.ground(20.0)
     b.stream("capsule", b.capsule("capsule", 2.0, 0.2), """\
 // A capsule 4 m long standing on its lower cap, tilted 15 degrees about z, spun at 20 rad/s about its own axis.
-vector4 q = quaternion(15.0 * PI / 180.0, {0, 0, 1});
-vector axis = qrotate(q, {0, 1, 0});
-int pt = body({0, 0.2, 0} + 2.0 * axis, q);
-setpointattrib(0, "w", pt, 20.0 * axis);
+p@orient = quaternion(15.0 * PI / 180.0, {0, 0, 1});
+vector axis = qrotate(p@orient, {0, 1, 0});
+v@P = {0, 0.2, 0} + 2.0 * axis;
+v@w = 20.0 * axis;
 """, cd=(0.4, 0.65, 0.9), note="b3Capsule { (0, -2, 0), (0, 2, 0), 0.2 }")
     # Port notes: the sample's Length slider (4) is the capsule's size in capsule_shape and capsule_points; its
     # Tolerance slider is the solver's Near-Sphere Tolerance. The readouts (anisotropy, tilt, spin) are dropped.
@@ -203,12 +202,12 @@ def weeble(s):
     note = "the point is the centre of mass, 1.5 below the capsule's middle (computecom 0); rolling resistance 0.1"
     flipped = b.stream("weeble_flipped", shape, """\
 // The sample's Teleport button: the body's origin at (0, 5, 0), turned 0.95 * 180 degrees about z.
-vector4 q = quaternion(0.95 * PI, {0, 0, 1});
-body({0, 5, 0} + qrotate(q, {0, -1.5, 0}), q);
+p@orient = quaternion(0.95 * PI, {0, 0, 1});
+v@P = {0, 5, 0} + qrotate(p@orient, {0, -1.5, 0});
 """, cd=(0.85, 0.45, 0.3), note=note, merged=False, rollingresistance=0.1, computecom=0)
     upright = b.stream("weeble_upright", shape, """\
 // As the sample starts: the body's origin at (0, 3, 0), upright.
-body({0, 1.5, 0}, identity);
+v@P = {0, 1.5, 0};
 """, cd=(0.85, 0.45, 0.3), note=note, merged=False, rollingresistance=0.1, computecom=0)
     b.choice("start", "Start", [("teleported", "Teleported (upside down)", flipped),
                                 ("upright", "Upright, as the sample starts", upright)])
@@ -235,15 +234,13 @@ def disable(s):
     b.stream("links", b.shifted(b.capsule("links", 0.5 * length, radius), (0.0, -0.5 * length, 0.0)), f"""\
 // {count} capsule links hanging in a line, each from its body origin down {num(length)}: the first kinematic (an
 // animated piece standing still), the rest dynamic, welded end to end.
-for (int i = 0; i < {count}; ++i) {{
-    vector p = set(0.0, ({count} - i) * {num(length)} + 1.0, 0.0);
-    int pt = i == 0 ? kinematic_body(p, identity) : body(p, identity);
-    if (i == 2) setpointgroup(0, "third", pt, 1);  // the link Enable Link switches off
-}}
-""", cd=(0.6, 0.62, 0.66), note=f"b3Capsule {{ (0, 0, 0), (0, -{num(length)}, 0), {num(radius)} }}",
+v@P = set(0.0, ({count} - @ptnum) * {num(length)} + 1.0, 0.0);
+if (@ptnum == 0) i@group_kinematic = 1;
+if (@ptnum == 2) i@group_third = 1;  // the link Enable Link switches off
+""", count, cd=(0.6, 0.62, 0.66), note=f"b3Capsule {{ (0, 0, 0), (0, -{num(length)}, 0), {num(radius)} }}",
              groups={"third": {"enabled": hscript(link)}})
     b.stream("ball", b.sphere("ball", 0.5), """\
-body({3, 3, 0}, identity);
+v@P = {3, 3, 0};
 """, cd=(0.85, 0.45, 0.3), enabled=hscript(ball))
     lines = [(f"links{i - 1}", (0.0, (count - i) * length + 1.0, 0.0), f"links{i}",
               (0.0, (count - i) * length + 1.0, 0.0), "welds") for i in range(1, count)]
@@ -269,8 +266,9 @@ def kinematic(s):
 // path at T - one step - 2 s.
 float amplitude = 2.0;
 float t = max(@Time - 1.0 / 60.0 - 2.0, 0.0);
-vector p = set(2.0 * amplitude * cos(t), amplitude * (sin(2.0 * t) + 1.0) + 1.0, 0.0);
-kinematic_body(p, quaternion(2.0 * t, {0, 0, 1}));
+v@P = set(2.0 * amplitude * cos(t), amplitude * (sin(2.0 * t) + 1.0) + 1.0, 0.0);
+p@orient = quaternion(2.0 * t, {0, 0, 1});
+i@group_kinematic = 1;
 """, cd=(0.75, 0.55, 0.85), note="b3MakeBoxHull( 0.1, 1, 0.2 ) on a kinematic body")
     # Port notes: the body is an animated piece (active 0, animated 1): its pose comes from mover_points at each
     # step's end time, and the solver sets the same target velocity. Its path is the sample's, a step and 2 s late.
@@ -285,11 +283,11 @@ def fixed_rotation(s):
     b = Bodies(s.tag, {"gravityscale": 1.0, "enablesleep": 1, "fixedrotation": 0})
     b.ground(20.0)
     # b3Capsule { (0, 0, 0), (0, 1, 0), r }: from the body origin up 1, so the capsule sits 0.5 above its point.
-    b.stream("post", b.shifted(b.capsule("post", 0.5, 0.3), (0.0, 0.5, 0.0)), "static_body({0, 0.5, 0}, identity);",
+    b.stream("post", b.shifted(b.capsule("post", 0.5, 0.3), (0.0, 0.5, 0.0)), "v@P = {0, 0.5, 0};\ni@group_static = 1;",
              cd=(0.55, 0.6, 0.65), note="a static capsule of radius 0.3")
     b.stream("fixed", b.shifted(b.capsule("fixed", 0.5, 0.2), (0.0, 0.5, 0.0)), """\
 // A capsule of radius 0.2 started 0.3 from the post's axis, overlapping it: the contacts push it out.
-body({0.3, 0.5, 0}, identity);
+v@P = {0.3, 0.5, 0};
 """, cd=(0.9, 0.6, 0.2), note="no gravity, never sleeps, cannot turn (fixedrotation 1)",
              gravityscale=0.0, enablesleep=0, fixedrotation=1)
     # Port notes: fixedRotation is the fixedrotation point attribute.
@@ -340,9 +338,9 @@ for (int i = 0; i < {n}; ++i) capsule(sprintf("band%d", i), v[i], v[(i + 1) % {n
     b.stream("ring", ring, """\
 // The ring standing on its edge (its centre 1 m up, the band in its xy plane), tilted 13 degrees about x and spun at
 // 100 rad/s about its own (turned) y: a coin spun on a table, the gem at the bottom.
-vector4 q = quaternion(13.0 * PI / 180.0, {1, 0, 0});
-int pt = body({0, 1, 0}, q);
-setpointattrib(0, "w", pt, qrotate(q, {0, 100, 0}));
+v@P = {0, 1, 0};
+p@orient = quaternion(13.0 * PI / 180.0, {1, 0, 0});
+v@w = qrotate(p@orient, {0, 100, 0});
 """, cd=(0.85, 0.7, 0.3), note=f"{n} capsules of radius {num(tube)} around a circle of radius 0.9 (density 1) and a "
                               "sphere gem of radius 0.3 at (0, -0.65, 0) at density 2, on one body; allowFastRotation, "
                               "contact recycling off",
@@ -373,7 +371,9 @@ def offset_kinematic(s):
 // (0, 3, 0), a corner of the box, and the sample moves the centre of mass to the box's middle.
 vector w = {1, -1, 2};
 float t = @Time;
-kinematic_body({0.5, 3.5, 1}, quaternion(length(w) * t, normalize(w)));
+v@P = {0.5, 3.5, 1};
+p@orient = quaternion(length(w) * t, normalize(w));
+i@group_kinematic = 1;
 """, cd=(0.75, 0.55, 0.85), note="b3MakeTransformedBoxHull( 0.5, 0.5, 1, offset (0.5, 0.5, 1) ) on a kinematic body")
     # Port notes: an animated piece (active 0, animated 1) with its point at the box's middle, turned by the spin
     # times the time. The body origin of the sample is not used: the point is where the box turns.

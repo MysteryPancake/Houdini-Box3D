@@ -43,11 +43,9 @@ def mesh(s):
     b = Bodies(s.tag, joint_attribs())
     b.mesh("grid", [b.grid_mesh("grid", 20, 20, 2.0, note="b3CreateGridMesh( 20, 20, 2 ): a flat 40 x 40 mesh at "
                                 "y = 0, with four walls (box hulls on the same static body).")])
-    b.stream("walls_x", b.box("walls_x", 20.0, 5.0, 0.1), "static_body({0, 5, -20}, identity);\n"
-             "static_body({0, 5, 20}, identity);", cd=(0.55, 0.6, 0.65),
+    b.stream("walls_x", b.box("walls_x", 20.0, 5.0, 0.1), "i@group_static = 1;", [(0, 5, -20), (0, 5, 20)], cd=(0.55, 0.6, 0.65),
              note="b3MakeTransformedBoxHull( 20, 5, 0.1 ) at z = -20 and 20, on the mesh's body in Box3D")
-    b.stream("walls_z", b.box("walls_z", 0.1, 5.0, 20.0), "static_body({-20, 5, 0}, identity);\n"
-             "static_body({20, 5, 0}, identity);", cd=(0.55, 0.6, 0.65))
+    b.stream("walls_z", b.box("walls_z", 0.1, 5.0, 20.0), "i@group_static = 1;", [(-20, 5, 0), (20, 5, 0)], cd=(0.55, 0.6, 0.65))
     people = Humans(b, [((0.0, 1.0, 0.0), 1)], friction_torque=5.0, hertz=2.0, damping_ratio=0.7)
     # Human_CreateParallelAnchors: each bone on a parallel joint (8 Hz, damping 1, at most 800 N m) to a kinematic
     # anchor at its starting pose, the frames turned so their z is the world's y: it keeps each bone's up as it was.

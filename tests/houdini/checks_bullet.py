@@ -2375,7 +2375,7 @@ def offset_bar(name):
     set_parm(pack, ["pivot"], 0)  # origin: the point is not the shape's centre
     wr = create(geo, "attribwrangle", "attributes")
     wr.setInput(0, pack)
-    set_parm(wr, ["class"], 0)
+    set_parm(wr, ["class"], 2)  # points: name and active are point attributes
     set_parm(wr, ["snippet"], "s@name = \"bar\"; i@active = 1;")
     display(wr)
     return wr.path(), "bar"

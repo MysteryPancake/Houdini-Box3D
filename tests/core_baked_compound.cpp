@@ -198,12 +198,13 @@ int main()
 	std::vector<CompoundChild> tiles( 2500 );
 	for ( size_t i = 0; i < tiles.size(); ++i )
 	{
+		const size_t row = i / 50;
 		tiles[i].spec.type = ShapeType::Box;
 		tiles[i].spec.halfExtents[0] = tiles[i].spec.halfExtents[2] = 1.0f;
 		tiles[i].spec.halfExtents[1] = 0.5f;
 		tiles[i].spec.center[0] = 2.0f * static_cast<float>( i % 50 );
 		tiles[i].spec.center[1] = -0.5f;
-		tiles[i].spec.center[2] = 2.0f * static_cast<float>( i / 50 );
+		tiles[i].spec.center[2] = 2.0f * static_cast<float>( row );
 	}
 	const BodyHandle floorBody = w.createBody( st, origin, qid );
 	CHECK( w.createCompoundShape( floorBody, st, tiles.data(), static_cast<int>( tiles.size() ) ) );
@@ -284,8 +285,10 @@ int main()
 		const BodyHandle b = w.createBody( st, origin, qid );
 		std::vector<CompoundChild> many( kMaxCompoundOutlineChildren + 1 );
 		for ( size_t i = 0; i < many.size(); ++i )
-			many[i] =
-				slab( 4.0f * static_cast<float>( i % 100 ) + 200.0f, 4.0f * static_cast<float>( i / 100 ) + 200.0f );
+		{
+			const size_t row = i / 100;
+			many[i] = slab( 4.0f * static_cast<float>( i % 100 ) + 200.0f, 4.0f * static_cast<float>( row ) + 200.0f );
+		}
 		CHECK( w.createCompoundShape( b, st, many.data(), static_cast<int>( many.size() ) ) );
 		std::vector<Box3DWorld::ShapeOutline> thinned;
 		CHECK( w.bodyShapeOutlines( b, thinned ) );

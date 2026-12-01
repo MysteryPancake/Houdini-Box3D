@@ -79,22 +79,17 @@ int column = int(rint(@P.x + {num(0.5 * extent)})), row = int(rint(@P.z + {num(0
 // Bodies {k}, {k + 4}, {k + 8}, ... of the pile (the sample's index % 4 picks the shape): {WAVE_PILE_LAYERS} layers
 // of a {WAVE_PILE_GRID} x {WAVE_PILE_GRID} grid {num(spacing)} apart, each body jittered by up to 0.3 m and turned by a
 // random rotation (rand() of its index, so the pile is the same every run).
-int index = 0;
-for (int layer = 0; layer < {WAVE_PILE_LAYERS}; ++layer)
-    for (int i = 0; i < {WAVE_PILE_GRID}; ++i)
-        for (int j = 0; j < {WAVE_PILE_GRID}; ++j) {{
-            vector r = rand(index);  // three random numbers
-            vector jitter = 0.6 * r - 0.3;
-            vector p = set({num(spacing)} * (i - 0.5 * {WAVE_PILE_GRID - 1}) + jitter.x,
-                           2.5 + 1.6 * layer + 0.3 * jitter.y,
-                           {num(spacing)} * (j - 0.5 * {WAVE_PILE_GRID - 1}) + jitter.z);
-            vector u = rand(index + 0.5);  // three random numbers
-            vector4 q = sample_orientation_uniform(u);  // a uniform random rotation
-            if (index % 4 == {k})
-                body(p, q);
-            ++index;
-        }}
-""", cd=cd, note=f"{note}, rolling resistance 0.3")
+int index = 4 * @ptnum + {k};  // the pile's body number: layer, then i, then j
+int layer = index / {WAVE_PILE_GRID * WAVE_PILE_GRID};
+int i = index / {WAVE_PILE_GRID} % {WAVE_PILE_GRID}, j = index % {WAVE_PILE_GRID};
+vector r = rand(index);  // three random numbers
+vector jitter = 0.6 * r - 0.3;
+v@P = set({num(spacing)} * (i - 0.5 * {WAVE_PILE_GRID - 1}) + jitter.x,
+          2.5 + 1.6 * layer + 0.3 * jitter.y,
+          {num(spacing)} * (j - 0.5 * {WAVE_PILE_GRID - 1}) + jitter.z);
+vector u = rand(index + 0.5);  // three random numbers
+p@orient = sample_orientation_uniform(u);  // a uniform random rotation
+""", body_count // 4, cd=cd, note=f"{note}, rolling resistance 0.3")
     # Port notes: the hash and the sleep step the sample prints are not reproduced: watch the pile settle. It follows
     # Box3D's (shared/determinism.c run by a program linked with Box3D) exactly while it falls and to 2 cm on the
     # first landings; then the tumbling pile parts (half the bodies end within 0.2 m of Box3D's, ten over 1 m), at the

@@ -46,18 +46,22 @@ deleteDeadPoints   `dead` points
 stamp = now
 ```
 
-**Performance Monitor.** Each stage is a `UT_PerfMonAutoSolveEvent(this, "<category>}/{<stage>")` (names written out
-in `SIM_SolverBox3D.cpp`; Houdini wraps a name in braces and nests at a `/` outside them). The Stats view then shows
+**Performance Monitor.** Each stage is a `UT_PerfMonAutoSolveEvent(this, "<category>}/{<stage>")` (names written out in
+`SIM_SolverBox3D.cpp`; Houdini wraps a name in braces and nests at a `/` outside them). The Stats view then shows
 `{Category}` > `{Stage}`, as Bullet's Pre-Solve / Stepping Simulation / Post-Solve. A plain `A/B` or `A/{B}` gives
-unbalanced braces. Pre-Solve: Rebuilding World, Updating Bodies, Updating Colliders, Removing Bodies, Updating
-Constraints. Stepping Simulation: Applying Forces, Compound Motion, Glue Hits, Compound Bridges, Collecting Contacts
-(the per-step contacts for Recording Impacts) and Box3D Step, the measured `world.step` (`stepWorld`), so Box3D's time
-shows apart from the plugin's own stages. Post-Solve: Exporting Simulation Results, Updating Constraint States,
-Recording Impacts, Exporting Contact Points, Updating Points and Exporting Collision Shapes (the two exports with their
-toggles on). Sub-stages nest one level deeper, written out the same way (opening an event inside another does not nest
-them): Updating Bodies has Checking Changes, Reading Points, Planning Shapes, Checking Unchanged Points and Applying to
-Box3D (`syncObject`,
-which gets the solver from `StepProgress::solver`); Exporting Simulation Results has Compound Pieces and Writing Back;
+unbalanced braces. Each category also gets an empty event of its own (`"Pre-Solve"`, `"Stepping Simulation"`,
+`"Post-Solve"`) where its phase starts in `solveObjectsSubclass`: a nested name alone leaves `{Category}` without an event,
+and Houdini 22.0.508 crashed in `FUSE_Performance::handleHipClearEvent` on the next scene clear after a profile was recorded
+and the Performance Monitor closed. The same holds at every level: each ancestor of a nested name must be an event the
+solver opens (a sub-stage's parent stage already is one), so a new nested event needs its parents opened too.
+Pre-Solve: Rebuilding World, Updating Bodies, Updating Colliders, Removing Bodies, Updating Constraints. Stepping
+Simulation: Applying Forces, Compound Motion, Glue Hits, Compound Bridges, Collecting Contacts (the per-step contacts
+for Recording Impacts) and Box3D Step, the measured `world.step` (`stepWorld`), so Box3D's time shows apart from the
+plugin's own stages. Post-Solve: Exporting Simulation Results, Updating Constraint States, Recording Impacts, Exporting
+Contact Points, Updating Points and Exporting Collision Shapes (the two exports with their toggles on). Sub-stages nest
+one level deeper, written out the same way (opening an event inside another does not nest them): Updating Bodies has
+Checking Changes, Reading Points, Planning Shapes, Checking Unchanged Points and Applying to Box3D (`syncObject`, which
+gets the solver from `StepProgress::solver`); Exporting Simulation Results has Compound Pieces and Writing Back;
 Updating Constraint States has Advancing Glue and Writing Joints (`jointsAfterStep`); Updating Points has Writing
 Attributes, Aging and Deleting Dead Points. Opened only on the solve thread. Box3D's own per-part step timing
 (`Box3DWorld::stepProfile`, `b3World_GetProfile`) is not reported to the monitor: an overridden event adds its time to

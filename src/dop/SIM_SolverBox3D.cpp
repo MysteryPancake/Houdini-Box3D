@@ -480,7 +480,13 @@ SIM_Solver::SIM_Result SIM_SolverBox3D::solveObjectsSubclass( SIM_Engine& engine
 
 	// Performance Monitor: one solve event per stage (below), under the
 	// Pre-Solve, Stepping Simulation and Post-Solve categories (a "/" in the name
-	// nests).
+	// nests). Each category also gets an empty event of its own where its phase
+	// starts: a nested name alone leaves {Category} without one, and Houdini
+	// 22.0.508 then crashed in FUSE_Performance::handleHipClearEvent on the next
+	// scene clear after a profile was recorded and the Performance Monitor closed.
+	{
+		UT_PerfMonAutoSolveEvent category( this, "Pre-Solve" );
+	}
 
 	// A failed rebuild leaves the old state in place, valid but from another
 	// time: never continue it.
@@ -561,6 +567,9 @@ SIM_Solver::SIM_Result SIM_SolverBox3D::solveObjectsSubclass( SIM_Engine& engine
 										"ignored";
 	// Hit events: only the Impact Min Speed filter reads them.
 	const bool wantHits = st->world.settings().impactMinSpeed > 0.0f;
+	{
+		UT_PerfMonAutoSolveEvent category( this, "Stepping Simulation" );
+	}
 	if ( n == 1 )
 	{ // one step, nothing to merge
 		beginAccelLimits( *st );
@@ -672,6 +681,9 @@ SIM_Solver::SIM_Result SIM_SolverBox3D::solveObjectsSubclass( SIM_Engine& engine
 		warnCount( objects, forceStats.nonFinite, kNonFiniteForce );
 	}
 	B3D_DEBUG_LOG_VERBOSE( "  step: %d contact(s) recycled", st->world.recycledContactCount() );
+	{
+		UT_PerfMonAutoSolveEvent category( this, "Post-Solve" );
+	}
 	{
 		UT_PerfMonAutoSolveEvent perf( this, "Post-Solve}/{Exporting Simulation Results" );
 		{

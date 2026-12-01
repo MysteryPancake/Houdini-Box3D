@@ -129,19 +129,19 @@ def collect(dopnet):
 # Geometry has the Cluster Attribute, every piece with that attribute equal to the name, combined by Transfer Mode. An
 # end naming a proxy piece that is no Geometry piece stands for the Geometry pieces its Cluster Attribute names.
 SCALE_VEX = """\
-#define NONE -1e38
-// The value of `attr` on the piece(s) anchor `name` stands for in geometry `input`: NONE if there is no such piece.
+// The value of `attr` on the piece(s) anchor `name` stands for in geometry `input`: -1e38 if there is no such piece.
 // mode: 0 the piece nearest `P` (to its surface, as RBD Constraint Properties does: a packed primitive is measured
 // by its geometry, a piece with no primitive by its point), 1 Min, 2 Average, 3 Max.
 float piecesvalue(int input; string attr; string cluster; string name; vector P; int mode)
 {
-    if (!haspointattrib(input, attr)) return NONE;
+    float missing = -1e38;
+    if (!haspointattrib(input, attr)) return missing;
     string key = "name";
     if (cluster != "" && haspointattrib(input, cluster) && findattribvalcount(input, "point", cluster, name) > 0)
         key = cluster;
-    if (!haspointattrib(input, key)) return NONE;
+    if (!haspointattrib(input, key)) return missing;
     int n = findattribvalcount(input, "point", key, name);
-    float result = NONE;
+    float result = missing;
     float total = 0;
     string prims = "";
     float nearest = 1e30;  // squared distance to the nearest piece that has no primitive
@@ -181,7 +181,8 @@ float piecesvalue(int input; string attr; string cluster; string name; vector P;
 // Geometry, else in the Proxy.
 float anchorvalue(string attr; string cluster; string name; vector P; int mode)
 {
-    float result = NONE;
+    float missing = -1e38;
+    float result = missing;
     int proxy_piece = -1;
     if (name != "" && npoints(2) > 0 && haspointattrib(2, "name")) proxy_piece = findattribval(2, "point", "name", name);
     if (proxy_piece >= 0 && !(haspointattrib(1, "name") && findattribval(1, "point", "name", name) >= 0)) {
@@ -190,11 +191,11 @@ float anchorvalue(string attr; string cluster; string name; vector P; int mode)
             if (group != "" && findattribvalcount(1, "point", cluster, group) > 0)
                 result = piecesvalue(1, attr, cluster, group, P, mode);
         }
-        if (result <= NONE) result = piecesvalue(2, attr, "", name, P, mode);
+        if (result <= missing) result = piecesvalue(2, attr, "", name, P, mode);
         return result;
     }
     result = piecesvalue(1, attr, cluster, name, P, mode);
-    if (result <= NONE) result = piecesvalue(2, attr, cluster, name, P, mode);
+    if (result <= missing) result = piecesvalue(2, attr, cluster, name, P, mode);
     return result;
 }
 

@@ -22,17 +22,18 @@ PROBE_VEX = """\
 // d, turned about y to face it (b3MakeQuatFromAxisAngle); a box or cylinder also turned by the yaw, a sphere or capsule
 // given the spin that rolls it at that speed.
 vector4 heading = quaternion(atan2(-d.z, d.x), {0, 1, 0});
-vector4 q = ROLLER ? heading : qmultiply(heading, quaternion(yaw_degrees * PI / 180.0, {0, 1, 0}));
-int pt = body(p, q);
-setpointattrib(0, "v", pt, speed * d);
-if (ROLLER) setpointattrib(0, "w", pt, speed / RADIUS * cross({0, 1, 0}, d));
+vector4 q = roller ? heading : qmultiply(heading, quaternion(yaw_degrees * PI / 180.0, {0, 1, 0}));
+v@P = p;
+p@orient = q;
+v@v = speed * d;
+if (roller) v@w = speed / radius * cross({0, 1, 0}, d);
 """
 
 
 def probe(b, place, default="box", after=""):
     """The sample's probe, its shape the Probe menu on the geometry object (a stream per shape, Bodies.choice). place:
-    VEX setting `p`, `d`, `yaw_degrees` and `speed` for CreateProbe (RADIUS is the shape's GetProbeRadius); after: VEX
-    run once the probe's point `pt` (turned by `q`) is made. Contact recycling and sleeping off, as CreateProbe makes
+    VEX setting `p`, `d`, `yaw_degrees` and `speed` for CreateProbe (`radius` is the shape's GetProbeRadius, `roller` 1 for a sphere or capsule); after: VEX
+    run once the probe's point is set (turned by `q`). Contact recycling and sleeping off, as CreateProbe makes
     it."""
     shapes = {
         "box": (b.box("box", 0.4, 0.2, 0.4), "b3MakeBoxHull( 0.4, 0.2, 0.4 )"),
@@ -48,11 +49,17 @@ def probe(b, place, default="box", after=""):
         roller = token in ("sphere", "capsule")
         radius = 0.25 if token == "sphere" else 0.2
         shape, note = shapes[token]
-        vex = (f"#define ROLLER {int(roller)}\n#define RADIUS {num(radius)}\n" + place.strip() + "\n" + PROBE_VEX
+        vex = (f"int roller = {int(roller)};\nfloat radius = {num(radius)};\n" + place.strip() + "\n" + PROBE_VEX
                + after)
         streams.append((token, label, b.stream(token, shape, vex, cd=PROBE_COLOURS[token], note=note, merged=False,
                                                friction=0.6 if roller else 0.0, contactrecycling=0, enablesleep=0)))
     b.choice("probe", "Probe", streams, default=[t for t, _ in PROBES].index(default))
+
+
+def hs(channel):
+    """A Sample-tab parameter's VEX channel call (what menu(), slider() and toggle() return) as an HScript expression,
+    for a stream's point count."""
+    return str(channel).replace("chi(", "ch(")
 
 
 def probe_bodies(s):
@@ -142,7 +149,7 @@ int q[] = points(p);
     yaw = b.slider("yaw", "Yaw", 0.0, 0.0, 45.0, "A box or cylinder's turn about y from the way it moves (degrees).")
     probe(b, f"""\
 // Launch: at x = 2, just above the flat lead-in, moving along +x.
-vector p = set(2.0, RADIUS + 0.01, 0.0), d = {{1, 0, 0}};
+vector p = set(2.0, radius + 0.01, 0.0), d = {{1, 0, 0}};
 float yaw_degrees = {yaw}, speed = {speed};
 """)
     # Port notes: the box follows Box3D's (the sample stepped by a program linked with Box3D) to 4 cm through frame
@@ -210,7 +217,7 @@ for (int k = 1; k < 10; ++k) {{
 float angle = {heading} * 2.0 * PI / 8.0;
 vector d = set(cos(angle), 0.0, sin(angle));
 vector p = -6.5 * d + {offset} * set(-d.z, 0.0, d.x);
-p.y = RADIUS + 0.01;
+p.y = radius + 0.01;
 float yaw_degrees = {yaw}, speed = {speed};
 """)
     # Port notes: the box follows Box3D's (the sample stepped by a program linked with Box3D) to 5 cm through frame
@@ -264,7 +271,7 @@ vector p = set({offset}, {hub} + 0.5 + {drop}, 0.0), d = {{1, 0, 0}};
 float yaw_degrees = {yaw}, speed = 0.0;
 """, default="sphere", after=f"""\
 // Upright: turned a quarter turn about x first (b3Body_SetTransform after the body is made).
-if ({upright}) setpointattrib(0, "orient", pt, qmultiply(quaternion(0.5 * PI, {{1, 0, 0}}), q));
+if ({upright}) p@orient = qmultiply(quaternion(0.5 * PI, {{1, 0, 0}}), q);
 """)
     # Port notes: the sphere comes to rest on the hub at Box3D's height (1.1923, the sample stepped by a program
     # linked with Box3D). The sample drops the probe again every 240 steps and counts held, fell through or rolled
@@ -289,19 +296,10 @@ def diagonal_roll(s):
     cell = b.slider("cell_size", "Cell Size", 0.25, 0.2, 1.0, "The mesh's cell size (m).")
     mode = b.menu("diagonals", "Diagonals", DIAGONALS, default=1, help_text="Which way each grid cell is split.")
     height = (f"({wave} ? {amplitude} * sin(2.0 * PI * (x + z) / (sqrt(2.0) * {wavelength})) : 0.0)")
-    b.mesh("ground", f"""\
-// DiagonalRoll::BuildGround: a 40 x 40 grid (AddGrid) with a vertex at the origin, raised into gentle crests along
-// x + z = constant.
-float cell = {cell};
-int mode = {mode};
-int half = max(1, int(20.0 / cell + 0.5));
-float xs[];
-for (int i = 0; i <= 2 * half; ++i) push(xs, -20.0 + 40.0 * float(i) / float(2 * half));
-float zs[] = xs;
-vector p[];
-foreach (float x; xs) foreach (float z; zs) push(p, set(x, {height}, z));
-int q[] = points(p);
-""" + GRID_TRIANGLES)
+    cells = f"2 * max(1, rint(20 / {cell}))"  # a vertex at the origin
+    b.mesh("ground", [b.surface_mesh("ground", 40.0, 40.0, cells, cells, diagonals=mode, height=height,
+                                     note="DiagonalRoll::BuildGround: a 40 x 40 grid (AddGrid) with a vertex at the "
+                                          "origin, raised into gentle crests along x + z = constant.")])
     speed = b.slider("speed", "Speed", 5.0, 0.5, 15.0, "The probe's starting speed (m/s).")
     heading = b.slider("heading", "Heading", 45.0, 0.0, 45.0, "The probe's heading from +x towards +z (degrees).")
     offset = b.slider("offset", "Offset", 0.0, 0.0, 0.5, "How far beside the line through the origin it runs (m).")
@@ -311,7 +309,7 @@ float angle = {heading} * PI / 180.0;
 vector d = set(cos(angle), 0.0, sin(angle));
 vector p = -25.0 * d + {offset} * set(-d.z, 0.0, d.x);
 float x = p.x, z = p.z;
-p.y = {height} + RADIUS + 0.01;
+p.y = {height} + radius + 0.01;
 float yaw_degrees = 0.0, speed = {speed};
 """, default="sphere")
     # Port notes: the sphere follows Box3D's (the sample stepped by a program linked with Box3D) to 6 cm over the
@@ -336,65 +334,48 @@ def fine_mesh_load(s):
     cell = b.menu("cell_size", "Cell Size", [("0.1", "0.1 m"), ("0.25", "0.25 m"), ("0.5", "0.5 m")],
                   help_text="The flat mesh's cell size (Large Bodies).")
     speed = b.slider("speed", "Speed", 3.0, 0.0, 10.0, "The large bodies' starting speed along x (m/s).")
-    b.mesh("ground", f"""\
-// FineMeshLoad::Build: Large Bodies, a flat 32 x 20 grid of `cell` cells; Pile, a 20 x 20 grid of 80 cells a side
-// raised by 0.3 sin(kx) sin(kz), k = 2 pi / 4. AddGrid with the diagonals alternating.
-int load = {load};
-float cells[] = array(0.1, 0.25, 0.5);
-float cell = cells[{cell}];
-int mode = 2;
-float xs[], zs[];
-vector p[];
-if (load == 0) {{
-    int xcount = int(32.0 / cell + 0.5), zcount = int(20.0 / cell + 0.5);
-    for (int i = 0; i <= xcount; ++i) push(xs, -16.0 + 32.0 * float(i) / float(xcount));
-    for (int j = 0; j <= zcount; ++j) push(zs, -10.0 + 20.0 * float(j) / float(zcount));
-    foreach (float x; xs) foreach (float z; zs) push(p, set(x, 0.0, z));
-}} else {{
-    for (int i = 0; i <= 80; ++i) push(xs, -10.0 + 20.0 * float(i) / 80.0);
-    zs = xs;
-    float k = 2.0 * PI / 4.0;
-    foreach (float x; xs) foreach (float z; zs) push(p, set(x, 0.3 * sin(k * x) * sin(k * z), z));
-}}
-int q[] = points(p);
-""" + GRID_TRIANGLES)
+    pile = f"({load} == 1)"
+    cell_m = f"(0.1 + 0.15 * ({cell} >= 1) + 0.25 * ({cell} >= 2))"  # the Cell Size menu's index to metres
+    b.mesh("ground", [b.surface_mesh(
+        "ground", f"if({pile}, 20, 32)", 20.0, f"if({pile}, 80, rint(32 / {cell_m}))",
+        f"if({pile}, 80, rint(20 / {cell_m}))", diagonals=2,
+        height=f"({pile} ? 0.3 * sin(2.0 * PI / 4.0 * x) * sin(2.0 * PI / 4.0 * z) : 0.0)",
+        note="FineMeshLoad::Build: Large Bodies, a flat 32 x 20 grid of Cell Size cells; Pile, a 20 x 20 grid of 80 "
+             "cells a side raised by 0.3 sin(kx) sin(kz), k = 2 pi / 4. AddGrid with the diagonals alternating.")])
     large = f"""\
 // LaunchLarge: frictionless, sleep and contact recycling off, moving along x at Speed (Large Bodies only).
-if ({load} == 0) {{
-    int pt = body(POSITION, TURN);
-    setpointattrib(0, "v", pt, set({speed}, 0.0, 0.0));
-}}
+v@P = POSITION;
+p@orient = TURN;
+v@v = set({speed}, 0.0, 0.0);
 """
     b.stream("big_box", b.box("big_box", 2.0, 0.5, 2.0),
-             large.replace("POSITION", "{-13, 0.5, -5}").replace("TURN", "identity"),
+             large.replace("POSITION", "{-13, 0.5, -5}").replace("TURN", "{0, 0, 0, 1}"), f"{hs(load)} == 0",
              cd=(0.9, 0.6, 0.2), note="b3MakeBoxHull( 2, 0.5, 2 ): a 4 m box over about 3200 triangles at 0.1 m",
              friction=0.0, enablesleep=0, contactrecycling=0)
     # Built along y and its body turned a quarter turn about x, which puts it along z: the capsule is symmetric, so
     # it moves as Box3D's capsule along z on an unturned body.
     b.stream("long_capsule", b.capsule("long_capsule", 2.5, 0.5),
              large.replace("POSITION", "{-13, 0.5, 5}").replace("TURN", "quaternion(0.5 * PI, {1, 0, 0})"),
-             cd=(0.4, 0.65, 0.9), note="b3Capsule { (0, 0, -2.5), (0, 0, 2.5), 0.5 }: 6 m long, across the way it "
+             f"{hs(load)} == 0", cd=(0.4, 0.65, 0.9), note="b3Capsule { (0, 0, -2.5), (0, 0, 2.5), 0.5 }: 6 m long, across the way it "
                                        "slides", friction=0.0, enablesleep=0, contactrecycling=0)
-    walls = f"""\
+    walls = """\
 // CreatePile's walls: one static body of four b3MakeOffsetBoxHull boxes round the wavy grid, a static body each here.
 vector walls[] = array(AT);
-if ({load} == 1) foreach (vector at; walls) static_body(at, identity);
+v@P = walls[@ptnum];
+i@group_static = 1;
 """
     b.stream("walls_x", b.box("walls_x", 10.5, 1.5, 0.5), walls.replace("AT", "{0, 1, -10.5}, {0, 1, 10.5}"),
-             cd=(0.45, 0.5, 0.55), note="b3MakeOffsetBoxHull( 10.5, 1.5, 0.5, (0, 1, +-10.5) )")
+             f"2 * ({hs(load)} == 1)", cd=(0.45, 0.5, 0.55), note="b3MakeOffsetBoxHull( 10.5, 1.5, 0.5, (0, 1, +-10.5) )")
     b.stream("walls_z", b.box("walls_z", 0.5, 1.5, 10.5), walls.replace("AT", "{-10.5, 1, 0}, {10.5, 1, 0}"),
-             cd=(0.45, 0.5, 0.55), note="b3MakeOffsetBoxHull( 0.5, 1.5, 10.5, (+-10.5, 1, 0) )")
-    b.stream("pile", b.box("pile", 0.1, 0.1, 0.1), f"""\
+             f"2 * ({hs(load)} == 1)", cd=(0.45, 0.5, 0.55), note="b3MakeOffsetBoxHull( 0.5, 1.5, 10.5, (+-10.5, 1, 0) )")
+    b.stream("pile", b.box("pile", 0.1, 0.1, 0.1), """\
 // CreatePile: 64 x 64 boxes 0.3 apart, 1.5 up, box `index` turned 0.37 index radians about (1, 2, 3).
-if ({load} == 1) {{
-    float spacing = 0.3, start = -0.5 * spacing * 63.0;
-    vector axis = normalize({{1, 2, 3}});
-    for (int i = 0; i < 64; ++i) for (int j = 0; j < 64; ++j) {{
-        int index = 64 * i + j;
-        body(set(start + spacing * i, 1.5, start + spacing * j), quaternion(0.37 * float(index), axis));
-    }}
-}}
-""", cd=(0.85, 0.45, 0.3), note="b3MakeBoxHull( 0.1, 0.1, 0.1 )")
+float spacing = 0.3, start = -0.5 * spacing * 63.0;
+vector axis = normalize({1, 2, 3});
+int index = @ptnum, i = index / 64, j = index % 64;
+v@P = set(start + spacing * i, 1.5, start + spacing * j);
+p@orient = quaternion(0.37 * float(index), axis);
+""", f"4096 * ({hs(load)} == 1)", cd=(0.85, 0.45, 0.3), note="b3MakeBoxHull( 0.1, 0.1, 0.1 )")
     # Port notes: the solver's Show Contact Points draws the contact points, which is what the
     # sample's manifold and point counts count; the timings and ghost counts are not reproduced (the solver node's
     # Performance Monitor events time the step). The sample launches the large bodies again once both pass x = 13;
@@ -575,8 +556,9 @@ if (scene == 5) {
     q = qmultiply(quaternion(atan2(d.y, d.x), {0, 0, 1}), yaw);
     v = set(speed * d.x, speed * d.y, 0.0);
 }
-int pt = body(p, q);
-setpointattrib(0, "v", pt, v);
+v@P = p;
+p@orient = q;
+v@v = v;
 """
 
 
@@ -597,7 +579,7 @@ def scenarios(s):
     b.mesh("peel_mesh", ground.replace("GUARD", f"{scene} != {INTERNAL}"),
            note="Internal: PEEL's mesh, frictionless", friction=0.0)
     b.stream("peel_floor", b.box("peel_floor", 140.0, 1.0, 30.0),
-             f"if ({scene} == {INTERNAL}) static_body({{65, -1, 0}}, identity);", cd=(0.35, 0.36, 0.38),
+             "v@P = {65, -1, 0};\ni@group_static = 1;", f"{hs(scene)} == {INTERNAL}", cd=(0.35, 0.36, 0.38),
              note="Internal: b3MakeOffsetBoxHull( 140, 1, 30, (65, -1, 0) ), the plane under PEEL's mesh")
 
     def shapes(peel):
@@ -621,7 +603,7 @@ def scenarios(s):
             vex = (GHOST_LAUNCH.replace("SCENE", scene).replace("PRESET", preset).replace("YAW", yaw)
                    .replace("SPEED", speed).replace("LIFT", num(lift)))
             name = f"peel_{token}" if peel else f"slider_{token}"
-            streams[(peel, token)] = b.stream(name, shape, vex, cd=colours[token], merged=False,
+            streams[(peel, token)] = b.stream(name, shape, vex, 1, cd=colours[token], merged=False,
                                               note="LaunchGhostBody: sleep and contact recycling off, the body's "
                                                    "friction and fixed rotation from the Sample tab",
                                               contactrecycling=0, enablesleep=0, friction=hscript(friction),
@@ -917,19 +899,20 @@ def conveyor_circuit(s):
                "cylinders": (0.5, 0.8, 0.4)}
     for k, kind in enumerate(shapes):
         turn = "along_x(q)" if kind == "capsules" else "q"
+        n_of_frame = "floor(($F - 1) / 15) - 1"  # the body's number, on the frames a body is made
+        appears = (f"(($F - 1) % 15 == 0) * ({n_of_frame} >= 0) * ({n_of_frame} < 120) * (({n_of_frame}) % 4 == {k})")
         b.stream(kind, shapes[kind], f"""\
 // SpawnBody every 15 steps up to 120 bodies: box, capsule, sphere, cylinder in turn (this stream: every fourth from
 // body {k}), each at GetSpawnPosition (3 m along the loop, 1.2 above it, up to 0.6 to the side)
-// turned by a random rotation (rand() of n). Body n appears on frame 15 (n + 1) + 1, where Emit RBDs makes
-// it (rbdbullet_emit 1).
-int frame = int(@Frame) - 1, n = frame / 15 - 1;
-if (frame % 15 == 0 && n >= 0 && n < 120 && n % 4 == {k}) {{
-    float lateral = fit01(rand(n), -0.6, 0.6);
-    vector u = rand(n + 0.5);
-    vector4 q = sample_orientation_uniform(u);
-    body(set({spawn[0]!r}, {spawn[1]!r} + 1.2, {spawn[2]!r} + lateral), {turn});
-}}
-""", cd=colours[kind], friction=0.6, rollingresistance=0.3, enablesleep=0, rbdbullet_emit=1)
+// turned by a random rotation (rand() of n). Body n appears on frame 15 (n + 1) + 1 (the count is 1 on those frames
+// and 0 on the rest), where Emit RBDs makes it (rbdbullet_emit 1).
+int n = (int(@Frame) - 1) / 15 - 1;
+float lateral = fit01(rand(n), -0.6, 0.6);
+vector u = rand(n + 0.5);
+vector4 q = sample_orientation_uniform(u);
+v@P = set({spawn[0]!r}, {spawn[1]!r} + 1.2, {spawn[2]!r} + lateral);
+p@orient = {turn};
+""", appears, cd=colours[kind], friction=0.6, rollingresistance=0.3, enablesleep=0, rbdbullet_emit=1)
     # Port notes: the track is Box3D's (13794 triangles, the same count) and the bodies spawn where Box3D's do: the
     # first ones follow Box3D's (the sample stepped by a program linked with Box3D) to 10 cm through frame 300, then
     # part as the piles on the belt settle differently. Box3D drops a body that falls off the track back in at the

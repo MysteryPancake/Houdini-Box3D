@@ -9,23 +9,24 @@ SOURCE = "sample_continuous.cpp"
 def thin_wall(s):
     b = Bodies(s.tag)
     b.ground(40.0)
-    b.stream("wall", b.box("wall", 10.0, 0.1, 10.0), "static_body({0, 10, 0}, quaternion(radians(90.0), {1, 0, 0}));",
+    b.stream("wall", b.box("wall", 10.0, 0.1, 10.0), "v@P = {0, 10, 0};\np@orient = quaternion(radians(90.0), {1, 0, 0});\ni@group_static = 1;",
              cd=(0.55, 0.6, 0.65), note="a static wall 20 x 20 and 0.2 thick, standing in the xy plane")
     b.stream("sphere", b.sphere("sphere", 0.1), """\
-int pt = body({-5, 10, 20}, identity);
-setpointattrib(0, "v", pt, {0, 0, -180});
-setpointattrib(0, "w", pt, {20, 0, 0});
+v@P = {-5, 10, 20};
+v@v = {0, 0, -180};
+v@w = {20, 0, 0};
 """, cd=(0.85, 0.45, 0.3), rollingresistance=0.1)
     b.stream("capsule", b.capsule("capsule", 0.3, 0.1), """\
 // b3Capsule { (-0.3, 0, 0), (0.3, 0, 0), 0.1 }: built along y, turned to x.
-int pt = body({0, 10, 20}, along_x(identity));
-setpointattrib(0, "v", pt, {0, 0, -180});
-setpointattrib(0, "w", pt, {20, -5, 0});
+v@P = {0, 10, 20};
+p@orient = along_x(p@orient);
+v@v = {0, 0, -180};
+v@w = {20, -5, 0};
 """, cd=(0.4, 0.65, 0.9), rollingresistance=0.1)
     b.stream("box", b.box("box", 0.4, 0.1, 0.1), """\
-int pt = body({5, 10, 20}, identity);
-setpointattrib(0, "v", pt, {0, 0, -180});
-setpointattrib(0, "w", pt, {20, 5, 0});
+v@P = {5, 10, 20};
+v@v = {0, 0, -180};
+v@w = {20, 5, 0};
 """, cd=(0.9, 0.6, 0.2), rollingresistance=0.1)
     return finish(s, b, about="""\
 A small sphere, a capsule and a stick are fired at a wall only 0.2 m thick at 180 m/s (3 m every frame),
@@ -39,15 +40,14 @@ def bounce_house(s):
     b.ground(10.0)
     b.stream("walls", b.box("walls", 0.1, 5.0, 10.0), """\
 // Four static walls 10 m high around the ground (in Box3D one static body at (0, -1, 0) holding four box hulls).
-static_body({10, 4, 0}, identity);
-static_body({-10, 4, 0}, identity);
-vector4 q = quaternion(radians(90.0), {0, 1, 0});
-static_body({0, 4, -10}, q);
-static_body({0, 4, 10}, q);
-""", cd=(0.55, 0.6, 0.65), note="b3MakeTransformedBoxHull( 0.1, 5, 10 ) on each side")
+// The two walls along z (x = 10 and -10), then the two turned a quarter about y (z = -10 and 10).
+if (@ptnum >= 2) p@orient = quaternion(radians(90.0), {0, 1, 0});
+i@group_static = 1;
+""", [(10, 4, 0), (-10, 4, 0), (0, 4, -10), (0, 4, 10)], cd=(0.55, 0.6, 0.65),
+             note="b3MakeTransformedBoxHull( 0.1, 5, 10 ) on each side")
     b.stream("ball", b.sphere("ball", 0.5), """\
-int pt = body({-8, 4, 0}, identity);
-setpointattrib(0, "v", pt, {120, 0, 120});
+v@P = {-8, 4, 0};
+v@v = {120, 0, 120};
 """, cd=(0.85, 0.45, 0.3), note="no gravity, no friction, bounce 1", gravityscale=0.0, friction=0.0, bounce=1.0)
     # Port notes: the walls are four static boxes (Box3D: one static body of four hulls). The sample makes a box mesh
     # it never uses; it is left out.
@@ -60,19 +60,19 @@ walls without passing through them.""")
 def spinning_stick(s):
     b = Bodies(s.tag)
     b.ground(10.0)
-    b.stream("wall", b.box("wall", 0.125, 0.5, 10.0), "static_body({0, 0.5, 0}, identity);", cd=(0.55, 0.6, 0.65),
+    b.stream("wall", b.box("wall", 0.125, 0.5, 10.0), "v@P = {0, 0.5, 0};\ni@group_static = 1;", cd=(0.55, 0.6, 0.65),
              note="a low static wall, 0.25 thick and 1 high")
     b.stream("stick", b.box("stick", 2.0, 0.1, 0.1), """\
 // Dropped at 100 m/s, spinning at a random speed up to 50 rad/s on each axis (change the rand() seed for another).
-int pt = body({0, 20, 0.5}, identity);
+v@P = {0, 20, 0.5};
 vector r = rand(1);
-setpointattrib(0, "v", pt, {0, -100, 0});
-setpointattrib(0, "w", pt, 100.0 * r - 50.0);
+v@v = {0, -100, 0};
+v@w = 100.0 * r - 50.0;
 """, cd=(0.9, 0.6, 0.2), rollingresistance=0.1)
     return finish(s, b, about="""\
 A 4 m stick thrown down at 100 m/s and spinning fast (up to 50 rad/s on each axis) onto
 a low wall. Its ends sweep very fast, but it must not pass through the wall or the ground.""",
-                  try_="try a different spin: change w in stick_points.")
+                  try_="try a different spin: change v@w in stick_points.")
 
 
 @sample("Continuous", "Bullet vs Stack", SOURCE, frames=240)
@@ -80,20 +80,17 @@ def bullet_vs_stack(s):
     launch = 61
     b = Bodies(s.tag, {"fastobject": 0, "rbdbullet_emit": 0})
     b.ground(50.0)
-    b.stream("wall", b.box("wall", 0.1, 5.0, 10.0), "static_body({-1, 4, 0}, identity);", cd=(0.55, 0.6, 0.65),
+    b.stream("wall", b.box("wall", 0.1, 5.0, 10.0), "v@P = {-1, 4, 0};\ni@group_static = 1;", cd=(0.55, 0.6, 0.65),
              note="b3MakeTransformedBoxHull( 0.1, 5, 10 ) at (-1, 5, 0) on a static body at (0, -1, 0): a wall "
                   "behind the stack")
     b.stream("boxes", b.box("boxes", 0.5, 0.5, 0.5), """// A column of 10 unit boxes, 0.1 m apart: they drop onto each other and settle.
-for (int row = 0; row < 10; ++row)
-    body(set(0.0, 0.5 + 1.1 * row, 0.0), identity);
-""", cd=(0.9, 0.6, 0.2))
+v@P = set(0.0, 0.5 + 1.1 * @ptnum, 0.0);
+""", 10, cd=(0.9, 0.6, 0.2))
     b.stream("bullet", b.sphere("bullet", 0.25), f"""// Launch(): a 0.25 m sphere at ten times the density, fired along -x at 500 m/s (fastobject: Box3D's isBullet).
 // Only on frame {launch}, where Emit RBDs makes it (rbdbullet_emit 1).
-if (int(@Frame) == {launch}) {{
-    int pt = body({{20.5, 5.5, 0}}, identity);
-    setpointattrib(0, "v", pt, {{-500, 0, 0}});
-}}
-""", cd=(0.85, 0.45, 0.3), note=f"fired on frame {launch}, density 10000", density=10000.0, fastobject=1,
+v@P = {{20.5, 5.5, 0}};
+v@v = {{-500, 0, 0}};
+""", f"$F == {launch}", cd=(0.85, 0.45, 0.3), note=f"fired on frame {launch}, density 10000", density=10000.0, fastobject=1,
              rbdbullet_emit=1)
     # Port notes: the sample fires the sphere on its Launch button (or L), removing the last one. Here Emit RBDs fires
     # it once, on frame {launch}, after the stack has settled. The stack and the sphere follow Box3D's (the sample
@@ -104,7 +101,7 @@ A heavy sphere is fired at 500 m/s (fastobject on) into a column of 10 boxes sta
 Without continuous collision it would pass through the stack in one step. Here it stops on the box in its path
 and bounces back out across the ground while the column rocks and its top box falls off.""",
                   try_=f"""\
-fire it on another frame (change {launch} in bullet_points), lower its density, or set fastobject to 0 and watch
+fire it on another frame (change {launch} in the count of bullet_generate), lower its density, or set fastobject to 0 and watch
 it pass through.""",
                   emit=True)
 
@@ -119,8 +116,8 @@ def needle_mesh(s):
                                         "cone of 8 triangles, its tip that high.")
                        for i, (height, centre) in enumerate(needles)], cd=(0.55, 0.6, 0.65))
     b.stream("plate", b.box("plate", 0.3, 0.01, 0.3), """\
-int pt = body({0, 5, 0}, identity);
-setpointattrib(0, "v", pt, {0, -10, 0});
+v@P = {0, 5, 0};
+v@v = {0, -10, 0};
 """, cd=(0.9, 0.6, 0.2), note="a thin plate 0.6 x 0.02 x 0.6")
     return finish(s, b, about="""\
 A thin plate thrown down onto four needle-like cone tips of slightly different heights, with no ground. It lands
@@ -144,27 +141,21 @@ def _mesh_drop(s, rough):
                                 note=f"CreateMeshDropMesh: b3CreateWaveMesh( {wave} ).")], collision_categorybits=1)
     b.stream("walls_x", b.box("walls_x", extent, 1.0, 0.1), f"""\
 // CreateMeshDropGround's walls (box hulls on the mesh's static body): along x at z = +-{num(extent)}.
-static_body({{0, 1, {num(-extent)}}}, identity);
-static_body({{0, 1, {num(extent)}}}, identity);
-""", cd=(0.55, 0.6, 0.65), collision_categorybits=1)
-    b.stream("walls_z", b.box("walls_z", 0.1, 1.0, extent), f"""\
-static_body({{{num(-extent)}, 1, 0}}, identity);
-static_body({{{num(extent)}, 1, 0}}, identity);
-""", cd=(0.55, 0.6, 0.65), collision_categorybits=1)
+i@group_static = 1;
+""", [(0, 1, -extent), (0, 1, extent)], cd=(0.55, 0.6, 0.65), collision_categorybits=1)
+    b.stream("walls_z", b.box("walls_z", 0.1, 1.0, extent), "i@group_static = 1;", [(-extent, 1, 0), (extent, 1, 0)], cd=(0.55, 0.6, 0.65), collision_categorybits=1)
 
     grid = f"""\
 // A {MESH_DROP_GRID} x {MESH_DROP_GRID} grid 0.5 apart, 5 m up, each with random starting velocities:
 // v within 1 m/s and w within 5 rad/s on each axis (rand() of the body's index). They collide with the mesh and walls only (collision_categorybits 2, collision_maskbits 1:
 // the sample's Collide off).
-int index = 0;
-for (int i = 0; i < {MESH_DROP_GRID}; ++i) for (int j = 0; j < {MESH_DROP_GRID}; ++j) {{
-    int pt = body(set(0.5 * (i - 0.5 * {MESH_DROP_GRID}), 5.0, 0.5 * (j - 0.5 * {MESH_DROP_GRID})), identity);
-    vector r = rand(index), s = rand(index + 0.5);  // three random numbers each
-    setpointattrib(0, "v", pt, 2.0 * r - 1.0);
-    setpointattrib(0, "w", pt, 10.0 * s - 5.0);
-    setpointattrib(0, "Cd", pt, hsvtorgb(set(index / {float(MESH_DROP_GRID * MESH_DROP_GRID)}, 0.55, 0.95)));
-    index += 1;
-}}
+int index = @ptnum;
+int i = index / {MESH_DROP_GRID}, j = index % {MESH_DROP_GRID};
+v@P = set(0.5 * (i - 0.5 * {MESH_DROP_GRID}), 5.0, 0.5 * (j - 0.5 * {MESH_DROP_GRID}));
+vector r = rand(index), s = rand(index + 0.5);  // three random numbers each
+v@v = 2.0 * r - 1.0;
+v@w = 10.0 * s - 5.0;
+v@Cd = hsvtorgb(set(index / {float(MESH_DROP_GRID * MESH_DROP_GRID)}, 0.55, 0.95));
 """
     shapes = [("box", b.box("box", 0.02, 0.2, 0.04), "MakeDropBox: b3MakeBoxHull( 0.02, 0.2, 0.04 )", 0.1),
               ("capsule", b.capsule("capsule", 0.2, 0.05), "b3Capsule { (0, -0.2, 0), (0, 0.2, 0), 0.05 }", 0.4),
@@ -172,7 +163,7 @@ for (int i = 0; i < {MESH_DROP_GRID}; ++i) for (int j = 0; j < {MESH_DROP_GRID};
               ("sphere", b.sphere("sphere", 0.05), "a sphere of radius 0.05", 0.4)]
     streams = []
     for token, shape, note, rolling in shapes:
-        copy = b.stream(token, shape, grid, note=note, merged=False, rollingresistance=rolling,
+        copy = b.stream(token, shape, grid, MESH_DROP_GRID * MESH_DROP_GRID, note=note, merged=False, rollingresistance=rolling,
                         collision_categorybits=2, collision_maskbits=1)
         streams.append((token, token.capitalize(), copy))
     b.choice("shape", "Shape", streams, default=0)
@@ -210,8 +201,8 @@ def hump_mesh(s):
     set_parm(ridge, "t", (0.0, 0.4, 0.0))
     b.mesh("hump", [ridge], cd=(0.55, 0.6, 0.65))
     b.stream("plate", b.box("plate", 0.5, 0.05, 1.0), """\
-int pt = body({0, 5, 0}, identity);
-setpointattrib(0, "v", pt, {0, -50, 0});
+v@P = {0, 5, 0};
+v@v = {0, -50, 0};
 """, cd=(0.9, 0.6, 0.2), note="a thin plate 1 x 0.1 x 2, across the ridge")
     return finish(s, b, about="""\
 A thin plate thrown down at 50 m/s onto the ridge of a low mesh hump. It should land on the ridge and slide off
@@ -226,12 +217,10 @@ def is_fast(s):
 // Three 20 m posts with no gravity, spinning at 4 rad/s about z, y and x.
 vector at[] = array({-12, 20, 0}, {0, 20, 0}, {12, 20, 0});
 vector spin[] = array({0, 0, 4}, {0, 4, 0}, {4, 0, 0});
-for (int i = 0; i < 3; ++i) {
-    int pt = body(at[i], identity);
-    setpointattrib(0, "w", pt, spin[i]);
-    setpointattrib(0, "Cd", pt, hsvtorgb(set(i / 3.0, 0.6, 0.95)));
-}
-""", gravityscale=0.0)
+v@P = at[@ptnum];
+v@w = spin[@ptnum];
+v@Cd = hsvtorgb(set(@ptnum / 3.0, 0.6, 0.95));
+""", 3, gravityscale=0.0)
     # Port notes: the sample's option to make them capsules is off in Box3D too.
     return finish(s, b, about="""\
 Three long posts spin in the air at 4 rad/s. Their tips move at 40 m/s, which counts as fast, but they hit
@@ -272,7 +261,7 @@ def safety_factor(s):
     extent, height, safety = 0.5, 0.3, 0.1
     b = Bodies(s.tag, {"ccdthreshold": -1.0})
     b.ground(20.0)
-    b.stream("cube", b.box("cube", extent, extent, extent), f"body({{0, {num(height + extent)}, 0}}, identity);",
+    b.stream("cube", b.box("cube", extent, extent, extent), f"v@P = {{0, {num(height + extent)}, 0}};",
              cd=(0.9, 0.6, 0.2),
              note=f"dropped from {num(height)} m, ccdthreshold {num(safety)} (Box3D's safetyFactor)",
              ccdthreshold=safety)
@@ -281,5 +270,5 @@ def safety_factor(s):
 A cube dropped from {height:g} m with ccdthreshold {safety:g}. Continuous collision takes over once a frame's
 motion passes {safety:g} times the cube's size, so it lands with less overlap than normal collision leaves.""",
                   try_="""\
-set ccdthreshold to 0 or 1 in cube_points, or drop it from higher up, and step through the landing frame by
+set ccdthreshold to 0 or 1 in the cube_configure node, or drop it from higher up, and step through the landing frame by
 frame.""")

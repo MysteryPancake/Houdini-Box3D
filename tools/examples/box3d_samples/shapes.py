@@ -13,15 +13,14 @@ SOURCE = "sample_shapes.cpp"
 def inclined_plane(s):
     b = Bodies(s.tag)
     b.ground(50.0)
-    b.stream("plane", b.box("plane", 16.0, 0.5, 10.0), "static_body({0, 7.5, -5}, quaternion(radians(40.0), {1, 0, 0}));",
+    b.stream("plane", b.box("plane", 16.0, 0.5, 10.0), "v@P = {0, 7.5, -5};\np@orient = quaternion(radians(40.0), {1, 0, 0});\ni@group_static = 1;",
              cd=(0.55, 0.6, 0.65), note="a static slope tilted 40 degrees, friction 1", friction=1.0)
     b.stream("boxes", b.box("boxes", 1.0, 1.0, 1.0), """\
 // Five boxes on the slope, their friction (the Box3D Configure's) rising: 0.04, 0.16, 0.36, 0.64, 1.0.
-for (int index = 0; index < 5; ++index) {
-    int pt = body(set(-10.0 + 5.0 * index, 14.25, -10.6), quaternion(radians(40.0), {1, 0, 0}));
-    setpointattrib(0, "Cd", pt, hsvtorgb(set(index / 5.0, 0.6, 0.95)));
-}
-""", each={"friction": [(index + 1) * (index + 1) * 0.04 for index in range(5)]})
+v@P = set(-10.0 + 5.0 * @ptnum, 14.25, -10.6);
+p@orient = quaternion(radians(40.0), {1, 0, 0});
+v@Cd = hsvtorgb(set(@ptnum / 5.0, 0.6, 0.95));
+""", 5, each={"friction": [(index + 1) * (index + 1) * 0.04 for index in range(5)]})
     # Port notes: the rotations are Box3D's own (b3MakeQuatFromAxisAngle approximates: its 40 degrees is 40.149), so
     # the boxes start 4.9 cm above the slope as in Box3D. With an exact 40 they start 7.1 cm up, land harder, and the
     # last box tumbles.
@@ -34,18 +33,17 @@ box slides. Only the last box, with the most friction, grips enough to hold.""")
 def rolling_resistance(s):
     b = Bodies(s.tag)
     b.ground(80.0)
-    b.stream("plane", b.box("plane", 32.0, 0.5, 15.0), "static_body({0, 2, -20}, quaternion(radians(10.0), {1, 0, 0}));",
+    b.stream("plane", b.box("plane", 32.0, 0.5, 15.0), "v@P = {0, 2, -20};\np@orient = quaternion(radians(10.0), {1, 0, 0});\ni@group_static = 1;",
              cd=(0.55, 0.6, 0.65), note="a static slope tilted 10 degrees")
     b.stream("spheres", b.sphere("spheres", 1.0), """\
 // Five balls rolling down the slope, rolling resistance 0, 0.05 ... 0.2 (the Box3D Configure's).
-for (int index = 0; index < 5; ++index)
-    body(set(-25.0 + 5.0 * index, 8.0, -24.0), identity);
-""", cd=(0.85, 0.45, 0.3), each={"rollingresistance": [0.05 * index for index in range(5)]})
+v@P = set(-25.0 + 5.0 * @ptnum, 8.0, -24.0);
+""", 5, cd=(0.85, 0.45, 0.3), each={"rollingresistance": [0.05 * index for index in range(5)]})
     b.stream("capsules", b.capsule("capsules", 1.0, 0.5), """\
 // Five capsules lying along x, rolling resistance 0, 0.05 ... 0.2 (the Box3D Configure's).
-for (int index = 0; index < 5; ++index)
-    body(set(2.0 + 5.0 * index, 8.0, -24.0), along_x(identity));
-""", cd=(0.4, 0.65, 0.9), note="b3Capsule { (-1, 0, 0), (1, 0, 0), 0.5 }: built along y, turned to x",
+v@P = set(2.0 + 5.0 * @ptnum, 8.0, -24.0);
+p@orient = along_x(p@orient);
+""", 5, cd=(0.4, 0.65, 0.9), note="b3Capsule { (-1, 0, 0), (1, 0, 0), 0.5 }: built along y, turned to x",
              each={"rollingresistance": [0.05 * index for index in range(5)]})
     return finish(s, b, about="""\
 Balls and capsules roll down a gentle slope with rolling resistance rising from 0 (left) to 0.2: the more
@@ -58,9 +56,9 @@ def high_resistance(s):
     b.ground(50.0)
     b.stream("capsules", b.capsule("capsules", 1.0, 0.5), """\
 // Ten upright capsules tipped 30 degrees, rolling resistance 0, 0.2 ... 1.8 (the Box3D Configure's).
-for (int index = 0; index < 10; ++index)
-    body(set(-22.0 + 5.0 * index, 1.5, 0.0), quaternion(radians(30.0), {0, 0, 1}));
-""", cd=(0.4, 0.65, 0.9), note="b3Capsule { (0, -1, 0), (0, 1, 0), 0.5 }",
+v@P = set(-22.0 + 5.0 * @ptnum, 1.5, 0.0);
+p@orient = quaternion(radians(30.0), {0, 0, 1});
+""", 10, cd=(0.4, 0.65, 0.9), note="b3Capsule { (0, -1, 0), (0, 1, 0), 0.5 }",
              each={"rollingresistance": [0.2 * index for index in range(10)]})
     return finish(s, b, about="""\
 Ten tilted capsules fall over and roll, with rolling resistance up to 1.8. High values should stop them without
@@ -73,14 +71,13 @@ def isotropic_friction(s):
     b.ground(100.0)
     b.stream("boxes", b.box("boxes", 1.0, 1.0, 1.0), """\
 // 32 boxes on a circle of radius 15, each thrown outwards at 25 m/s and turned to face its direction.
-for (int index = 0; index < 32; ++index) {
-    float alpha = PI / 16.0 * index;
-    float c = cos(alpha), sn = sin(alpha);
-    int pt = body(set(15.0 * c, 1.0, 15.0 * sn), quaternion(-alpha, {0, 1, 0}));
-    setpointattrib(0, "v", pt, set(25.0 * c, 0.0, 25.0 * sn));
-    setpointattrib(0, "Cd", pt, hsvtorgb(set(index / 32.0, 0.6, 0.95)));
-}
-""")
+float alpha = PI / 16.0 * @ptnum;
+float c = cos(alpha), sn = sin(alpha);
+v@P = set(15.0 * c, 1.0, 15.0 * sn);
+p@orient = quaternion(-alpha, {0, 1, 0});
+v@v = set(25.0 * c, 0.0, 25.0 * sn);
+v@Cd = hsvtorgb(set(@ptnum / 32.0, 0.6, 0.95));
+""", 32)
     return finish(s, b, about="""\
 32 boxes slide outwards in every direction at the same speed. Friction does not depend on direction, so they all
 stop on one circle.""")
@@ -90,13 +87,13 @@ stop on one circle.""")
 def slide_twist(s):
     b = Bodies(s.tag)
     b.ground(50.0)
-    b.stream("plane", b.box("plane", 10.0, 0.5, 10.0), "static_body({0, 4, 0}, quaternion(radians(20.0), {1, 0, 0}));",
+    b.stream("plane", b.box("plane", 10.0, 0.5, 10.0), "v@P = {0, 4, 0};\np@orient = quaternion(radians(20.0), {1, 0, 0});\ni@group_static = 1;",
              cd=(0.55, 0.6, 0.65), note="a static slope tilted 20 degrees")
     b.stream("box", b.box("box", 1.0, 0.5, 1.0), """\
 // A flat box on the slope, spinning about the slope's normal at 25 rad/s.
-vector4 q = quaternion(radians(20.0), {1, 0, 0});
-int pt = body({0, 5, 0}, q);
-setpointattrib(0, "w", pt, 25.0 * qrotate(q, {0, 1, 0}));
+v@P = {0, 5, 0};
+p@orient = quaternion(radians(20.0), {1, 0, 0});
+v@w = 25.0 * qrotate(p@orient, {0, 1, 0});
 """, cd=(0.9, 0.6, 0.2), friction=0.3)
     return finish(s, b, about="""\
 A box dropped spinning fast onto a 20 degree slope. It spins down and stays about where it lands.""")
@@ -113,19 +110,20 @@ A box dropped spinning fast onto a 20 degree slope. It spins down and stays abou
 def static_invoke(s):
     b = Bodies(s.tag, {"rbdbullet_emit": 0})
     b.ground(20.0)
-    b.stream("ball", b.sphere("ball", 0.5), "body({0.25, 1, 0}, identity);", cd=(0.85, 0.45, 0.3),
+    b.stream("ball", b.sphere("ball", 0.5), "v@P = {0.25, 1, 0};", cd=(0.85, 0.45, 0.3),
              note="radius 0.5, rolling resistance 0.2", rollingresistance=0.2)
     b.stream("post", b.sphere("post", 0.5), """\
-// The static sphere the sample makes after its 20th step, inside the ball's lower half: only on frame 21, where
-// Emit RBDs adds it (rbdbullet_emit 1), and kept from then on.
-if (int(@Frame) == 21) static_body({0, 0.5, 0}, identity);
-""", cd=(0.55, 0.6, 0.65), note="a static sphere of radius 0.5, made on frame 21", rbdbullet_emit=1)
+// The static sphere the sample makes after its 20th step, inside the ball's lower half: a point only on frame 21,
+// where Emit RBDs adds it (rbdbullet_emit 1), and kept from then on.
+v@P = {0, 0.5, 0};
+i@group_static = 1;
+""", "$F == 21", cd=(0.55, 0.6, 0.65), note="a static sphere of radius 0.5, made on frame 21", rbdbullet_emit=1)
     # Port notes: (see STATIC_INVOKE_PORTED)
     return finish(s, b, about="""\
 A fixed body made in the middle of a simulation. A ball drops onto the ground, and after 20 steps a fixed sphere
 appears overlapping it. The ball is pushed out and comes to rest against the sphere.""",
                   try_="""\
-make the post on another frame (the 21 in post_points): earlier, while the ball still falls, or later, once it
+make the post on another frame (the 21 in post_generate's count): earlier, while the ball still falls, or later, once it
 rests.""",
                   emit=True)
 
@@ -134,13 +132,12 @@ rests.""",
 def conveyor_belt(s):
     b = Bodies(s.tag, {"tangentvelocity": (0.0, 0.0, 0.0)})
     b.ground(20.0)
-    b.stream("belt", b.box("belt", 10.0, 0.25, 2.0), "static_body({-5, 5, 0}, quaternion(0.2, {0, 1, 0}));",
+    b.stream("belt", b.box("belt", 10.0, 0.25, 2.0), "v@P = {-5, 5, 0};\np@orient = quaternion(0.2, {0, 1, 0});\ni@group_static = 1;",
              cd=(0.3, 0.3, 0.32), note="a static platform whose surface moves at 2 m/s along its own x",
              friction=0.8, tangentvelocity=(2.0, 0.0, 0.0))
     b.stream("boxes", b.box("boxes", 0.5, 0.5, 0.5), """\
-for (int i = 0; i < 5; ++i)
-    body(set(-10.0 + 2.0 * i, 7.0, 0.0), identity);
-""", cd=(0.9, 0.6, 0.2))
+v@P = set(-10.0 + 2.0 * @ptnum, 7.0, 0.0);
+""", 5, cd=(0.9, 0.6, 0.2))
     return finish(s, b, about="""\
 A conveyor belt: the platform does not move, but its surface does (2 m/s along the platform). Boxes dropped on
 it ride off the end.""",
@@ -188,9 +185,8 @@ s@name = sprintf("belt%d", slot);
 v@tangentvelocity = qrotate(rotation, 2.0 * velocities[slot]);
 """)
     b.stream("cylinders", b.cylinder("cylinders", 0.3, 0.15, 0.0, 32), """// Twenty 32-sided cylinders in a row beside the belt's start.
-for (int i = 0; i < 20; ++i)
-    body(set(-8.5 + 0.9 * i, 1.5, -5.5), identity);
-""", cd=(0.9, 0.6, 0.2))
+v@P = set(-8.5 + 0.9 * @ptnum, 1.5, -5.5);
+""", 20, cd=(0.9, 0.6, 0.2))
     # Port notes: the cylinders' positions match Box3D's (the sample stepped by a program linked with Box3D) to 1 cm
     # through frame 180, and within 15 cm at frames 600 and 900, after they have ridden the loop.
     return finish(s, b, about="""\
@@ -212,12 +208,10 @@ def wind(s):
                                            help="The wind along x (the sample's Wind slider), live.")])
     chain = f"""\
 // Count links in a row along x at y = 2, each 2 r long, named link0, link1, ... for the joints.
-for (int i = 0; i < chi("../count"); ++i) {{
-    int pt = body(set((2.0 * i + 1.0) * {num(radius)}, 2, 0), identity);
-    setpointattrib(0, "name", pt, sprintf("link%d", i));
-}}
+v@P = set((2.0 * @ptnum + 1.0) * {num(radius)}, 2, 0);
+s@name = sprintf("link%d", @ptnum);
 """
-    link = dict(cd=(0.9, 0.6, 0.2), merged=False, density=20.0, gravityscale=0.5, enablesleep=0, airdensity=1.225,
+    link = dict(count='ch("../count")', cd=(0.9, 0.6, 0.2), merged=False, density=20.0, gravityscale=0.5, enablesleep=0, airdensity=1.225,
                 windlift=0.75)
     shapes = [("circle", "Circle", b.sphere("sphere", radius), f"b3Sphere {{ 0, {num(radius)} }}"),
               ("capsule", "Capsule", b.shifted(b.capsule("capsule", radius, 0.5 * radius), (0.0, 0.0, 0.0),
@@ -257,7 +251,7 @@ restart.""",
 def wind_drop(s):
     b = Bodies(s.tag, {"gravityscale": 1.0, "airdensity": 0.0, "windlift": 0.0})
     b.ground(15.0)
-    b.stream("plate", b.box("plate", 0.4, 0.01, 0.4), "body({0, 10, 0}, quaternion(0.25, {1, 0, 0}));",
+    b.stream("plate", b.box("plate", 0.4, 0.01, 0.4), "v@P = {0, 10, 0};\np@orient = quaternion(0.25, {1, 0, 0});",
              cd=(0.9, 0.6, 0.2), note="b3MakeBoxHull( 0.4, 0.01, 0.4 ), density 2, tipped 0.25 rad about x",
              density=2.0, gravityscale=0.5, airdensity=1.225, windlift=4.0)
     # Port notes: the plate's path matches Box3D's (the sample stepped by a program linked with Box3D) through frame
@@ -280,10 +274,10 @@ def wind_flap(s):
     wind = dict(cd=(0.9, 0.6, 0.2), density=5.0, airdensity=1.225, windlift=2.0)
     note = (f"b3MakeTransformedBoxHull( {num(2.0 * a)}, 0.01, {num(a)} ) turned 0.1 rad about x, density 5; "
             "Box3D's wind with no wind (airdensity 1.225, windlift 2)")
-    b.stream("left_wing", wing, f"body({{{num(-2.0 * a)}, 20, 0}}, identity);", note=note, **wind)
-    b.stream("right_wing", wing, f"body({{{num(2.0 * a)}, 20, 0}}, identity);", note=note, **wind)
+    b.stream("left_wing", wing, f"v@P = {{{num(-2.0 * a)}, 20, 0}};", note=note, **wind)
+    b.stream("right_wing", wing, f"v@P = {{{num(2.0 * a)}, 20, 0}};", note=note, **wind)
     b.stream("torso", b.shifted(b.capsule("torso", a, 0.25 * a), (0.0, 0.0, 0.0), (90.0, 0.0, 0.0)),
-             "body({0, 20, 0}, identity);", cd=(0.35, 0.45, 0.8),
+             "v@P = {0, 20, 0};", cd=(0.35, 0.45, 0.8),
              note=f"b3Capsule {{ (0, 0, -{num(a)}), (0, 0, {num(a)}), {num(0.25 * a)} }}, density 10", density=10.0)
     hinge = dict(enable_spring=1, stiffness=6.0, damping_ratio=0.5, enable_limit=1, lower_angle=-30.0,
                  upper_angle=30.0)

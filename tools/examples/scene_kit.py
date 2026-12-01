@@ -1,8 +1,9 @@
 """Scene-building helpers shared by make_examples.py and the Box3D sample ports (box3d_samples/).
 
-A scene is one geometry object (sim_geo) holding everything: its bodies (Pieces: one Copy to Points stream per
-shape, packed, one packed primitive per body), its joints (network_sop, apply_joint_settings), a height field
-and the Box3D Solver SOP (solver_sop) that simulates them. tidy sets the frame range, lays the nodes out and adds
+A scene is one geometry object (sim_geo) holding its bodies (Pieces: one Copy to Points stream per shape, packed,
+one packed primitive per body), its joints (network_sop, apply_joint_settings) and the Box3D Solver SOP (solver_sop)
+that simulates them. A height field is a second geometry object (terrain_geo), so the terrain is seen as well as the
+bodies: the Solver SOP shows only the bodies. tidy sets the frame range, lays the nodes out and adds
 the sticky notes. Run inside hython (make_examples.bat).
 """
 
@@ -145,41 +146,92 @@ def configure(parent, name, source, entries):
 #
 # A scene's bodies live in one geometry object. Each "stream" is one shape (a Box SOP, a Sphere
 # SOP...) copied onto points with Copy to Points, packed: one packed primitive = one rigid body.
-# The points are made by a wrangle that calls mk(...) once per body, so every stream carries the
-# same attributes and the Merge never fills a missing one with 0 (active 0 would make bodies static).
+# The points are made by nodes, not by VEX: a stream's Point Generate makes the points (or an Add SOP makes the
+# listed positions), and a point wrangle sets each point's attributes (`v@P`, `p@orient`, `s@name`, `v@Cd`) from its
+# `@ptnum`. Every stream's wrangle starts by setting the same attributes, so the Merge never fills a missing one in
+# with 0 (active 0 would make bodies static).
 # ---------------------------------------------------------------------------
-
-PRELUDE = """// One rigid body: position, name, rotation, colour. Its shape, density and the rest are Box3D Configure's.
-int mk(vector p; string nm; vector4 q; vector cd) {
-    int pt = addpoint(0, p);
-    setpointattrib(0, "name", pt, nm);
-    setpointattrib(0, "orient", pt, q);
-    setpointattrib(0, "Cd", pt, cd);
-    return pt;
-}
-
-addpointattrib(0, "name", "");
-vector4 identity = {0, 0, 0, 1};  // a typed variable: set() with four floats could also be a matrix2
-addpointattrib(0, "orient", identity);
-setattribtypeinfo(0, "point", "orient", "quaternion");
-vector grey = {0.7, 0.7, 0.7};
-addpointattrib(0, "Cd", grey);
-"""
-
 
 # The template point attributes Copy to Points transfers onto each packed copy.
 COPY_ATTRIBUTES = "name Cd"
 
 
-def mk(p, name, orient=(0, 0, 0, 1), cd=(0.7, 0.7, 0.7)):
-    """One mk(...) call for a stream's VEX."""
-    return f'mk({vec(p)}, "{name}", {vec(orient)}, {vec(cd)});'
+def one_point(geo):
+    """An Add SOP making one point at the origin, which every stream's Point Generate copies (made on first use)."""
+    node = geo.node("one_point")
+    if node is None:
+        node = create(geo, "add", "one_point")
+        set_parm(node, "points", 1)
+    return node
+
+
+def make_points(geo, tag, parts, header, note=""):
+    """The points of one stream, as nodes: for each part (count, vex), a Point Generate of `count` points from the
+    one point (no node for a single point), or an Add SOP when `count` lists positions, then a point wrangle running
+    `vex` after `header(offset, number)` (the attributes every body has; `offset` is the number of points before the
+    part and `number` the part's, None when its count is an expression). A count is an int or an HScript
+    expression. Several parts are merged, so a stream's bodies are numbered across them. Returns the last node."""
+    made, offset = [], 0
+    for i, (count, vex) in enumerate(parts):
+        suffix = f"{i}" if len(parts) > 1 else ""
+        if isinstance(count, (list, tuple)):
+            source = create(geo, "add", f"{tag}_positions{suffix}")
+            set_parm(source, "points", len(count))
+            for k, position in enumerate(count):
+                for axis, value in zip("xyz", position):
+                    set_parm(source, f"pt{k}{axis}", float(value))
+            number = len(count)
+        elif isinstance(count, str):
+            if len(parts) > 1:
+                raise SetupError(f"{tag}: a part whose count is an expression cannot be one of several")
+            source = create(geo, "pointgenerate", f"{tag}_generate{suffix}")
+            source.setInput(0, one_point(geo))
+            source.parm("npts").setExpression(count, hou.exprLanguage.Hscript)
+            number = None
+        elif int(count) == 1:
+            source, number = one_point(geo), 1
+        else:
+            source = create(geo, "pointgenerate", f"{tag}_generate{suffix}")
+            source.setInput(0, one_point(geo))
+            set_parm(source, "npts", int(count))
+            number = int(count)
+        wrangle = create(geo, "attribwrangle", f"{tag}_points{suffix}")
+        wrangle.setInput(0, source)
+        snippet = (f"// {note}\n" if note else "") + header(offset, number) + "\n" + vex.strip() + "\n"
+        set_parm(wrangle, "snippet", snippet)
+        made.append(wrangle)
+        offset += number or 0
+    if len(made) == 1:
+        return made[0]
+    merge = create(geo, "merge", f"{tag}_points")
+    for i, node in enumerate(made):
+        merge.setInput(i, node)
+    return merge
+
+
+def pieces_header(tag):
+    """The attributes every piece's point has before a stream's VEX changes them: a name (the tag, numbered when the
+    stream has several), no turn, grey."""
+
+    def header(offset, number):
+        name = f's@name = "{tag}";' if number == 1 else f's@name = sprintf("{tag}%d", @ptnum + {offset});'
+        return ("// Each point is one rigid body: position, name, rotation, colour. Its shape, density and the rest are\n"
+                "// Box3D Configure's.\n" + name + "\np@orient = {0, 0, 0, 1};\nv@Cd = {0.7, 0.7, 0.7};")
+
+    return header
 
 
 def sim_geo(tag):
-    """The scene's one geometry object, `<tag>_sim`: the bodies, the joints, a height field and the Box3D Solver SOP
-    are all nodes in it (made on first use)."""
+    """The scene's simulation geometry object, `<tag>_sim`: the bodies, the joints and the Box3D Solver SOP are nodes
+    in it (made on first use)."""
     return hou.node(f"/obj/{tag}_sim") or create(hou.node("/obj"), "geo", f"{tag}_sim")
+
+
+def terrain_geo(tag):
+    """The scene's height field object, `<tag>_terrain`, a geometry object of its own (made on first use). The Solver
+    SOP shows only the bodies it simulates, so a height field inside `<tag>_sim` would collide but never be seen: this
+    object is shown beside it (tidy's `shown`), and the Solver SOP's Height Field parameter points into it."""
+    return hou.node(f"/obj/{tag}_terrain") or create(hou.node("/obj"), "geo", f"{tag}_terrain")
 
 
 class Pieces:
@@ -238,13 +290,14 @@ class Pieces:
         set_parm(turn, "r", (90.0, 0.0, 0.0))
         return turn
 
-    def stream(self, tag, shape, vex_body, note="", density=1000.0, georep="box", active=1, **settings):
-        """Copies `shape` onto the points that vex_body makes (mk(...) calls or loops), then a Box3D Configure writes
-        the stream's body settings: its shape (bullet_georep `georep`, fitted to the shape), Body Type (active 0 is
-        static), density and settings (point attributes by name: friction=0.5 ...)."""
-        pts = create(self.geo, "attribwrangle", f"{tag}_points")
-        set_parm(pts, "class", 0)  # run once (detail): the code adds the points
-        set_parm(pts, "snippet", (f"// {note}\n" if note else "") + PRELUDE + "\n" + vex_body)
+    def stream(self, tag, shape, vex, count=1, note="", density=1000.0, georep="box", active=1, **settings):
+        """Copies `shape` onto points made by nodes: `count` points (an int, an HScript expression, a list of
+        positions, or a list of (count, vex) parts for a stream of several parts), each set by the point wrangle `vex`
+        (`v@P`, `s@name`, `p@orient`, `v@Cd`; the wrangle starts with a name, no turn and grey). Then a Box3D
+        Configure writes the stream's body settings: its shape (bullet_georep `georep`, fitted to the shape), Body
+        Type (active 0 is static), density and settings (point attributes by name: friction=0.5 ...)."""
+        parts = vex if isinstance(vex, list) else [(count, vex)]
+        pts = make_points(self.geo, tag, parts, pieces_header(tag), note)
         copy = create(self.geo, "copytopoints", f"{tag}_copy")
         copy.setInput(0, shape)
         copy.setInput(1, pts)
@@ -258,8 +311,8 @@ class Pieces:
         self.merge.setInput(len(self.merge.inputs()), cfg)
         return cfg
 
-    def boxes(self, tag, size, calls, note="", **settings):
-        return self.stream(tag, self.shape_box(tag, size), "\n".join(calls), note, **settings)
+    def boxes(self, tag, size, vex, count=1, note="", **settings):
+        return self.stream(tag, self.shape_box(tag, size), vex, count, note, **settings)
 
     def finish(self, extra_vex=None):
         """Shows the merged pieces (after an optional point wrangle); returns the SOP path."""
@@ -305,9 +358,8 @@ def cooked_geometry(node):
 
 
 def ground(pieces, size=40.0, **settings):
-    pieces.boxes("ground", (size, 1, size),
-                 [mk((0, -0.5, 0), "ground", cd=(0.35, 0.36, 0.38))],
-                 "a static box for the floor (Body Type Static); its top is at y = 0", active=0, **settings)
+    pieces.boxes("ground", (size, 1, size), 'v@P = {0, -0.5, 0}; v@Cd = {0.35, 0.36, 0.38};',
+                 note="a static box for the floor (Body Type Static); its top is at y = 0", active=0, **settings)
 
 
 def network_sop(name, lines, parent=None):
@@ -523,12 +575,45 @@ def solver_sop(pieces, network=None, joints=None, ground_field=None, parms=None)
     return sop
 
 
-def finish_scene(sop, frames, note, note_size=(9, 6)):
-    """A scene's frame range, layout and notes (tidy), the Solver SOP's geometry object the one shown. Returns
-    (the solver SOP, frames), what a scene builder returns."""
+def finish_scene(sop, frames, note, note_size=(9, 6), also_shown=()):
+    """A scene's frame range, layout and notes (tidy), the Solver SOP's geometry object the one shown, with the
+    geometry objects in `also_shown` (a height field's terrain_geo). Returns (the solver SOP, frames), what a scene
+    builder returns."""
     geo = sop.parent()
-    tidy(frames, note, geo, note_size=note_size, shown=[geo])
+    tidy(frames, note, geo, note_size=note_size, shown=[geo, *also_shown])
     return sop, frames
+
+
+def layout_scene():
+    """Lays out /obj and every network inside it (Houdini lays out only one level at a time: a SOP Solver's network
+    inside the Solver SOP, an object made by a sample's own code), then puts each sticky note back to the left of its
+    network's nodes. Run it after the last node is made: tidy() does, and make_examples.py again before saving, for
+    what a sample builds after finish()."""
+    obj = hou.node("/obj")
+    for net in [obj] + [n for n in obj.allSubChildren() if n.isNetwork() and not inside_solver_sop(n)]:
+        if net.children():
+            net.layoutChildren()
+        for note in net.stickyNotes():
+            place_note_left(net, note)
+
+
+def inside_solver_sop(node):
+    """Whether `node` is a Box3D Solver SOP or a node inside one. Its networks keep the asset's own layout (the FORCES
+    subnet's PRESOLVE / POSTSOLVE and their notes); a sample places what it adds there with `place_above`."""
+    while node is not None:
+        if node.type().name().startswith("box3d_solver"):
+            return True
+        node = node.parent()
+    return False
+
+
+def place_above(forces, output_name, chain, gap=1.5):
+    """Places `chain` (nodes in a FORCES subnet, the first nearest the output) in a column above the subnet output
+    called `output_name`, over the asset's own layout instead of an auto layout."""
+    out = forces.node(output_name)
+    x, y = out.position()
+    for i, node in enumerate(chain, 1):
+        node.setPosition(hou.Vector2(x, y + i * gap))
 
 
 def tidy(frames, note, geo, note_size=(9, 6), shown=()):
@@ -544,13 +629,7 @@ def tidy(frames, note, geo, note_size=(9, 6), shown=()):
     for node in obj.children():
         if node.type().name() == "geo" and node not in shown:
             node.setDisplayFlag(False)
-        if node.isNetwork() and node.children():
-            node.layoutChildren()
-    # The networks inside those (a SOP Solver's, inside the Solver SOP) too: Houdini lays out only one level.
-    for node in obj.allSubChildren():
-        if node.isNetwork() and node.children() and node.parent() != obj:
-            node.layoutChildren()
-    obj.layoutChildren()
+    layout_scene()
     sticky = obj.createStickyNote("about_this_scene")
     sticky.setText(note.strip())
     sticky.setSize(hou.Vector2(*note_size))

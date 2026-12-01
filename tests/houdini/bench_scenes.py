@@ -229,7 +229,7 @@ def scene_collider(kind, p):
         set_parm(grid, ["cols"], res)
         noise = create(geo, "attribwrangle", "noise")
         noise.setInput(0, grid)
-        set_parm(noise, ["class"], 0)
+        set_parm(noise, ["class"], 2)  # points: @P is a point attribute
         set_parm(noise, ["snippet"], "@P.y = 0.15 * noise(@P * 0.7);")
         pack = create(geo, "pack")
         pack.setInput(0, noise)

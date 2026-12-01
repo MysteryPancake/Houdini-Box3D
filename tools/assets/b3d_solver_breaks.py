@@ -64,11 +64,11 @@ return " ".join("@constraint_name=" + word for word in words) or "!*"
 # Solver's: the entry's settings are spare parameters of the wrangle (`break_spare_parms`), which the loop's iteration
 # picks, so the code reads them with plain literal channels.
 BREAK_VEX = '''// Breaks the constraints one Break Thresholds entry names, as RBD Bullet Solver's break_constraints (Force excepted).
-#define UNSETF -3.4028235e38
 // A constraint that switches takes its next settings: each next_<setting> that is set becomes <setting> and is cleared
-// (a number at UNSETF, a toggle below 0 and an empty string are "not set").
+// (a number at -3.4028235e38, a toggle below 0 and an empty string are "not set").
 void takenext(int primnum)
 {
+    float unsetf = -3.4028235e38;
     string floats[] = {NEXT_FLOATS};
     string ints[] = {NEXT_INTS};
     string vectors[] = {NEXT_VECTORS};
@@ -77,9 +77,9 @@ void takenext(int primnum)
         if (!hasprimattrib(0, n)) continue;
         float v = prim(0, n, primnum);
         if (v <= -1e37) continue;
-        if (!hasprimattrib(0, a)) addprimattrib(0, a, UNSETF);
+        if (!hasprimattrib(0, a)) addprimattrib(0, a, unsetf);
         setprimattrib(0, a, primnum, v);
-        setprimattrib(0, n, primnum, UNSETF);
+        setprimattrib(0, n, primnum, unsetf);
     }
     foreach (string a; ints) {
         string n = "next_" + a;
@@ -95,9 +95,9 @@ void takenext(int primnum)
         if (!hasprimattrib(0, n)) continue;
         vector v = prim(0, n, primnum);
         if (v.x <= -1e37) continue;
-        if (!hasprimattrib(0, a)) addprimattrib(0, a, set(UNSETF, 0.0, 0.0));
+        if (!hasprimattrib(0, a)) addprimattrib(0, a, set(unsetf, 0.0, 0.0));
         setprimattrib(0, a, primnum, v);
-        setprimattrib(0, n, primnum, set(UNSETF, 0.0, 0.0));
+        setprimattrib(0, n, primnum, set(unsetf, 0.0, 0.0));
     }
 }
 

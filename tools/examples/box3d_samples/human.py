@@ -163,7 +163,7 @@ class Humans:
         left = {name: values for name, values in (extra or {}).items() if not configurable(name)}
         extra_decls = "".join(f"int {name}[] = array({', '.join(str(int(v)) for v in values)});\n"
                               for name, values in left.items())
-        extra_sets = "".join(f'    setpointattrib(0, "{name}", pt, {name}[i]);\n' for name in left)
+        extra_sets = "".join(f"i@{name} = {name}[@ptnum];\n" for name in left)
         for bone in BONES:
             colours = {"pants": PANTS, "shirt": SHIRT}
             groups_by_person = [-int(g) if bone.own_group else 0 for _, g in people]  # collision_groupindex
@@ -177,17 +177,16 @@ class Humans:
                 shape = capsule_shape(b, bone.name, *bone.capsule)
             skin_pick = ""
             if bone.colour == "skin":  # skinColors[ groupIndex % 4 ]
-                skin_pick = ("    vector skin[] = array(" + ", ".join(vec(c) for c in SKIN) + ");\n"
-                             '    setpointattrib(0, "Cd", pt, skin[groups[i] % 4]);\n')
+                skin_pick = ("vector skin[] = array(" + ", ".join(vec(c) for c in SKIN) + ");\n"
+                             "v@Cd = skin[groups[@ptnum] % 4];\n")
             b.stream(bone.name, shape, f"""\
 // CreateHuman's {bone.name}: {capsules}, on a body at
 // the person's position plus the bone's reference frame. groupIndex {'-groupIndex' if bone.own_group else '0'}.
 vector at[] = array({listed});
 int groups[] = array({groups});
-{extra_decls}foreach (int i; vector o; at) {{
-    int pt = body(o + {vec(bone.p)}, {vec(bone.q)});
-{extra_sets}{skin_pick}}}
-""", cd=colours.get(bone.colour, SKIN[0]), friction=bone.friction, rollingresistance=bone.rolling,
+{extra_decls}v@P = at[@ptnum] + {vec(bone.p)};
+p@orient = {vec(bone.q)};
+{extra_sets}{skin_pick}""", len(people), cd=colours.get(bone.colour, SKIN[0]), friction=bone.friction, rollingresistance=bone.rolling,
                      each={"collision_groupindex": groups_by_person, **written})
 
     def nodes(self):
