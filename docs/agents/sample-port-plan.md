@@ -71,6 +71,9 @@ The port notes state only what that comparison showed.
 
 * The program needs `/MD` (the library's runtime). A packed point's `P` is the body origin
   (`b3Body_GetPosition`, not the centre of mass), and frame f is the state after f - 1 steps.
+* `b3MakeQuatFromAxisAngle` uses approximate sine and cosine (`b3ComputeCosSin`): its quaternion for -1.15 pi about y is
+  0.19 degrees off the exact one, which moves a large turned body's far parts by 0.2 m. The ports use the exact angle; the
+  checking program uses it too (its own `sin` and `cos` for the quaternion), or the two scenes differ in where things are.
 * Ties between contact points can go the other way in Houdini (Hollow Box: one of four side cylinders drifts down
   where Box3D's drifts up), as the hull's vertex order differs; the port notes say so.
 

@@ -21,7 +21,7 @@ numbers the port does not reproduce.
 | Height Field | no | Ray and shape casts over a height field; nothing moves |
 | Falling Trees | built | 50 trees of 22 cylinder hulls each (`Bodies.parts`) toppling onto a wave mesh, their `v` from the hulls' centre of mass; the Height Field checkbox and finer grids dropped |
 | Mesh Drop | built | Boxes on a static wave mesh, starting velocities from `rand` |
-| Village | work | One baked static compound (tiles, wave meshes, capsule and sphere props): separate static pieces; bodies dropped on it; the cast curtain (queries) dropped |
+| Village | built | `CreateVillage`: one baked compound of the tiles, capsule and sphere props on a turned static body (`polygons(turn=)`) with the 36 wave patches as separate static meshes, 4900 spheres, capsules and cubes dropped from 2 to 6 m, every 20th shot down at 80 m/s; the cast curtain (queries) dropped |
 | Sensor | no | Sensor shapes and events, custom filter callback |
 | Washer | built | Kinematic drum of 40 hulls spun at a constant rate: an animated `concave` piece |
 | Large World | built | Static floor boxes, a sphere dropped every few steps: the debug build's sizes (`STATIC_FLOOR_*` in `benchmark.py`), spheres emitted (`emit`) |

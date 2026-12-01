@@ -6,6 +6,7 @@ import math
 
 from .common import (MESH_FUNCTIONS, POLYGON_FUNCTIONS, VEX_FUNCTIONS, Bodies, complex_hull_points, create, finish, num,
                      rock_points, sample, set_parm, vec, wind_step)
+from .compound import baked_compound
 from .human import Humans
 from .joints import node
 
@@ -235,6 +236,127 @@ def mesh_drop(s):
     return finish(s, b, about=f"""\
 {grid * grid} thin boxes thrown down onto a {cells} m wave-shaped mesh. They only collide with the mesh, not
 with each other, so this tests many small bodies against one large mesh. None should fall through it.""")
+
+
+VILLAGE_GRID, VILLAGE_TILE, VILLAGE_BODY_GRID = 100, 4.0, 70  # CreateVillage's release sizes (BENCHMARK_DEBUG 0)
+
+# The village's static body is turned about y by -1.15 pi, exactly (Box3D's b3MakeQuatFromAxisAngle uses approximate sines
+# and is 0.19 degrees off, which moves the far tiles by 0.2 m): the tiles and props are laid out in the body's frame, the
+# wave patches (separate bodies) in the world's.
+VILLAGE_TURN = ((0.0, 1.0, 0.0), -1.15 * math.pi)
+VILLAGE_FRAME = """// The compound's body at the origin, turned -1.15 pi about y: pieces are laid out in its frame.
+vector4 frame = quaternion(-1.15 * PI, {0, 1, 0});
+float half_span = 0.5 * %s * %s;
+""" % (num(VILLAGE_TILE), VILLAGE_GRID)
+
+
+@sample("Benchmark", "Village", SOURCE, frames=600)
+def village(s):
+    grid, tile, body_grid = VILLAGE_GRID, VILLAGE_TILE, VILLAGE_BODY_GRID
+    b = Bodies(s.tag)
+    baked_vex = VILLAGE_FRAME + f"""\
+// The compound's tiles: a {grid} x {grid} grid of {num(tile)} x 1 x {num(tile)} boxes (their tops at y = 0), the tile
+// at (i, j) taking a wave patch instead when i and j are both 8 mod 16 (those are the separate wave meshes). Every
+// 8th tile of the rest also carries a prop: a sphere of radius 0.5 or, alternately, a capsule of radius 0.25 two metres
+// long along x.
+for (int i = 0; i < {grid}; ++i) {{
+    float x = -half_span + (i + 0.5) * {num(tile)};
+    for (int j = 0; j < {grid}; ++j) {{
+        float z = -half_span + (j + 0.5) * {num(tile)};
+        if (i % 16 == 8 && j % 16 == 8) continue;
+        int tile_index = i * {grid} + j;
+        vector c = set(x, -0.5, z);
+        vector e = set({num(0.5 * tile)}, 0.5, {num(0.5 * tile)});
+        prism(sprintf("tile%d", tile_index), array(
+            c + set(-e.x, -e.y, -e.z), c + set(e.x, -e.y, -e.z),
+            c + set(e.x, -e.y, e.z), c + set(-e.x, -e.y, e.z),
+            c + set(-e.x, e.y, -e.z), c + set(e.x, e.y, -e.z),
+            c + set(e.x, e.y, e.z), c + set(-e.x, e.y, e.z)));
+        if (tile_index % 8 != 0) continue;
+        if ((tile_index / 8) & 1) {{
+            float radius = 0.25;
+            capsule(sprintf("capsule%d", tile_index), set(x - 1.0, radius, z),
+                    set(x + 1.0, radius, z), radius);
+        }} else {{
+            float radius = 0.5;
+            int pt = addpoint(0, set(x, radius, z));
+            int pr = addprim(0, "sphere", pt);
+            setprimintrinsic(0, "transform", pr, matrix3(set(radius, 0, 0, 0, radius, 0, 0, 0, radius)));
+            setprimattrib(0, "name", pr, sprintf("sphere%d", tile_index));
+        }}
+    }}
+}}
+"""
+    baked_compound(b, "village", baked_vex, note="CreateVillage's baked compound of hulls, capsules and spheres on a "
+                   "static body turned -1.15 pi about y; the wave meshes are separate static bodies", cd=(0.55, 0.6, 0.65),
+                   turn=VILLAGE_TURN, named_vex="// The capsule props' polygons are fitted back as capsules.\n"
+                             's@bullet_georep = startswith(s@name, "capsule") ? "capsule" : "";')
+    b.mesh("waves", VILLAGE_FRAME + f"""\
+// The compound's wave patches, b3CreateWaveMesh( 8, 8, {num(tile / 8.0)}, 0.25, 0.25, 0.25 ), one at every tile with i
+// and j both 8 mod 16, in the compound's frame and turned by it: one static body each.
+int cells = 8;
+float cell = {num(tile / 8.0)};
+float omega = 2.0 * PI * 0.25 * cell;
+for (int i = 8; i < {grid}; i += 16) {{
+    for (int j = 8; j < {grid}; j += 16) {{
+        vector centre = set(-half_span + (i + 0.5) * {num(tile)}, 0.0, -half_span + (j + 0.5) * {num(tile)});
+        string nm = sprintf("wave%d", i * {grid} + j);
+        vector p[];
+        for (int ix = 0; ix <= cells; ++ix)
+            for (int iz = 0; iz <= cells; ++iz)
+                push(p, qrotate(frame, centre + set((ix - 0.5 * cells) * cell, 0.25 * sin(omega * ix) * sin(omega * iz),
+                                                    (iz - 0.5 * cells) * cell)));
+        int q[] = points(p);
+        for (int ix = 0; ix < cells; ++ix)
+            for (int iz = 0; iz < cells; ++iz) {{
+                int i1 = iz + (cells + 1) * ix, i2 = i1 + 1, i3 = i2 + cells + 1, i4 = i3 - 1;
+                tri(nm, q[i1], q[i2], q[i3]);
+                tri(nm, q[i3], q[i4], q[i1]);
+            }}
+    }}
+}}
+""", cd=(0.45, 0.5, 0.55), note="the compound's 36 wave patches as static meshes")
+    spacing = 1.6
+    offset = 0.5 * spacing * (1 - body_grid)
+    # The three shapes alternate by body number, so each stream loops over every body and makes its third.
+    loop = f"""\
+// {body_grid * body_grid} bodies on a {body_grid} x {body_grid} grid {num(spacing)} m apart, the first body at
+// {num(offset)}, 2 to 6 m up, spinning at up to 2 rad/s about each axis; every 20th starts at 20 m going down at 80 m/s
+// (fast enough to need continuous collision). Body n has the shape n % 3: sphere, capsule, cube.
+for (int index = 0; index < {body_grid * body_grid}; ++index) {{
+    if (index % 3 != SHAPE) continue;
+    float y = fit01(rand(index), 2.0, 6.0);
+    vector v = 0;
+    if (index % 20 == 0) {{ y = 20.0; v = {{0, -80, 0}}; }}
+    int pt = body(set({num(offset)} + {num(spacing)} * (index / {body_grid}), y,
+                      {num(offset)} + {num(spacing)} * (index % {body_grid})), ORIENT);
+    setpointattrib(0, "v", pt, v);
+    setpointattrib(0, "w", pt, fit01(rand(index + 0.37), -2.0, 2.0));
+}}
+"""
+
+    def shape_loop(k, orient):
+        return loop.replace("SHAPE", str(k)).replace("ORIENT", orient)
+    b.stream("spheres", b.sphere("spheres", 0.3), shape_loop(0, "identity"), cd=(0.9, 0.6, 0.2))
+    b.stream("capsules", b.capsule("capsules", 0.3, 0.2), shape_loop(1, "along_x(identity)"), cd=(0.4, 0.65, 0.9))
+    b.stream("cubes", b.box("cubes", 0.3, 0.3, 0.3), shape_loop(2, "identity"), cd=(0.5, 0.8, 0.5))
+    # Port notes: Box3D's compound has four child kinds; the plugin's takes hulls and primitives, so the 36 wave
+    # patches (its mesh children) are separate static mesh bodies at the same places. The cast curtain (world shape
+    # casts against the compound, drawn in the sample and counted) is not reproduced. The sample's random numbers are
+    # Houdini's `rand`, so the starting heights and spins differ from Box3D's. The compound is turned by the exact -1.15
+    # pi: Box3D's b3MakeQuatFromAxisAngle is 0.19 degrees off it, which moves the tiles 0.2 m at 60 m out and so changes
+    # which shots land near a seam. Against Box3D stepped by a program linked with it (from the same starting poses and
+    # spins, and the exact turn there too) 4885 of 4900 bodies are within 10 cm at frame 60, 4753 at frame 150 and 4400
+    # at frame 600 (median error 5 mm), and every body rests at the same height (spheres and cubes at 0.3, capsules on
+    # their side at 0.2). The rest is float rounding of the turned tiles, which a few shots landing on a seam turn into
+    # a different bounce.
+    return finish(s, b, about=f"""\
+A village of {grid * grid} tiles, a {grid * tile:.0f} m square of box tiles with small waved patches, spheres and capsule
+rails standing on it, as one fixed compound turned about its centre. {body_grid * body_grid} spheres, capsules and cubes
+rain onto it from 2 to 6 m up, and every 20th is shot down from 20 m at 80 m/s to test fast bodies against the
+compound.""",
+                  try_="watch the shots that hit a sphere prop or a wave patch; the sample's cast curtain over the village "
+                       "is not part of this scene.")
 
 
 TREE_COUNT = 50  # CreateTrees' bodyCount in the release build (BENCHMARK_DEBUG 0)

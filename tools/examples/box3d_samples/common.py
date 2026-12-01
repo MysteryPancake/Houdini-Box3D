@@ -746,13 +746,15 @@ addpointattrib(0, "w", {{0, 0, 0}});
         return switch
 
     def polygons(self, tag, vex, cd=(0.7, 0.7, 0.7), active=1, note="", rep="convexhull", v=(0.0, 0.0, 0.0),
-                 w=(0.0, 0.0, 0.0), source=None, pack_by="name", **defaults):
+                 w=(0.0, 0.0, 0.0), source=None, pack_by="name", turn=None, **defaults):
         """Bodies whose shapes are polygons the VEX builds (b3CreateHull of a point set): points(positions) adds a
         body's points, face(name, point numbers) a polygon of the body `name` on them, prism(name, positions) and
         hull_points(name, positions) a whole hull (MESH_FUNCTIONS has the mesh builders). Each name is packed into
         one body, collided as its convex hull (rep "concave": see mesh). v, w: every body's starting velocities.
         source: a SOP with the named polygons in place of the VEX (mesh_file). pack_by: the primitive attribute
-        naming each body, when `name` names pieces inside it (a mesh's per-triangle materials)."""
+        naming each body, when `name` names pieces inside it (a mesh's per-triangle materials). turn: (axis, radians), x, y
+        or z: the bodies' rotation (b3MakeQuatFromAxisAngle, a static body's `rotation`), the polygons staying in the
+        body's own frame."""
         build = source
         if build is None:
             build = create(self.geo, "attribwrangle", f"{tag}_polygons")
@@ -764,8 +766,16 @@ addpointattrib(0, "w", {{0, 0, 0}});
         set_parm(pack, ["packbyname"], 1)
         set_parm(pack, ["nameattribute"], pack_by)
         set_parm(pack, ["transfer_attributes", "transferattributes", "transferattribs", "transfer"], pack_by)
+        turned = pack
+        if turn:
+            axis, angle = turn
+            if sorted(abs(a) for a in axis) != [0.0, 0.0, 1.0]:
+                raise SetupError(f"{tag}: bodies turn about x, y or z, not {axis}")
+            turned = create(self.geo, "xform", f"{tag}_turn")
+            turned.setInput(0, pack)
+            set_parm(turned, "r", tuple(a * math.degrees(angle) for a in axis))
         attrs = create(self.geo, "attribwrangle", f"{tag}_attributes")
-        attrs.setInput(0, pack)
+        attrs.setInput(0, turned)
         lines = ["// The body attributes every stream has, on each packed body's point (at its centroid).",
                  "int prims[] = pointprims(0, @ptnum);",
                  f's@name = prim(0, "{pack_by}", prims[0]);',

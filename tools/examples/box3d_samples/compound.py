@@ -27,17 +27,18 @@ def rotate(q, v):
     return (v[0] + w * tx + (y * tz - z * ty), v[1] + w * ty + (z * tx - x * tz), v[2] + w * tz + (x * ty - y * tx))
 
 
-def baked_compound(b, tag, vex, note, **kwargs):
+def baked_compound(b, tag, vex, note, named_vex="", **kwargs):
     """A static body of bullet_georep "compound": the named pieces the VEX builds (hull_points(), prism(), a Sphere
     primitive named per piece) are the children of ONE baked compound, as b3CreateBakedCompoundShape's. A second
-    wrangle labels every polygon body = tag, which packs them into one body, their `name` staying each piece's."""
+    wrangle labels every polygon body = tag, which packs them into one body, their `name` staying each piece's
+    (named_vex: more primitive VEX for that wrangle, such as a piece's own bullet_georep)."""
     build = create(b.geo, "attribwrangle", f"{tag}_pieces")
     set_parm(build, "class", 0)  # detail: the code adds the points and polygons
     set_parm(build, "snippet", f"// {note}\n" + VEX_FUNCTIONS + POLYGON_FUNCTIONS + MESH_FUNCTIONS + vex.strip() + "\n")
     named = create(b.geo, "attribwrangle", f"{tag}_named")
     named.setInput(0, build)
     set_parm(named, "class", 1)  # primitives
-    set_parm(named, "snippet", f's@body = "{tag}";')
+    set_parm(named, "snippet", f's@body = "{tag}";\n' + named_vex)
     return b.polygons(tag, "", active=0, rep="compound", source=named, pack_by="body", **kwargs)
 
 

@@ -62,7 +62,9 @@ The modules and helpers that build the sample ports. The plan, output layout and
     `mirror` names three Sample-tab toggles that each scale it by -1 along an axis (a Switch to a Reverse SOP on
     an odd count, as Box3D reverses a reflected mesh's triangles), `pieces` VEX names its primitives as pieces
     with their own materials, `path` reads a geometry the builder wrote with `cache_geometry` instead;
-    `polygons(pack_by=...)` packs bodies by another attribute, so `name` can name the pieces inside). A hull's points come from a program
+    `polygons(pack_by=...)` packs bodies by another attribute, so `name` can name the pieces inside; `polygons(turn=(axis, radians))`
+    turns the packed bodies, their polygons staying in the body's own frame: a static compound turned as Box3D's body is, `baked_compound`'s
+    `named_vex` adds primitive VEX such as a piece's own `bullet_georep`). A hull's points come from a program
     linked with Box3D when Box3D builds them (GMod Wheel
     Stack), printed to full precision: `num` writes 9 significant digits, and rounded points can change a hull's faces.
   * Random numbers: in VEX, `rand(index)` of the body's number (a vector or vector4 where assigned to one), with
