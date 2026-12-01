@@ -5,7 +5,7 @@ import math
 
 import hou
 
-from .common import Bodies, cache_geometry, contact_points, finish, num, sample
+from .common import Bodies, cache_geometry, contact_points, finish, hscript, num, sample
 
 SOURCE = "sample_ghost.cpp"
 B3_PI = 3.14159265359
@@ -552,7 +552,7 @@ for (int i = 0; i + 1 < rows; ++i) for (int j = 0; j + 1 < stride; ++j) {
 GHOST_LAUNCH = """\
 int scene = SCENE;
 """ + GHOST_PROFILE + """\
-float yaw_degrees = YAW, speed = SPEED, friction = FRICTION;
+float yaw_degrees = YAW, speed = SPEED;
 vector4 yaw = quaternion(yaw_degrees * PI / 180.0, {0, 1, 0});
 vector p, v = 0;
 vector4 q;
@@ -577,8 +577,6 @@ if (scene == 5) {
 }
 int pt = body(p, q);
 setpointattrib(0, "v", pt, v);
-setpointattrib(0, "friction", pt, friction);
-setpointattrib(0, "fixedrotation", pt, FIXED);
 """
 
 
@@ -621,12 +619,13 @@ def scenarios(s):
     for peel in (False, True):
         for token, (shape, lift) in shapes(peel).items():
             vex = (GHOST_LAUNCH.replace("SCENE", scene).replace("PRESET", preset).replace("YAW", yaw)
-                   .replace("SPEED", speed).replace("FRICTION", friction).replace("FIXED", fixed)
-                   .replace("LIFT", num(lift)))
+                   .replace("SPEED", speed).replace("LIFT", num(lift)))
             name = f"peel_{token}" if peel else f"slider_{token}"
             streams[(peel, token)] = b.stream(name, shape, vex, cd=colours[token], merged=False,
-                                              note="LaunchGhostBody: sleep and contact recycling off",
-                                              contactrecycling=0, enablesleep=0)
+                                              note="LaunchGhostBody: sleep and contact recycling off, the body's "
+                                                   "friction and fixed rotation from the Sample tab",
+                                              contactrecycling=0, enablesleep=0, friction=hscript(friction),
+                                              fixedrotation=hscript(fixed))
     switch = b.choice("body", "Body", [(t, label, streams[(False, t)]) for t, label in GHOST_BODIES])
     for i, (token, _) in enumerate(GHOST_BODIES):  # Internal's larger bodies: inputs 5 to 9
         switch.setInput(len(GHOST_BODIES) + i, streams[(True, token)])

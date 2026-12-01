@@ -14,8 +14,8 @@ import shutil
 
 import hou
 
-from scene_kit import (SetupError, apply_joint_settings, cooked_geometry, create, display, network_sop, num, set_parm,
-                       sim_geo, tidy, vec)
+from scene_kit import (Expr, SetupError, apply_joint_settings, configurable, configure, cooked_geometry, create,
+                       display, network_sop, num, set_parm, sim_geo, tidy, vec)
 from b3dtest import set_menu_token  # on the path once scene_kit is imported
 
 # ---------------------------------------------------------------------------
@@ -96,9 +96,29 @@ def box3d_world(solver, gravity=GRAVITY, **parms):
 # Bodies
 # ---------------------------------------------------------------------------
 
-# Every body's point carries these (besides the sample's material attributes): Copy to Points moves them onto
-# the packed copy. orient is not among them: the copy is already turned by it.
-BODY_ATTRIBUTES = ["name", "active", "bullet_georep", "bullet_autofit", "Cd"]
+# Every body's point carries these: Copy to Points moves them onto the packed copy. orient is not among them: the copy
+# is already turned by it. The body's shape, type and material are not attributes of the point: a Box3D Configure after
+# the copy writes them (scene_kit.configure).
+BODY_ATTRIBUTES = ["name", "Cd"]
+# The point groups a stream's bodies can be put in by body() and its siblings, for the Configure entries that name them.
+BODY_GROUPS = {"static_body": "static", "kinematic_body": "kinematic"}
+
+
+def hscript(channel):
+    """A Sample-tab parameter's VEX channel call (what slider(), toggle() and menu() return: `chi("../enable")`) as the
+    HScript expression a Box3D Configure setting takes, so the parameter drives the setting."""
+    return Expr(channel.replace("chi(", "ch("))
+
+
+def point_numbers(numbers):
+    """Point numbers as a point group pattern: runs as ranges ('0-4 7 9-10')."""
+    runs, numbers = [], sorted(numbers)
+    for n in numbers:
+        if runs and n == runs[-1][1] + 1:
+            runs[-1][1] = n
+        else:
+            runs.append([n, n])
+    return " ".join(str(a) if a == b else f"{a}-{b}" for a, b in runs)
 
 
 # What a Ground Box takes from a sample's attributes (the Solver SOP's Physical settings), and the filter attributes it
@@ -502,10 +522,9 @@ class Bodies:
             box = create(self.geo, "box", f"{tag}_{part}")
             set_parm(box, "size", tuple(2.0 * h for h in half))
             set_parm(box, "t", tuple(centre))
-            named = create(self.geo, "attribwrangle", f"{tag}_{part}_named")
+            named = create(self.geo, "name", f"{tag}_{part}_named")
             named.setInput(0, box)
-            set_parm(named, "class", 1)  # primitives
-            set_parm(named, "snippet", f's@name = "{part}";')
+            set_parm(named, "name1", part)
             merge.setInput(i, named)
         return merge, "concave"
 
@@ -675,45 +694,65 @@ float omega_z = 2.0 * PI * {num(row_frequency)} * {num(cell)};
                                  f"{sorted(self.attribs)}: add it to Bodies(attribs=...)")
 
     def _declarations(self, defaults):
+        """The point attributes a stream's wrangle declares: the sample's attributes that Box3D Configure does not write
+        (a body's emission and life), each with its default, so the Merge never fills one in with 0."""
         self._check_defaults(defaults)
         return "\n".join(f'addpointattrib(0, "{name}", {vex_literal(value)[1]});'
-                         for name, value in {**self.attribs, **defaults}.items())
+                         for name, value in {**self.attribs, **defaults}.items() if not configurable(name))
 
-    def stream(self, tag, shape, vex, cd=(0.7, 0.7, 0.7), note="", merged=True, **defaults):
-        """Copies `shape` (from box(), sphere(), ...) onto the bodies the VEX makes. defaults: this stream's
-        values of the sample's attributes (friction=0.7, ...). merged False: left out of the bodies, for choice()."""
+    def _entries(self, rep, prim, defaults, groups=None, each=None, kinds=()):
+        """A stream's Box3D Configure entries (scene_kit.configure): the settings of every body (its shape `rep`, the
+        sample's attributes with this stream's `defaults`, `prim` for a shape set by hand), then one entry for each
+        kind of body the stream's VEX makes (static, kinematic), `groups` ({point group or pattern: settings}) and
+        `each` ({attribute: value for each body, by its number in the stream}), where a later entry wins."""
+        self._check_defaults(defaults)
+        values = {name: value for name, value in {**self.attribs, **defaults}.items() if configurable(name)}
+        entries = [("", {"active": 1, "bullet_georep": rep, "bullet_autofit": 1, **values, **prim})]
+        for kind in kinds:
+            entries.append((kind, {"active": 0} if kind == "static" else {"active": 0, "animated": 1}))
+        entries += list((groups or {}).items())
+        for name, per_body in (each or {}).items():
+            numbers = {}
+            for i, value in enumerate(per_body):
+                numbers.setdefault(value, []).append(i)
+            entries += [(point_numbers(n), {name: value}) for value, n in numbers.items()]
+        return entries
+
+    def stream(self, tag, shape, vex, cd=(0.7, 0.7, 0.7), note="", merged=True, groups=None, each=None, **defaults):
+        """Copies `shape` (from box(), sphere(), ...) onto the bodies the VEX makes, then a Box3D Configure writes their
+        settings. defaults: this stream's values of the sample's attributes (friction=0.7, ...). merged False: left
+        out of the bodies, for choice(). body(p, q) adds a dynamic body, static_body(p, q) a static one and
+        kinematic_body(p, q) a kinematic one (each returns its point, for velocities). groups: {a point group the VEX
+        puts bodies in with setpointgroup, or a group pattern (`@name=box3`): the settings of those bodies, as
+        attributes}. each: {attribute: [value for body 0, body 1, ...]}, values that differ from body to body."""
         sop, rep, *rest = shape
         prim = rest[0] if rest else {}  # a shape set by hand: its bullet_* attributes
-        prim_sets = "".join(f'    setpointattrib(0, "{k}", pt, {vex_literal(v)[1]});\n' for k, v in prim.items())
-        prim_decls = "".join(f'addpointattrib(0, "{k}", {vex_literal(v)[1]});\n'
-                             for k, v in prim.items() if k != "bullet_autofit")
+        kinds = [group for call, group in BODY_GROUPS.items() if f"{call}(" in vex]
+        entries = self._entries(rep, prim, defaults, groups, each, kinds)
         pts = create(self.geo, "attribwrangle", f"{tag}_points")
         set_parm(pts, "class", 0)  # detail: the code adds the points
         prelude = f"""\
 #define TAG "{tag}"
-#define REP "{rep}"
-// One Box3D body: a point at p turned by q, with this stream's shape (bullet_georep REP).
-int add_body(vector p; vector4 q; int act) {{
+// One Box3D body: a point at p turned by q. Its shape and settings are the Box3D Configure's, picked by the point group
+// `kind` the body is in.
+int add_body(vector p; vector4 q; string kind) {{
     int pt = addpoint(0, p);
     setpointattrib(0, "name", pt, sprintf("%s%d", TAG, pt));
     setpointattrib(0, "orient", pt, q);
     setpointattrib(0, "Cd", pt, {vec(cd)});
-    setpointattrib(0, "active", pt, act);
-    setpointattrib(0, "bullet_georep", pt, REP);
-{prim_sets}    return pt;
+    if (kind != "") setpointgroup(0, kind, pt, 1);
+    return pt;
 }}
-int body(vector p; vector4 q) {{ return add_body(p, q, 1); }}   // dynamic
-int static_body(vector p; vector4 q) {{ return add_body(p, q, 0); }}  // static (active 0)
+int body(vector p; vector4 q) {{ return add_body(p, q, ""); }}   // dynamic
+int static_body(vector p; vector4 q) {{ return add_body(p, q, "static"); }}
+int kinematic_body(vector p; vector4 q) {{ return add_body(p, q, "kinematic"); }}
 {VEX_FUNCTIONS}
 addpointattrib(0, "name", "");
 vector4 identity = {{0, 0, 0, 1}};  // a typed variable: set() with four floats could also be a matrix2
 addpointattrib(0, "orient", identity);
 setattribtypeinfo(0, "point", "orient", "quaternion");
 addpointattrib(0, "Cd", {vec(cd)});
-addpointattrib(0, "active", 1);
-addpointattrib(0, "bullet_georep", REP);
-addpointattrib(0, "bullet_autofit", 1);
-{prim_decls}addpointattrib(0, "v", {{0, 0, 0}});
+addpointattrib(0, "v", {{0, 0, 0}});
 addpointattrib(0, "w", {{0, 0, 0}});
 {self._declarations(defaults)}
 """
@@ -726,11 +765,13 @@ addpointattrib(0, "w", {{0, 0, 0}});
         # (a cylinder's base, an offset box: b3MakeOffsetBoxHull, shifted()).
         set_parm(copy, "pivot", 0)
         set_parm(copy, "targetattribs", 1)
-        set_parm(copy, "applyattribs1", " ".join(BODY_ATTRIBUTES + ["v", "w"] + list(self.attribs)
-                                                 + [k for k in prim if k not in BODY_ATTRIBUTES]))
+        extras = [name for name, value in {**self.attribs, **defaults}.items() if not configurable(name)]
+        point_groups = [group for group, _ in entries if group.isidentifier()]
+        set_parm(copy, "applyattribs1", " ".join(BODY_ATTRIBUTES + ["v", "w"] + extras + point_groups))
+        cfg = configure(self.geo, f"{tag}_configure", copy, entries)
         if merged:
-            self.merge.setInput(len(self.merge.inputs()), copy)
-        return copy
+            self.merge.setInput(len(self.merge.inputs()), cfg)
+        return cfg
 
     def choice(self, tag, label, options, default=0):
         """One of several streams (made with merged=False), picked by a menu on the bodies' object: a sample's
@@ -746,59 +787,70 @@ addpointattrib(0, "w", {{0, 0, 0}});
         return switch
 
     def polygons(self, tag, vex, cd=(0.7, 0.7, 0.7), active=1, note="", rep="convexhull", v=(0.0, 0.0, 0.0),
-                 w=(0.0, 0.0, 0.0), source=None, pack_by="name", turn=None, **defaults):
+                 w=(0.0, 0.0, 0.0), source=None, pack_by="name", turn=None, groups=None, **defaults):
         """Bodies whose shapes are polygons the VEX builds (b3CreateHull of a point set): points(positions) adds a
         body's points, face(name, point numbers) a polygon of the body `name` on them, prism(name, positions) and
         hull_points(name, positions) a whole hull (MESH_FUNCTIONS has the mesh builders). Each name is packed into
-        one body, collided as its convex hull (rep "concave": see mesh). v, w: every body's starting velocities.
-        source: a SOP with the named polygons in place of the VEX (mesh_file). pack_by: the primitive attribute
-        naming each body, when `name` names pieces inside it (a mesh's per-triangle materials). turn: (axis, radians), x, y
-        or z: the bodies' rotation (b3MakeQuatFromAxisAngle, a static body's `rotation`), the polygons staying in the
-        body's own frame."""
+        one body (by the Box3D Configure that gives it its settings), collided as its convex hull (rep "concave": see
+        mesh). v, w: every body's starting velocities. source: a SOP with the named polygons in place of the VEX
+        (mesh_file). pack_by: the primitive attribute naming each body, when `name` names pieces inside it (a mesh's
+        per-triangle materials): a Pack packs by it first. turn: (axis, radians), x, y or z: the bodies' rotation
+        (b3MakeQuatFromAxisAngle, a static body's `rotation`), the polygons staying in the body's own frame. groups:
+        {point group or pattern: settings}, as stream's."""
         build = source
         if build is None:
             build = create(self.geo, "attribwrangle", f"{tag}_polygons")
             set_parm(build, "class", 0)
             set_parm(build, "snippet", (f"// {note}\n" if note else "") + VEX_FUNCTIONS + POLYGON_FUNCTIONS
                      + MESH_FUNCTIONS + vex.strip() + "\n")
-        pack = create(self.geo, "pack", f"{tag}_pack")
-        pack.setInput(0, build)
-        set_parm(pack, ["packbyname"], 1)
-        set_parm(pack, ["nameattribute"], pack_by)
-        set_parm(pack, ["transfer_attributes", "transferattributes", "transferattribs", "transfer"], pack_by)
-        turned = pack
+        if pack_by != "name":
+            # The bodies are named by another attribute: packed by it, which becomes each body's name.
+            pack = create(self.geo, "pack", f"{tag}_pack")
+            pack.setInput(0, build)
+            set_parm(pack, ["packbyname"], 1)
+            set_parm(pack, ["nameattribute"], pack_by)
+            set_parm(pack, ["transfer_attributes", "transferattributes", "transferattribs", "transfer"], pack_by)
+            named = create(self.geo, "attribpromote", f"{tag}_named")
+            named.setInput(0, pack)
+            set_parm(named, "inname", pack_by)
+            set_menu_token(named, "inclass", "primitive")
+            set_menu_token(named, "outclass", "point")
+            set_menu_token(named, "method", "first")
+            set_parm(named, "useoutname", 1)
+            set_parm(named, "outname", "name")
+            set_parm(named, "deletein", 1)
+            build = named
+        entries = self._entries(rep, {}, defaults, groups)
+        entries[0][1]["active"] = int(active)
+        last = configure(self.geo, f"{tag}_configure", build, entries)
         if turn:
             axis, angle = turn
             if sorted(abs(a) for a in axis) != [0.0, 0.0, 1.0]:
                 raise SetupError(f"{tag}: bodies turn about x, y or z, not {axis}")
             turned = create(self.geo, "xform", f"{tag}_turn")
-            turned.setInput(0, pack)
+            turned.setInput(0, last)
             set_parm(turned, "r", tuple(a * math.degrees(angle) for a in axis))
-        attrs = create(self.geo, "attribwrangle", f"{tag}_attributes")
-        attrs.setInput(0, turned)
-        lines = ["// The body attributes every stream has, on each packed body's point (at its centroid).",
-                 "int prims[] = pointprims(0, @ptnum);",
-                 f's@name = prim(0, "{pack_by}", prims[0]);',
-                 f"i@active = {int(active)};",
-                 f's@bullet_georep = "{rep}";',
-                 "i@bullet_autofit = 1;",
-                 f"v@Cd = {vec(cd)};"]
-        # Velocities only when set: a missing v or w is zero.
+            last = turned
+        colour = create(self.geo, "color", f"{tag}_colour")
+        colour.setInput(0, last)
+        set_parm(colour, "color", tuple(cd))
+        last = colour
+        # What Box3D Configure does not write: velocities, and the sample's attributes it has no setting for.
+        extras = {name: value for name, value in {**self.attribs, **defaults}.items() if not configurable(name)}
+        lines = []
         if any(v):
             lines.append(f"v@v = {vec(v)};")
         if any(w):
             lines.append(f"v@w = {vec(w)};")
-        self._check_defaults(defaults)
-        for name, value in {**self.attribs, **defaults}.items():
+        for name, value in extras.items():
             t, lit = vex_literal(value)
             lines.append(f"{t}@{name} = {lit};")
-        set_parm(attrs, "snippet", "\n".join(lines))
-        last = attrs
-        if pack_by != "name":  # only these bodies have it: the Merge would warn of a mismatch
-            drop = create(self.geo, "attribdelete", f"{tag}_drop_{pack_by}")
-            drop.setInput(0, attrs)
-            set_parm(drop, "primdel", pack_by)
-            last = drop
+        if lines:
+            attrs = create(self.geo, "attribwrangle", f"{tag}_attributes")
+            attrs.setInput(0, last)
+            set_parm(attrs, "snippet", "// Velocity and the attributes Box3D Configure has no setting for.\n"
+                     + "\n".join(lines))
+            last = attrs
         self.merge.setInput(len(self.merge.inputs()), last)
         return last
 
@@ -875,11 +927,16 @@ addpointattrib(0, "w", {{0, 0, 0}});
             fuse.setInput(0, last)
             set_parm(fuse, ["tol3d", "dist"], float(weld))
             last = fuse
-        named = create(self.geo, "attribwrangle", f"{tag}_named")
-        named.setInput(0, last)
-        set_parm(named, "class", 1)  # primitives
         named_pieces = bool(pieces or path)
-        set_parm(named, "snippet", f's@body = "{tag}";' if named_pieces else f's@name = "{tag}";')
+        if named_pieces:  # the pieces keep their own names: the body's is another attribute
+            named = create(self.geo, "attribwrangle", f"{tag}_named")
+            named.setInput(0, last)
+            set_parm(named, "class", 1)  # primitives
+            set_parm(named, "snippet", f's@body = "{tag}";')
+        else:
+            named = create(self.geo, "name", f"{tag}_named")
+            named.setInput(0, last)
+            set_parm(named, "name1", tag)
         return self.polygons(tag, "", cd=cd, active=0, rep="concave", source=named,
                              pack_by="body" if named_pieces else "name", **defaults)
 

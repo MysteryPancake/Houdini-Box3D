@@ -10,6 +10,8 @@ import math
 
 import hou
 
+from scene_kit import configurable
+
 from .common import num, vec
 from .joints import node
 
@@ -156,12 +158,15 @@ class Humans:
         self.friction_torque, self.hertz, self.damping_ratio = friction_torque, hertz, damping_ratio
         listed = ", ".join(vec(p) for p, _ in people)
         groups = ", ".join(str(int(g)) for _, g in people)
+        # The attributes Box3D Configure writes (enabled ...) go to its entries, the rest (born, dies) to the wrangle.
+        written = {name: values for name, values in (extra or {}).items() if configurable(name)}
+        left = {name: values for name, values in (extra or {}).items() if not configurable(name)}
         extra_decls = "".join(f"int {name}[] = array({', '.join(str(int(v)) for v in values)});\n"
-                              for name, values in (extra or {}).items())
-        extra_sets = "".join(f'    setpointattrib(0, "{name}", pt, {name}[i]);\n' for name in (extra or {}))
+                              for name, values in left.items())
+        extra_sets = "".join(f'    setpointattrib(0, "{name}", pt, {name}[i]);\n' for name in left)
         for bone in BONES:
             colours = {"pants": PANTS, "shirt": SHIRT}
-            group = "-groups[i]" if bone.own_group else "0"
+            groups_by_person = [-int(g) if bone.own_group else 0 for _, g in people]  # collision_groupindex
             capsules = f"b3Capsule {{ {vec(bone.capsule[0])}, {vec(bone.capsule[1])}, {num(bone.capsule[2])} }}"
             if bone.foot:
                 shape = b.parts(bone.name, [("shin", capsule_shape(b, f"{bone.name}_shin", *bone.capsule)),
@@ -181,9 +186,9 @@ vector at[] = array({listed});
 int groups[] = array({groups});
 {extra_decls}foreach (int i; vector o; at) {{
     int pt = body(o + {vec(bone.p)}, {vec(bone.q)});
-    setpointattrib(0, "collision_groupindex", pt, {group});
 {extra_sets}{skin_pick}}}
-""", cd=colours.get(bone.colour, SKIN[0]), friction=bone.friction, rollingresistance=bone.rolling)
+""", cd=colours.get(bone.colour, SKIN[0]), friction=bone.friction, rollingresistance=bone.rolling,
+                     each={"collision_groupindex": groups_by_person, **written})
 
     def nodes(self):
         """The relationship nodes: one per bone group of JOINT_NODES, and the filter."""

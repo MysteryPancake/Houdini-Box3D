@@ -51,8 +51,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import hou  # noqa: E402
 
 from scene_kit import (  # noqa: E402  (the helpers the scenes share with box3d_samples)
-    Pieces, SetupError, cooked_geometry, create, finish_scene, ground, mk, network_sop, num, quat_about, rainbow,
-    set_parm, solver_sop, vec)
+    Pieces, SetupError, configure, cooked_geometry, create, finish_scene, ground, mk, network_sop, num, quat_about,
+    rainbow, set_parm, solver_sop, vec)
 
 # examples/ at the repository root holds only what this builds (the scenes, and cache/), and is git-ignored.
 OUT_DIR = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "examples"))
@@ -80,21 +80,22 @@ def scene_shapes():
                     x, z = (i - 5.5) * 1.6, (j - 5.5) * 1.6
                     y = 1.0 + (k * 3 + layer) * 1.4
                     spin = quat_about((0.6, 0.0, 0.8), 0.3 * (i + j + layer))  # tumble a little
-                    calls.append(mk((x + 0.1 * layer, y, z), f"{tag}{i}_{j}_{layer}", spin, cd, georep=rep))
-        p.stream(tag, shape, "\n".join(calls), f"{tag}: bullet_georep '{rep}', fitted to the shape (bullet_autofit 1)")
+                    calls.append(mk((x + 0.1 * layer, y, z), f"{tag}{i}_{j}_{layer}", spin, cd))
+        p.stream(tag, shape, "\n".join(calls), f"{tag}: Default Shape '{rep}', fitted to the shape (Auto Fit on)",
+                 georep=rep)
     p.finish()
     sop = solver_sop(p)
     note = f"""SHAPES: {p.count - 1} bodies in five shapes fall onto a static floor.
 
-Each piece's bullet_georep point attribute picks its collision shape, as with Bullet:
-box, sphere, capsule, convexhull (the dodecahedra and teapots). bullet_autofit 1 fits it
-to the piece. The default for a piece without bullet_georep is convexhull.
+A Box3D Configure after each shape's Copy to Points picks its collision shape (Default
+Shape): box, sphere, capsule, convex hull (the dodecahedra and teapots). Auto Fit fits it
+to the piece.
 
 To see what the solver collides, turn on Show Collision Shape on the Box3D Solver's
 Visualization tab: cyan outlines, dimmed when a body is asleep.
 
-Try: change the shapes (the *_shape nodes) in shapes_sim, or add friction or bounce point
-attributes in a *_points wrangle."""
+Try: change the shapes (the *_shape nodes) in shapes_sim, or tick Friction or Bounce in a
+*_configure node."""
     return finish_scene(sop, 240, note)
 
 
@@ -103,7 +104,7 @@ def scene_many_bodies():
     ground(p, 80.0)
     for tag, size, pos in (("wall_left", (1, 6, 62), (-30.5, 3, 0)), ("wall_right", (1, 6, 62), (30.5, 3, 0)),
                            ("wall_back", (62, 6, 1), (0, 3, -30.5)), ("wall_front", (62, 6, 1), (0, 3, 30.5))):
-        p.boxes(tag, size, [mk(pos, tag, cd=(0.45, 0.47, 0.5), active=0)], "a static wall of the bin")
+        p.boxes(tag, size, [mk(pos, tag, cd=(0.45, 0.47, 0.5))], "a static wall of the bin", active=0)
     geo = p.geo
     # A "Count" tab on the object, read by the boxes' wrangle with chi("../rows") etc.
     folder = hou.FolderParmTemplate("count", "Count")
@@ -122,7 +123,7 @@ for (int k = 0; k < ny; k++) for (int j = 0; j < nz; j++) for (int i = 0; i < nx
     vector p = set((i - (nx - 1) * 0.5) * pitch, 1.0 + k * pitch, (j - (nz - 1) * 0.5) * pitch) + jitter;
     vector4 q = quaternion(radians(20.0 * rand(n + 0.1)), normalize(vector(rand(n + 0.2)) - 0.5));
     vector cd = hsvtorgb(set(0.55 + 0.35 * k / max(ny - 1, 1), 0.6, 0.95));
-    mk(p, sprintf("box%d", n), q, cd, 1, 1000.0, "box");
+    mk(p, sprintf("box%d", n), q, cd);
     n++;
 }
 """
@@ -207,22 +208,13 @@ def scene_building(start_x=-32.0):
     set_parm(named, "snippet", "// Each copy is a 6-face box: name every part, so each is fractured on its own.\n"
                                's@name = sprintf("part%d", @primnum / 6);')
     fracture = cached_fracture(geo, named, layout.parm("snippet").eval())
-    # Concrete (the default material) breaks every named part into chunks.
-    pack = create(geo, "pack", "pack_pieces")
-    pack.setInput(0, fracture, 0)
-    set_parm(pack, ["packbyname"], 1)
-    set_parm(pack, ["nameattribute"], "name")
-    # Pack drops every attribute it is not told to transfer, the piece names included.
-    set_parm(pack, ["transfer_attributes", "transferattributes", "transferattribs", "transfer"], "name")
-    body = create(geo, "attribwrangle", "piece_attributes")
-    body.setInput(0, pack)
-    set_parm(body, "snippet", """\
-// The body attributes every stream has: the packed piece's name on its point, dynamic, concrete.
-int prims[] = pointprims(0, @ptnum);
-s@name = prim(0, "name", prims[0]);
-i@active = 1;
-f@density = 2400.0;
-s@bullet_georep = "convexhull";
+    # Concrete (the default material) breaks every named part into chunks. Box3D Configure packs the chunks by their
+    # name and gives them their settings: dynamic, concrete density, a convex hull each.
+    pieces = configure(geo, "piece_configure", fracture,
+                       [("", {"active": 1, "density": 2400.0, "bullet_georep": "convexhull", "bullet_autofit": 1})])
+    body = create(geo, "attribwrangle", "piece_colour")
+    body.setInput(0, pieces)
+    set_parm(body, "snippet", """// Each chunk a slightly different grey concrete.
 float shade = 0.62 + 0.12 * rand(@ptnum + 0.5);
 v@Cd = set(shade, shade * 0.98, shade * 0.93);
 """)
@@ -244,8 +236,8 @@ v@Cd = set(shade, shade * 0.98, shade * 0.93);
     flight = (half - start_x) / speed
     start_y = target_y + 0.5 * 9.80665 * flight * flight  # falls to the third floor by the time it arrives
     p.stream("ball", p.shape_sphere("ball", radius, freq=4),
-             mk((start_x, start_y, 0.0), "ball", cd=(0.2, 0.2, 0.22), density=8000.0, georep="sphere"),
-             "the ball: steel density, so about 110 tonnes")
+             mk((start_x, start_y, 0.0), "ball", cd=(0.2, 0.2, 0.22)),
+             "the ball: steel density, so about 110 tonnes", density=8000.0, georep="sphere")
     p.finish(
         "// The ball is thrown at the building (the solver keeps the points' v).\n"
         f'v@v = s@name == "ball" ? {vec((speed, 0, 0))} : {{0, 0, 0}};')
@@ -309,8 +301,8 @@ def scene_bridge_chain():
     hinges = bridge_hinges()
     height = hinges[0][1]
     p.boxes("posts", (1.0, height, 2.0),
-            [mk((-7.5, height / 2, 0), "post_left", cd=(0.5, 0.35, 0.25), active=0),
-             mk((7.5, height / 2, 0), "post_right", cd=(0.5, 0.35, 0.25), active=0)], "static posts")
+            [mk((-7.5, height / 2, 0), "post_left", cd=(0.5, 0.35, 0.25)),
+             mk((7.5, height / 2, 0), "post_right", cd=(0.5, 0.35, 0.25))], "static posts", active=0)
     planks = []
     for i in range(len(hinges) - 1):
         (x0, y0), (x1, y1) = hinges[i], hinges[i + 1]
@@ -379,8 +371,8 @@ def scene_wrecking_ball():
     p.boxes("bricks", (0.5, 0.5, 1.0), bricks, "a running-bond brick wall, three bricks thick")
     pivot, ball_start = (0.0, 14.0, 0.0), (-9.0, 14.0, 0.0)
     p.stream("ball", p.shape_sphere("ball", 1.0, freq=4),
-             mk(ball_start, "ball", cd=(0.2, 0.2, 0.22), density=8000.0, georep="sphere"),
-             "the wrecking ball: steel density, so about 33 tonnes")
+             mk(ball_start, "ball", cd=(0.2, 0.2, 0.22)),
+             "the wrecking ball: steel density, so about 33 tonnes", density=8000.0, georep="sphere")
     p.finish()
     network = network_sop("wrecking_network", [("", pivot, "ball", ball_start, "rope")], parent=p.geo)
     sop = solver_sop(p, network=network, joints=[("box3d_distanceconrel", "rope", {}, "rope")])
@@ -409,7 +401,7 @@ def scene_paddle_mixer():
             ("tank_back", (2 * outer_x, height, wall), (0, height / 2, -half_z - wall / 2)),
             ("tank_front", (2 * outer_x, height, wall), (0, height / 2, half_z + wall / 2))]
     for tag, size, pos in tank:
-        p.boxes(tag, size, [mk(pos, tag, cd=(0.55, 0.65, 0.75), active=0)], "a static wall of the tank")
+        p.boxes(tag, size, [mk(pos, tag, cd=(0.55, 0.65, 0.75))], "a static wall of the tank", active=0)
     p.boxes("paddle", paddle, [mk(hub, "paddle", cd=(0.9, 0.5, 0.15))],
             "the paddle, hinged to the world at its middle")
     radius, pitch = 0.17, 0.4
@@ -424,11 +416,11 @@ int n = 0;
 for (int k = 0; k < ny; k++) for (int j = 0; j < nz; j++) for (int i = 0; i < nx; i++) {{
     vector p = set((i - (nx - 1) * 0.5) * {num(pitch)}, {num(y0)} + k * {num(pitch)}, (j - (nz - 1) * 0.5) * {num(pitch)});
     p += 0.02 * (vector(rand(n)) - 0.5);
-    mk(p, sprintf("ball%d", n), identity, hsvtorgb(set(rand(n + 0.3), 0.6, 0.95)), 1, 1000.0, "sphere");
+    mk(p, sprintf("ball%d", n), identity, hsvtorgb(set(rand(n + 0.3), 0.6, 0.95)));
     n++;
 }}
 """
-    p.stream("balls", p.shape_sphere("balls", radius, freq=2), vex, "the balls")
+    p.stream("balls", p.shape_sphere("balls", radius, freq=2), vex, "the balls", georep="sphere")
     p.finish(
         "// See-through front wall (packed primitives draw with their point's Alpha).\n"
         'f@Alpha = s@name == "tank_front" ? 0.15 : 1.0;')
@@ -461,11 +453,11 @@ int n = 0;
 for (int j = 0; j < {rows}; j++) for (int i = 0; i < {rows}; i++) {{
     vector p = set((i - ({rows} - 1) * 0.5) * {num(pitch)}, {num(size / 2 + 0.001)}, (j - ({rows} - 1) * 0.5) * {num(pitch)});
     vector cd = hsvtorgb(set(0.08 + 0.5 * j / ({rows} - 1.0), 0.7, 0.95));
-    mk(p, sprintf("box%d", n), identity, cd, 1, 50.0, "box");
+    mk(p, sprintf("box%d", n), identity, cd);
     n++;
 }}
 """
-    p.stream("boxes", p.shape_box("boxes", (size, size, size)), vex, "the boxes")
+    p.stream("boxes", p.shape_box("boxes", (size, size, size)), vex, "the boxes", density=50.0)
     p.finish()
     sop = solver_sop(p, parms={"forceswake": 1})  # resting boxes wake up when a force reaches them
 
@@ -538,8 +530,8 @@ def scene_terrain():
                 x, z = -18.0 + (i - 4.5) * 2.0, (j - 4.5) * 2.0
                 y = 12.0 + k * 2.5 + 0.3 * ((i + j) % 3)
                 spin = quat_about((0.6, 0.0, 0.8), 0.4 * (i + 2 * j + k))
-                calls.append(mk((x + 0.6 * k, y, z), f"{tag}{i}_{j}", spin, cd, georep=rep))
-        p.stream(tag, shape, "\n".join(calls), f"{tag}: bullet_georep '{rep}'")
+                calls.append(mk((x + 0.6 * k, y, z), f"{tag}{i}_{j}", spin, cd))
+        p.stream(tag, shape, "\n".join(calls), f"{tag}: Default Shape '{rep}'", georep=rep)
     p.finish()
     # The solver's Ground Type Height Field: the pieces collide with a Box3D height field made from the height layer.
     sop = solver_sop(p, ground_field=out_terrain.path())
@@ -557,8 +549,10 @@ OUT_terrain; set the ground's Friction or Bounce in the solver's Collision tab."
 
 def scene_car_park():
     """Every Box3D joint type, each doing the job it is made for. The car drives along +x."""
-    p = Pieces("car_park")
-    ground(p, 80.0)
+    # Grip: rubber wheels on a rough road (friction 1.0 for the ground, 1.2 for the wheels), slippery plastic bollards
+    # (0.2), everything else in between. Little bounce (Box3D Data's default is 0.5). Each stream's Configure sets them.
+    p = Pieces("car_park", friction=0.6, bounce=0.1)
+    ground(p, 80.0, friction=1.0)
     up = quat_about((1, 0, 0), -math.pi / 2)  # a joint frame whose z axis points up (world y)
     wheel_axes = quat_about((0, 0, 1), math.pi / 2)  # x up (suspension, steering), z along the axle
     backward = quat_about((0, 1, 0), -math.pi / 2)  # z along -x, down the trailer's drawbar
@@ -570,24 +564,24 @@ def scene_car_park():
     wheel_y = math.hypot(wheel_r, wheel_w / 2) + 0.002  # the fitted sphere just encloses the tube
     p.stream("car_body", p.shape_parts("car_body", [((4.0, 0.55, 1.7), (0, 0, 0)),
                                                     ((2.2, 0.55, 1.5), (-0.2, 0.55, 0))]),
-             mk((x0, body_y, 0), "car_body", cd=(0.75, 0.12, 0.1), density=150.0, georep="convexhull"),
-             "the car's body: chassis and cabin, about 900 kg")
+             mk((x0, body_y, 0), "car_body", cd=(0.75, 0.12, 0.1)),
+             "the car's body: chassis and cabin, about 900 kg", density=150.0, georep="convexhull")
     car_wheels = []
     for tag, dx in (("f", 1.35), ("r", -1.35)):
         for side, z in (("l", 0.95), ("r", -0.95)):
             name = f"wheel_{tag}{side}"
             centre = (x0 + dx, wheel_y, z)
-            car_wheels.append(mk(centre, name, cd=(0.12, 0.12, 0.13), density=300.0, georep="sphere"))
+            car_wheels.append(mk(centre, name, cd=(0.12, 0.12, 0.13)))
             lines.append(("car_body", centre, name, centre, "front_wheels" if tag == "f" else "rear_wheels",
                           wheel_axes))
     p.stream("car_wheels", p.shape_wheel("car_wheels", wheel_r, wheel_w), "\n".join(car_wheels),
-             "the car's wheels (sphere shapes: they roll smoothly)")
+             "the car's wheels (sphere shapes: they roll smoothly)", density=300.0, georep="sphere", friction=1.2)
 
     # Tow bar under the rear bumper, bolted (welded) to the car; the hitch ball is on its end.
     towbar = (x0 - 1.75, 0.42, 0.0)
     hitch = (x0 - 1.9, 0.5, 0.0)
-    p.boxes("tow_bar", (0.5, 0.1, 0.1), [mk(towbar, "tow_bar", cd=(0.3, 0.3, 0.32), density=7800.0)],
-            "the tow bar, a separate steel part bolted under the car")
+    p.boxes("tow_bar", (0.5, 0.1, 0.1), [mk(towbar, "tow_bar", cd=(0.3, 0.3, 0.32))],
+            "the tow bar, a separate steel part bolted under the car", density=7800.0)
     lines.append(("car_body", towbar, "tow_bar", towbar, "bolted"))
 
     # --- The trailer: bed, side rails and a drawbar whose coupler sits on the hitch ball, tucked
@@ -597,8 +591,8 @@ def scene_car_park():
                                                   ((2.6, 0.25, 0.06), (0, 0.2, 0.77)),
                                                   ((2.6, 0.25, 0.06), (0, 0.2, -0.77)),
                                                   ((1.6, 0.12, 0.12), (2.1, -0.22, 0))]),
-             mk((tx, 0.75, 0), "trailer", cd=(0.35, 0.45, 0.6), density=120.0, georep="convexhull"),
-             "the trailer: bed, rails and drawbar in one convex hull")
+             mk((tx, 0.75, 0), "trailer", cd=(0.35, 0.45, 0.6)),
+             "the trailer: bed, rails and drawbar in one convex hull", density=120.0, georep="convexhull")
     lines.append(("tow_bar", hitch, "trailer", hitch, "hitch_ball", backward))
     lines.append(("car_body", hitch, "trailer", hitch, "no_collide"))
     trailer_r, trailer_w = 0.29, 0.16
@@ -606,16 +600,15 @@ def scene_car_park():
     trailer_wheels = []
     for side, z in (("l", 0.95), ("r", -0.95)):
         centre = (tx - 0.2, trailer_y, z)
-        trailer_wheels.append(mk(centre, f"trailer_wheel_{side}", cd=(0.12, 0.12, 0.13), density=300.0,
-                                 georep="sphere"))
+        trailer_wheels.append(mk(centre, f"trailer_wheel_{side}", cd=(0.12, 0.12, 0.13)))
         lines.append(("trailer", centre, f"trailer_wheel_{side}", centre, "trailer_wheels", wheel_axes))
     p.stream("trailer_wheels", p.shape_wheel("trailer_wheels", trailer_r, trailer_w), "\n".join(trailer_wheels),
-             "the trailer's wheels")
+             "the trailer's wheels", density=300.0, georep="sphere", friction=1.2)
     # A tall crate strapped down on the bed (welded): too tall for the height bar.
     crate_size = (1.3, 1.8, 1.3)
     bed_top = 0.825
-    p.boxes("crate", crate_size, [mk((tx, bed_top + crate_size[1] / 2 + 0.002, 0), "crate", cd=(0.7, 0.52, 0.3),
-                                     density=100.0)], "the load, strapped to the trailer")
+    p.boxes("crate", crate_size, [mk((tx, bed_top + crate_size[1] / 2 + 0.002, 0), "crate", cd=(0.7, 0.52, 0.3))],
+            "the load, strapped to the trailer", density=100.0)
     lines.append(("trailer", (tx, bed_top, 0), "crate", (tx, bed_top, 0), "bolted"))
 
     # --- A camera drone following the car: a motor joint to the car body holds it above the
@@ -625,19 +618,19 @@ def scene_car_park():
     p.stream("drone", p.shape_parts("drone", [((0.6, 0.12, 0.6), (0, 0, 0))]
                                     + [((0.28, 0.03, 0.28), (sx * 0.3, 0.08, sz * 0.3))
                                        for sx in (-1, 1) for sz in (-1, 1)]),
-             mk(drone, "drone", cd=(0.15, 0.15, 0.17), density=70.0, georep="box"),
-             "a camera drone, about 10 kg")
+             mk(drone, "drone", cd=(0.15, 0.15, 0.17)),
+             "a camera drone, about 10 kg", density=70.0)
     lines.append(("car_body", drone, "drone", drone, "drone_follow"))
     lines.append(("", drone, "drone", drone, "drone_level", up))
 
     # --- The entrance: two spring-loaded swing gates on static posts (revolute, axis up).
     xg, post_z = -8.0, 1.7
     p.boxes("gate_posts", (0.2, 1.5, 0.2),
-            [mk((xg, 0.75, s * post_z), f"gate_post_{n}", cd=(0.5, 0.5, 0.52), active=0)
-             for n, s in (("l", 1), ("r", -1))], "static gate posts")
+            [mk((xg, 0.75, s * post_z), f"gate_post_{n}", cd=(0.5, 0.5, 0.52))
+             for n, s in (("l", 1), ("r", -1))], "static gate posts", active=0)
     p.boxes("gates", (0.12, 1.0, 1.55),
-            [mk((xg, 0.75, s * 0.85), f"gate_{n}", cd=(0.92, 0.92, 0.9), density=150.0)
-             for n, s in (("l", 1), ("r", -1))], "the gate leaves")
+            [mk((xg, 0.75, s * 0.85), f"gate_{n}", cd=(0.92, 0.92, 0.9))
+             for n, s in (("l", 1), ("r", -1))], "the gate leaves", density=150.0)
     for n, s in (("l", 1), ("r", -1)):
         hinge = (xg, 0.75, s * 1.62)
         lines.append((f"gate_post_{n}", hinge, f"gate_{n}", hinge, "gate_hinges", up))
@@ -645,12 +638,12 @@ def scene_car_park():
     # --- A height bar hung on two chains from a static gantry (distance joints used as chains).
     xc, beam_y, bar_y = 0.0, 3.5, 2.35
     p.boxes("gantry_posts", (0.25, beam_y - 0.15, 0.25),
-            [mk((xc, (beam_y - 0.15) / 2, s * 2.3), f"gantry_post_{n}", cd=(0.5, 0.5, 0.52), active=0)
-             for n, s in (("l", 1), ("r", -1))], "static gantry posts")
-    p.boxes("gantry_beam", (0.3, 0.3, 4.85), [mk((xc, beam_y, 0), "gantry", cd=(0.5, 0.5, 0.52), active=0)],
-            "the static gantry beam")
-    p.boxes("height_bar", (0.12, 0.12, 3.2), [mk((xc, bar_y, 0), "height_bar", cd=(0.95, 0.8, 0.1), density=300.0)],
-            "the hanging height bar: the car fits under it, the crate does not")
+            [mk((xc, (beam_y - 0.15) / 2, s * 2.3), f"gantry_post_{n}", cd=(0.5, 0.5, 0.52))
+             for n, s in (("l", 1), ("r", -1))], "static gantry posts", active=0)
+    p.boxes("gantry_beam", (0.3, 0.3, 4.85), [mk((xc, beam_y, 0), "gantry", cd=(0.5, 0.5, 0.52))],
+            "the static gantry beam", active=0)
+    p.boxes("height_bar", (0.12, 0.12, 3.2), [mk((xc, bar_y, 0), "height_bar", cd=(0.95, 0.8, 0.1))],
+            "the hanging height bar: the car fits under it, the crate does not", density=300.0)
     chain = (beam_y - 0.15) - (bar_y + 0.06)
     for z in (1.3, -1.3):
         lines.append(("gantry", (xc, beam_y - 0.15, z), "height_bar", (xc, bar_y + 0.06, z), "chains"))
@@ -660,27 +653,21 @@ def scene_car_park():
     # base, as a bolted-down one cannot (twisted far round, the spring's way back is ambiguous).
     bollards = []
     for i, xb in enumerate((5.0, 6.5, 8.0)):
-        bollards.append(mk((xb, 0.46, 0), f"bollard{i}", cd=(1.0, 0.45, 0.05), density=400.0, georep="capsule"))
+        bollards.append(mk((xb, 0.46, 0), f"bollard{i}", cd=(1.0, 0.45, 0.05)))
         base = (xb, 0.09, 0)  # the centre of the capsule's bottom cap: it pivots without digging in
         lines.append(("", base, f"bollard{i}", base, "bollard_base", up))
-    p.stream("bollards", p.shape_tube("bollards", 0.08, 0.9), "\n".join(bollards), "flexible bollards")
+    p.stream("bollards", p.shape_tube("bollards", 0.08, 0.9), "\n".join(bollards), "flexible bollards",
+             density=400.0, georep="capsule", friction=0.2)
 
     # --- A spring buffer stop at the end of the road: a plate sliding along x (prismatic).
     xs = 16.15
-    p.boxes("buffer_block", (0.6, 1.4, 3.0), [mk((xs + 1.45, 0.7, 0), "buffer_block", cd=(0.45, 0.45, 0.47),
-                                                 active=0)], "the static concrete block behind the buffer")
-    p.boxes("buffer_plate", (0.3, 1.0, 2.6), [mk((xs, 0.7, 0), "buffer_plate", cd=(0.95, 0.75, 0.1),
-                                                 density=300.0)], "the buffer plate")
+    p.boxes("buffer_block", (0.6, 1.4, 3.0), [mk((xs + 1.45, 0.7, 0), "buffer_block", cd=(0.45, 0.45, 0.47))],
+            "the static concrete block behind the buffer", active=0)
+    p.boxes("buffer_plate", (0.3, 1.0, 2.6), [mk((xs, 0.7, 0), "buffer_plate", cd=(0.95, 0.75, 0.1))],
+            "the buffer plate", density=300.0)
     lines.append(("buffer_block", (xs, 0.7, 0), "buffer_plate", (xs, 0.7, 0), "buffer_slide"))
 
-    p.finish("""\
-// Grip: rubber wheels on a rough road, slippery plastic bollards, everything else in between.
-// Little bounce (Box3D Data's default is 0.5).
-f@friction = 0.6;
-if (s@name == "ground") f@friction = 1.0;
-if (match("*wheel*", s@name)) f@friction = 1.2;
-if (match("bollard*", s@name)) f@friction = 0.2;
-f@bounce = 0.1;""")
+    p.finish()
     network = network_sop("car_park_network", lines, parent=p.geo)
 
     def rel(kind, name, comment, **parms):

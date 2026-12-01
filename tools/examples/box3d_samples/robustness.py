@@ -21,15 +21,16 @@ for (int j = 0; j < 3; ++j) {
             float coeff = i - 0.5 * count;
             float yy = count == 1 ? y + 2.0 : y;
             int pt = body(set(2.0 * coeff * extent + offset, yy, 0.0), identity);
-            float density = count == 1 ? (j + 1.0) * 100.0 : 1.0;
-            setpointattrib(0, "density", pt, density);
             if (count == 1) setpointattrib(0, "Cd", pt, set(0.8, 0.25, 0.2));
         }
         --count;
         y += 2.0 * extent;
     }
 }
-""", cd=(0.9, 0.75, 0.45))
+""", cd=(0.9, 0.75, 0.45),
+             # The Box3D Configure's densities, by body: each pyramid's last body (the top one) is heavy.
+             each={"density": [(j + 1.0) * 100.0 if count == 1 else 1.0
+                               for j in range(3) for count in range(10, 0, -1) for _ in range(count)]})
     return finish(s, b, about="""\
 Three pyramids of light boxes, each with a much denser box (100, 200 and 300 times as dense) dropped on top. A
 weak solver lets the heavy box sink through.""")

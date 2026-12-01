@@ -4,7 +4,7 @@ import math
 
 import hou
 
-from .common import Bodies, Every, finish, height_field, motion_locks, num, sample, vec
+from .common import Bodies, Every, finish, height_field, hscript, motion_locks, num, sample, vec
 from .joints import node
 
 SOURCE = "sample_issues.cpp"
@@ -423,31 +423,28 @@ def rolling_deck(s):
     b = Bodies(s.tag, {"animated": 0, "contactrecycling": 1, "enablesleep": 1})
     recycling = b.toggle("deck_recycling", "Deck Recycling",
                          help_text="Let the deck's contacts be recycled, as the sample's checkbox (restart to see it).")
-    b.stream("deck", b.box("deck", 2.0, 0.25, 10.0), f"""\
+    b.stream("deck", b.box("deck", 2.0, 0.25, 10.0), """\
 // A kinematic deck (active 0, animated 1) at the origin, still for 1 s, then rolling 8 degrees each way about x
 // every 6 s, eased in over the first quarter roll: the sample's RollAngle at the step's end time.
 float t = @Time - 1.0, period = 6.0, angle = 0.0;
-if (t > 0.0) {{
+if (t > 0.0) {
     float ease = 1.0;
-    if (t < 0.25 * period) {{
+    if (t < 0.25 * period) {
         float u = t / (0.25 * period);
         ease = u * u * (3.0 - 2.0 * u);
-    }}
+    }
     angle = ease * 8.0 * PI / 180.0 * sin(2.0 * PI * t / period);
-}}
-int pt = static_body({{0, 0, 0}}, quaternion(angle, {{1, 0, 0}}));
-setpointattrib(0, "animated", pt, 1);
-setpointattrib(0, "contactrecycling", pt, {recycling});  // Deck Recycling on the Sample tab
+}
+kinematic_body({0, 0, 0}, quaternion(angle, {1, 0, 0}));
 """, cd=(0.44, 0.5, 0.56), note="b3MakeBoxHull( 2, 0.25, 10 ) on a kinematic body, friction 1", friction=1.0,
-             animated=1)
+             contactrecycling=hscript(recycling))  # Deck Recycling on the Sample tab
     b.stream("crates", b.box("crates", 0.5, 0.5, 0.5), """\
 // Two crates on the deck 8 m either side of the roll axis: the orange one recycles its contacts, the blue one not.
 for (int i = 0; i < 2; ++i) {
     int pt = body(set(0.0, 0.75, i == 0 ? 8.0 : -8.0), identity);
-    setpointattrib(0, "contactrecycling", pt, i == 0);
     setpointattrib(0, "Cd", pt, i == 0 ? {1, 0.55, 0} : {0.12, 0.56, 1});
 }
-""", note="friction 1, never sleeping", friction=1.0, enablesleep=0)
+""", note="friction 1, never sleeping", friction=1.0, enablesleep=0, each={"contactrecycling": [1, 0]})
     # Port notes: the deck is an animated piece (active 0, animated 1) posed by the sample's roll angle;
     # contactrecycling is the sample's enableContactRecycling. The readouts (normal error, slide) are dropped.
     return finish(s, b, about="""\
@@ -464,12 +461,11 @@ def turning_platform(s):
     recycling = b.toggle("platform_recycling", "Platform Recycling",
                          help_text="Let the platform's contacts be recycled, as the sample's checkbox (restart to "
                                    "see it).")
-    b.stream("platform", b.box("platform", 4.0, 0.25, 1.5), f"""\
+    b.stream("platform", b.box("platform", 4.0, 0.25, 1.5), """\
 // A kinematic platform (active 0, animated 1) at the origin spinning about y at a constant 0.12 rad/s.
-int pt = static_body({{0, 0, 0}}, quaternion(0.12 * @Time, {{0, 1, 0}}));
-setpointattrib(0, "animated", pt, 1);
-setpointattrib(0, "contactrecycling", pt, {recycling});  // Platform Recycling on the Sample tab
-""", cd=(0.44, 0.5, 0.56), note="b3MakeBoxHull( 4, 0.25, 1.5 ) on a kinematic body", animated=1)
+kinematic_body({0, 0, 0}, quaternion(0.12 * @Time, {0, 1, 0}));
+""", cd=(0.44, 0.5, 0.56), note="b3MakeBoxHull( 4, 0.25, 1.5 ) on a kinematic body",
+             contactrecycling=hscript(recycling))  # Platform Recycling on the Sample tab
     b.stream("boxes", b.box("boxes", 0.25, 0.25, 0.25), """\
 // Two 25 kg boxes 1.75 m either side of the axis, started at the platform's speed so nothing slips: the orange
 // one recycles its contacts, the blue one not.
@@ -479,10 +475,9 @@ for (int i = 0; i < 2; ++i) {
     int pt = body(p, identity);
     setpointattrib(0, "v", pt, cross(omega, p));
     setpointattrib(0, "w", pt, omega);
-    setpointattrib(0, "contactrecycling", pt, i == 0);
     setpointattrib(0, "Cd", pt, i == 0 ? {1, 0.55, 0} : {0.12, 0.56, 1});
 }
-""", note="density 200 (25 kg), never sleeping", density=200.0, enablesleep=0)
+""", note="density 200 (25 kg), never sleeping", density=200.0, enablesleep=0, each={"contactrecycling": [1, 0]})
     # Port notes: the platform is an animated piece (active 0, animated 1) turned by 0.12 rad/s times the time;
     # contactrecycling is the sample's enableContactRecycling. The readouts (radius, slide) are dropped.
     return finish(s, b, about="""\
@@ -567,11 +562,10 @@ def static_load(s):
     b.stream("plate", b.box("plate", 1.5, 0.15, 1.0), "body({1.5, 3.15, 0}, identity);", cd=(0.4, 0.65, 0.9),
              note="B: a plate 3 x 0.3 x 2 resting on the table, density 1000")
     b.stream("box", b.box("box", 1.0, 1.0, 1.0), f"""\
-// A: a 2 m box Drop Height above the plate, left out of the simulation (enabled 0) until the sample's DropA()
-// makes it, after 10 steps (step_script).
-int pt = body(set(1.5, 3.3 + {drop} + 1.0, 0.0), identity);
-setpointattrib(0, "enabled", pt, 0);
-""", cd=(0.9, 0.6, 0.2), note="A: a 2 m box, density 1000 (8000 kg)")
+// A: a 2 m box Drop Height above the plate, left out of the simulation (Enabled off, the Box3D Configure's) until the
+// sample's DropA() makes it, after 10 steps (step_script).
+body(set(1.5, 3.3 + {drop} + 1.0, 0.0), identity);
+""", cd=(0.9, 0.6, 0.2), note="A: a 2 m box, density 1000 (8000 kg)", enabled=0)
     # Port notes: A is in the scene from the start but disabled (enabled 0); step_script (in the Solver SOP's FORCES subnet, a SOP
     # Solver before the Box3D Solver) enables it and puts B to sleep (awake 0, when B Asleep is on) before the step
     # after frame 11, as the sample's DropA() after its 10th step. Box3D's hit events and the contact impulses the

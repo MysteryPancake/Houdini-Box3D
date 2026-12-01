@@ -16,13 +16,12 @@ def inclined_plane(s):
     b.stream("plane", b.box("plane", 16.0, 0.5, 10.0), "static_body({0, 7.5, -5}, quaternion(radians(40.0), {1, 0, 0}));",
              cd=(0.55, 0.6, 0.65), note="a static slope tilted 40 degrees, friction 1", friction=1.0)
     b.stream("boxes", b.box("boxes", 1.0, 1.0, 1.0), """\
-// Five boxes on the slope, their friction rising: 0.04, 0.16, 0.36, 0.64, 1.0.
+// Five boxes on the slope, their friction (the Box3D Configure's) rising: 0.04, 0.16, 0.36, 0.64, 1.0.
 for (int index = 0; index < 5; ++index) {
     int pt = body(set(-10.0 + 5.0 * index, 14.25, -10.6), quaternion(radians(40.0), {1, 0, 0}));
-    setpointattrib(0, "friction", pt, (index + 1) * (index + 1) * 0.04);
     setpointattrib(0, "Cd", pt, hsvtorgb(set(index / 5.0, 0.6, 0.95)));
 }
-""")
+""", each={"friction": [(index + 1) * (index + 1) * 0.04 for index in range(5)]})
     # Port notes: the rotations are Box3D's own (b3MakeQuatFromAxisAngle approximates: its 40 degrees is 40.149), so
     # the boxes start 4.9 cm above the slope as in Box3D. With an exact 40 they start 7.1 cm up, land harder, and the
     # last box tumbles.
@@ -38,19 +37,16 @@ def rolling_resistance(s):
     b.stream("plane", b.box("plane", 32.0, 0.5, 15.0), "static_body({0, 2, -20}, quaternion(radians(10.0), {1, 0, 0}));",
              cd=(0.55, 0.6, 0.65), note="a static slope tilted 10 degrees")
     b.stream("spheres", b.sphere("spheres", 1.0), """\
-// Five balls rolling down the slope, rolling resistance 0, 0.05 ... 0.2.
-for (int index = 0; index < 5; ++index) {
-    int pt = body(set(-25.0 + 5.0 * index, 8.0, -24.0), identity);
-    setpointattrib(0, "rollingresistance", pt, 0.05 * index);
-}
-""", cd=(0.85, 0.45, 0.3))
+// Five balls rolling down the slope, rolling resistance 0, 0.05 ... 0.2 (the Box3D Configure's).
+for (int index = 0; index < 5; ++index)
+    body(set(-25.0 + 5.0 * index, 8.0, -24.0), identity);
+""", cd=(0.85, 0.45, 0.3), each={"rollingresistance": [0.05 * index for index in range(5)]})
     b.stream("capsules", b.capsule("capsules", 1.0, 0.5), """\
-// Five capsules lying along x, rolling resistance 0, 0.05 ... 0.2.
-for (int index = 0; index < 5; ++index) {
-    int pt = body(set(2.0 + 5.0 * index, 8.0, -24.0), along_x(identity));
-    setpointattrib(0, "rollingresistance", pt, 0.05 * index);
-}
-""", cd=(0.4, 0.65, 0.9), note="b3Capsule { (-1, 0, 0), (1, 0, 0), 0.5 }: built along y, turned to x")
+// Five capsules lying along x, rolling resistance 0, 0.05 ... 0.2 (the Box3D Configure's).
+for (int index = 0; index < 5; ++index)
+    body(set(2.0 + 5.0 * index, 8.0, -24.0), along_x(identity));
+""", cd=(0.4, 0.65, 0.9), note="b3Capsule { (-1, 0, 0), (1, 0, 0), 0.5 }: built along y, turned to x",
+             each={"rollingresistance": [0.05 * index for index in range(5)]})
     return finish(s, b, about="""\
 Balls and capsules roll down a gentle slope with rolling resistance rising from 0 (left) to 0.2: the more
 resistance, the sooner each stops.""")
@@ -61,12 +57,11 @@ def high_resistance(s):
     b = Bodies(s.tag)
     b.ground(50.0)
     b.stream("capsules", b.capsule("capsules", 1.0, 0.5), """\
-// Ten upright capsules tipped 30 degrees, rolling resistance 0, 0.2 ... 1.8.
-for (int index = 0; index < 10; ++index) {
-    int pt = body(set(-22.0 + 5.0 * index, 1.5, 0.0), quaternion(radians(30.0), {0, 0, 1}));
-    setpointattrib(0, "rollingresistance", pt, 0.2 * index);
-}
-""", cd=(0.4, 0.65, 0.9), note="b3Capsule { (0, -1, 0), (0, 1, 0), 0.5 }")
+// Ten upright capsules tipped 30 degrees, rolling resistance 0, 0.2 ... 1.8 (the Box3D Configure's).
+for (int index = 0; index < 10; ++index)
+    body(set(-22.0 + 5.0 * index, 1.5, 0.0), quaternion(radians(30.0), {0, 0, 1}));
+""", cd=(0.4, 0.65, 0.9), note="b3Capsule { (0, -1, 0), (0, 1, 0), 0.5 }",
+             each={"rollingresistance": [0.2 * index for index in range(10)]})
     return finish(s, b, about="""\
 Ten tilted capsules fall over and roll, with rolling resistance up to 1.8. High values should stop them without
 making them jump or stand upright.""")

@@ -479,9 +479,8 @@ for (int i = 0; i < 36; ++i) {
 // The kinematic drum (active 0, animated 1): it starts at (0, 21, 0) turning at 25 degrees a second about z, with a
 // small drift of (0.001, -0.002, 0) m/s, and nothing changes its velocity. A kinematic body has no mass, so it turns
 // about its origin.
-int pt = static_body({0, 21, 0} + {0.001, -0.002, 0} * @Time, quaternion(radians(25.0) * @Time, {0, 0, 1}));
-setpointattrib(0, "animated", pt, 1);
-""", cd=(0.55, 0.6, 0.65), note="40 hulls on one kinematic body", animated=1)
+kinematic_body({0, 21, 0} + {0.001, -0.002, 0} * @Time, quaternion(radians(25.0) * @Time, {0, 0, 1}));
+""", cd=(0.55, 0.6, 0.65), note="40 hulls on one kinematic body")
     b.stream("cubes", b.box("cubes", a, a, a), f"""\
 // A {grid} x {grid} x {grid} block of cubes {num(4 * a)} m apart inside the drum.
 for (int i = 0; i < {grid}; ++i)
@@ -525,9 +524,8 @@ for (int y = 0; y < {layers}; ++y)
 // b3Body_SetTargetTransform round a circle of radius {num(radius)} at -6 degrees a second (StepJunkyard), without
 // turning. The pose at time T is the one set for the step ending at T.
 float degrees = -6.0 * @Time;
-int pt = static_body(set({num(radius)} * cos(radians(degrees)), 0.0, {num(radius)} * sin(radians(degrees))), identity);
-setpointattrib(0, "animated", pt, 1);
-""", cd=(0.75, 0.55, 0.85), note="b3CreateCylinder( 24, 4, 0, 16 ) on a kinematic body", animated=1)
+kinematic_body(set({num(radius)} * cos(radians(degrees)), 0.0, {num(radius)} * sin(radians(degrees))), identity);
+""", cd=(0.75, 0.55, 0.85), note="b3CreateCylinder( 24, 4, 0, 16 ) on a kinematic body")
     # Port notes: the pusher is an animated piece (active 0, animated 1) posed from pusher_points, as the sample's
     # b3Body_SetTargetTransform each step. The pile settles as Box3D's does, not body for body: after 15 s the rocks'
     # mean height is 8.55 m (Box3D: 8.63), and 23 have been thrown over the walls (Box3D: 19).
@@ -553,14 +551,13 @@ for (int row = 0; row < {grid}; ++row)
             vector p = set(-{grid}.0 + 2.0 * row, (1.0 - 2.0 * i) * {num(extent)} + 3.0, -{grid}.0 + 2.0 * column);
             int pt = i == 0 ? static_body(p, identity) : body(p, identity);
             setpointattrib(0, "name", pt, sprintf("chain%d_%d", row * {grid} + column, i));
-            if (i == {links - 1}) {{  // b3Shape_ApplyWind( shape, wind, 1, 1, 20 ): Box3D's wind with lift
-                setpointattrib(0, "airdensity", pt, 1.225);
-                setpointattrib(0, "windlift", pt, 1.0);
-                setpointattrib(0, "windmaxspeed", pt, 20.0);
+            if (i == {links - 1}) {{  // the bottom link: the Box3D Configure gives it the wind of b3Shape_ApplyWind
+                setpointgroup(0, "bottom", pt, 1);
                 setpointattrib(0, "Cd", pt, {{0.9, 0.6, 0.2}});
             }}
         }}
-""", cd=(0.6, 0.62, 0.66), note=f"b3Capsule {{ (0, -{num(extent)}, 0), (0, {num(extent)}, 0), 0.125 }}")
+""", cd=(0.6, 0.62, 0.66), note=f"b3Capsule {{ (0, -{num(extent)}, 0), (0, {num(extent)}, 0), 0.125 }}",
+             groups={"bottom": {"airdensity": 1.225, "windlift": 1.0, "windmaxspeed": 20.0}})
     joints = f"""\
 // A spherical joint between each pair of links in a chain, where they meet (frame A 0.25 below the upper link's
 // centre, frame B 0.25 above the lower one's).

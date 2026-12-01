@@ -13,18 +13,18 @@ STEP = 1.0 / 60.0
 def varying(s):
     b = Bodies(s.tag)
     b.ground(50.0)
+    count = 40
     b.stream("spheres", b.sphere("spheres", 0.5), """\
-// 40 spheres dropped from 40 m, bounce rising from 0 (left) to 1 (right). No friction.
+// 40 spheres dropped from 40 m, bounce rising from 0 (left) to 1 (right), set by the Box3D Configure. No friction.
 int count = 40;
 float dr = 1.0 / (count - 1);
 float x = -1.0 * (count - 1);
 for (int i = 0; i < count; ++i) {
     int pt = body(set(x, 40.0, 0.0), identity);
-    setpointattrib(0, "bounce", pt, i * dr);
     setpointattrib(0, "Cd", pt, hsvtorgb(set(0.66 * (1.0 - i * dr), 0.6, 0.95)));
     x += 2.0;
 }
-""", density=1.0, friction=0.0)
+""", density=1.0, friction=0.0, each={"bounce": [i / (count - 1) for i in range(count)]})
     # Port notes: the sample's Box option (cubes) is not built; this is its default, Sphere.
     return finish(s, b, about="""\
 40 spheres dropped from 40 m with bounce from 0 to 1. The sphere with bounce 1 should come back to its starting
@@ -149,7 +149,7 @@ def sphere_restitution(s):
     b = Bodies(s.tag)
     b.ground(20.0)
     b.stream("spheres", b.sphere("spheres", 0.5), """\
-// Ten columns of two spheres (one on the ground, one at 4 m), bounce from 0 to 1 left to right.
+// Ten columns of two spheres (one on the ground, one at 4 m), bounce from 0 to 1 left to right (the Box3D Configure's).
 int count = 10;
 float dr = 1.0 / (count - 1);
 float x = -1.0 * (count - 1);
@@ -157,12 +157,11 @@ float heights[] = array(1.0, 4.0);
 for (int i = 0; i < count; ++i) {
     foreach (float y; heights) {
         int pt = body(set(x, y, 0.0), identity);
-        setpointattrib(0, "bounce", pt, i * dr);
         setpointattrib(0, "Cd", pt, hsvtorgb(set(0.66 * (1.0 - i * dr), 0.6, 0.95)));
     }
     x += 2.0;
 }
-""", density=1.0)
+""", density=1.0, each={"bounce": [i / 9 for i in range(10) for _ in range(2)]})
     return finish(s, b, about="""\
 Ten pairs of spheres with bounce from 0 to 1: the upper one lands on the lower. Each pair bounces according to
 its bounce value.""")

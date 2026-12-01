@@ -2,7 +2,7 @@
 
 import math
 
-from .common import (POLYGON_FUNCTIONS, VEX_FUNCTIONS, Bodies, create, finish, num,
+from .common import (POLYGON_FUNCTIONS, VEX_FUNCTIONS, Bodies, create, finish, hscript, num,
                      sample, set_parm, vec)
 from .joints import node
 
@@ -32,22 +32,21 @@ def body_type(s):
     enabled = b.toggle("enable", "Enable", True, "Off: the left post, the right crate and the floater are left out "
                                                  "of the simulation (b3Body_Disable). Restart after changing it.")
     switched = f"""\
-// The sample's Type radio buttons (0 static, 1 kinematic, 2 dynamic) for the bodies it switches: dynamic is active 1,
-// kinematic an animated piece (active 0, animated 1), static active 0.
+// The sample's Type radio buttons (0 static, 1 kinematic, 2 dynamic) for the bodies it switches: they are in the point
+// group `switched`, whose Body Type the Box3D Configure reads from the same menu.
 #define KIND ({kind})
 int kind = KIND;
 int switched(vector p) {{
-    int pt = add_body(p, {{0, 0, 0, 1}}, KIND == 2);
-    setpointattrib(0, "animated", pt, KIND == 1);
-    return pt;
+    return add_body(p, {{0, 0, 0, 1}}, "switched");
 }}
 """
-    b.stream("posts", b.box("posts", 0.5, 2.0, 0.5), switched + f"""\
-int left = body({{-2, 3, 0}}, identity);  // always dynamic
-setpointattrib(0, "enabled", left, {enabled});
-switched({{3, 3, 0}});  // the right post
+    switch = {"switched": {"bodytype": hscript(kind)}}
+    b.stream("posts", b.box("posts", 0.5, 2.0, 0.5), switched + """\
+int left = body({-2, 3, 0}, identity);  // always dynamic
+setpointgroup(0, "left", left, 1);  // the one Enable switches off
+switched({3, 3, 0});  // the right post
 """, cd=(0.55, 0.6, 0.65), note="b3MakeBoxHull( 0.5, 2, 0.5 ), density 1: the two posts the platform hangs from",
-             density=1.0)
+             density=1.0, groups={**switch, "left": {"enabled": hscript(enabled)}})
     # b3MakeTransformedBoxHull( 0.5, 4, 0.5, { (4, 0, 0), a quarter turn about z } ): a bar 8 long along x, its middle
     # 4 to the right of the body's origin.
     b.stream("platform", b.shifted(b.box("platform", 4.0, 0.5, 0.5), (4.0, 0.0, 0.0)), switched + """\
@@ -62,21 +61,22 @@ if (kind == 1) {
     }
 }
 switched(p);
-""", cd=(0.65, 0.5, 0.35), note="density 2", density=2.0)
-    b.stream("crates", b.box("crates", 0.75, 0.75, 0.75), switched + f"""\
-body({{-3, 8, 0}}, identity);  // always dynamic
-int right = switched({{2, 8, 0}});
-setpointattrib(0, "enabled", right, {enabled});
+""", cd=(0.65, 0.5, 0.35), note="density 2", density=2.0, groups=switch)
+    b.stream("crates", b.box("crates", 0.75, 0.75, 0.75), switched + """\
+body({-3, 8, 0}, identity);  // always dynamic
+int right = switched({2, 8, 0});
+setpointgroup(0, "right", right, 1);  // the one Enable switches off
 """, cd=(0.9, 0.6, 0.2), note="b3MakeBoxHull( 0.75, 0.75, 0.75 ), density 2: payloads dropped on the platform",
-             density=2.0)
+             density=2.0, groups={**switch, "right": {"enabled": hscript(enabled)}})
     b.stream("debris", b.shifted(b.capsule("debris", 0.5, 0.25), (0.5, 0.0, 0.0), (0.0, 0.0, 90.0)),
              switched + "switched({8, 0.2, 0});", cd=(0.4, 0.65, 0.9),
-             note="b3Capsule { (0, 0, 0), (1, 0, 0), 0.25 }, density 2, lying on the ground", density=2.0)
-    b.stream("floater", b.shifted(b.sphere("floater", 0.25), (0.0, 0.5, 0.0)), switched + f"""\
-int pt = switched({{-8, 12, 0}});
-setpointattrib(0, "enabled", pt, {enabled});
+             note="b3Capsule { (0, 0, 0), (1, 0, 0), 0.25 }, density 2, lying on the ground", density=2.0,
+             groups=switch)
+    b.stream("floater", b.shifted(b.sphere("floater", 0.25), (0.0, 0.5, 0.0)), switched + """\
+switched({-8, 12, 0});
 """, cd=(0.85, 0.45, 0.3), note="a sphere of radius 0.25 half a metre above its body's origin, density 2, gravity "
-                                 "scale 0", density=2.0, gravityscale=0.0)
+                                 "scale 0", density=2.0, gravityscale=0.0,
+             groups={"switched": {"bodytype": hscript(kind), "enabled": hscript(enabled)}})
     hinge = node("revolute", "hinges", enable_motor=1, max_motor_torque=50.0, motor_speed=0.0)
     slide = node("prismatic", "slide", enable_motor=1, max_motor_force=1000.0, motor_speed=0.0, enable_limit=1,
                  lower_translation=-10.0, upper_translation=10.0)
@@ -236,15 +236,15 @@ def disable(s):
 // {count} capsule links hanging in a line, each from its body origin down {num(length)}: the first kinematic (an
 // animated piece standing still), the rest dynamic, welded end to end.
 for (int i = 0; i < {count}; ++i) {{
-    int pt = add_body(set(0.0, ({count} - i) * {num(length)} + 1.0, 0.0), identity, i > 0);
-    setpointattrib(0, "animated", pt, i == 0);
-    if (i == 2) setpointattrib(0, "enabled", pt, {link});
+    vector p = set(0.0, ({count} - i) * {num(length)} + 1.0, 0.0);
+    int pt = i == 0 ? kinematic_body(p, identity) : body(p, identity);
+    if (i == 2) setpointgroup(0, "third", pt, 1);  // the link Enable Link switches off
 }}
-""", cd=(0.6, 0.62, 0.66), note=f"b3Capsule {{ (0, 0, 0), (0, -{num(length)}, 0), {num(radius)} }}")
-    b.stream("ball", b.sphere("ball", 0.5), f"""\
-int pt = body({{3, 3, 0}}, identity);
-setpointattrib(0, "enabled", pt, {ball});
-""", cd=(0.85, 0.45, 0.3))
+""", cd=(0.6, 0.62, 0.66), note=f"b3Capsule {{ (0, 0, 0), (0, -{num(length)}, 0), {num(radius)} }}",
+             groups={"third": {"enabled": hscript(link)}})
+    b.stream("ball", b.sphere("ball", 0.5), """\
+body({3, 3, 0}, identity);
+""", cd=(0.85, 0.45, 0.3), enabled=hscript(ball))
     lines = [(f"links{i - 1}", (0.0, (count - i) * length + 1.0, 0.0), f"links{i}",
               (0.0, (count - i) * length + 1.0, 0.0), "welds") for i in range(1, count)]
     # Port notes: (see DISABLE_PORTED)
@@ -270,9 +270,8 @@ def kinematic(s):
 float amplitude = 2.0;
 float t = max(@Time - 1.0 / 60.0 - 2.0, 0.0);
 vector p = set(2.0 * amplitude * cos(t), amplitude * (sin(2.0 * t) + 1.0) + 1.0, 0.0);
-int pt = static_body(p, quaternion(2.0 * t, {0, 0, 1}));
-setpointattrib(0, "animated", pt, 1);
-""", cd=(0.75, 0.55, 0.85), note="b3MakeBoxHull( 0.1, 1, 0.2 ) on a kinematic body", animated=1)
+kinematic_body(p, quaternion(2.0 * t, {0, 0, 1}));
+""", cd=(0.75, 0.55, 0.85), note="b3MakeBoxHull( 0.1, 1, 0.2 ) on a kinematic body")
     # Port notes: the body is an animated piece (active 0, animated 1): its pose comes from mover_points at each
     # step's end time, and the solver sets the same target velocity. Its path is the sample's, a step and 2 s late.
     return finish(s, b, about="""\
@@ -374,10 +373,8 @@ def offset_kinematic(s):
 // (0, 3, 0), a corner of the box, and the sample moves the centre of mass to the box's middle.
 vector w = {1, -1, 2};
 float t = @Time;
-int pt = static_body({0.5, 3.5, 1}, quaternion(length(w) * t, normalize(w)));
-setpointattrib(0, "animated", pt, 1);
-""", cd=(0.75, 0.55, 0.85), note="b3MakeTransformedBoxHull( 0.5, 0.5, 1, offset (0.5, 0.5, 1) ) on a kinematic body",
-             animated=1)
+kinematic_body({0.5, 3.5, 1}, quaternion(length(w) * t, normalize(w)));
+""", cd=(0.75, 0.55, 0.85), note="b3MakeTransformedBoxHull( 0.5, 0.5, 1, offset (0.5, 0.5, 1) ) on a kinematic body")
     # Port notes: an animated piece (active 0, animated 1) with its point at the box's middle, turned by the spin
     # times the time. The body origin of the sample is not used: the point is where the box turns.
     return finish(s, b, about="""\

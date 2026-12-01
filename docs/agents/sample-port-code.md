@@ -6,6 +6,12 @@ The modules and helpers that build the sample ports. The plan, output layout and
 * `tools/examples/scene_kit.py`: the helpers `make_examples.py` and the samples share (`Pieces`, `mk`, `network_sop`,
   `tidy`, ...), with `sim_geo`, `solver_sop` and `apply_joint_settings`: the 9 numbered scenes and the samples are each one
   geometry object (`<tag>_sim`, the scene's name for the numbered ones) holding the bodies, the joints and the Box3D Solver SOP.
+  * Body settings are written by Box3D Configure, never by a wrangle: `configure(parent, name, source, entries)` makes
+    the node with one entry per `(group, {point attribute: value})`, ticking only the settings an entry names, and
+    `configure_settings` maps the attributes to its parameters (`active` / `animated` Body Type, `bullet_georep` Default
+    Shape, `awake` Start Asleep inverted; the rest by name, `CONFIGURE_SAME`). A value can be an `Expr` (an HScript
+    expression, so a Sample-tab parameter drives it). The wrangle that places the bodies writes only what Configure
+    does not: name, orientation, colour, velocities (`v`, `w`), and `rbdbullet_emit`, `born`, `dies` and `life`.
 * `tools/examples/box3d_samples/`: one module per Box3D source file (`stacking.py` for `sample_stacking.cpp`), one builder
   per sample, registered by `@sample(category, name, source, frames)` in `common.py` (`SAMPLES`, keyed
   `category/sample`). `__init__.py` imports the modules. Not-portable samples get no builder; the tables are their record.
@@ -23,8 +29,14 @@ The modules and helpers that build the sample ports. The plan, output layout and
     tilt it), `cylinder(height, radius, y_offset, sides)` (a capped Tube SOP: `b3CreateCylinder`'s points at exact
     angles, where Box3D's approximate sines are within 0.1 degrees; collided as their hull),
     `shifted(shape, offset, rotate)` (a shape off its body's origin: `b3MakeOffsetBoxHull`, a capsule along z). `stream`
-    copies a shape onto the bodies its VEX makes (`body(p, q)`, `static_body(p, q)`), each packed with its pivot at the
-    point, so the point is Box3D's body origin; `polygons` packs per-name polygons into hull bodies (`points` adds a
+    copies a shape onto the bodies its VEX makes (`body(p, q)`, `static_body(p, q)`, `kinematic_body(p, q)`), each packed
+    with its pivot at the point, so the point is Box3D's body origin, then a Box3D Configure writes their settings: the
+    shape, Body Type (the static and kinematic bodies are point groups, whose entries come after the first), the sample's
+    attributes (`Bodies(attribs)` and the stream's keywords) and `groups={point group or pattern: settings}` for bodies
+    that differ (a group the VEX makes with `setpointgroup`, or a pattern such as `@name=box3`). `each={attribute:
+    [value per body]}` is for values that change from body to body (a ramp of bounce): one entry per distinct value,
+    its Group the point numbers. `hscript(slider())` turns a Sample-tab control into an `Expr` for a setting.
+    `polygons` packs per-name polygons into hull bodies in the Configure itself (`points` adds a
     body's points, `face` a polygon on their numbers; `prism`, `hull_points`: `b3CreateHull` of a point set;
     `capsule(name, a, c, r)`: a capsule's polygons that fit back exactly as a `bullet_georep` capsule); `mesh`
     makes static `concave` bodies from a list of SOPs, or from VEX with `MESH_FUNCTIONS` (`tri` in Box3D's winding,
@@ -41,7 +53,7 @@ The modules and helpers that build the sample ports. The plan, output layout and
     bounce and rolling resistance on its Physical settings), no body in the bodies. It stays a static body (`ground0`)
     when `named` (Door: the hinges name it, as a joint's two bodies do not collide), when the sample sets filter
     attributes (`GROUND_FILTER_ATTRIBS`: the Ground Box has Box3D Data's own filter), or in a `far` scene (the box
-    stays at the origin); a ground that is not a square slab is its own `stream` (Sleep). Every point carries `BOX3D_MATERIAL` (Box3D's shape material defaults) and the
+    stays at the origin); a ground that is not a square slab is its own `stream` (Sleep). Every stream's Configure ticks `BOX3D_MATERIAL` (Box3D's shape material defaults) and the
     sample's own attributes with their defaults, so no stream is filled in with 0 by the Merge; a stream's defaults
     must be among them.
   * Samples use Houdini's own VEX (`sin`, `cos`, `quaternion(angle, axis)`, `rand`, `fit01`,
@@ -82,7 +94,7 @@ The modules and helpers that build the sample ports. The plan, output layout and
     turn direction), declared among the stream's defaults; live sliders are read by absolute path (`chf("/obj/<tag>_sim/...")`).
   * Bodies that come and go with joints (Rain): Emit RBDs makes bodies again but not their joints, so every body is in the scene
     from the start, `enabled` 0 until its frame (the step script sets it), then `dead` when it is replaced.
-    `Humans(..., extra={attribute: [per person]})` writes such attributes on each bone; `Humans.lines_vex()` is the
+    `Humans(..., extra={attribute: [per person]})` writes such attributes on each bone (Configure's by `each`, the rest by the stream's VEX); `Humans.lines_vex()` is the
     crowd's joints as one VEX loop for `network_sop`, which a call per joint (thousands) would be too much code for VEX to compile.
   * `finish(after_step=vex)`: the same on POSTSOLVE, for what a `Step()` reads from the step just taken (Move colours by
     the written-back `awake`). `events.py`'s `_hit_markers`: an object keeping a run's first Impacts records (DOP Import

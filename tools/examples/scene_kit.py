@@ -57,6 +57,90 @@ def vec(v):
 
 
 # ---------------------------------------------------------------------------
+# Box3D Configure: the bodies' settings
+#
+# A body's physical settings (its shape, body type, density, material, filter, sleep ...) are written by Box3D
+# Configure nodes after the bodies are made, never by a wrangle. Configure writes a setting as the point attribute the
+# solver reads (active, bullet_georep, friction ...), so the scenes name settings by that attribute and
+# configure_settings turns them into Configure's parameters. Velocity (v, w) is not Configure's: the wrangle that
+# places the bodies writes it.
+# ---------------------------------------------------------------------------
+
+# Default Shape's menu order (SIM_Box3DData.cpp), the bullet_georep values.
+CONFIGURE_SHAPES = ["box", "sphere", "convexhull", "concave", "capsule", "none", "plane", "cylinder", "compound"]
+
+# Point attributes whose Configure setting has the attribute's name (add<name># ticks it, <name># holds the value).
+CONFIGURE_SAME = frozenset("""
+    density friction bounce rollingresistance tangentvelocity gravityscale lineardamping angulardamping ccdthreshold
+    fastobject contactrecycling enablesleep sleepthreshold airdensity windlift windmaxspeed enabled deforming
+    fastrotation fixedrotation computemass mass computecom inertialtensorstiffness collision_categorybits
+    collision_maskbits collision_groupindex collisiongroup collisionignore speedmin speedmax spinmin spinmax accelmax
+    angaccelmax bullet_radius bullet_length bullet_primS bullet_primT bullet_primR""".split())
+# The ones that are not the same name: one setting writes several attributes, or the value is turned.
+CONFIGURE_OTHER = frozenset(["active", "animated", "bullet_georep", "bullet_autofit", "awake"])
+
+
+class Expr(str):
+    """A setting held by an HScript expression (`ch("../enable")`), so a parameter on the scene's geometry object drives
+    it, not a number."""
+
+
+# Configure's own names for settings that are not an attribute's (written as they are, a number or an Expr).
+CONFIGURE_NATIVE = frozenset(["bodytype", "defaultshape", "autofit", "startasleep"])
+
+
+def configurable(attribute):
+    """Whether Box3D Configure writes this point attribute."""
+    return attribute in CONFIGURE_SAME or attribute in CONFIGURE_OTHER or attribute in CONFIGURE_NATIVE
+
+
+def configure_settings(attrs):
+    """{Configure setting: value} for {point attribute: value}. active and animated are one setting (Body Type: Static,
+    Kinematic, Dynamic), bullet_georep a Default Shape menu index, awake Start Asleep turned the other way."""
+    out = {}
+    for name, value in attrs.items():
+        if name in CONFIGURE_SAME or name in CONFIGURE_NATIVE:
+            out[name] = value
+        elif name == "bullet_georep":
+            out["defaultshape"] = CONFIGURE_SHAPES.index(value)
+        elif name == "bullet_autofit":
+            out["autofit"] = int(value)
+        elif name == "awake":
+            out["startasleep"] = 1 - int(value)
+        elif name not in ("active", "animated"):
+            raise SetupError(f"Box3D Configure does not write {name!r}")
+    if "active" in attrs or "animated" in attrs:
+        if attrs.get("animated"):
+            out["bodytype"] = 1  # Kinematic
+        else:
+            out["bodytype"] = 2 if attrs.get("active", 1) else 0  # Dynamic, Static
+    return out
+
+
+def configure(parent, name, source, entries):
+    """A Box3D Configure node `name` after `source`: one entry per (group, {point attribute: value}), written in order,
+    so a later entry wins where its group overlaps an earlier one. A group is a point group, or a pattern as the node's
+    Group takes (`@name=box3`, a point number or a list of them); "" is every piece. Only the settings an entry names
+    are ticked. A source of unpacked polygons is packed by their `name`, as the node does; Cd goes with them."""
+    node = create(parent, "box3d_configure", name)
+    node.setInput(0, source)
+    set_parm(node, "attributes", len(entries))
+    set_parm(node, "transfer_renderattributes", "shop_materialpath path Cd")
+    set_parm(node, "createpackedfragments", 0)  # one packed geometry for each piece, as the Pack SOP makes
+    for i, (group, attrs) in enumerate(entries, 1):
+        set_parm(node, f"group{i}", group)
+        for tick in ("density", "bounce"):  # a new entry starts with these on (RBD Configure's)
+            set_parm(node, f"add{tick}{i}", 0)
+        for setting, value in configure_settings(attrs).items():
+            set_parm(node, f"add{setting}{i}", 1)
+            if isinstance(value, Expr):
+                node.parm(f"{setting}{i}").setExpression(str(value), hou.exprLanguage.Hscript)
+            else:
+                set_parm(node, [f"{setting}{i}"], tuple(value) if isinstance(value, list) else value)
+    return node
+
+
+# ---------------------------------------------------------------------------
 # Building pieces
 #
 # A scene's bodies live in one geometry object. Each "stream" is one shape (a Box SOP, a Sphere
@@ -65,16 +149,12 @@ def vec(v):
 # same attributes and the Merge never fills a missing one with 0 (active 0 would make bodies static).
 # ---------------------------------------------------------------------------
 
-PRELUDE = """\
-// One rigid body: position, name, rotation, colour, active (0 = static), density, Bullet shape.
-int mk(vector p; string nm; vector4 q; vector cd; int act; float dens; string rep) {
+PRELUDE = """// One rigid body: position, name, rotation, colour. Its shape, density and the rest are Box3D Configure's.
+int mk(vector p; string nm; vector4 q; vector cd) {
     int pt = addpoint(0, p);
     setpointattrib(0, "name", pt, nm);
     setpointattrib(0, "orient", pt, q);
     setpointattrib(0, "Cd", pt, cd);
-    setpointattrib(0, "active", pt, act);
-    setpointattrib(0, "density", pt, dens);
-    setpointattrib(0, "bullet_georep", pt, rep);
     return pt;
 }
 
@@ -84,21 +164,16 @@ addpointattrib(0, "orient", identity);
 setattribtypeinfo(0, "point", "orient", "quaternion");
 vector grey = {0.7, 0.7, 0.7};
 addpointattrib(0, "Cd", grey);
-addpointattrib(0, "active", 1);
-addpointattrib(0, "density", 1000.0);
-addpointattrib(0, "bullet_georep", "");
-addpointattrib(0, "bullet_autofit", 1);
 """
 
 
 # The template point attributes Copy to Points transfers onto each packed copy.
-COPY_ATTRIBUTES = "name active density bullet_georep bullet_autofit Cd"
+COPY_ATTRIBUTES = "name Cd"
 
 
-def mk(p, name, orient=(0, 0, 0, 1), cd=(0.7, 0.7, 0.7), active=1, density=1000.0, georep="box"):
+def mk(p, name, orient=(0, 0, 0, 1), cd=(0.7, 0.7, 0.7)):
     """One mk(...) call for a stream's VEX."""
-    return (f'mk({vec(p)}, "{name}", {vec(orient)}, {vec(cd)}, {int(active)}, '
-            f'{num(density)}, "{georep}");')
+    return f'mk({vec(p)}, "{name}", {vec(orient)}, {vec(cd)});'
 
 
 def sim_geo(tag):
@@ -110,9 +185,11 @@ def sim_geo(tag):
 class Pieces:
     """A scene's rigid bodies, nodes of its geometry object (sim_geo)."""
 
-    def __init__(self, tag):
+    def __init__(self, tag, **settings):
+        """settings: the scene's body settings for every stream, point attributes by name (friction=0.6 ...)."""
         self.geo = sim_geo(tag)
         self.merge = create(self.geo, "merge", "all_pieces")
+        self.settings = settings
         self.count = 0
 
     def shape_box(self, tag, size):
@@ -161,8 +238,10 @@ class Pieces:
         set_parm(turn, "r", (90.0, 0.0, 0.0))
         return turn
 
-    def stream(self, tag, shape, vex_body, note=""):
-        """Copies `shape` onto the points that vex_body makes (mk(...) calls or loops)."""
+    def stream(self, tag, shape, vex_body, note="", density=1000.0, georep="box", active=1, **settings):
+        """Copies `shape` onto the points that vex_body makes (mk(...) calls or loops), then a Box3D Configure writes
+        the stream's body settings: its shape (bullet_georep `georep`, fitted to the shape), Body Type (active 0 is
+        static), density and settings (point attributes by name: friction=0.5 ...)."""
         pts = create(self.geo, "attribwrangle", f"{tag}_points")
         set_parm(pts, "class", 0)  # run once (detail): the code adds the points
         set_parm(pts, "snippet", (f"// {note}\n" if note else "") + PRELUDE + "\n" + vex_body)
@@ -170,14 +249,17 @@ class Pieces:
         copy.setInput(0, shape)
         copy.setInput(1, pts)
         set_parm(copy, ["pack", "packgeo"], 1)
-        # Copy to Points carries the template points' body attributes onto the packed copies.
+        # Copy to Points carries the template points' attributes onto the packed copies.
         set_parm(copy, "targetattribs", 1)
         set_parm(copy, "applyattribs1", COPY_ATTRIBUTES)
-        self.merge.setInput(len(self.merge.inputs()), copy)
-        return copy
+        body = {"active": int(active), "density": float(density), "bullet_georep": georep, "bullet_autofit": 1,
+                **self.settings, **settings}
+        cfg = configure(self.geo, f"{tag}_configure", copy, [("", body)])
+        self.merge.setInput(len(self.merge.inputs()), cfg)
+        return cfg
 
-    def boxes(self, tag, size, calls, note=""):
-        return self.stream(tag, self.shape_box(tag, size), "\n".join(calls), note)
+    def boxes(self, tag, size, calls, note="", **settings):
+        return self.stream(tag, self.shape_box(tag, size), "\n".join(calls), note, **settings)
 
     def finish(self, extra_vex=None):
         """Shows the merged pieces (after an optional point wrangle); returns the SOP path."""
@@ -222,10 +304,10 @@ def cooked_geometry(node):
     raise SetupError(f"{node.path()} did not cook:\n    " + "\n    ".join(problems or ["(no messages)"]))
 
 
-def ground(pieces, size=40.0):
+def ground(pieces, size=40.0, **settings):
     pieces.boxes("ground", (size, 1, size),
-                 [mk((0, -0.5, 0), "ground", cd=(0.35, 0.36, 0.38), active=0)],
-                 "a static box for the floor (active 0); its top is at y = 0")
+                 [mk((0, -0.5, 0), "ground", cd=(0.35, 0.36, 0.38))],
+                 "a static box for the floor (Body Type Static); its top is at y = 0", active=0, **settings)
 
 
 def network_sop(name, lines, parent=None):

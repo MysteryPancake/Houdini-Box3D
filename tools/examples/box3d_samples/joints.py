@@ -74,10 +74,9 @@ def motor_joint(s):
 // pose at time T is the path at Speed * T. It collides with nothing (collision_maskbits 0): the sample's has no shape.
 float t = {speed} * @Time;
 vector p = set(6.0 * sin(2.0 * t), 10.0 + 4.0 * sin(t), 0.0);
-int pt = static_body(p, quaternion(2.0 * t, {{0, 0, 1}}));
-setpointattrib(0, "animated", pt, 1);
+kinematic_body(p, quaternion(2.0 * t, {{0, 0, 1}}));
 """, cd=(0.75, 0.55, 0.85), note="a small ball to show the target; the sample's target body has no shape",
-             animated=1, collision_maskbits=0)
+             collision_maskbits=0)
     b.stream("box", b.box("box", 1.0, 0.25, 0.25), "body({0, 10, 0}, identity);", cd=(0.9, 0.6, 0.2),
              note="b3MakeBoxHull( 1, 0.25, 0.25 ): 500 kg")
     b.stream("spring_box", b.box("spring_box", 0.5, 0.5, 0.5), "body({-2, 2, 0}, identity);", cd=(0.4, 0.65, 0.9),
