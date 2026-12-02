@@ -59,6 +59,17 @@ Exploded Scale:
     #id: scale
     Moves the pieces apart in the viewport to see inside. 0 is off.
 
+== Units ==
+
+Unit Mass (kg):
+    #id: unitmass
+    The mass one unit of the scene stands for. Only Density is scaled, by Unit Length / Unit Mass (each in thousandths of
+    a kilogram or metre), as RBD Configure's. Mass, gravity and the other settings are not.
+
+Unit Length (m):
+    #id: unitlength
+    The length one unit of the scene stands for. See Unit Mass.
+
 == Bounds ==
 
 Bounding Type:
@@ -84,8 +95,9 @@ Number of Attributes:
     Settings:
         The folders of Box3D Data's settings (Shape, Body, Material, CCD & Contacts, Sleep), plus Initial State
         (velocity, spin, Enabled, Deforming), Motion, Speed Limit (as RBD Configure's: speed, spin and acceleration
-        limits) and Collision Filtering. Only ticked settings are written. Var scatters Density, Bounce, Friction or
-        Rotational Stiffness per piece. Use Bounds gives a setting's value inside the bounds and the opposite outside.
+        limits), Emission (RBD Bullet Emit, for the Box3D Solver SOP's Emit RBDs) and Collision Filtering. Only ticked
+        settings are written. Var scatters Density, Bounce, Friction or Rotational Stiffness per piece. Use Bounds
+        gives a setting's value inside the bounds and the opposite outside.
         A Material preset fills Density, Bounce and Friction from a list of real materials, as RBD Configure's.
 
     Constraints:

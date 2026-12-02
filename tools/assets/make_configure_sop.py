@@ -253,6 +253,29 @@ def simple_folder(name, label, contents):
     return hou.FolderParmTemplate(name, label, contents, folder_type=hou.folderType.Simple)
 
 
+# RBD Configure's Units: the menu values are thousandths of a kilogram / metre, so 1000 is the default.
+UNIT_MASS_MENU = (("1", "Grams"), ("10", "10 Grams"), ("100", "100 Grams"), ("1000", "Kilograms"),
+                  ("10000", "10 Kilograms"), ("100000", "100 Kilograms"), ("1000000", "Metric Tons"))
+UNIT_LENGTH_MENU = (("1", "Millimeters"), ("10", "Centimeters"), ("100", "Decimeters"), ("1000", "Meters"),
+                    ("10000", "10 Meters"), ("100000", "100 Meters"), ("1000000", "Kilometers"))
+
+
+def units_templates():
+    """Unit Mass and Unit Length: the scene's units, which scale Density by Unit Length over Unit Mass as RBD
+    Configure does (the one thing they change)."""
+    out = []
+    for name, label, menu, help_text in (
+            ("unitmass", "Unit Mass (kg)", UNIT_MASS_MENU,
+             "The mass one unit of the scene stands for. Density is scaled by Unit Length / Unit Mass, each "
+             "taken in thousandths, so only the ratio of the two menu values counts."),
+            ("unitlength", "Unit Length (m)", UNIT_LENGTH_MENU,
+             "The length one unit of the scene stands for. Density is scaled by Unit Length / Unit Mass, each "
+             "taken in thousandths, so only the ratio of the two menu values counts.")):
+        out.append(hou.IntParmTemplate(name, label, 1, default_value=(1000,), menu_items=[v for v, _ in menu],
+                                       menu_labels=[t for _, t in menu], menu_use_token=True, help=help_text))
+    return out
+
+
 def packing_templates():
     path = hou.StringParmTemplate("path", "Path Attribute", 1, default_value=("op:`opfullpath('.')`",),
                                   help="The path attribute value of each packed piece.")
@@ -339,6 +362,14 @@ def extra_folders():
                help="Bits of the categories the pieces collide with. -1 is every bit."), "i"),
             (I("collision_groupindex", "Group", 1, default_value=(0,), min=-10, max=10,
                help="Pieces in the same group always collide if it's positive, never if it's negative."), "i"),
+        ]),
+        # RBD Configure's Emission folder (its RBD Bullet Emit), last so the folders before it keep their numbers: 0
+        # keeps a piece from being added again every step by the Box3D Solver SOP's Emit RBDs. An on / off setting
+        # with Use Bounds, and 1 where missing.
+        ("Emission", [
+            (T("rbdbullet_emit", "RBD Bullet Emit", default_value=True,
+               help="Off simulates the pieces once instead of adding them again every step. Only used by Emit "
+                    "RBDs on the Box3D Solver SOP."), "i"),
         ]),
     ]
 
@@ -444,7 +475,8 @@ def setting_vex(pt, kind):
         # As RBD Configure: times a random 1 - Var to 1 + Var per piece (rand of its point number)
         var = ch("chf", var_name(n))
         scatter = f'(chi("../{var_toggle_name(n)}" + num) ? fit01(rand(i@ptnum), 1 - {var}, 1 + {var}) : 1.0)'
-        body = put(n, literal(pt, kind), f'{ch("chf")} * {scatter}')
+        units = " * unitlength / unitmass" if n == "density" else ""
+        body = put(n, literal(pt, kind), f'{ch("chf")} * {scatter}{units}')
     elif kind == "f":
         body = put(n, literal(pt, kind), ch("chf"))
     elif kind == "s":
@@ -458,6 +490,9 @@ def wrangle_vex(rows):
     """The whole wrangle: RBD Configure's entry loop around every setting."""
     lines = [
         "// Box3D Configure: each enabled entry writes its ticked settings onto the points in its group.",
+        "// Units scale Density as RBD Configure's do.",
+        'float unitlength = ch("../unitlength") / 1000.0;',
+        'float unitmass = max(ch("../unitmass"), 1.0) / 1000.0;',
         f'for (int x = 1; x <= chi("../{MULTIPARM}"); x++)',
         "{",
         "    string num = itoa(x);",
@@ -578,6 +613,7 @@ def ui(folders):
                                    folder_type=hou.folderType.TabbedMultiparmBlock, default_value=1)
     group = hou.ParmTemplateGroup()
     group.append(visualization_folder())
+    group.append(simple_folder("b3dcfg_units", "Units", units_templates()))
     group.append(simple_folder("b3dcfg_bounds", "Bounds", bounds_templates()))
     # The BBox handle's on / off (RBD Configure's hidden Show Bbox): the box shows while Bounding Type is Bounding Box.
     onoff = hou.ToggleParmTemplate("bboxonoff", "Show Bbox", default_value=False,

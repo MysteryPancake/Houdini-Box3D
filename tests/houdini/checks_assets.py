@@ -420,6 +420,41 @@ def test_configure_var():
                    f"(expected the same values, scattered, and 500 with Var off)")]
 
 
+def test_configure_units():
+    """Unit Mass and Unit Length on Box3D Configure scale the written Density as RBD Configure's do: the same
+    densities from both with Var on, for a few unit pairs, and a Unit Mass of 0 is clamped, not infinite."""
+    pieces, _ = packed_boxes("cfg_units_pieces", [{"size": (1, 1, 1), "center": (3.0 * i, 1, 0)} for i in range(4)])
+    pairs = ((1000, 1000), (1000, 10), (100, 1000), (10, 1))
+    got = {"box3d": [], "rbd": []}
+    for label in got:
+        geo = new_geo(f"cfg_units_{label}")
+        src = create(geo, "object_merge", "pieces")
+        set_parm(src, ["objpath1"], pieces)
+        cfg = create(geo, "box3d_configure" if label == "box3d" else "rbdconfigure", "configure")
+        cfg.setInput(0, src)
+        set_parm(cfg, ["adddensity1"], 1)
+        prefix = "" if label == "box3d" else "user"
+        if label == "rbd":
+            set_parm(cfg, ["adduserdensity1"], 1)
+        set_parm(cfg, [f"{prefix}density1"], 500.0)
+        set_parm(cfg, [f"use{prefix}densityvar1"], 1)
+        set_parm(cfg, [f"{prefix}densityvar1"], 0.3)
+        for mass, length in pairs + ((0, 1000),):
+            set_parm(cfg, ["unitmass"], mass)
+            set_parm(cfg, ["unitlength"], length)
+            display(cfg)
+            got[label].append([round(pt.attribValue("density"), 3) for pt in cfg.geometry(0).points()])
+    zero = got["box3d"].pop()
+    got["rbd"].pop()
+    finite = all(0 < d < 1e9 for d in zero)
+    same = all(abs(a - b) <= 1e-5 * abs(b) for mine, theirs in zip(got["box3d"], got["rbd"])
+               for a, b in zip(mine, theirs))
+    ok = same and got["box3d"][0] != got["box3d"][1] and finite
+    return [Result("configure_units", Result.PASS if ok else Result.FAIL,
+                   f"Box3D {got['box3d']}, RBD Configure {got['rbd']}, Unit Mass 0 {zero} "
+                   f"(expected the same densities, scaled by unitlength / unitmass, and a finite one at 0)")]
+
+
 def test_configure_packs():
     """Box3D Configure packs unpacked input as RBD Configure does: two polygon boxes with no name come
     out as two packed pieces named on their points, with the ticked setting on the group's piece; the
@@ -770,6 +805,55 @@ def test_configure_use_bounds():
                    "; ".join(rows) + " (expected the piece inside active 0 and at y 3, the other active 1 and fallen)")]
 
 
+def test_configure_emit():
+    """Box3D Configure's Emission folder (RBD Configure's RBD Bullet Emit): with no group both pieces get the same
+    `rbdbullet_emit` as from RBD Configure (0), and with Use Bounds the same per piece (the piece inside the bounds
+    takes the value, the other the opposite, 1). Through the Box3D Solver SOP with Emit RBDs on, pieces written 0 are
+    not added again every step, and with Add left unticked they are."""
+    pieces, names = packed_boxes("cfg_emit_pieces", [{"size": (1, 1, 1), "center": (0, 3, 0)},
+                                                     {"size": (1, 1, 1), "center": (3, 3, 0)}])
+    got = {}
+    for label in ("box3d", "rbd"):
+        for bounded in (False, True):
+            geo = new_geo(f"cfg_emit_{label}_{int(bounded)}")
+            src = create(geo, "object_merge", "pieces")
+            set_parm(src, ["objpath1"], pieces)
+            cfg = create(geo, "box3d_configure" if label == "box3d" else "rbdconfigure", "configure")
+            cfg.setInput(0, src)
+            set_parm(cfg, ["boundingtype"], 0)
+            set_parm(cfg, ["bboxsize"], (1.5, 1.5, 1.5))
+            set_parm(cfg, ["bboxcenter"], (0, 3, 0))
+            # RBD Configure's names have no underscore
+            stem = "rbdbullet_emit" if label == "box3d" else "rbdbulletemit"
+            for n, v in ((f"add{stem}1", 1), (f"{stem}1", 0), (f"use{stem}bounds1", int(bounded))):
+                set_parm(cfg, [n], v)
+            g = cfg.geometry()
+            got[label, bounded] = ({p.attribValue("name"): p.attribValue("rbdbullet_emit") for p in g.points()}
+                                   if g is not None and g.findPointAttrib("rbdbullet_emit") is not None else {})
+    ok = all(got["box3d", b] == got["rbd", b] and len(got["box3d", b]) == 2 for b in (False, True))
+    ok = ok and got["box3d", True][names[0]] != got["box3d", True][names[1]]
+    counts = {}
+    for added in (1, 0):
+        geo = new_geo(f"cfg_emit_solver_{added}")
+        src = create(geo, "object_merge", "pieces")
+        set_parm(src, ["objpath1"], pieces)
+        cfg = create(geo, "box3d_configure", "configure")
+        cfg.setInput(0, src)
+        for n, v in (("addrbdbullet_emit1", added), ("rbdbullet_emit1", 0)):
+            set_parm(cfg, [n], v)
+        solver = create(geo, "box3d_solver", "box3d_solver")
+        solver.setInput(0, cfg)
+        set_parm(solver, ["useemission"], 1)
+        display(solver)
+        counts[added] = play(solver, 3, lambda s, f: len(s.geometry(3).points()))[3]
+    ok = ok and counts[1] == 2 and counts[0] > 2
+    return [Result("configure_emit", Result.PASS if ok else Result.FAIL,
+                   f"Box3D {got['box3d', False]} and with Use Bounds {got['box3d', True]}, RBD Configure "
+                   f"{got['rbd', False]} and {got['rbd', True]}; simulation points after 3 frames with Emit RBDs: "
+                   f"{counts[1]} written 0, {counts[0]} unticked (expected the same attributes, different per piece "
+                   f"with bounds, 2 points and more than 2)")]
+
+
 def test_configure_speed_limit():
     """Box3D Configure's Speed Limit folder (RBD Configure's): Speed Max 3 and Acceleration Max 5 on the group's piece
     write speedmax and accelmax on its point only (the other piece gets none, or -1, no limit). Through the Box3D
@@ -994,6 +1078,7 @@ TESTS = {
     "packed_object_display_geometry": test_packed_object_display_geometry,
     "configure_packs": test_configure_packs,
     "configure_use_bounds": test_configure_use_bounds,
+    "configure_emit": test_configure_emit,
     "constraint_properties_scaling": test_constraint_properties_scaling,
     "constraint_properties_closest_surface": test_constraint_properties_closest_surface,
     "constraint_properties_proxy_transfer": test_constraint_properties_proxy_transfer,
@@ -1003,6 +1088,7 @@ TESTS = {
     "constraint_properties_collisions": test_constraint_properties_collisions,
     "configure_material_preset": test_configure_material_preset,
     "configure_var": test_configure_var,
+    "configure_units": test_configure_units,
     "packed_object_geometry_source": test_packed_object_geometry_source,
     "configure": test_configure,
     "configure_group_patterns": test_configure_group_patterns,

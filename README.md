@@ -162,15 +162,15 @@ This makes `Box3D-Houdini-<version>-<system>.zip`. `-C Release` is only needed o
 
 Extract it into `houdiniX.Y/packages` so `Box3D.json` is inside it. It only loads in the Houdini version it was built for.
 
-The zip includes the Box3D Packed Object, Box3D Configure and Box3D Solver SOP nodes if hython was found during the build.
+The zip includes the Box3D Packed Object, Box3D Configure, Box3D Constraint Properties and Box3D Solver SOP nodes if hython was found during the build.
 
 To test the package, remove the copies the build put in `houdiniX.Y/dso` and `otls` folders.
 
 ## Testing
 
-For testing, use the "Debug" build instead of the "Release" build.
+For testing, build with debug logging (`build.bat debug` or `./build.sh debug`). It's still a Release build.
 
-Debug builds print lots of stuff to the console, which can lag Houdini.
+Debug logging prints lots of stuff to the console, which can lag Houdini.
 
 ### Houdini tests
 
@@ -183,7 +183,7 @@ test.bat test1 test2 test3
 ### C++ tests (no Houdini)
 
 ```shellsession
-ctest --test-dir build -C Release.
+ctest --test-dir build -C Release
 ```
 
 ### Python tests (no Houdini)

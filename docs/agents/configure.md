@@ -33,6 +33,10 @@ as RBD Configure's); each Box3D Data folder and Constraints in an entry is an op
   `packing_templates`), and Transfer Groups is RBD Configure's (`TRANSFER_GROUPS`) so Group still finds the pieces.
   Without a proxy (or without geometry) the configured stream is the geometry output; with both, the packed geometry
   passes through and the proxy gets the settings.
+* Units folder (`units_templates`, between Visualization and Bounds), as RBD Configure's: Unit Mass and Unit Length
+  (`UNIT_MASS_MENU`, `UNIT_LENGTH_MENU`, thousandths of a kilogram / metre). The wrangle multiplies each written
+  `density` (after Var) by `unitlength / unitmass`, each over 1000, and nothing else: RBD applies them nowhere else, and
+  the solver never sees them. The factor is RBD's, length to the first power, so it is not a dimensional conversion.
 * A new entry starts as RBD Configure's: Density and Bounce ticked and Bounce 0.25 (`ON_BY_DEFAULT`,
   `SETTING_DEFAULTS`; Box3D Data's is 0.5), so a scene bounces the same in both solvers.
 * One point wrangle (`set_attributes`, `wrangle_vex`) loops over the entries: an enabled entry whose group holds the
@@ -41,11 +45,13 @@ as RBD Configure's); each Box3D Data folder and Constraints in an entry is an op
   `inpointgroup` / `inprimgroup`, as RBD Configure, so patterns (`piece*`, `@name=piece0`) work; empty is every piece.
   The Group button picks primitives in the viewport (RBD Configure's `selectGroupParm` call).
 * Settings Box3D Data has no parameter for (`extra_folders`): Initial State (`v`, `w` in degrees per second written as
-  radians, `enabled`, `deforming`), Motion (`fastrotation`, `fixedrotation`), Speed Limit (RBD Configure's: `speedmin`, `speedmax`,
-  `spinmin`, `spinmax`, `accelmax`, `angaccelmax`, -1 for none), Collision Filtering (`collision_categorybits` /
-  `collision_maskbits` / `collision_groupindex`, and the string `collisiongroup` / `collisionignore`, kind `s`, which the
-  Solver SOP's `collision_names` subnet turns into the integers). The hand-set shape and Rotational Stiffness are
-  Box3D Data's own (its Shape and Body folders). Defaults are the solver's when the attribute is missing.
+  radians, `enabled`, `deforming`), Motion (`fastrotation`, `fixedrotation`), Speed Limit (RBD Configure's: `speedmin`,
+  `speedmax`, `spinmin`, `spinmax`, `accelmax`, `angaccelmax`, -1 for none), Emission (`rbdbullet_emit`: RBD Configure's
+  RBD Bullet Emit, here an on / off setting with Use Bounds, read by the Solver SOP's Emit RBDs; 1 where missing),
+  Collision Filtering (`collision_categorybits` / `collision_maskbits` / `collision_groupindex`, and the string
+  `collisiongroup` / `collisionignore`, kind `s`, which the Solver SOP's `collision_names` subnet turns into the
+  integers). The hand-set shape and Rotational Stiffness are Box3D Data's own (its Shape and Body folders). Defaults
+  are the solver's when the attribute is missing.
 * Visualization folder (`visualization_folder`, `visualization_templates`), as RBD Configure's (read from a dump): a
   first-level simple folder, which makes the viewer show its parameters in a bar along the top of the viewport (its
   two parameters also carry export level 3, `export all`, as RBD's, and Visualize is an integer with a menu, not an

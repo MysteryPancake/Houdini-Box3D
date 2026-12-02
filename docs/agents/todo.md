@@ -45,8 +45,6 @@ unverified: [status.md](status.md), [status-areas.md](status-areas.md). Index an
   (3e3), Bullet breaks them on frame 2 to 4 and Box3D on 7 to 10, a different cause: Bullet estimates every contact of
   the group each frame (a resting body's gravity step is its speed), where Box3D estimates only hits and counts the rest by
   their real impulse.
-* Box3D Configure has no Units (RBD Configure's Unit Mass and Unit Length, which scale Density by
-  `unitlength / unitmass`, each over 1000).
 * Drag and speed limits under World Scale ([motion-limits.md](motion-limits.md)): only the input points' linear
   limits and `targetv` are scaled (`SCALE_ATTRIBS_VEX`, as Bullet). Values a POP writes in the simulation (POP Drag,
   POP Speed Limit) stay in scaled units, and `airresist` is not scaled (it should go by scale^(1 - `dragexp`)).
