@@ -50,7 +50,7 @@ and forces: [solver-sop.md](solver-sop.md). Index and rules: [CLAUDE.md](../../C
   `P`, `N`, `w` and `v` is a position, vector, quaternion, normal or matrix; then 1 or 2 when the primitives are all
   polygons, 3 when all are packed (PackedGeometry or PackedFragment) and the pieces have no `N`; else Transform Pieces.
   Test `solver_sop_fast_transform` (differences from Transform Pieces under 1e-5, also for sheared polygons and for
-  packed pieces, plain, scaled and sheared). Timed on the `solversop` benchmark scene (packed pieces): the packed
+  packed pieces, plain, scaled and sheared). Timed on the `pile` benchmark scene through the Solver SOP (`box3dsop`, packed pieces): the packed
   wrangle's frame is 15.7 ms at 10,000 pieces and 45 ms at 30,000, Transform Pieces' 32 ms and 88 ms.
 * World Scale (`WORLD_SCALE_TOGGLE` / `WORLD_SCALE`, first on the Solver tab; Bullet's usescale / Bullet World Scale):
   Transform SOPs scale every input (`world_scale_*`; the before-start outputs pass the unscaled inputs), each behind a

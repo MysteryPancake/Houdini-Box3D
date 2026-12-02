@@ -112,41 +112,7 @@ sidefx, glue, rbdobject, worlds, taskrunner and threads (`[workers] ...` argumen
 differ by more than 1e-4). The file's header comment says what it covers. The physics cases are in `core_physics.cpp`
 (case list and `main`), `physics_shapes.cpp` and `physics_bodies.cpp`, declared in `PhysicsCases.h`.
 
-## Benchmarks
-
-`hython tests/houdini/bench.py` (or `bench.bat`, or `python tools/dev/b3d.py bench`) times scenes in Box3D and RBD Bullet Solver; it is
-not part of `run_tests.py` and nothing in it passes or fails. `--list` names the scenarios (`bench_scenes.py`: pile,
-edit, collider, animated, joints, wall, fracture, objects, static, churn, solversop, hulls, features), each with
-parameters (`name:key=value,...`) and a default sweep.
-
-* Each run is its own hython process: frames 1..N timed as `setFrame` plus the DOP cook, grouped into the scene's
-  phases (median, p95, max per frame), then Reset Simulation and frame 2 again (`rewind`: the world rebuild; the
-  forced `cook` is what makes it re-solve). Frame 1 is its own `first` phase: the scene's SOPs cook there and Box3D
-  builds nothing yet (new objects are solved from frame 2).
-* `hou.perfMon` records the solvers' stages (`Pre-Solve/...`, `Stepping Simulation/...`, `Post-Solve/...` are nested
-  under the solver node; Bullet has none, only its node time) and the time of every DOP node. Stepping
-  Simulation/Box3D Step is the time of Box3D's `world.step` (`solver.md`); the rest of the solver's stages are the
-  plugin's own code, the part to optimise. A frame's total minus its nodes is the DOP engine.
-* Results go to `tests/houdini/out/bench/` (`latest.json` and a timestamped copy); `--compare file.json` prints the
-  ratio per phase. `--repeat N` keeps the median run, `--threads N` sets `HOUDINI_MAXTHREADS`, `--budget` caps a run.
-* `--hip` also saves each variant to `examples/bench/<scenario>_<key>-<value>.hip` (`--hip-only`: that and no timing),
-  from one more hython child (`write_hip`): the scene built once per solver, objects named `box3d_...` / `bullet_...`
-  (`b3dtest.OBJ_PREFIX`), each solver's in a network box, only the object showing the simulation displayed, and each
-  solver's moved along +X (`tx`) past the previous one's frame-1 width. It is saved on frame 1 with no simulation cache.
-* `fracture` is a Voronoi-fractured cube (Points from Volume) glued by the fracture's own constraints, dropped on the
-  ground, through the Box3D Solver SOP or the RBD Bullet Solver SOP (`sep`: smaller is more pieces). Its frame time
-  includes the SOP's Break Thresholds.
-* `objects` is the whole-object path (RBD Objects from an RBD Point Object), `static` a pile on a Static Object
-  (`motion` none / move / deform), `churn` bodies dying (Enable Aging, every piece carrying an `id`: the solver would make
-  one, but the scene sets its own) and, with `births 1`,
-  appearing each frame (a SOP Solver; Box3D only), and `solversop` the Box3D Solver SOP asset: its frame is the SOP
-  cook (`Scene.sop`), with the inner DOP network as `dop`, so the asset's own SOP nodes are in the frame but not in
-  the stage list.
-* Copy to Points takes no point attributes onto packed copies unless `targetattribs` / `applyattribs1` are set
-  (`copy_packed`): without it every body is named by number and dynamic, and a constraint network matches nothing.
-* A SideFX Hard / Soft / Spring node's Rest Length defaults to 1: anchors that start closer are pulled to it, which
-  whips a chain of 0.5 m links across the scene in both solvers (Box3D harder). The `joints` scenes set it to 0.
-* A scratch file named like a standard module (`types.py`) next to a hython script crashes hython at startup.
+Benchmarks: [benchmarks.md](benchmarks.md).
 
 ## Debug logging (`Box3DDebug.h`)
 

@@ -200,7 +200,7 @@ Use `bench.bat --list` to get a list of benchmarks. By default it runs everythin
 bench.bat bench1 bench2 bench3
 ```
 
-Add `--hip-only` to save the benchmarks as .hip files in `examples/bench` instead, with Box3D and Bullet side by side.
+Add `--hip-only` to save the benchmarks as .hip files in `examples/bench` instead, with the Box3D DOP and SOP solvers and Bullet side by side.
 
 The benchmark below was run on 29/11/2026.
 

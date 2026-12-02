@@ -1,27 +1,36 @@
-"""Timing runs of Box3D against RBD Bullet Solver on the scenes in bench_scenes.py. Not part of run_tests.py: nothing
-here passes or fails, and a run can take many minutes.
+"""Timing runs of the Box3D Solver DOP, the Box3D Solver SOP and RBD Bullet Solver on the scenes in bench_scenes.py.
+Not part of run_tests.py: nothing here passes or fails, and a run can take many minutes.
 
 Run from the repository root, with the plugin built:
 
     hython tests/houdini/bench.py --list
-    hython tests/houdini/bench.py pile                       # a scenario's default sweep, both solvers
+    hython tests/houdini/bench.py pile                       # a scenario's default sweep, all three solvers
     hython tests/houdini/bench.py pile:n=20000,frames=100    # one variant (any scenario parameter)
-    hython tests/houdini/bench.py joints:type=hard_all,layout=grid --kinds box3d --repeat 3
+    hython tests/houdini/bench.py joints:type=hard_all,layout=grid --kinds box3d,box3dsop --repeat 3
     hython tests/houdini/bench.py pile --threads 1           # HOUDINI_MAXTHREADS=1, Box3D on all of them
     hython tests/houdini/bench.py pile --compare tests/houdini/out/bench/before.json
 
+The solvers (--kinds): box3d is the Box3D Solver DOP in a DOP network, box3dsop the Box3D Solver SOP asset (the
+same geometry on its inputs, with Box3D Configure and Box3D Constraint Properties for the settings the DOP scenes put
+on DOP nodes), bullet RBD Bullet Solver in a DOP network. box3dsop against box3d is what the SOP adds, printed after
+the runs ("SOP against DOP"). bulletsop (RBD Bullet Solver SOP) exists in `fracture` only and is not run unless named.
+A scenario is run in the kinds it has (`--list`): the SOP asset has no equivalent of a Force DOP or a SOP Solver
+between the objects and the solver, so `edit`, `objects`, `churn` and `forcedop` are DOP only.
+
 Each run is its own hython process (a fresh hip file, a cold start). It plays frames 1..N, timing every frame
-(setFrame and the DOP cook, as a user waits for it), then resets the simulation and times frame 2 again (the world
-rebuild). Frames are grouped into the scene's phases and reported as median, 95th percentile and maximum per frame.
+(setFrame and the DOP cook, or the SOP cook for the SOP asset, as a user waits for it), then resets the simulation and
+times frame 2 again (the world rebuild). Frames are grouped into the scene's phases and reported as median, 95th percentile and maximum per frame.
 Houdini's Performance Monitor records the solvers' stages (Box3D's are Pre-Solve / Stepping Simulation /
-Post-Solve, so what is not under `Box3D Step` is the plugin's own code) and each DOP node's time.
+Post-Solve, so what is not under `Box3D Step` is the plugin's own code) and each DOP node's time. For the SOP asset
+the frame is the whole SOP cook, so the stages are those of its inner DOP network and the rest is the asset's own SOP
+nodes (input packing, the outputs).
 
 Results are saved to tests/houdini/out/bench/<time>.json and latest.json (compare against a saved one with
 --compare), with a bar chart of Bullet against Box3D, in seconds per frame, next to them as <time>.svg and latest.svg
 (bench_chart.py redraws one from a saved .json without Houdini). Timing is noisy: use --repeat, keep other work off the machine, and treat under about 10% as noise.
 
 --hip also saves each variant as a hip file to open and compare by eye: the scene built once per solver, side by side
-(Box3D at the origin, Bullet along +X), in examples/bench/<scenario>_<key>-<value>.hip. --hip-only saves the hip files
+(Box3D at the origin, the others along +X), in examples/bench/<scenario>_<key>-<value>.hip. --hip-only saves the hip files
 and times nothing:
 
     hython tests/houdini/bench.py pile:n=5000 --hip-only
@@ -50,7 +59,9 @@ import bench_scenes  # noqa: E402
 
 OUT_DIR = os.path.join(HERE, "out", "bench")
 HIP_DIR = os.path.normpath(os.path.join(HERE, "..", "..", "examples", "bench"))
-KIND_LABELS = {"box3d": "Box3D", "bullet": "RBD Bullet Solver"}
+KIND_LABELS = {"box3d": "Box3D Solver DOP", "box3dsop": "Box3D Solver SOP", "bullet": "RBD Bullet Solver",
+               "bulletsop": "RBD Bullet Solver SOP"}
+DEFAULT_KINDS = "box3d,box3dsop,bullet"
 
 
 # ---------------------------------------------------------------------------
@@ -342,7 +353,7 @@ def ms(value):
 
 
 def print_record(record, show_stages):
-    head = f"  {record['kind']:6}"
+    head = f"  {record['kind']:9}"
     if "error" in record:
         print(f"{head} ERROR {record['error'].strip().splitlines()[-1] if record['error'].strip() else ''}")
         print("        " + record["error"].strip().replace("\n", "\n        "))
@@ -388,11 +399,44 @@ def print_comparison(records, path):
         print(f"  {r['scenario']}:{shown} {r['kind']}: " + ", ".join(cells))
 
 
+def sop_overhead(records):
+    """[(label, [(phase, dop ms, sop ms)])] for every variant that ran in both the Box3D Solver DOP and the Box3D Solver
+    SOP, per phase (frame 1, the scene's phases) in median ms per frame, and `rewind` (the world rebuild)."""
+    pairs = {}
+    for r in records:
+        if "phase_stats" in r and r["kind"] in ("box3d", "box3dsop"):
+            pairs.setdefault((r["scenario"], json.dumps(r["params"], sort_keys=True), r.get("threads")), {})[r["kind"]] = r
+    rows = []
+    for (name, _, _), kinds in pairs.items():
+        if len(kinds) != 2:
+            continue
+        dop, sop = kinds["box3d"], kinds["box3dsop"]
+        cells = [(label, dop["phase_stats"][label]["median"], s["median"])
+                 for label, s in sop["phase_stats"].items() if label in dop["phase_stats"]]
+        if dop.get("rewind_ms") is not None and sop.get("rewind_ms") is not None:
+            cells.append(("rewind", dop["rewind_ms"], sop["rewind_ms"]))
+        shown = ",".join(f"{k}={v}" for k, v in sop["params"].items())
+        rows.append((f"{name}:{shown}", cells))
+    return rows
+
+
+def print_sop_overhead(records):
+    rows = sop_overhead(records)
+    if not rows:
+        return
+    print("\nSOP against DOP: Box3D Solver SOP / Box3D Solver DOP, median ms per frame (above 1 is what the SOP adds)")
+    for label, cells in rows:
+        print(f"  {label}")
+        print("    " + " | ".join(f"{phase} {dop:.1f} -> {sop:.1f} ms (x{sop / dop:.2f})" if dop > 0 else f"{phase} -"
+                                  for phase, dop, sop in cells))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("scenarios", nargs="*", help="scenario names, or name:key=value,... for one variant")
     parser.add_argument("--list", action="store_true")
-    parser.add_argument("--kinds", default="box3d,bullet", help="solvers to run (default both)")
+    parser.add_argument("--kinds", default=DEFAULT_KINDS,
+                        help="solvers to run: box3d (DOP), box3dsop, bullet, bulletsop (default " + DEFAULT_KINDS + ")")
     parser.add_argument("--repeat", type=int, default=1, help="runs per variant; the median-total run is kept")
     parser.add_argument("--budget", type=float, default=600.0, help="seconds of stepping before a run stops early")
     parser.add_argument("--threads", type=int, help="HOUDINI_MAXTHREADS for the runs, Box3D on all of them")
@@ -412,7 +456,8 @@ def main():
         return (write_hip if spec.get("hip") else run_child)(spec, args.result_file)
     if args.list:
         for name, sc in bench_scenes.SCENARIOS.items():
-            print(f"{name:10} {sc.doc}\n{'':10} defaults {sc.defaults}; sweep {sc.sweep}\n")
+            kinds = ", ".join(sc.kinds) + (" (by its parameters)" if sc.kinds_for else "")
+            print(f"{name:10} {sc.doc}\n{'':10} kinds {kinds}\n{'':10} defaults {sc.defaults}; sweep {sc.sweep}\n")
         return 0
     wanted = args.scenarios or list(bench_scenes.SCENARIOS)
     kinds = [k for k in args.kinds.split(",") if k]
@@ -450,6 +495,7 @@ def main():
                 sys.stdout.flush()
     if args.hip_only:
         return 1 if hip_failed else 0
+    print_sop_overhead(records)
     os.makedirs(OUT_DIR, exist_ok=True)
     stamp = time.strftime("%Y%m%d_%H%M%S")
     for path in (os.path.join(OUT_DIR, f"{stamp}.json"), os.path.join(OUT_DIR, "latest.json")):
@@ -461,7 +507,7 @@ def main():
         if any(drawn):
             print(f"Chart: {os.path.join(OUT_DIR, stamp + '.svg')}")
         else:
-            print("No chart: it needs runs of both box3d and bullet.")
+            print("No chart: it needs runs of both box3d and bullet (and box3dsop for its third bar).")
     if args.compare:
         print_comparison(records, args.compare)
     return 1 if hip_failed or any("error" in r for r in records) else 0

@@ -43,7 +43,8 @@ Load only the file for the area you are changing.
 |---|---|
 | [docs/agents/doc-rules.md](docs/agents/doc-rules.md) | Rules for editing the README, `docs/` and these notes |
 | [docs/agents/layout.md](docs/agents/layout.md) | File-by-file source layout, the network dump tool |
-| [docs/agents/build.md](docs/agents/build.md) | CMake options, build scripts, tests, benchmarks, debug logging, the package |
+| [docs/agents/build.md](docs/agents/build.md) | CMake options, build scripts, tests, debug logging, the package |
+| [docs/agents/benchmarks.md](docs/agents/benchmarks.md) | The benchmarks: Box3D Solver DOP and SOP against Bullet, scenarios, options |
 | [docs/agents/core.md](docs/agents/core.md) | `b3dop::Box3DWorld`: handle API, mass, filtering, settings |
 | [docs/agents/core-shapes.md](docs/agents/core-shapes.md) | `Box3DWorld` shapes, hull cache, meshes, ground; `Box3DShapes.h`, `Box3DMath.h` |
 | [docs/agents/solver-state.md](docs/agents/solver-state.md) | The shared world state (`SIM_Box3DWorld`, `Box3DSharedState`) |
@@ -111,7 +112,7 @@ Layering (keep it):
 * C++ tests: `ctest --test-dir build -C Release`.
 * Houdini checks: `test.bat <names>` (`test.bat --list` for the names; with none it runs everything, which is slow).
   `python -I tests/python/test_harness.py` needs no Houdini.
-* Benchmarks: `python tools/dev/b3d.py bench <scenario>[:key=value,...] --kinds box3d` (scenarios and options: build.md).
+* Benchmarks: `python tools/dev/b3d.py bench <scenario>[:key=value,...] --kinds box3d,box3dsop` (scenarios and options: benchmarks.md).
 * Docs: `python tools/dev/check_docs.py`.
 
 **`HOME` decides where Houdini looks.** On Windows Houdini uses `%HOME%` as its preferences folder when it is set, and
