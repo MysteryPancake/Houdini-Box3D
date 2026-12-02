@@ -237,6 +237,32 @@ def test_constraint_properties_next():
                    f"the name only, then the next name and stiffness 99)")]
 
 
+def test_constraint_properties_switches():
+    """The switches that mean "never / unlimited" when off (Breakable, Limit Max Length ...) have rows like any setting,
+    as Bullet's Enable Plasticity: ticked in Edit they write their attribute (breakable 1 on the group's line only),
+    and the values they gate are greyed out while the switch is 0."""
+    geo = new_geo("cp_switches")
+    lines = create(geo, "attribwrangle", "lines")
+    set_parm(lines, ["class"], 0)
+    set_parm(lines, ["snippet"], 'addpointattrib(0, "name", ""); addprimattrib(0, "constraint_name", ""); '
+             'for (int i = 0; i < 2; i++) { int a = addpoint(0, set(i, 0, 0)); int b = addpoint(0, set(i, 1, 0)); '
+             'int pr = addprim(0, "polyline", a, b); setprimattrib(0, "constraint_name", pr, "Weld"); }')
+    cp = create(geo, "box3d_constraint_properties", "props")
+    cp.setInput(1, lines)
+    for name, value in (("action", 0), ("constraintgroup", "0"), ("addbreakable", 1), ("breakable", 1)):
+        set_parm(cp, [name], value)
+    g = cp.geometry(1)
+    written = [g.prims()[i].attribValue("breakable") for i in range(2)] if g.findPrimAttrib("breakable") else None
+    cond = cp.parm("force_threshold").parmTemplate().conditionals().get(hou.parmCondType.DisableWhen, "")
+    distance_rows = [n for n in ("limit_max_length", "limit_spring_force", "set_rest_length")
+                     if cp.parm(f"adddistance_{n}") is not None]
+    ok = (written == [1, -1] and "breakable == 0" in cond
+          and distance_rows == ["limit_max_length", "limit_spring_force", "set_rest_length"])
+    return [Result("constraint_properties_switches", Result.PASS if ok else Result.FAIL,
+                   f"breakable on the group's line {written} (expected [1, -1]); Break Force disable-when {cond!r} "
+                   f"(expected to read breakable); the Distance folder's switch rows {distance_rows}")]
+
+
 def test_constraint_properties_vexpressions():
     """Use VEXpressions on a type's folder, as RBD Constraint Properties has it: with Revolute picked in Constraint Type
     and its toggle on, the snippet runs over the constraints in the group after the settings (it can read the
@@ -968,6 +994,7 @@ TESTS = {
     "constraint_properties_closest_surface": test_constraint_properties_closest_surface,
     "constraint_properties_proxy_transfer": test_constraint_properties_proxy_transfer,
     "constraint_properties_next": test_constraint_properties_next,
+    "constraint_properties_switches": test_constraint_properties_switches,
     "constraint_properties_vexpressions": test_constraint_properties_vexpressions,
     "constraint_properties_collisions": test_constraint_properties_collisions,
     "configure_material_preset": test_configure_material_preset,

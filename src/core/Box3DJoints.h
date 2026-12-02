@@ -68,6 +68,13 @@ struct JointSettings
 {
 	// Every type.
 	bool collideConnected = false;
+	// Switches of settings that mean "never / unlimited" when off (JointParam::neverWhenOff): the sync writes -1 into
+	// the settings a switch that is off gates (resolveJointToggles), after the primitive attributes are applied.
+	bool breakable = false;			   // forceThreshold, torqueThreshold
+	bool setRestLength = false;		   // restLength (distance)
+	bool limitSpringForce = false;	   // maxTensionForce, maxCompressionForce (distance)
+	bool limitMaxLength = false;	   // maxLength (distance)
+	bool limitTorque = false;		   // maxTorque (parallel)
 	float forceThreshold = -1.0f;	   // breaks above this force; < 0: never
 	float torqueThreshold = -1.0f;	   // breaks above this torque; < 0: never
 	float constraintStiffness = 60.0f; // Hz: how hard the joint pulls back to its frames
@@ -191,6 +198,8 @@ struct JointParam
 
 	unsigned angleTypes = 0;		 // Float only: types for which the value is an angle (speed)
 	const char* enabledBy = nullptr; // name of the toggle that switches this setting on, if any
+	// A toggle only: while it is off, the settings it gates are -1 ("never / unlimited"), see resolveJointToggles.
+	bool neverWhenOff = false;
 
 	bool usedBy( JointType t ) const
 	{
@@ -250,6 +259,11 @@ inline JointParam enabledBy( JointParam p, const char* toggle )
 	p.enabledBy = toggle;
 	return p;
 }
+inline JointParam neverWhenOff( JointParam p )
+{
+	p.neverWhenOff = true;
+	return p;
+}
 inline JointParam jp( const char* name, const char* label, unsigned types, float ( JointSettings::*m )[4],
 					  const char* help )
 {
@@ -270,6 +284,7 @@ inline const std::vector<JointParam>& jointParams()
 {
 	using detail::enabledBy;
 	using detail::jp;
+	using detail::neverWhenOff;
 	using detail::withAngleTypes;
 	using K = JointParam;
 	using S = JointSettings;
@@ -284,6 +299,8 @@ inline const std::vector<JointParam>& jointParams()
 		// ---- every type ----
 		jp( "collide_connected", "Collide Connected", kAllJoints, &S::collideConnected,
 			"Let the two joined bodies collide with each other." ),
+		neverWhenOff( jp( "breakable", "Breakable", C, &S::breakable,
+						  "Let the joint break when its force or torque goes above Break Force / Break Torque." ) ),
 		enabledBy( jp( "force_threshold", "Break Force", C, &S::forceThreshold,
 					   "The joint breaks when its force goes above this." ),
 				   "breakable" ),
@@ -304,6 +321,8 @@ inline const std::vector<JointParam>& jointParams()
 
 		// ---- distance (ahead of the shared springs, so it is not shown inside a
 		// toggle's block) ----
+		neverWhenOff( jp( "set_rest_length", "Set Rest Length", D, &S::setRestLength,
+						  "Off: keep the anchors' distance when the joint is made. On: use Rest Length." ) ),
 		enabledBy( jp( "restlength", "Rest Length", D, &S::restLength, "Length the joint keeps." ), "set_rest_length" ),
 
 		// ---- weld ----
@@ -412,7 +431,13 @@ inline const std::vector<JointParam>& jointParams()
 
 		// ---- distance ----
 		enabledBy( jp( "min_length", "Min Length", D, &S::minLength, "Shortest allowed length." ), "enable_limit" ),
+		enabledBy( neverWhenOff( jp( "limit_max_length", "Limit Max Length", D, &S::limitMaxLength,
+									 "Also limit the longest length. Off: only Min Length applies." ) ),
+				   "enable_limit" ),
 		enabledBy( jp( "max_length", "Max Length", D, &S::maxLength, "Longest allowed length." ), "limit_max_length" ),
+		enabledBy( neverWhenOff( jp( "limit_spring_force", "Limit Spring Force", D, &S::limitSpringForce,
+									 "Cap the force the spring may use." ) ),
+				   "enable_spring" ),
 		enabledBy( jp( "max_tension_force", "Max Tension Force", D, &S::maxTensionForce,
 					   "Largest pulling force the spring may use." ),
 				   "limit_spring_force" ),
@@ -438,6 +463,7 @@ inline const std::vector<JointParam>& jointParams()
 			"Largest torque the rotation spring may use." ),
 
 		// ---- parallel ----
+		neverWhenOff( jp( "limit_torque", "Limit Torque", Pa, &S::limitTorque, "Cap the torque the spring may use." ) ),
 		enabledBy( jp( "max_torque", "Max Torque", Pa, &S::maxTorque, "Largest torque the spring may use." ),
 				   "limit_torque" ),
 
@@ -548,67 +574,39 @@ inline bool sameJointSettings( JointType t, const JointSettings& a, const JointS
 	return true;
 }
 
-// Toggles that exist only on the constraint relationship nodes, in place of the
-// "< 0: unlimited / never" values: off writes -1 into every setting naming it
-// in `enabledBy`, so the settings and primitive attributes keep their meaning.
-// Not settings themselves (no member pointer): only the node UI and
-// SIM_Box3DConRel::settings read them; attributes, sameJointSettings and the
-// SideFX mapping go through jointParams() and never see them. Default off
-// (Box3D's defaults are all -1).
-inline const std::vector<JointParam>& jointNodeToggles()
-{
-	constexpr unsigned C = kAllJoints & ~jointBit( JointType::Filter );
-	constexpr unsigned D = jointBit( JointType::Distance );
-	constexpr unsigned Pa = jointBit( JointType::Parallel );
-	auto t = []( const char* name, const char* label, unsigned types, const char* help, const char* enabled ) {
-		JointParam p;
-		p.name = name;
-		p.label = label;
-		p.kind = JointParam::Toggle;
-		p.types = types;
-		p.help = help;
-		p.enabledBy = enabled;
-		return p;
-	};
-	static const std::vector<JointParam> kToggles = {
-		t( "breakable", "Breakable", C,
-		   "Let the joint break when its force or torque goes above Break Force / "
-		   "Torque.",
-		   nullptr ),
-		t( "set_rest_length", "Set Rest Length", D,
-		   "Off: keep the anchors' distance when the joint is made. On: use Rest "
-		   "Length.",
-		   nullptr ),
-		t( "limit_spring_force", "Limit Spring Force", D, "Cap the force the spring may use.", "enable_spring" ),
-		t( "limit_max_length", "Limit Max Length", D, "Also limit the longest length. Off: only Min Length applies.",
-		   "enable_limit" ),
-		t( "limit_torque", "Limit Torque", Pa, "Cap the torque the spring may use.", nullptr ),
-	};
-	return kToggles;
-}
-
-// The setting or node toggle named `name`, or nullptr.
+// The setting named `name`, or nullptr.
 inline const JointParam* findJointParam( const char* name )
 {
 	for ( const JointParam& p : jointParams() )
 		if ( std::strcmp( p.name, name ) == 0 )
 			return &p;
-	for ( const JointParam& p : jointNodeToggles() )
-		if ( std::strcmp( p.name, name ) == 0 )
-			return &p;
 	return nullptr;
 }
 
-// The node toggle setting `p` is written as -1 under while off (see
-// jointNodeToggles), or nullptr.
-inline const JointParam* jointNodeToggleOf( const JointParam& p )
+// The settings a switch that is off turns into "never / unlimited" (-1), for joint type `t`: each is a setting whose
+// `enabledBy` toggle has `neverWhenOff` (Breakable gates Break Force and Break Torque ...). Built once.
+struct ToggleGate
 {
-	if ( !p.enabledBy )
-		return nullptr;
-	for ( const JointParam& q : jointNodeToggles() )
-		if ( std::strcmp( q.name, p.enabledBy ) == 0 )
-			return &q;
-	return nullptr;
+	const JointParam* setting;
+	const JointParam* toggle;
+};
+inline const std::vector<ToggleGate>& jointToggleGates( JointType t )
+{
+	static const std::array<std::vector<ToggleGate>, kJointTypeCount> kGates = [] {
+		std::array<std::vector<ToggleGate>, kJointTypeCount> gates;
+		for ( int ty = 0; ty < kJointTypeCount; ++ty )
+			for ( const JointParam& p : jointParams() )
+			{
+				const JointParam* toggle = p.enabledBy ? findJointParam( p.enabledBy ) : nullptr;
+				if ( toggle && toggle->neverWhenOff && p.usedBy( static_cast<JointType>( ty ) ) &&
+					 toggle->usedBy( static_cast<JointType>( ty ) ) )
+					gates[static_cast<size_t>( ty )].push_back( { &p, toggle } );
+			}
+		return gates;
+	}();
+	static const std::vector<ToggleGate> kNone;
+	const int i = static_cast<int>( t );
+	return ( i >= 0 && i < kJointTypeCount ) ? kGates[static_cast<size_t>( i )] : kNone;
 }
 
 // A parameter's slider: [min, max], each end hard or only the slider's. Houdini
@@ -688,7 +686,7 @@ inline JointRange jointParamRange( const JointParam& p, JointType t )
 // springs with some stiffness, motors with effort and speed, limits with a
 // range instead of locking at 0..0. Only the nodes' UI defaults; joints made
 // without a node keep Box3D's. Box3D units (radians). Values left at -1 sit
-// behind a node toggle (jointNodeToggles), whose parameters start at the "on"
+// behind a switch (JointParam::neverWhenOff), whose settings start at the "on"
 // values set here.
 inline JointSettings nodeJointDefaults( JointType t, JointSettings s )
 {
@@ -784,8 +782,7 @@ inline std::string jointParamDisableWhen( const JointParam& p, JointType t )
 	return cond;
 }
 
-// The settings and node toggles type `t` uses, in the order its node shows
-// them: table order (a node toggle just before the first setting it gates),
+// The settings type `t` uses, in the order its node shows them: table order,
 // except that each setting a toggle switches on comes right after that toggle
 // (and after the toggle's other settings before it, in table order), so a
 // toggle disables the parameters just below it. Chains nest (Steering, its
@@ -796,12 +793,7 @@ inline std::vector<const JointParam*> jointParamUiOrder( JointType t )
 {
 	std::vector<const JointParam*> params;
 	for ( const JointParam& p : jointParams() )
-	{
-		if ( const JointParam* nt = jointNodeToggleOf( p ) )
-			if ( std::find( params.begin(), params.end(), nt ) == params.end() )
-				params.push_back( nt );
 		params.push_back( &p );
-	}
 	auto parentOf = [t]( const JointParam& p ) -> const JointParam* {
 		if ( !p.enabledBy )
 			return nullptr;
@@ -855,6 +847,17 @@ inline void setJointParam( JointSettings& s, const JointParam& p, JointType t, c
 			eulerToQuat( v, s.*p.q );
 			break;
 	}
+}
+
+// Writes "never / unlimited" (-1) into the settings of joint type `t` whose switch (Breakable, Limit Max Length ...)
+// is off. Run on the settings after the primitive attributes are applied, so a line can switch a limit on or off and
+// its value, from the node or the line, only counts while the switch is on.
+inline void resolveJointToggles( JointSettings& s, JointType t )
+{
+	const float off[3] = { -1.0f, -1.0f, -1.0f };
+	for ( const ToggleGate& g : jointToggleGates( t ) )
+		if ( !( s.*g.toggle->b ) )
+			setJointParam( s, *g.setting, t, off, nullptr ); // floats: no Euler converter
 }
 
 // The relationship node parameter (not a setting, no attribute) that makes

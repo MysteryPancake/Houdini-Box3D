@@ -41,7 +41,7 @@ revolute joint at the left edge (swings down) and a weld with a spring in its ro
 joint breaks only past a very large force, which the boxes' weight never reaches, so nothing breaks until you
 lower the limit.""",
                   try_="""\
-lower Break Force in one of the joint types' settings in the Box3D Solver (Advanced tab, Constraints) below the box's weight (40 N) and that joint breaks.""",
+lower Break Force in one of the joints' Box3D Constraint Properties nodes (rope_properties, slider_properties ...) below the box's weight (40 N) and that joint breaks.""",
                   joints=joints, lines=lines)
 
 

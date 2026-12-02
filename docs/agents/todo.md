@@ -113,8 +113,9 @@ unverified: [status.md](status.md), [status-areas.md](status-areas.md). Index an
   fragment as one piece, where a static mesh's pieces go by primitive `name` inside it
   ([piece-settings.md](piece-settings.md)).
 * Force DOPs: parallel evaluation of circle / sphere sampled forces (the resolver has only the point call).
-* Sticky collisions. Box3D's contact begin / end events: Houdini has no output for them (Bullet has none), so nothing
-  reads them beyond Impacts.
+* Sticky collisions. Add Touch Data ([touch-data.md](touch-data.md)) writes what each piece touches, but has none of
+  RBD Configure's Sticky Collisions settings (minimum impulse, most objects, most points, ignore). Add Touch Data is
+  object-level, so Box3D Configure has no per-group switch for it.
 * Box3D Solver SOP:
   * Emit RBDs (`b3d_solver_emit.py`): untested with Global Substeps and
     Deforming pieces (whose Packed Object reads the whole SOP every step, which would drop the emitted pieces), and

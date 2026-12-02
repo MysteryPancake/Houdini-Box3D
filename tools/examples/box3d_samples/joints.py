@@ -15,9 +15,8 @@ X_TO_Y = (0.0, 0.0, H, H)  # ( x, y ): about z
 Y_TO_Z = (H, 0.0, 0.0, H)  # ( y, z ): about x
 Y_TO_X = (0.0, 0.0, -H, H)  # ( y, x ): about -z
 
-TRY_NODE = "in the Box3D Solver's {kind} settings (Advanced tab, Constraints), {what}."
-# For a type whose joints differ in their settings: they are primitive attributes on the network's lines.
-TRY_LINES = "in the joint_types wrangle of the geometry object, {what}."
+# The joints' settings are written by Box3D Constraint Properties nodes (one per joint, named <joint>_properties).
+TRY_NODE = "in the {kind} joint's Box3D Constraint Properties node, {what}."
 
 
 def node(kind, name, **parms):
@@ -93,7 +92,7 @@ follows with a lag and swings at the turns. A second box near the ground hangs i
 joint to the world, which holds it where it started.""",
                   try_="""\
 set Speed to 3 on the geometry object's Sample tab (and restart), or lower max_spring_force and max_spring_torque
-for the chase joint, in the joint_types wrangle of the geometry object, so the box falls behind and sags.""",
+for the chase joint, in chase_properties (a Box3D Constraint Properties node), so the box falls behind and sags.""",
                   joints=[node("motor", "chase", linear_stiffness=4.0, linear_damping_ratio=0.7, angular_stiffness=4.0,
                                angular_damping_ratio=0.7, max_spring_force=400000.0, max_spring_torque=500000.0),
                           node("motor", "hold", collide_connected=1, linear_stiffness=7.5, linear_damping_ratio=0.7,
@@ -139,7 +138,7 @@ a motor joint to the world that slows its movement and spin to zero, like fricti
 in the middle blows them apart; they bounce off the walls and are slowed to a stop by the motors.""",
                   try_="""\
 change the Explosion settings on the geometry object's Sample tab, or lower Max Velocity Force and Max Velocity
-Torque in the Box3D Solver's Motor settings (Advanced tab, Constraints) so they slide further.""",
+Torque in friction_properties (a Box3D Constraint Properties node) so they slide further.""",
                   joints=[node("motor", "friction", collide_connected=1, max_velocity_force=1000.0,
                                max_velocity_torque=1000.0)], lines=lines)
 
@@ -413,8 +412,8 @@ push the boxes: set v to {5, 5, 5} and w to {2, 2, 2} in boxes_points. Or drop t
                   joints=joints, lines=lines)
 
 
-# LOCKED_JOINTS_PORTED: the sample's lock checkboxes are the locks' lock_x, lock_y and lock_z (primitive attributes the
-# joint_types wrangle writes), its Rotation menu at free. Spin z is lock_angular_xy on those lines; spin x or y needs the lock lines' orient turned so their z is along
+# LOCKED_JOINTS_PORTED: the sample's lock checkboxes are the locks' lock_x, lock_y and lock_z (primitive attributes a
+# Box3D Constraint Properties node writes), its Rotation menu at free. Spin z is lock_angular_xy on those lines; spin x or y needs the lock lines' orient turned so their z is along
 # that axis (as Thin Wall Push Out's), and fixed is fixedrotation 1 in boxes_points (see Fixed Rotation). The force
 # and torque thresholds the sample sets are not read by it, so Breakable stays off. The L key's impulse: Try.
 
@@ -451,16 +450,16 @@ v@w = {{1, 0.5, 1.5}};  // a spin, so they move (the sample starts them at rest)
     # Port notes: (see LOCKED_JOINTS_PORTED)
     return finish(s, b, about="""\
 Boxes held in the air by joints, each also held at its centre by a motion lock that stops it moving but lets it
-turn, so they stay where they are, turning in place. With lock_y set to 0 in the locks' joint_types wrangle, each box drops as far as its own joint
+turn, so they stay where they are, turning in place. With Lock Y set to 0 in locks_properties, each box drops as far as its own joint
 lets it: the motor box falls to the ground, the wheel box sags and tilts, the revolute and weld boxes dip a
 little, and the distance and prismatic boxes hold.""",
-                  try_="set lock_y to 0 in the joint_types wrangle of the geometry object: the boxes drop as far as their joints let them.",
+                  try_="set Lock Y to 0 in locks_properties (a Box3D Constraint Properties node): the boxes drop as far as their joints let them.",
                   joints=joints, lines=lines)
 
 
 # DRIVING_PORTED: the sample drives by keyboard (W / S throttle, A / D steering, in its third-person view); here the
-# keys are set by @Frame in the joint_types wrangle (the front and rear wheels differ, so the Solver SOP's
-# Wheel settings are on their lines, read again every step), held as a key is: the rear wheels' spin_speed is -30 rad/s
+# keys are keyframes on the wheel joints' Box3D Constraint Properties nodes (the lines carry the settings, read
+# again every step), held until the next as a key is: the rear wheels' spin_speed is -30 rad/s
 # (W, the sample's Speed slider of 30) from frame 60 to 420, and the front wheels' target_steering_angle -45 degrees
 # (D) from frame 180 to 252. Without the keys, as the sample starts, the
 # car stands still. The wave height field is a HeightField SOP on a Static Object (collider0). The speed and joint
@@ -514,7 +513,8 @@ A car on a rolling height field: a box chassis on four wheel joints with springs
 wheels steer, the rear ones are driven by motors, and a soft joint keeps the chassis upright. The car drives off
 along x, turns right onto +z, drives on and brakes from frame 420.""",
                   try_="""\
-change the keys on the Spin Speed of rear_wheels and the Target Steering Angle of front_wheels, or pick another
+change the keys on the Spin Speed in rear_wheels_properties and the Target Steering Angle in
+front_wheels_properties, or pick another
 Wheels shape on the geometry object's Sample tab (restart).""",
                   joints=[front, rear, node("parallel", "upright", collide_connected=1, stiffness=0.5,
                                             damping_ratio=1.0)],
@@ -683,8 +683,9 @@ A gear train lifting a gate. The driver gear's motor turns it slowly. Its teeth 
 and the follower winds up two chains hanging from its rim, which lift the gate. A limit on the follower stops
 the train after about 12 s, with the gate 3 m up. 120 rocks dropped on the stairs behind the gate settle on the
 steps; as it rises a few roll on under it into the basin.""",
-                  try_=TRY_LINES.format(what='change the driver_shaft motor_speed (a positive speed lowers a raised gate) or '
-                                             'max_motor_torque, or set its enable_motor to 0'),
+                  try_=TRY_NODE.format(kind='driver_shaft Revolute',
+                                       what='change Motor Speed (a positive speed lowers a raised gate) or Max Motor Torque, '
+                                            'or turn off Enable Motor'),
                   joints=[node("revolute", "driver_shaft", enable_motor=1, max_motor_torque=30000.0,
                                motor_speed=math.degrees(-0.3)),
                           node("revolute", "follower_shaft", enable_motor=1, max_motor_torque=0.5, enable_limit=1,

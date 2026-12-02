@@ -117,16 +117,21 @@ The modules and helpers that build the sample ports. The plan, output layout and
   * `finish(after_step=vex)`: the same on POSTSOLVE, for what a `Step()` reads from the step just taken (Move colours by
     the written-back `awake`). `events.py`'s `_hit_markers`: an object keeping a run's first Impacts records (DOP Import
     Records of the SOP's `dopnet`, in a Solver SOP), as Hit keeps its first hit events.
-  * Joints: the Solver SOP has one relationship node per joint type, its settings the SOP's `<type>_<setting>`
-    parameters (`_joint_settings` in `scene_kit.py`, run by `apply_joint_settings`; the type's Data Name is the lines' `constraint_name`). A type whose nodes (the
-    `joints` list) differ in their settings cannot be one node: `_joint_wrangle` makes each line carry its settings as
-    primitive attributes (the type's Attributes Replace Values on; every setting any of them names, the others at the
-    SOP's value, the lines of other types left unset) and renames its `constraint_name` to the type's Data Name (the
-    `joint_types` wrangle). Nodes of one type with equal settings are one.
+  * Joints: the Solver SOP has one relationship node per joint type, its Data Name the lines' `constraint_name`. The
+    settings of the `joints` list are written onto the lines by Box3D Constraint Properties nodes (`constraint_properties`
+    in `scene_kit.py`, run by `apply_joint_settings`), one per joint, chained from the network's lines (output 1 of
+    each is the next one's input) into the Solver SOP's second input. Each is in Edit mode, its Constraint Group
+    `@constraint_name=<name>`, its Constraint Type the joint's and every setting the sample names ticked. The first
+    joint of a type gives the SOP its Data Name; the nodes of the others also write that name onto their lines
+    (Constraint Name), and the type's Attributes Replace Values is on, so the attributes are the values. A joint with
+    no settings and the type's name needs no node. The switches (Breakable, Limit Max Length ...) are settings like the
+    others: ticked with their value, and the settings they gate count only while the switch is on. SideFX's types (Glue) are not on the
+    node: the building scene uses SideFX's RBD Constraint Properties (`glue_properties`, Edit) for the glue's name and
+    Strength, and `apply_joint_settings` would give such a type the SOP's own parameters (`_joint_settings`), or
+    primitive attributes of a wrangle (`_joint_wrangle`, `joint_types`) when the type's nodes differ.
   * `finish(keys=...)`: a setting keyed, each key held until the next, for a key the sample's `Step()` presses
-    (Driving's throttle and steering): a key on the SOP's own parameter with the type's Default Operation Set Always
-    (at Set Initial the joint keeps the first frame's value), or, for a type on its lines, `@Frame` conditions in
-    `joint_types` with Overwrite with SOP on (the input read again every step).
+    (Driving's throttle and steering): keyframes with a constant expression on the setting's parameter of the joint's
+    Constraint Properties node, with Overwrite with SOP on (the input read again every step).
   * `finish(network_vex=...)`: a primitive wrangle (`joint_settings`) after the network's lines, writing settings as
     attributes named like the setting (the type's Attributes Replace Values on), for one the sample's `Step()`
     changes every step (Wind Flap's `target_angle`, by `@Frame`); Overwrite with SOP is on.

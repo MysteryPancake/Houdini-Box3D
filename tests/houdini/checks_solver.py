@@ -187,11 +187,11 @@ def test_ui():
             ("Aging", True, ["enableaging", "reapatframeend", "reapdead"])])
     expect("Forces tab's loose parameters", loose("Forces"), ["gravity"])
     expect("Forces tab folders", tab_folders("Forces"),
-           [("Force DOPs", True, ["forceswake", "useforces"]),
+           [("Force DOPs", True, ["ambientwind", "forceswake", "useforces"]),
             ("Bounce / Friction", True, ["bouncethreshold", "frictionmixing", "restitutioniterations",
                                          "restitutionmixing", "restitutionpropagation"]),
             ("Glue", True, ["compoundids", "gluecompound", "gluecompoundload"])])
-    expect("Visualization tab folders", tab_folders("Visualization"), [("Geometry", True, ["exportshapes"])])
+    expect("Visualization tab folders", tab_folders("Visualization"), [("Geometry", True, ["exportcontacts", "exportshapes"])])
     expect("Advanced tab folders", tab_folders("Advanced"),
            [("Stability", True, ["enablecontinuous", "enablewarmstarting", "maxlinearspeed"]),
             ("Mass & Inertia", True, ["boundsinertia", "isotropicinertia"]),

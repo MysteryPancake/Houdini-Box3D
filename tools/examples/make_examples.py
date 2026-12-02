@@ -223,13 +223,20 @@ v@Cd = set(shade, shade * 0.98, shade * 0.93);
     # --- Glue between touching pieces, across cracks and between parts.
     connect = create(geo, "connectadjacentpieces", "connect_pieces")
     connect.setInput(0, fracture, 0)
-    glue_lines = create(geo, "attribwrangle", "glue_name")
-    glue_lines.setInput(0, connect)
-    set_parm(glue_lines, "class", 1)  # primitives
-    set_parm(glue_lines, "snippet", "// Every line is a glue bond: constraint_name picks the Glue settings on the "
-                                    'Box3D Solver by their Data Name.\ns@constraint_name = "glue";')
+    # RBD Constraint Properties (Edit) makes every line a glue bond: it writes constraint_name, which picks the Glue
+    # settings on the Box3D Solver by their Data Name, and the bond's Strength, which multiplies the Solver's.
+    strength = 3.0e5
+    glue_lines = create(geo, "rbdconstraintproperties", "glue_properties")
+    glue_lines.setInput(1, connect)
+    set_parm(glue_lines, "action", 0)  # Edit: only what is ticked
+    set_parm(glue_lines, "doconstrainttype", 1)
+    set_parm(glue_lines, "constrainttype", 0)  # Glue
+    set_parm(glue_lines, "doconstraintname", 1)
+    set_parm(glue_lines, "constraintname", "Glue")
+    set_parm(glue_lines, "doglue_strength", 1)
+    set_parm(glue_lines, "glue_strength", strength)
     constraints = create(geo, "null", "OUT_constraints")
-    constraints.setInput(0, glue_lines)
+    constraints.setInput(0, glue_lines, 1)  # output 1 is the constraints
 
     # --- A heavy ball thrown at the third floor.
     radius, speed, target_y = 1.5, 30.0, 7.5
@@ -242,8 +249,7 @@ v@Cd = set(shade, shade * 0.98, shade * 0.93);
         "// The ball is thrown at the building (the solver keeps the points' v).\n"
         f'v@v = s@name == "ball" ? {vec((speed, 0, 0))} : {{0, 0, 0}};')
 
-    strength = 3.0e5
-    sop = solver_sop(p, network=constraints.path(), joints=[("glueconrel", "glue", {"strength": strength}, "glue")])
+    sop = solver_sop(p, network=constraints.path())
     pieces = p.count - 2  # the ground and the ball
     bonds = len(cooked_geometry(constraints).prims())
     note = f"""BUILDING: an {floors}-storey concrete building in {pieces} pieces, held by {bonds}
@@ -253,11 +259,11 @@ building_sim makes the floors and wall panels from Box SOPs, RBD Material Fractu
 (Concrete) breaks each one into chunks, and Connect Adjacent Pieces joins every pair of
 touching chunks with a line: one glue bond each.
 
-Breaking: the Box3D Solver's Glue Strength ({strength:g}) sets how much impulse
+Breaking: the Glue Strength ({strength:g}) on glue_properties (RBD Constraint Properties) sets how much impulse
 from hits a bond takes before it breaks. At this Strength the building
 stops the ball; a lower one lets it plow in.
 
-Try: lower Glue Strength on the solver for a weaker building, raise it for one that only
+Try: lower Glue Strength on glue_properties for a weaker building, raise it for one that only
 dents; change the ball's speed or height in the pieces' wrangles; on 'fracture', change
 the number of chunks."""
     return finish_scene(sop, 240, note)
@@ -453,7 +459,7 @@ along z, out of the tank) with Enable Motor on: Motor Speed {speed:g} degrees/se
 Motor Torque high enough to push through hundreds of tonnes of balls. The front wall is
 drawn see-through.
 
-Try: in the solver's Revolute settings, lower Max Motor Torque until the balls stall the
+Try: in motor_hinge_properties (a Box3D Constraint Properties node), lower Max Motor Torque until the balls stall the
 paddle, reverse Motor Speed, or turn on Enable Limit to make it rock between two angles. In
 this script, half_x / half_z / height size the tank and the ball count follows."""
     return finish_scene(sop, 480, note)
@@ -762,13 +768,14 @@ trailer drives through a car park entrance and into a buffer stop.
              within its limits.
 
 constraint_lines holds one line per joint; its constraint_name picks the joint's settings
-(the rows of joint_types set them per name) and its orient sets the joint's axes (a hinge
+(a Box3D Constraint Properties node per name writes them onto its lines) and its orient sets the joint's axes (a hinge
 turns about z, a slider moves along x, a wheel's suspension runs along x).
 
 Try: delete no_collide's lines (the overlap shoves the car's tail up and it barely moves);
-in joint_types set target_steering_angle to 10 for front_wheels; drop max_spring_force for
-drone_follow below the drone's weight (about 80 N); turn enable_spring off for chains (rigid
-rods); make spin_speed more negative for rear_wheels to drive faster."""
+in front_wheels_properties set Target Steering Angle to 10; drop Max Spring Force in
+drone_follow_properties below the drone's weight (about 80 N); turn Enable Spring off in
+chains_properties (rigid rods); make Spin Speed more negative in rear_wheels_properties to
+drive faster."""
     return finish_scene(sop, 360, note, note_size=(11, 9))
 
 

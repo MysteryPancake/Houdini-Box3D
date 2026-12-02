@@ -67,7 +67,7 @@ def far_motion_lock(s):
 Four boxes held by motion locks 10,000 km out, each in its own way (left to right: on a line along z, on a
 plane, at a point on a corner, and planar). A small push swings back and forth along x and -z every step. Double
 precision keeps the locks accurate, so the boxes stay on their lines and planes.""",
-                  try_='set lock_x, lock_y, lock_z or lock_angular_xy to 0 or 1 for the line, plane, corner and planar locks in the joint_types wrangle of the geometry object. '
+                  try_='set lock_x, lock_y, lock_z or lock_angular_xy to 0 or 1 for the line, plane, corner and planar locks in their Box3D Constraint Properties nodes. '
                        + FRAME_IT.format(where='17,000 km'),
                   joints=joints, lines=lines,
                   step="// m_stepIndex counts the Step() calls before this one: frame F's step is call F - 2.\n"

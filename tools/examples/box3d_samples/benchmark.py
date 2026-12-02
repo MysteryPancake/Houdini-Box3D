@@ -422,7 +422,7 @@ v@P = set(-xLimit + spacing * ix, yStart + spacing * iy, -zLimit + spacing * iz)
     # do not collide, and the paddle is longer and wider than the drum (its ends would catch on the floor and caps).
     return finish(s, b, about="""\
 A paddle driven by a motor churns 1500 small balls inside a closed drum. The paddle's tip scrapes the floor.""",
-                  try_="lower Max Motor Torque in the Box3D Solver's Revolute settings (Advanced tab, Constraints) until the balls stop the paddle.",
+                  try_="lower Max Motor Torque in motor_properties (a Box3D Constraint Properties node) until the balls stop the paddle.",
                   joints=[node("revolute", "motor", enable_motor=1, motor_speed=math.degrees(8.0),
                                max_motor_torque=1.0e9)],
                   lines=[("drum", (0, y_center - half_length, 0), "paddle0", (0, y_center - half_length, 0), "motor")])
@@ -802,8 +802,8 @@ or so a new column of ragdolls is dropped from 20 m up, further along each time.
 dropped, each new column replaces the oldest one. A test of making and removing jointed bodies while a crowd of
 them piles up.""",
                   try_="""\
-scrub past frame 322, when the first column is replaced. The joints' max_motor_torque and stiffness can be
-changed in the joint_types wrangle of the geometry object (restart).""",
+scrub past frame 322, when the first column is replaced. The joints' Max Motor Torque and Stiffness can be
+changed in their Box3D Constraint Properties nodes (restart).""",
                   joints=crowd.nodes(), lines=[crowd.lines_vex()], step="""\
 // StepRain: a column is made (its ragdolls enabled) or destroyed (dead) before the step that makes this frame.
 if (int(rint(@Frame)) >= i@born) i@enabled = 1;

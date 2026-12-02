@@ -1214,8 +1214,8 @@ def finish(s, bodies, about, try_="", joints=None, lines=None, solver=None, grav
     Solver SOP (the bodies in, the joints in its second input, the simulated bodies out), set as Box3D runs, the frame
     range and the notes. Returns (the solver SOP, frames).
     joints: [(relationship type, node name, {setting: value}, constraint_name)] for the network `lines`
-    (network_sop's (name_a, pos_a, name_b, pos_b, constraint_name[, orient])): a type used once has its settings on
-    the SOP, one used with different settings carries them on its lines. emit: Emit RBDs on, for samples that make
+    (network_sop's (name_a, pos_a, name_b, pos_b, constraint_name[, orient])): each joint's settings are written onto
+    its lines by a Box3D Constraint Properties node (apply_joint_settings). emit: Emit RBDs on, for samples that make
     bodies again during the run (their `rbdbullet_emit`: Every). statics: the SOP path of a height field
     (height_field), the SOP's Ground Type Height Field with Box3D's material. step, after_step: VEX run over the
     bodies' points before / after each Box3D step (step_script), for a sample whose Step() sets v, w, force, awake,
@@ -1242,13 +1242,10 @@ def finish(s, bodies, about, try_="", joints=None, lines=None, solver=None, grav
         if bodies.offset:  # the joints' anchors move with the bodies, in double
             shifted = far_shift(hou.node(network_out), bodies.offset, prefix="joints_")
             network_out = shifted.path()
-        network_node, groups = apply_joint_settings(sop, hou.node(network_out), joints, keys)
-        network_out = network_node.path()
-        multi_keyed = any(len(entries) > 1 and any(k[0] in names for k in keys for names, _ in entries)
-                          for entries in groups.values())
-        if network_vex or multi_keyed:
+        network_node, output = apply_joint_settings(sop, hou.node(network_out), joints, keys)
+        if network_vex or keys:
             set_parm(sop, "constraint_reloadfromsops", 1)  # settings that change every step: the input read again
-        sop.setInput(1, hou.node(network_out))
+        sop.setInput(1, network_node, output)
     ground = bodies.ground_box
     if ground:
         set_parm(sop, "useground", 1)

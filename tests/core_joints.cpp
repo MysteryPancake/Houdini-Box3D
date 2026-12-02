@@ -64,29 +64,31 @@ int main()
 			   "{ limit_spring_force == 0 } { enable_spring == 0 }" );
 		CHECK( disableWhen( "force_threshold", JointType::Revolute ) == "{ breakable == 0 }" );
 		CHECK( disableWhen( "max_torque", JointType::Parallel ) == "{ limit_torque == 0 }" );
-		// Node toggles: not settings (no member, never in jointParams), each gates
-		// at least one setting whose Box3D default is the -1 it writes when off, on
-		// every type the toggle is on.
-		for ( const JointParam& nt : jointNodeToggles() )
+		// Switches that mean "never / unlimited" when off (neverWhenOff): settings of their own (a toggle with a
+		// member, so an attribute), each gating at least one setting whose Box3D default is the -1 it gets when the
+		// switch is off, on every type the switch is on.
+		unsigned switches = 0;
+		for ( const JointParam& nt : jointParams() )
 		{
-			CHECK( nt.kind == JointParam::Toggle && !nt.b && !nt.f && !nt.v && !nt.q );
-			for ( const JointParam& p : jointParams() )
-				CHECK( std::string( p.name ) != nt.name );
+			if ( !nt.neverWhenOff )
+				continue;
+			++switches;
+			CHECK( nt.kind == JointParam::Toggle && nt.b );
 			unsigned gated = 0;
 			for ( const JointParam& p : jointParams() )
-				if ( jointNodeToggleOf( p ) == &nt )
+				if ( p.enabledBy && std::string( p.enabledBy ) == nt.name )
 				{
 					gated |= p.types & nt.types;
 					CHECK( p.kind == JointParam::Float && !p.isAngle( JointType::Distance ) );
 					for ( int t = 0; t < kJointTypeCount; ++t )
 						if ( p.usedBy( JointType( t ) ) && nt.usedBy( JointType( t ) ) )
-							CHECK( Box3DWorld::defaultJointSettings( JointType( t ) ).*p.f == -1.0f ||
-								   Box3DWorld::defaultJointSettings( JointType( t ) ).*p.f < 0.0f );
+							CHECK( Box3DWorld::defaultJointSettings( JointType( t ) ).*p.f < 0.0f );
 				}
 			CHECK( gated == nt.types );
 		}
+		CHECK( switches == 5 );
 		// Node defaults: every toggle's settings do something when turned on, and
-		// nothing behind a node toggle starts negative (its slider has a hard 0
+		// nothing behind a switch starts negative (its slider has a hard 0
 		// minimum).
 		for ( int t = 0; t < kJointTypeCount; ++t )
 		{
@@ -128,10 +130,7 @@ int main()
 		{
 			const JointType type = JointType( t );
 			const std::vector<const JointParam*> order = jointParamUiOrder( type );
-			size_t toggles = 0;
-			for ( const JointParam& nt : jointNodeToggles() )
-				toggles += nt.usedBy( type ) ? 1 : 0;
-			CHECK( order.size() == jointParamIndices( type ).size() + toggles );
+			CHECK( order.size() == jointParamIndices( type ).size() );
 			std::set<const JointParam*> seen( order.begin(), order.end() );
 			CHECK( seen.size() == order.size() );
 			for ( size_t i = 0; i < order.size(); ++i )
@@ -203,17 +202,37 @@ int main()
 			CHECK( near( mul.lowerAngle, -22.5f * kDegToRad ) );
 			CHECK( near( rep.targetAngle, 30.0f * kDegToRad ) ); // degrees in
 			CHECK( near( rep.lowerAngle, 0.5f * kDegToRad ) );
-			// A cap left unlimited (-1, its node toggle off): a factor flips its
-			// sign, the value sets it.
+			// A cap left unlimited (-1): a factor flips its sign, the value sets it.
 			mul.forceThreshold = rep.forceThreshold = -1.0f;
 			applyFloatAttribute( mul, brk, rev, 500.0f, false );
 			applyFloatAttribute( rep, brk, rev, 500.0f, true );
 			CHECK( mul.forceThreshold == -500.0f && rep.forceThreshold == 500.0f );
+			// A switch that is off makes its settings -1 after the attributes: the node's 1000 times a line's 3
+			// is 3000 with Breakable on, and never with it off.
+			JointSettings on = node, offs = node;
+			applyFloatAttribute( on, brk, rev, 3.0f, false );
+			applyFloatAttribute( offs, brk, rev, 3.0f, false );
+			on.breakable = true;
+			offs.breakable = false;
+			on.torqueThreshold = offs.torqueThreshold = 7.0f;
+			resolveJointToggles( on, rev );
+			resolveJointToggles( offs, rev );
+			CHECK( on.forceThreshold == 3000.0f && on.torqueThreshold == 7.0f );
+			CHECK( offs.forceThreshold == -1.0f && offs.torqueThreshold == -1.0f );
+			// Only the types that have the switch: a revolute joint keeps a distance joint's settings alone.
+			JointSettings other = node;
+			other.maxLength = 4.0f;
+			resolveJointToggles( other, rev );
+			CHECK( other.maxLength == 4.0f );
+			JointSettings distNode = nodeJointDefaults( distance, Box3DWorld::defaultJointSettings( distance ) );
+			distNode.limitMaxLength = true;
+			resolveJointToggles( distNode, distance );
+			CHECK( distNode.maxLength == 1.0f && distNode.restLength == -1.0f && distNode.maxTensionForce == -1.0f );
 			// Not an angle: no unit conversion.
 			JointSettings d = Box3DWorld::defaultJointSettings( distance );
 			applyFloatAttribute( d, maxLen, distance, 2.5f, true );
 			CHECK( d.maxLength == 2.5f );
-			// The node parameter is neither a setting nor a node toggle.
+			// The node parameter is not a setting.
 			CHECK( findJointParam( kAttributesReplaceName ) == nullptr );
 		}
 		b.linearStiffness = 3.0f;

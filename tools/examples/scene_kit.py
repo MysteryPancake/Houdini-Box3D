@@ -530,13 +530,77 @@ def _joint_settings(sop, groups, keys):
     return renames
 
 
+# The Box3D joint types the Box3D Constraint Properties node has a folder for (SideFX's Glue, Hard, Soft, Spring and Cone
+# Twist are not on it: their settings stay on the Solver SOP).
+PROPERTIES_TYPES = ("weld", "spherical", "revolute", "prismatic", "distance", "motor", "parallel", "wheel", "filter",
+                    "motionlock")
+# Parameters of the relationship nodes that are no setting, so no Constraint Properties row.
+NODE_ONLY = ("dataname", "attributes_replace")
+
+
+def _setting_parm(node, kind, key):
+    """The Constraint Properties parameter holding setting `key` of joint type `kind` (`<type>_<key>` in the type's
+    folder, `<key>` in the Joint folder every type has), whose checkbox is `add<name>`."""
+    for name in (f"{kind}_{key}", key):
+        if node.parmTuple(name) is not None and node.parm(f"add{name}") is not None:
+            return name
+    raise SetupError(f"{node.path()}: Box3D Constraint Properties has no {kind} setting {key!r}")
+
+
+def constraint_properties(parent, name, source, kind, constraint_name, data_name, settings, keys=None):
+    """A Box3D Constraint Properties node `name` in Edit mode, after the constraint lines `source` (a node, or a
+    (node, output) pair: the node's constraints are its output 1). It writes `settings` ({setting: value}, a value
+    None leaves the node's own) of joint type `kind` onto the lines whose constraint_name is `constraint_name`, each
+    setting ticked (a switch such as Breakable is a setting too); `data_name` is what the lines are called after it (the Solver SOP's Data Name for the type), written
+    only when it differs. keys: {setting: [(frame, value)]}, the value held from each frame to the next. Returns the
+    node."""
+    node = create(parent, "box3d_constraint_properties", name)
+    lines, output = source if isinstance(source, tuple) else (source, 0)
+    node.setInput(1, lines, output)
+    set_parm(node, "action", 0)  # Edit: only what is ticked
+    set_parm(node, "constraintgroup", f"@constraint_name={constraint_name}")
+    labels = [label.lower().replace(" ", "") for label in node.parm("constrainttype").menuLabels()]
+    set_parm(node, "doconstrainttype", 1)
+    set_parm(node, "constrainttype", labels.index(kind))
+    if data_name != constraint_name:
+        set_parm(node, "doconstraintname", 1)
+        set_parm(node, "constraintname", data_name)
+    written = {k: v for k, v in settings.items() if k not in NODE_ONLY}
+    for key, value in written.items():
+        parm = _setting_parm(node, kind, key)
+        set_parm(node, f"add{parm}", 1)
+        if value is None:
+            continue
+        if isinstance(value, Expr):
+            node.parm(parm).setExpression(str(value), hou.exprLanguage.Hscript)
+        else:
+            set_parm(node, [parm], tuple(value) if isinstance(value, (tuple, list)) else value)
+    for key, frames in (keys or {}).items():
+        parm = node.parm(_setting_parm(node, kind, key))
+        if parm is None or key not in written:
+            raise SetupError(f"{node.path()}: no single setting {key!r} to key")
+        parm.deleteAllKeyframes()
+        for frame, value in frames:
+            keyframe = hou.Keyframe()
+            keyframe.setFrame(frame)
+            keyframe.setValue(value)
+            keyframe.setExpression("constant()", hou.exprLanguage.Hscript)
+            parm.setKeyframe(keyframe)
+    return node
+
+
 def apply_joint_settings(sop, network, joints, keys=None):
-    """The joints' settings on the Solver SOP, for the network node `network` (its lines' constraint_name the joints'
-    last item): a type used once has its settings on the SOP, one used with different settings carries them on its
-    lines. joints: [(relationship type, node name, {setting: value}, constraint_name)]; keys: {(constraint name,
-    setting): [(frame, value)]}. Returns (the node to wire into the SOP's second input, the joint groups)."""
+    """The joints' settings, for the network node `network` (its lines' constraint_name the joints' last item). A
+    Box3D joint's settings are written onto its lines by a Box3D Constraint Properties node each, chained after the
+    network (properties_node): grouped by the line's constraint_name, the settings ticked in Edit mode, the Solver SOP's
+    type read them with Attributes Replace Values on. The first joint of a type keeps its name as the type's Data Name
+    on the SOP; the others' nodes rename their lines to it. SideFX's joint types (Glue ...) have no such node: their
+    settings are the SOP's own, or on the lines of a wrangle. joints: [(relationship type, node name, {setting:
+    value}, constraint_name)]; keys: {(constraint name, setting): [(frame, value)]}. Returns (the node, its output)
+    to wire into the SOP's second input."""
     keys = keys or {}
-    groups = _joint_groups(joints)
+    other = [j for j in joints if _joint_type(j[0]) not in PROPERTIES_TYPES]
+    groups = _joint_groups(other)
     renames = _joint_settings(sop, groups, keys)
     code = _joint_wrangle(sop, groups, keys)
     if renames or code:
@@ -548,7 +612,28 @@ def apply_joint_settings(sop, network, joints, keys=None):
             f'for (int i = 0; i < nprimitives(0); ++i)\n    if (prim(0, "constraint_name", i) == "{old}")\n'
             f'        setprimattrib(0, "constraint_name", i, "{new}");\n' for old, new in renames.items()) + code)
         network = types
-    return network, groups
+    source = (network, 0)
+    data_names = {}  # joint type -> the Data Name the Solver SOP has for it
+    for type_name, node_name, settings, cname in joints:
+        kind = _joint_type(type_name)
+        if kind not in PROPERTIES_TYPES:
+            continue
+        first = kind not in data_names
+        data_name = data_names.setdefault(kind, cname)
+        if first:
+            set_parm(sop, f"{kind}_dataname", cname)
+        written = [k for k in settings if k not in NODE_ONLY]
+        own_keys = {k: v for (n, k), v in keys.items() if n == cname}
+        if written or settings.get("attributes_replace"):
+            set_parm(sop, f"{kind}_attributes_replace", 1)  # the attributes are the values, not factors
+        if not written and data_name == cname:
+            if own_keys:
+                raise SetupError(f"{cname}: keys {sorted(own_keys)} for a joint with no setting written")
+            continue  # nothing to write, and the lines already have the Solver SOP's Data Name
+        node = constraint_properties(network.parent(), f"{cname}_properties", source, kind, cname, data_name, settings,
+                                     own_keys)
+        source = (node, 1)
+    return source
 
 
 def solver_sop(pieces, network=None, joints=None, ground_field=None, parms=None):
@@ -560,8 +645,8 @@ def solver_sop(pieces, network=None, joints=None, ground_field=None, parms=None)
     sop = create(geo, "box3d_solver", "box3d_solver")
     sop.setInput(0, geo.node("OUT_pieces"))
     if network is not None:
-        lines, _groups = apply_joint_settings(sop, hou.node(network), joints or [])
-        sop.setInput(1, lines)
+        lines, output = apply_joint_settings(sop, hou.node(network), joints or [])
+        sop.setInput(1, lines, output)
     if ground_field:
         set_parm(sop, "useground", 2)
         set_parm(sop, "groundheightfield", ground_field)

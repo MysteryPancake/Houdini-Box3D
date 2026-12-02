@@ -44,16 +44,8 @@ b3dop::JointSettings SIM_Box3DConRel::settings() const
 		}
 		b3dop::setJointParam( s, p, type, v, box3dEulerToQuat );
 	}
-	// A node toggle that is off (Breakable, Set Rest Length, ...) means
-	// "unlimited / never": -1.
-	for ( const b3dop::JointParam& p : b3dop::jointParams() )
-	{
-		const b3dop::JointParam* toggle = b3dop::jointNodeToggleOf( p );
-		if ( !toggle || !p.usedBy( type ) || !toggle->usedBy( type ) || opts.getOptionB( toggle->name ) )
-			continue;
-		const float off[3] = { -1.0f, -1.0f, -1.0f };
-		b3dop::setJointParam( s, p, type, off, box3dEulerToQuat );
-	}
+	// Switches that are off (Breakable, Set Rest Length, ...) are not applied here: the sync does it after the
+	// primitive attributes (b3dop::resolveJointToggles).
 	return s;
 }
 
@@ -95,7 +87,7 @@ const SIM_DopDescription* SIM_Box3DConRel::describe( b3dop::JointType t, const U
 	// Settings a toggle switches on (springs, motors, limits) come right after it
 	// and are disabled while it is off. Parameters are saved by name, so the
 	// order is free to change. Defaults: nodeJointDefaults, in Houdini units;
-	// node toggles (Breakable, ...) start off.
+	// the switches that mean "never / unlimited" when off (Breakable, ...) start off.
 	constexpr unsigned kCommon = b3dop::kAllJoints & ~b3dop::jointBit( b3dop::JointType::Filter );
 	const b3dop::JointSettings d = b3dop::nodeJointDefaults( t, b3dop::Box3DWorld::defaultJointSettings( t ) );
 	st.parms.folder( "Joint" );
@@ -113,11 +105,6 @@ const SIM_DopDescription* SIM_Box3DConRel::describe( b3dop::JointType t, const U
 			ownTab = true;
 		}
 		const std::string disableWhen = b3dop::jointParamDisableWhen( p, t );
-		if ( !p.b && p.kind == JointParam::Toggle ) // node toggle, not a setting
-		{
-			st.parms.toggle( p.name, p.label, false, p.help, disableWhen.c_str() );
-			continue;
-		}
 		float v[3];
 		b3dop::getJointParam( d, p, t, v );
 		if ( p.kind == JointParam::Toggle )

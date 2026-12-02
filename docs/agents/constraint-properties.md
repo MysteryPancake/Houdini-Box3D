@@ -8,7 +8,9 @@ outputs are Geometry, Constraint Geometry (pink), Proxy Geometry; only the const
 through. No Bullet settings.
 * Settings are copied from the `box3d_<type>conrel` DOP nodes (`collect`): the Weld node's Joint folder is the common
   folder, each node's own folder is that type's. `NODE_ONLY` lists the node parameters that are no attribute
-  (Breakable, Set Rest Length, the Limit toggles, Attributes Replace Values). Names: `<type>_<attribute>` in a type's
+  (Attributes Replace Values). The switches that mean "never / unlimited" when off (Breakable, Set Rest Length, the
+  Limit toggles) are settings of their own with a row each, as Bullet's Enable Plasticity: their gated values grey out
+  while the switch is 0. Names: `<type>_<attribute>` in a type's
   folder (the same attribute is shared by several types, with different defaults and ranges), `add...` its checkbox.
   Constraint Type (`constrainttype`) hides all but one type's folder.
 * A detail wrangle (`create_settings`) makes the attributes and a primitive wrangle (`set_properties`, `wrangle_vex`,

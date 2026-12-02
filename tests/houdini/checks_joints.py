@@ -171,6 +171,25 @@ def test_joint_breakable():
                    "; ".join(rows) + f". Default thresholds: force {force:g}, torque {torque:g}")]
 
 
+def test_joint_switch_attribute():
+    """The switches (Breakable ...) are primitive attributes too: a line's `breakable` 1 on a node with Breakable off
+    makes the joint breakable (the 1000 kg piece breaks at the node's default thresholds), `breakable` 0 on a node
+    with it on makes it hold, and a `force_threshold` alone on a node with it off is not used (the joint holds)."""
+    rows, ok = [], True
+    cases = ((0, {"breakable": 1}, "broke"), (1, {"breakable": 0}, "held"), (0, {"force_threshold": 1.0}, "held"),
+             (1, {}, "broke"))
+    for i, (node_switch, line, want) in enumerate(cases):
+        dop, names = hanging_pair(f"switch_attribute{i}", "Weld", line_attrs=line,
+                                  conrels=[("box3d_weldconrel", {"breakable": node_switch,
+                                                                 "attributes_replace": 1})],
+                                  packed_parms={"computemass": 0, "mass": 1000.0})
+        y = step(dop, 24, lambda sim, f: packed_positions(sim, "pieces"))[24][names[1]][1]
+        got = "held" if y > 1.9 else "broke"
+        ok = ok and got == want
+        rows.append(f"node Breakable {node_switch}, line {line or 'nothing'}: {got} (expected {want})")
+    return [Result("joint_switch_attribute", Result.PASS if ok else Result.FAIL, "; ".join(rows))]
+
+
 # ---------------------------------------------------------------------------
 # Negative "never" values, as primitive attributes use them
 # ---------------------------------------------------------------------------
@@ -223,5 +242,6 @@ TESTS = {
     "joint_prismatic_limit": test_joint_prismatic_limit,
     "joint_spring_rest_length": test_joint_spring_rest_length,
     "joint_breakable": test_joint_breakable,
+    "joint_switch_attribute": test_joint_switch_attribute,
     "negative_never_values": test_negative_never_values,
 }

@@ -11,9 +11,10 @@ The core joint API: [joints.md](joints.md). Index and rules: [CLAUDE.md](../../C
   DOP (`box3d_<type>conrel`, label "Box3D <Type> Constraint Relationship", default Data Name the type label, `Weld`
   etc., capitalised like SideFX's). `describe(type)` builds the parameters (`Box3DParms`, defaults from
   `getJointParam` over `nodeJointDefaults`) once per type: a "Joint" tab with Attributes Replace Values (not on
-  Filter) and the settings every type has (and Breakable), then a tab named after the type, in `jointParamUiOrder`,
+  Filter) and the settings every type has (Breakable is one), then a tab named after the type, in `jointParamUiOrder`,
   parameter name = attribute name (no per-type prefixes). `settings()` reads them through `setJointParam` in Box3D
-  units over Box3D's defaults, then applies the node toggles.
+  units over Box3D's defaults; the switches are resolved after the primitive attributes
+  (`resolveJointToggles`, [joints.md](joints.md)).
 * Networks: every relationship of a solved object (group and affector side) whose relationship type data is a
   `SIM_ConstraintNetworkRelationship`, once per relationship name (a relationship is on every object it constrains),
   geometry from its `getGeometry()`; plus each object's own `ConstraintGeometry` (Attach Internal Constraints to

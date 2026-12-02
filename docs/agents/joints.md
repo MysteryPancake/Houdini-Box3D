@@ -45,11 +45,12 @@ Bullet solver does.
   `nodeJointDefaults(type, ...)` over it, since Box3D's spring stiffness, motor effort and limits are 0 (a toggle
   would do nothing, or lock a limit at 0..0). Springs start at Bullet Soft's 10 Hz, damping ratio 1. Only the node UI
   uses these.
-* `jointNodeToggles()`: node-only toggles (Breakable, Set Rest Length, Limit Spring Force, Limit Max Length, Limit
-  Torque) in place of typing -1 for "never / unlimited". Gated settings name them in `enabledBy`; `settings()` writes -1
-  into them while the toggle is off (`jointNodeToggleOf`), so the settings, primitive attributes (floats
-  multiply the node's -1) and the SideFX mapping keep their meaning. Not in `jointParams()`: no attribute,
-  no fingerprint, no `sameJointSettings` entry. `findJointParam` searches both lists.
+* Switches for "never / unlimited" (`JointParam::neverWhenOff`: Breakable, Set Rest Length, Limit Spring Force, Limit
+  Max Length, Limit Torque): ordinary toggle settings in `jointParams()`, so each is a primitive attribute, in the
+  fingerprint and `sameJointSettings`, as Bullet's Enable Plasticity. The settings they gate name them in `enabledBy`.
+  `resolveJointToggles(s, type)` writes -1 into those while the switch is off (`jointToggleGates`); the sync runs it
+  after `applyOverrides`, so the node's or the line's switch and value both count and a line can turn a limit on or
+  off. The node's `settings()` leaves the values as they are.
 * `jointParamRange(p, type)`: each float's slider; a hard 0 minimum where `sanitized` (Box3DWorldJoints.cpp) would clamp
   anyway. `motor_speed` has an angle range on revolute and a linear one elsewhere.
 * Houdini units in one place: `jointParamSize` (1 or 3 values), `setJointParam` (Houdini values -> settings: degrees

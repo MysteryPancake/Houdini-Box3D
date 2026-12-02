@@ -64,10 +64,8 @@ JOINT_TYPES = [("weld", "Weld"), ("spherical", "Spherical"), ("revolute", "Revol
                ("parallel", "Parallel"), ("wheel", "Wheel"), ("filter", "Filter"),
                ("motionlock", "Motion Lock")]
 
-# Parameters of the relationship nodes that are no primitive attribute (Box3DJoints.h
-# jointNodeToggles, kAttributesReplaceName): left out.
-NODE_ONLY = {"attributes_replace", "breakable", "set_rest_length", "limit_spring_force",
-             "limit_max_length", "limit_torque"}
+# Parameters of the relationship nodes that are no primitive attribute (Box3DJoints.h kAttributesReplaceName): left out.
+NODE_ONLY = {"attributes_replace"}
 
 STATE_NAME = "box3d_constraint_properties"  # no dot: the viewer state's hotkey context is built from it
 STATE_FILE = "b3d_constraint_properties_state.py"  # the viewer state's source, beside this script
@@ -234,7 +232,7 @@ float scaled(float base; int scaling; string setting; string attr; int pr; strin
 
 def condition(pt, prefix, names):
     """`pt`'s disable-when for the asset: each group `{ x == v }` keeps only if every name it reads is a
-    setting here (a node toggle such as Breakable is not) and is renamed with `prefix`. In Edit it also needs
+    setting here and is renamed with `prefix`. In Edit it also needs
     `add<x>` ticked, so it only applies while that setting is being written; in Set the checkboxes are hidden
     and the toggle's value alone counts."""
     cond = pt.conditionals().get(hou.parmCondType.DisableWhen, "")

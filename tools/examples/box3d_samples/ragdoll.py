@@ -16,8 +16,8 @@ SOURCE = "sample_ragdoll.cpp"
 # of its packed shape fitted as capsules (bullet_georep, densityscale on the calf_l_shin_named / _foot_named
 # wrangles). The joint nodes group the bones whose settings match: spine, neck, hips, knees, shoulders, elbows.
 
-RAGDOLL_TRY = ("change the joints' max_motor_torque, stiffness (Hertz) or damping_ratio in the joint_types wrangle "
-               "(restart): lower the torque and the ragdoll goes limp.")
+RAGDOLL_TRY = ("change the joints' Max Motor Torque, Stiffness (Hertz) or Damping Ratio in their Box3D Constraint "
+               "Properties nodes (restart): lower the torque and the ragdoll goes limp.")
 
 
 def joint_attribs():
@@ -57,7 +57,7 @@ A ragdoll standing on a grid mesh, each bone held upright by a parallel joint to
 bone's axes turned the way they started but not where they are, so the ragdoll sags onto its feet and stands,
 swaying on its knee and spine springs.""",
                   try_=RAGDOLL_TRY
-                       + " Turn off the Parallel settings' Limit Torque in the Box3D Solver (Advanced tab, Constraints), or lower its Stiffness: the ragdoll falls.",
+                       + " Untick Limit Torque in upright_properties, or lower its Stiffness: the ragdoll falls.",
                   joints=people.nodes() + [node("parallel", "upright", stiffness=8.0, damping_ratio=1.0,
                                                 limit_torque=1, max_torque=800.0)],
                   lines=people.lines() + anchors)
@@ -108,5 +108,5 @@ def incline(s):
     return finish(s, b, about="""\
 A ragdoll dropped onto a 36 degree slope, held fairly stiff. After 2 s (frame 123) its joints go slack and it
 slides and tumbles down onto the floor.""",
-                  try_="move the keys in the joint_types wrangle of the geometry object (max_motor_torque, stiffness), or delete them.",
+                  try_="move the keys on Max Motor Torque and Stiffness in the joints' Box3D Constraint Properties nodes, or delete them.",
                   joints=people.nodes(), lines=people.lines(), keys=keys)
