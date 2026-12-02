@@ -2811,7 +2811,130 @@ def test_bullet_cone_twist_motor():
                    "; ".join(rows) + (f"; PROBLEMS: {'; '.join(problems)}" if problems else ""))]
 
 
+# ---------------------------------------------------------------------------
+# Hull per Connected: the point's bullet_groupconnected against the object's setting
+# ---------------------------------------------------------------------------
+
+
+BALL_RADIUS = 0.2 * math.sqrt(3.0)  # a sphere fitted to a 0.4 box passes through its corners
+
+
+def _group_connected_ball(kind, option, attr):
+    """The height a small ball comes to rest at after dropping on a static piece of two cubes 2 apart (one packed
+    primitive). Hulled as one set the ball rests on the cubes' tops (1 + BALL_RADIUS); one hull per cube, it falls
+    through the gap to the ground (BALL_RADIUS). option: the object's own setting (Box3D Data's Hull per Connected, RBD Packed Object's
+    bullet_groupconnected), attr: the point's bullet_groupconnected (None: no attribute)."""
+    tag = f"group_connected_{kind}_{option}_{attr}"
+    geo = new_geo(tag + "_geo")
+    cubes = []
+    for x in (-1.5, 1.5):
+        box = create(geo, "box")
+        set_parm(box, ["size"], (1, 1, 1))
+        move = create(geo, "xform")
+        move.setInput(0, box)
+        set_parm(move, ["t"], (x, 0.5, 0.0))
+        cubes.append(move)
+    both = create(geo, "merge")
+    for i, c in enumerate(cubes):
+        both.setInput(i, c)
+    pack = create(geo, "pack")
+    pack.setInput(0, both)
+    set_parm(pack, ["packbyname"], 0)
+    piece = create(geo, "attribwrangle", "piece")
+    piece.setInput(0, pack)
+    set_parm(piece, ["class"], 2)
+    set_parm(piece, ["snippet"], 's@name = "piece"; i@active = 0;' + ("" if attr is None else f" i@bullet_groupconnected = {attr};"))
+    display(piece)
+    ball_path, _ = packed_boxes(tag + "_ball", [{"size": (0.4, 0.4, 0.4), "center": (0, 3, 0),
+                                                  "attrs": {"bullet_georep": "sphere"}}])
+    dop = new_dopnet(tag)
+    obj = packed_object(dop, "piece", piece.path())
+    if kind == "bullet":
+        set_parm(obj, ["bullet_groupconnected"], option)
+    else:
+        obj = box3d_data(dop, obj, "piece_data", hullperconnected=option)
+    ball = packed_object(dop, "ball", ball_path)
+    finish(dop, solver_for(kind, dop, merge(dop, [ground_object(dop, tag + "_ground"), obj, ball])))
+    track = step(dop, 90, lambda sim, f: packed_positions(sim, "ball") if f == 90 else None)
+    pos = track[90]
+    return next(iter(pos.values()))[1] if pos else float("nan")
+
+
+def test_bullet_group_connected():
+    """Hull per Connected as a point attribute, Box3D and Bullet on the same scene: the point's bullet_groupconnected
+    decides whichever way the object's setting is, and the object's setting counts where the point has none."""
+    cases = ((0, None), (1, None), (0, 1), (1, 0))
+    rows, ok = [], True
+    for option, attr in cases:
+        through = bool(attr) if attr is not None else bool(option)
+        got = {kind: _group_connected_ball(kind, option, attr) for kind in KINDS}
+        want = BALL_RADIUS if through else 1.0 + BALL_RADIUS
+        good = all(abs(y - want) < 0.05 for y in got.values())
+        ok = ok and good
+        rows.append(f"object {option}, point {attr}: ball rests at Box3D {got['box3d']:.3f}, Bullet {got['bullet']:.3f} "
+                    f"(expected {want:.3f}, {'through the gap' if through else 'on top'})")
+    return [Result("bullet_group_connected", Result.PASS if ok else Result.FAIL, "; ".join(rows))]
+
+
+def _group_connected_pair(kind):
+    """Two static pieces copied from one packed source (so they share its geometry), the first with
+    bullet_groupconnected 1 and the second with 0, and a ball dropped on the middle of each: the heights the balls
+    rest at, first then second."""
+    tag = f"group_connected_pair_{kind}"
+    geo = new_geo(tag + "_geo")
+    cubes = []
+    for x in (-1.5, 1.5):
+        box = create(geo, "box")
+        set_parm(box, ["size"], (1, 1, 1))
+        move = create(geo, "xform")
+        move.setInput(0, box)
+        set_parm(move, ["t"], (x, 0.5, 0.0))
+        cubes.append(move)
+    both = create(geo, "merge")
+    for i, c in enumerate(cubes):
+        both.setInput(i, c)
+    pack = create(geo, "pack")
+    pack.setInput(0, both)
+    set_parm(pack, ["packbyname"], 0)
+    spots = create(geo, "add")
+    set_parm(spots, ["points"], 2)
+    for i, x in enumerate((-6.0, 6.0)):
+        set_parm(spots, [f"usept{i}"], 1)
+        set_parm(spots, [f"pt{i}"], (x, 0.0, 0.0))
+    copies = create(geo, "copytopoints::2.0")
+    copies.setInput(0, pack)
+    copies.setInput(1, spots)
+    piece = create(geo, "attribwrangle", "pieces")
+    piece.setInput(0, copies)
+    set_parm(piece, ["class"], 2)
+    set_parm(piece, ["snippet"], 's@name = @ptnum == 0 ? "a" : "b"; i@active = 0; i@bullet_groupconnected = @ptnum == 0;')
+    display(piece)
+    balls_path, names = packed_boxes(tag + "_balls", [
+        {"size": (0.4, 0.4, 0.4), "center": (x, 3, 0), "attrs": {"bullet_georep": "sphere"}} for x in (-6.0, 6.0)])
+    dop = new_dopnet(tag)
+    balls = packed_object(dop, "balls", balls_path)
+    finish(dop, solver_for(kind, dop, merge(dop, [ground_object(dop, tag + "_ground"),
+                                                   packed_object(dop, "pieces", piece.path()), balls])))
+    track = step(dop, 90, lambda sim, f: packed_positions(sim, "balls") if f == 90 else None)
+    pos = track[90]
+    return [pos[n][1] for n in names] if pos else [float("nan")] * 2
+
+
+def test_bullet_group_connected_shared_source():
+    """Two pieces copied from one packed primitive, one with bullet_groupconnected 1 and one with 0, each get their
+    own shapes: the ball dropped on the first falls through the gap and the one on the second rests on top. Box3D
+    only: Bullet gives the second copy the first's shapes (both balls fall through), which is not matched."""
+    got = _group_connected_pair("box3d")
+    want = [BALL_RADIUS, 1.0 + BALL_RADIUS]
+    ok = all(abs(y - w) < 0.05 for y, w in zip(got, want))
+    return [Result("bullet_group_connected_shared_source", Result.PASS if ok else Result.FAIL,
+                   f"balls rest at {[round(y, 3) for y in got]} (expected {[round(w, 3) for w in want]}: through the "
+                   f"gap, then on top)")]
+
+
 TESTS = {
+    "bullet_group_connected_shared_source": test_bullet_group_connected_shared_source,
+    "bullet_group_connected": test_bullet_group_connected,
     "bullet_computecom": test_bullet_computecom,
     "bullet_computecom_cases": test_bullet_computecom_cases,
     "bullet_glue_materials": test_bullet_glue_materials,

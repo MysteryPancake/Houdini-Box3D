@@ -357,9 +357,10 @@ def on_off_slider(value):
                                  tags=value.tags())
 
 
-# What RBD Configure starts with: Density and Bounce ticked, Bounce 0.25 (Box3D Data's is 0.5).
+# What RBD Configure starts with: Density and Bounce ticked, Bounce 0.25 (Box3D Data's is 0.5), Group Connected on
+# (Box3D Data's is off).
 ON_BY_DEFAULT = ("density", "bounce")
-SETTING_DEFAULTS = {"bounce": 0.25}
+SETTING_DEFAULTS = {"bounce": 0.25, "hullperconnected": 1}
 
 # Settings with a Var: each piece's value is scattered up and down by up to that fraction (RBD Configure's Var).
 VAR_SETTINGS = ("density", "bounce", "friction", "inertialtensorstiffness")
@@ -398,7 +399,7 @@ def rewrite_condition(cond, names):
 
 def settings(data):
     """Box3D Data's folders as (folder label, [(template, kind)]) (b3d_settings.settings)."""
-    return b3d_settings.settings(data, warn)
+    return b3d_settings.settings(data, warn, per_piece=True)
 
 
 def setting_vex(pt, kind):
@@ -427,6 +428,8 @@ def setting_vex(pt, kind):
                 + put("bullet_georep", '""', f'shapes[clamp({ch("chi")}, 0, len(shapes) - 1)]'))
     elif kind == "bullet_autofit":
         body = put("bullet_autofit", literal(pt, "i"), ch("chi"))
+    elif kind == "bullet_groupconnected":  # pieces outside the group get 1, as RBD Configure's
+        body = put("bullet_groupconnected", "1", ch("chi"))
     elif kind == "active/animated":  # outside the bounds: Dynamic
         body = (f'int body = {bounded(ch("chi"), "2")}; '
                 + put("active", "1", "body == 2") + " " + put("animated", "0", "body == 1"))
@@ -526,7 +529,8 @@ def ui(folders):
             value = pt.clone()
             value.setName(f"{n}#")
             if n in SETTING_DEFAULTS:
-                value.setDefaultValue((SETTING_DEFAULTS[n],))
+                value.setDefaultValue(bool(SETTING_DEFAULTS[n]) if value.type() == hou.parmTemplateType.Toggle
+                                      else (SETTING_DEFAULTS[n],))
             lab, help_text = SPECIAL_LABELS.get(n, (None, None))
             if lab:
                 value.setLabel(lab)

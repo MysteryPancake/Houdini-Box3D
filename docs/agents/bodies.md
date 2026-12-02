@@ -18,9 +18,11 @@ equal to what its body was built with.
   (`mirrored_midsim`). `planShapes` gives a `shapeSignature`; equal means nothing is touched, otherwise shapes are
   replaced on the same body (handle, pose, velocity kept), the mass reapplied and the body woken. No usable shape
   leaves it `shapeless`, hence static.
-* Editing `bullet_georep`, `bullet_prim*` or the node's shape settings alone does nothing (as in Bullet); they apply at
-  creation or a rebuild. After a build with `bullet_autofit_valid = 0` the solver writes 1; fitted sizes are not
-  written into `bullet_prim*`.
+* Editing `bullet_georep`, `bullet_groupconnected`, `bullet_prim*` or the node's shape settings alone does nothing (as
+  in Bullet); they apply at creation or a rebuild. After a build with `bullet_autofit_valid = 0` the solver writes 1;
+  fitted sizes are not written into `bullet_prim*`.
+* A point's `bullet_autofit` and `bullet_groupconnected` win over Box3D Data's settings, both ways, as Bullet's do over
+  the object's (`bullet_group_connected` measures the second); both are in the shape memo key in `planShapes`.
 * **`id`** is the identity key, no special values (no `id = -1` rebuild trick), except in an object whose ids are the
   solver's own (it has the `box3d_autoid` detail attribute): there a point at -1 or repeating an id is new
   ([solver-sync.md](solver-sync.md), "Ids").

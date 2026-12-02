@@ -95,7 +95,8 @@ once the asset exists (`wire_stage`).
   (Position, Rotation, Inherit Pivot from Point Position, Pivot, Velocity, Angular Velocity, Inherit Velocity), then
   each Box3D Data folder as a tab (`pull` moves Add Impact Data from CCD & Contacts to Shape, as RBD Packed Object has
   it with its shape settings; Start Asleep stays in Sleep), read by the stage. Only the object-level settings
-  (`b3d_settings.SKIP`: Hull per Connected, Add Impact Data, Add Touch Data) are channel references into the inner Box3D Data, whose
+  (`b3d_settings.SKIP`: Hull per Connected, Add Impact Data, Add Touch Data; Box3D Configure alone writes Hull per Connected
+  as `bullet_groupconnected`, `PER_PIECE`) are channel references into the inner Box3D Data, whose
   other values stay at the defaults, so a missing attribute means the default. Settings change mid-simulation through
   the attributes, not the asset's parameters.
 * Display Geometry (`add_display`, RBD Packed Object's nodes and names): Rendering Parameters Volatile on SOP Geometry's

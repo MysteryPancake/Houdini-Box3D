@@ -19,7 +19,10 @@ by type) typed in, so nothing is read from its node, put into this asset's Pytho
 `buildMaterialMenu`, `typeChanged`, `materialPresetCallback`, set off the menus' script callbacks, so a script that
 sets them calls the functions). Names map one to one except `MAPPING`: Default Shape -> `bullet_georep`
 (`GEOREP_VALUES`, menu order), Auto Fit -> `bullet_autofit`, Body Type -> `active` / `animated`, Start Asleep ->
-`awake` (inverted); `SKIP` holds the object-level ones (Hull per Connected, Add Impact Data). Disable conditions also
+`awake` (inverted), Hull per Connected -> `bullet_groupconnected` (`PER_PIECE`: the one `SKIP` entry that is a point
+attribute here; RBD Configure's Group Connected starts on and gives pieces outside the group 1, so does this, and the
+point's value wins over Box3D Data's as Bullet's does: `bullet_group_connected`); `SKIP` holds the object-level ones
+(Add Impact Data, Add Touch Data). Disable conditions also
 need the referenced setting ticked (`rewrite_condition`). Bounds and Attributes are simple folders (`simple_folder`,
 as RBD Configure's); each Box3D Data folder and Constraints in an entry is an open collapsible folder
 (`b3d_hda.collapsible`).

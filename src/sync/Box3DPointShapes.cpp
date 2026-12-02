@@ -182,6 +182,9 @@ ShapePlan planShapes( ScanContext& ctx, GA_Offset off, int64_t bodyId, const Pac
 	float ps, sc[3];
 	readPscaleScale( a, off, ps, sc );
 	const bool autofit = a.autofit.isValid() ? ( a.autofit.get( off ) != 0 ) : ctx.node.autoFit;
+	// The point's own bullet_groupconnected wins over Box3D Data's, either way, as Bullet's does.
+	const bool hullPerConnected =
+		a.groupConnected.isValid() ? ( a.groupConnected.get( off ) != 0 ) : ctx.node.hullPerConnectedSet;
 	plan.plannedStatic = staticBody;
 	const b3dop::PrimOverrides ov = readPrimOverrides( a, off, ctx.node.prim );
 
@@ -212,9 +215,10 @@ ShapePlan planShapes( ScanContext& ctx, GA_Offset off, int64_t bodyId, const Pac
 		key = b3dop::hashBytes( key, pk.pivot, sizeof( pk.pivot ) );
 		key = b3dop::hashBytes( key, &ps, sizeof( ps ) );
 		key = b3dop::hashBytes( key, sc, sizeof( sc ) );
-		key = b3dop::mixHash( key, ( autofit ? 1u : 0u ) | ( staticBody ? 2u : 0u ) | ( ov.hasSize ? 4u : 0u ) |
-									   ( ov.hasRot ? 8u : 0u ) | ( ov.hasPos ? 16u : 0u ) |
-									   ( ov.hasRadius ? 32u : 0u ) | ( ov.hasLength ? 64u : 0u ) );
+		key =
+			b3dop::mixHash( key, ( autofit ? 1u : 0u ) | ( staticBody ? 2u : 0u ) | ( ov.hasSize ? 4u : 0u ) |
+									 ( ov.hasRot ? 8u : 0u ) | ( ov.hasPos ? 16u : 0u ) | ( ov.hasRadius ? 32u : 0u ) |
+									 ( ov.hasLength ? 64u : 0u ) | ( hullPerConnected ? 128u : 0u ) );
 		key = b3dop::hashBytes( key, ov.size, sizeof( ov.size ) );
 		key = b3dop::hashBytes( key, ov.rot, sizeof( ov.rot ) );
 		key = b3dop::hashBytes( key, ov.pos, sizeof( ov.pos ) );
@@ -228,9 +232,9 @@ ShapePlan planShapes( ScanContext& ctx, GA_Offset off, int64_t bodyId, const Pac
 	}
 	else
 	{
-		plan.built = std::make_shared<const BuiltShapes>(
-			buildShapes( ctx.world, ctx.sources, plan.type, ctx.node.hullPerConnectedSet, ps, sc, pk, autofit, ov,
-						 staticBody, ctx.world.settings().ground ) );
+		plan.built = std::make_shared<const BuiltShapes>( buildShapes( ctx.world, ctx.sources, plan.type,
+																	   hullPerConnected, ps, sc, pk, autofit, ov,
+																	   staticBody, ctx.world.settings().ground ) );
 		plan.sig = shapeSignature( plan.type, plan.shapes() );
 		if ( memoable )
 		{

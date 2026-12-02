@@ -44,7 +44,8 @@ const SIM_DopDescription* SIM_Box3DData::getDescription()
 					 "Off uses pscale / scale and the bullet_prim* attributes." )
 			.toggle( "hullperconnected", "Create Convex Hull per Set of Connected Primitives", false,
 					 "Build one convex hull per set of connected primitives, "
-					 "instead of one hull around the whole piece." )
+					 "instead of one hull around the whole piece. A point's "
+					 "bullet_groupconnected wins." )
 			// The hand-set shape: left at its default, pscale / scale size it.
 			.vector( "bullet_primS", "Box Size", { 1, 1, 1 },
 					 "Half the box's size on each axis. Needs Auto Fit off. "

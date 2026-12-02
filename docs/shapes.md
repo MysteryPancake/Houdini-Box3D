@@ -8,7 +8,7 @@
 |---|---|
 | `box`, `sphere`, `capsule`, `cylinder` | Fitted to the packed geometry, or sized from `pscale` / `scale`. Capsules and cylinders run along Y |
 | `convexhull` | One convex hull around the packed geometry |
-| `concave` | Moving piece: one convex hull per `name` piece, or per set of connected primitives when Hull per Connected is on. Static piece: the exact polygons as one triangle mesh, which can be hollow |
+| `concave` | Moving piece: one convex hull per `name` piece, or per set of connected primitives when Hull per Connected is on or the point's `bullet_groupconnected` is 1. Static piece: the exact polygons as one triangle mesh, which can be hollow |
 | `compound` | Moving piece: the same as `concave`. Static piece: one solid convex hull per `name` piece, grouped into a single collider that stays cheap with thousands of pieces |
 | `plane` | Static piece: a very wide, deep ground box whose top is the plane through its origin, facing its +Y (sized by the solver's Box Size). Moving piece: a box |
 | `none` | A static body with no collision |

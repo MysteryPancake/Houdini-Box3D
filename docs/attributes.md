@@ -36,6 +36,7 @@ All are optional except `P`. A missing one uses the Box3D Data value. Every step
 | `contactrecycling` | int | `0` = never recycle this body's contacts |
 | `collision_categorybits`, `collision_maskbits`, `collision_groupindex` | int | Collision filtering (below) |
 | `bullet_georep` | string | Collision shape (see [Shapes](shapes.md)) |
+| `bullet_groupconnected` | int | `1` = one hull per set of connected primitives, `0` = one hull for the piece. Wins over Box3D Data's Hull per Connected |
 | `bullet_autofit`, `bullet_primS`, `bullet_radius`, `bullet_length`, `bullet_primT`, `bullet_primR` | various | Hand-set box, sphere or capsule |
 | `bullet_georep`, `densityscale` | string / float | Primitive attributes inside a `concave` piece: each named part's own shape and density (see [Shapes](shapes.md)) |
 | `friction`, `bounce`, `rollingresistance`, `tangentvelocity`, `collision_*` | various | Primitive attributes inside a `concave` piece: that part's own value in place of the point's |

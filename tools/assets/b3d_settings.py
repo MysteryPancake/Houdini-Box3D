@@ -11,29 +11,36 @@ from b3d_hda import NO_VALUE, without_parmops
 
 # Box3D Data parameter -> how it is written. "same": the attribute of the same name. Anything
 # else is a special case (setting_vex in make_configure_sop.py, packed_defaults_vex here).
-# Parameters in SKIP are object-level only: no point attribute, they stay on Box3D Data.
+# Parameters in SKIP are object-level on the Box3D Packed Object: no point attribute, they stay on Box3D Data.
+# The PER_PIECE ones (below) are point attributes on Box3D Configure.
 MAPPING = {
     "defaultshape": "bullet_georep",
     "autofit": "bullet_autofit",
     "bodytype": "active/animated",
     "startasleep": "awake",
+    "hullperconnected": "bullet_groupconnected",
 }
 SKIP = {"hullperconnected", "addimpact", "touchevents"}
+# Object-level on the Box3D Packed Object (Bullet's RBD Packed Object has it as an object option), a point
+# attribute on Box3D Configure (RBD Configure's Group Connected): its settings() leaves these in.
+PER_PIECE = {"hullperconnected"}
 
 # Default Shape's menu order (SIM_Box3DData.cpp) as bullet_georep values.
 GEOREP_VALUES = ["box", "sphere", "convexhull", "concave", "capsule", "none", "plane", "cylinder", "compound"]
 DYNAMIC = 2  # Body Type's Dynamic (Static, Kinematic, Dynamic)
 
-def settings(data, warn):
+def settings(data, warn, per_piece=False):
     """Box3D Data's folders as (folder label, [(template, kind)]): kind is the attribute type
-    for same-name settings (f, i, v) or the MAPPING entry. SKIP is left out."""
+    for same-name settings (f, i, v) or the MAPPING entry. SKIP is left out, except PER_PIECE
+    with per_piece on."""
+    skip = SKIP - PER_PIECE if per_piece else SKIP
     folders = []
     for f in without_parmops(data.parmTemplateGroup().entries()):
         if f.type() != hou.parmTemplateType.Folder:
             continue  # DOP data settings outside the folders (Activation, Data Name ...)
         rows = []
         for pt in f.parmTemplates():
-            if pt.type() in NO_VALUE or pt.name() in SKIP:
+            if pt.type() in NO_VALUE or pt.name() in skip:
                 continue
             if pt.name() in MAPPING:
                 rows.append((pt, MAPPING[pt.name()]))

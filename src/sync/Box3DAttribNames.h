@@ -71,8 +71,9 @@
 #define BOX3D_SHAPE_ATTRS( X )                                                                                         \
 	X( georep, "bullet_georep", S ) /* b3dop::parseShapeType */                                                        \
 	X( autofit, "bullet_autofit", I )                                                                                  \
-	X( primS, "bullet_primS", V3 ) /* bullet_prim* / radius / length: */                                               \
-	X( primR, "bullet_primR", V3 ) /* see b3dop::PrimOverrides */                                                      \
+	X( groupConnected, "bullet_groupconnected", I ) /* one hull per connected set, over Box3D Data's */                \
+	X( primS, "bullet_primS", V3 )					/* bullet_prim* / radius / length: */                              \
+	X( primR, "bullet_primR", V3 )					/* see b3dop::PrimOverrides */                                     \
 	X( primT, "bullet_primT", V3 )                                                                                     \
 	X( radius, "bullet_radius", F )                                                                                    \
 	X( length, "bullet_length", F )

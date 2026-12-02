@@ -57,8 +57,8 @@ public:
 						 // 0 box, 1 sphere, 2 convexhull, 3 concave, 4 capsule,
 						 // 5 none, 6 plane, 7 cylinder, 8 compound
 						 DefaultShape );
-	GETSET_DATA_FUNCS_B( "hullperconnected", HullPerConnected );
-	GETSET_DATA_FUNCS_B( "autofit", AutoFit ); // point attribute: bullet_autofit
+	GETSET_DATA_FUNCS_B( "hullperconnected", HullPerConnected ); // point attribute: bullet_groupconnected
+	GETSET_DATA_FUNCS_B( "autofit", AutoFit );					 // point attribute: bullet_autofit
 	// The hand-set shape, with Auto Fit off: the bullet_prim* / radius / length
 	// point attributes. primR is Euler degrees.
 	GETSET_DATA_FUNCS_V3( "bullet_primS", PrimSize );

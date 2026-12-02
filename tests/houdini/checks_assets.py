@@ -436,9 +436,13 @@ def test_configure_packs():
     set_parm(grp, ["snippet"], 'if (@P.x < 1.5) setprimgroup(0, "chosen", @primnum, 1);')
     cfg = create(geo, "box3d_configure", "configure")
     cfg.setInput(0, grp)
-    for n, v in (("group1", "chosen"), ("addfriction1", 1), ("friction1", 0.25)):
+    for n, v in (("group1", "chosen"), ("addfriction1", 1), ("friction1", 0.25), ("addhullperconnected1", 1),
+                 ("hullperconnected1", 0)):
         set_parm(cfg, [n], v)
     g = cfg.geometry()
+    # Group Connected (bullet_groupconnected, RBD Configure's): 0 on the group's piece, 1 on the other
+    hulls = sorted(p.attribValue("bullet_groupconnected") for p in g.points()) \
+        if g is not None and g.findPointAttrib("bullet_groupconnected") else []
     packed = [p for p in g.prims() if "Packed" in p.type().name()] if g else []
     named = g is not None and g.findPointAttrib("name") is not None and g.findPrimAttrib("name") is None
     frictions = sorted(round(p.attribValue("friction"), 4) for p in g.points()) \
@@ -448,11 +452,11 @@ def test_configure_packs():
     display(solver)
     low = play(solver, 24, lambda s, f: s.geometry(0).boundingBox().maxvec()[1] if f == 24 else None)[24]
     ok = len(packed) == 2 and len(g.prims()) == 2 and named and len(frictions) == 2 and \
-        frictions[0] == 0.25 and frictions[1] != 0.25 and low is not None and low < 2.0
+        frictions[0] == 0.25 and frictions[1] != 0.25 and low is not None and low < 2.0 and hulls == [0, 1]
     return [Result("configure_packs", Result.PASS if ok else Result.FAIL,
                    f"{len(packed)} packed of {len(g.prims()) if g else 0} primitives (expected 2 of 2), name on "
-                   f"points only: {named}, friction per piece {frictions} (expected one 0.25); top of the "
-                   f"pieces after 1 s: {low} (expected below 2: fell)")]
+                   f"points only: {named}, friction per piece {frictions} (expected one 0.25), bullet_groupconnected "
+                   f"per piece {hulls} (expected [0, 1]); top of the pieces after 1 s: {low} (expected below 2: fell)")]
 
 
 def test_configure():
