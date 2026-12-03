@@ -5,6 +5,7 @@
 // them (Box3DState.h).
 #pragma once
 
+#include "core/Box3DBreakRules.h"
 #include "core/Box3DCompound.h"
 #include "core/Box3DGlue.h"
 #include "core/Box3DShapes.h"
@@ -13,6 +14,7 @@
 #include "sync/Box3DAttribNames.h"
 
 #include <GA/GA_Types.h>
+#include <GU/GU_DetailHandle.h>
 #include <algorithm>
 #include <cstdint>
 #include <memory>
@@ -182,6 +184,23 @@ struct Box3DJointKind
 	b3dop::SideFXSettings sideFXSettings;
 };
 
+// A network's Break Thresholds (Box3DJointThresholds.cpp): the entries its live
+// constraints SOP gives (kBreakEntries) and a hash of them, whether every
+// constraint is tested this step (At Frame or From Frame comes up, the entries
+// or the network's geometry changed, or one reads the live input; otherwise
+// only those whose readings were written), and that SOP's geometry while an
+// entry reads it (Update from Input). `present` and `edited` are set by the
+// sync: the network's own geometry has kBreakEntries (else its SOP is not
+// looked at), and it changed since it was last read.
+struct Box3DNetworkBreaks
+{
+	std::vector<b3dop::BreakRule> rules;
+	uint64_t hash = 0;
+	bool testAll = false;
+	bool present = false, edited = false;
+	GU_DetailHandle live;
+};
+
 // A constraint network: the two-point primitives of a Constraint Network DOP's
 // relationship (or an object's ConstraintGeometry, with Attach Internal
 // Constraints to Object).
@@ -214,6 +233,10 @@ struct Box3DJointNetwork
 	// motor_enabled), listed by each full read of the network: entries are only
 	// erased when a read did not stamp them, so the pointers hold.
 	std::vector<Box3DJointEntry*> motorEntries;
+	// The node that made its geometry (SIM_Data::getCreatorId, -1: none): a
+	// Constraint Network DOP's SOP import, whose SOP has the Break Thresholds.
+	int creatorId = -1;
+	Box3DNetworkBreaks breaks;
 };
 
 // What one bond adds to the signature of the bond list (kGlueCountSalt for the

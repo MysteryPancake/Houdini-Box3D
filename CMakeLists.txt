@@ -101,6 +101,7 @@ add_library(b3dop_core STATIC
     src/core/Box3DJoints.h
     src/core/Box3DGlue.h
     src/core/Box3DMotion.h
+    src/core/Box3DBreakRules.h
     src/core/Box3DCompound.h
     src/core/Box3DSideFX.h
     src/core/Box3DSideFX.cpp
@@ -188,6 +189,7 @@ b3dop_add_test(threads)
 b3dop_add_test(taskrunner)
 b3dop_add_test(worlds)
 b3dop_add_test(quadrics)
+b3dop_add_test(breakrules)
 
 if(BOX3DDOP_CORE_ONLY)
     return()
@@ -261,6 +263,7 @@ add_library(Box3DDOP SHARED
     src/sync/Box3DJointRead.cpp
     src/sync/Box3DJointNetwork.h
     src/sync/Box3DJointBreak.cpp
+    src/sync/Box3DJointThresholds.cpp
     src/sync/Box3DGlueEstimate.cpp
     src/sync/Box3DGlueFilter.cpp
     src/sync/Box3DGlueMaterial.cpp

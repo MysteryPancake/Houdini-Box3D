@@ -75,7 +75,7 @@ DOP_LAYOUT = [
                   + [f"enable_emit_{n}_{w}" for w in ("before", "after")
                      for n in ("pieces", "constraints", "geometry", "proxy")]
                   + ["emission_before", "emission_after"], {"color": PREPARE}),
-     ("Solve", ["objects_and_ground", "box3d_solver", "add_active_age", "enable_active_age", "constraint_updates", "enable_constraint_updates", "constraint_breaks", "enable_constraint_breaks", "multisolver",
+     ("Solve", ["objects_and_ground", "box3d_solver", "add_active_age", "enable_active_age", "constraint_updates", "enable_constraint_updates", "multisolver",
                  "output"], {"color": SIMULATION})],
 ]
 

@@ -7,6 +7,7 @@ import b3d_prepare
 from b3d_hda import layout, set_operation
 from b3d_layouts import DOP_LAYOUT, SOLVER_LAYOUT
 from b3d_solver_activeage import build_active_age_sop, build_age_sop, build_constraint_age_sop
+from b3d_solver_breaks import add_break_entries
 from b3d_solver_common import (
     COLLISION,
     COLLISION_SOURCE,
@@ -719,9 +720,11 @@ def build_network(sub):
     # The DOP network, its context geometry three streams (read inside by Geometry Source, CONTEXT_GEOMETRY).
     dopnet = create(sub, "dopnet", "dopnet")
     dopnet.setInput(DOP_PIECES, build_active_age_sop(sub, build_age_sop(sub, sim_emitted)))
-    dopnet.setInput(DOP_CONSTRAINTS, build_constraint_age_sop(sub, emit_constraints(sub, scale_wrangle(
+    constraints = build_constraint_age_sop(sub, emit_constraints(sub, scale_wrangle(
         sub, "scale_constraint_attribs", scaled[CONSTRAINTS], SCALE_CONSTRAINTS_VEX, inverse=False,
-        run_over="primitive"), emit_flags)))
+        run_over="primitive"), emit_flags))
+    add_break_entries(constraints)  # Break Thresholds: the solver reads them from here
+    dopnet.setInput(DOP_CONSTRAINTS, constraints)
     # Collision Type Deforming: the colliders' `deforming`, so the solver rebuilds their shapes every step.
     deforming = b3d_hda.attribute_create(sub, "collision_deforming", [
         ("deforming", "int", [f'ch("../{COLLISION_TYPE}") == 2'])], warn)

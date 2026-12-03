@@ -7,9 +7,15 @@
 
 #include "core/Box3DJoints.h"
 
+#include <GA/GA_Types.h>
 #include <cstdint>
 #include <string>
+#include <vector>
 
+struct Box3DBreakClock;
+struct Box3DJointEntry;
+struct Box3DJointNetwork;
+struct Box3DNetworkBreaks;
 class GU_Detail;
 class SIM_Geometry;
 class SIM_GeometryCopy;
@@ -34,6 +40,12 @@ inline constexpr const char* kImpact = "impact";
 // Detail attribute of a Constraint Network: Glue rounds for a bond with a
 // negative count.
 inline constexpr const char* kPropagateIteration = "propagate_iteration";
+// Detail attribute of the SOP a network comes from: the Box3D Solver SOP's
+// Break Thresholds, one dictionary per entry (Box3DJointThresholds.cpp).
+inline constexpr const char* kBreakEntries = "box3d_breaks";
+// The primitive number a constraint had in that SOP (Update from Input finds a
+// constraint there by it).
+inline constexpr const char* kPrimId = "__primid";
 
 // Where a network was found: a relationship of `object` (by name), or, with an
 // empty name, the object's ConstraintGeometry.
@@ -42,6 +54,29 @@ struct NetworkSource
 	bool inGroup = true;
 	std::string relName;
 };
+
+// A primitive a Break Thresholds entry takes this step
+// (Box3DJointThresholds.cpp): it switches to its next_constraint_name, or goes
+// into the `broken` group, or both (`thenBreak`: a later entry took it after the
+// switch).
+struct ThresholdHit
+{
+	GA_Offset prim = GA_INVALID_OFFSET;
+	bool switchToNext = false;
+	bool thenBreak = false;
+};
+// The network's Break Thresholds for this step (Box3DJointNetwork::breaks),
+// from the kBreakEntries detail attribute of the SOP its geometry comes from
+// (the SOP path of the node that made it), at the step's end. That SOP is only
+// cooked when the network's own geometry has the attribute.
+void refreshNetworkBreaks( const Box3DBreakClock& clock, Box3DJointNetwork& net );
+// The primitives of a network's geometry that the Break Thresholds take this
+// step, in primitive order, from the readings on them (angle, distance, impact,
+// torque), as RBD Bullet Solver's break wrangle. `entries`: test only the
+// primitives of those joints that are not quiet (their readings were written
+// this step); null for every primitive.
+void findThresholdBreaks( const Box3DNetworkBreaks& breaks, const Box3DBreakClock& clock, const GU_Detail* gdp,
+						  const std::vector<Box3DJointEntry*>* entries, std::vector<ThresholdHit>& hits );
 
 const SIM_Geometry* networkGeometry( const SIM_Object& obj, const NetworkSource& src );
 SIM_GeometryCopy* writableNetworkGeometry( SIM_Object& obj, const NetworkSource& src );

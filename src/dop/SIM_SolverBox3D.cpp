@@ -11,6 +11,7 @@
 #include "sync/Box3DJointSync.h"
 #include "sync/Box3DSolverInternal.h"
 
+#include <CH/CH_Manager.h>
 #include <SIM/SIM_CacheOptions.h>
 #include <SIM/SIM_DopDescription.h>
 #include <SIM/SIM_Engine.h>
@@ -703,6 +704,16 @@ SIM_Solver::SIM_Result SIM_SolverBox3D::solveObjectsSubclass( SIM_Engine& engine
 			advanceGlue( *st, st->stepDt );
 		}
 		st->constraintAgeDt = getEnableAging() ? static_cast<float>( dt ) : 0.0f;
+		{
+			// Break Thresholds, as the SOP Solver Bullet breaks in: the frame at the
+			// end of the step, and At Frame's window half a time step.
+			const CH_Manager* ch = CHgetManager();
+			Box3DBreakClock& clock = st->breakClock;
+			clock.time = engine.getGlobalTime( SIM_Time( now ) );
+			clock.frame = ch->getSampleRaw( clock.time );
+			clock.stepFrames = dt * ch->getSamplesPerSec();
+			clock.window = 0.5 * clock.stepFrames;
+		}
 		{
 			UT_PerfMonAutoSolveEvent e( this, "Post-Solve}/{Updating Constraint States}/{Writing Joints" );
 			if ( const int broke = jointsAfterStep( *st, objects, this ) )

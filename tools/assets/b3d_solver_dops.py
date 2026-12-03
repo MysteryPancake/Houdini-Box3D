@@ -5,7 +5,6 @@ import hou
 import b3d_hda
 from b3d_hda import labels
 from b3d_solver_activeage import build_active_age_dop
-from b3d_solver_breaks import build_breaks
 from b3d_solver_emit import build_emission, emission_objects
 from b3d_solver_updates import build_constraint_updates
 from b3d_solver_ground import build_ground_dops, setp
@@ -183,8 +182,7 @@ def build_dops(dopnet):
             (forces, FORCES_OUTPUTS.index("POSTSOLVE")),
             (build_active_age_dop(dopnet, "pieces"), 0),  # Add Active Age Attribute, Just Activated
             (emit_after, 0),
-            (build_constraint_updates(dopnet), 0),  # Enable Attribute Update from SOPs, before the breaks
-            (build_breaks(dopnet), 0)]):  # Break Thresholds, after everything else
+            (build_constraint_updates(dopnet), 0)]):  # Enable Attribute Update from SOPs
         multi.setInput(i, node, out)
     out = create(dopnet, "output", "output")
     out.setInput(0, multi)

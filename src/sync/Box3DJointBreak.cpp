@@ -365,6 +365,16 @@ namespace
 
 using EntriesByNetwork = std::unordered_map<uint64_t, std::vector<Box3DJointEntry*>>;
 
+// A joint that broke leaves the glue state: a bond is taken out of the glue
+// lists; any other joint changes what is tied to what, so they are made again.
+void leaveGlueLists( Box3DSharedState& st, Box3DJointEntry& e )
+{
+	if ( inGlueGraph( e ) && e.glueIndex >= 0 )
+		st.glueRemoved.push_back( &e );
+	else
+		st.glueFull = true;
+}
+
 // Joints over their force / torque threshold: read their local frames (a next
 // constraint may start from them), then destroy them. Read the events before
 // destroying anything. With Substeps > 1 the force ones were destroyed after
@@ -397,12 +407,7 @@ int breakJoints( Box3DSharedState& st, EntriesByNetwork& brokeIn )
 			destroyBrokenJoint( world, *e );
 		else if ( i >= destroyedEarlier || !e->broken )
 			continue; // broken in an earlier frame, or never made
-		// A bond is taken out of the glue lists; any other joint changes what is
-		// tied to what, so they are made again.
-		if ( inGlueGraph( *e ) && e->glueIndex >= 0 )
-			st.glueRemoved.push_back( e );
-		else
-			st.glueFull = true;
+		leaveGlueLists( st, *e );
 		brokeIn[e->network].push_back( e );
 		++broke;
 	}
@@ -928,6 +933,88 @@ void writeJointResults( const b3dop::Box3DWorld& world, const Box3DSharedState& 
 			sc.second.getAttribute()->bumpDataId();
 }
 
+// Break Thresholds: the primitives findThresholdBreaks took. A primitive's joint,
+// if it has one, breaks as one over its Breakable force does; then the
+// primitive switches to its next_constraint_name with its next settings, or
+// goes into the `broken` group (Delete Constraints: the Solver SOP's Constraint
+// Geometry output removes that group unless Export Broken Constraints is on).
+// A switched joint's anchors are written where its frames were. Returns the
+// joints broken; sets `switched` if a constraint_name switched.
+int applyThresholdBreaks( Box3DSharedState& st, GU_Detail* gdp, const std::vector<Box3DJointEntry*>& entries,
+						  const std::vector<ThresholdHit>& hits, bool& switched )
+{
+	b3dop::Box3DWorld& world = st.world;
+	const PrimExists primOk{ gdp };
+	GA_RWHandleS conNameH( gdp, GA_ATTRIB_PRIMITIVE, kConstraintName );
+	GA_RWHandleS nextH( gdp, GA_ATTRIB_PRIMITIVE, kNextConstraintName );
+	const NextSettings next( gdp );
+	const bool p64 = box3dP64( gdp );
+	GA_PrimitiveGroup* grp = nullptr;
+	std::vector<Box3DJointEntry*> moved; // switched joints whose anchors are written
+	int broke = 0;
+	bool renamed = false;
+	for ( const ThresholdHit& hit : hits )
+	{
+		// (the entries are in primitive order: refreshNetworkEntries)
+		const auto it = std::lower_bound( entries.begin(), entries.end(), hit.prim,
+										  []( const Box3DJointEntry* e, GA_Offset p ) { return e->prim < p; } );
+		Box3DJointEntry* e = it != entries.end() && ( *it )->prim == hit.prim ? *it : nullptr;
+		if ( e && e->handle )
+		{
+			destroyBrokenJoint( world, *e );
+			leaveGlueLists( st, *e );
+			++broke;
+		}
+		else if ( e )
+			e->broken = true; // never made: not made now either
+		if ( hit.switchToNext && conNameH.isValid() && nextH.isValid() )
+		{
+			conNameH.set( hit.prim, nextH.get( hit.prim ) );
+			nextH.set( hit.prim, UT_StringHolder() );
+			applyNextSettings( gdp, next, hit.prim );
+			renamed = true;
+			if ( e )
+			{
+				switchToNextConstraint( world, *e, p64 );
+				if ( e->switchFrames && !hit.thenBreak )
+					moved.push_back( e );
+			}
+			if ( !hit.thenBreak )
+				continue;
+		}
+		if ( !grp )
+		{
+			grp = gdp->findPrimitiveGroup( kBrokenGroup );
+			if ( !grp )
+				grp = gdp->newPrimitiveGroup( kBrokenGroup );
+		}
+		if ( grp )
+			grp->addOffset( hit.prim );
+	}
+	if ( broke > 0 )
+	{
+		st.glueDirty = true; // the Glue graph loses a bond
+		st.touchGlueBonds();
+	}
+	if ( grp )
+		grp->bumpDataId();
+	if ( renamed )
+	{
+		conNameH.getAttribute()->bumpDataId();
+		nextH.getAttribute()->bumpDataId();
+		switched = true;
+	}
+	if ( !moved.empty() )
+	{
+		JointsToWrite todo;
+		todo.active = moved.size();
+		for ( Box3DJointEntry* e : moved )
+			e->quiet = false;
+		writeJointResults( world, st, gdp, moved, primOk, todo );
+	}
+	return broke;
+}
+
 // Enable Aging, as RBD Bullet Solver: every constraint primitive's `age` (made
 // if missing) grows by the time step.
 void ageConstraints( GU_Detail* gdp, float dt )
@@ -984,8 +1071,9 @@ int jointsAfterStep( Box3DSharedState& st, SIM_ObjectArray& objects, const SIM_S
 	b3dop::Box3DWorld& world = st.world;
 
 	EntriesByNetwork brokeIn; // network -> joints that broke
-	const int broke = breakJoints( st, brokeIn );
+	int broke = breakJoints( st, brokeIn );
 	refreshLivePoses( st );
+	std::vector<ThresholdHit> hits;
 
 	// ---- write-back: broken group / next_constraint_name, live frames, feedback
 	// ----
@@ -997,9 +1085,17 @@ int jointsAfterStep( Box3DSharedState& st, SIM_ObjectArray& objects, const SIM_S
 		const bool anyBroken = broken != brokeIn.end();
 		if ( net.visited != st.syncStamp )
 			continue;
+		// Break Thresholds; testAll: every constraint is tested, written or not.
+		{
+			UT_PerfMonAutoSolveEvent perf(
+				solver, "Post-Solve}/{Updating Constraint States}/{Writing Joints}/{Break Thresholds" );
+			refreshNetworkBreaks( st.breakClock, net );
+		}
+		const bool thresholds = !net.breaks.rules.empty();
+		const bool testAll = thresholds && net.breaks.testAll;
 		refreshNetworkEntries( st );
 		const auto ents = entriesOf.find( kv.first );
-		if ( ents == entriesOf.end() && !anyBroken )
+		if ( ents == entriesOf.end() && !anyBroken && !testAll )
 			continue; // no joints to keep live, nothing broke
 		static const std::vector<Box3DJointEntry*> kNone;
 		const std::vector<Box3DJointEntry*>& entries = ents != entriesOf.end() ? ents->second : kNone;
@@ -1012,12 +1108,29 @@ int jointsAfterStep( Box3DSharedState& st, SIM_ObjectArray& objects, const SIM_S
 				solver, "Post-Solve}/{Updating Constraint States}/{Writing Joints}/{Checking Quiet Joints" );
 			todo = markQuietJoints( world, st, entries );
 		}
-		if ( !anyBroken && st.constraintAgeDt <= 0.0f && todo.active == 0 )
+		const bool needWrite = anyBroken || st.constraintAgeDt > 0.0f || todo.active > 0;
+		if ( !needWrite && !testAll )
 			continue;
 		SIM_Object* obj = box3dObjectById( objects, net.objectId, st.objectsSorted );
 		NetworkSource src;
 		src.inGroup = net.inGroup;
 		src.relName = net.relName;
+		// Nothing else to write: the thresholds are tested on the geometry as it is
+		// first, so a network they take nothing from is not copied for writing.
+		if ( !needWrite )
+		{
+			UT_PerfMonAutoSolveEvent perf(
+				solver, "Post-Solve}/{Updating Constraint States}/{Writing Joints}/{Break Thresholds" );
+			hits.clear();
+			if ( const SIM_Geometry* rgeo = obj ? networkGeometry( *obj, src ) : nullptr )
+			{
+				SIM_GeometryAutoReadLock rlock( rgeo );
+				if ( const GU_Detail* rgdp = rlock.getGdp() )
+					findThresholdBreaks( net.breaks, st.breakClock, rgdp, nullptr, hits );
+			}
+			if ( hits.empty() )
+				continue;
+		}
 		SIM_GeometryCopy* geo = nullptr;
 		if ( obj )
 		{
@@ -1034,6 +1147,17 @@ int jointsAfterStep( Box3DSharedState& st, SIM_ObjectArray& objects, const SIM_S
 			GU_Detail* gdp = &lock.getGdp();
 			switched = writeNetworkResults( world, st, gdp, entries, anyBroken ? &broken->second : nullptr, todo,
 											st.constraintAgeDt, solver );
+			if ( thresholds )
+			{
+				UT_PerfMonAutoSolveEvent perf(
+					solver, "Post-Solve}/{Updating Constraint States}/{Writing Joints}/{Break Thresholds" );
+				// After the readings are written: the thresholds read them. Only the
+				// joints whose readings changed can newly pass one, unless every
+				// constraint is tested (Box3DNetworkBreaks::testAll).
+				findThresholdBreaks( net.breaks, st.breakClock, gdp, testAll ? nullptr : &entries, hits );
+				if ( !hits.empty() )
+					broke += applyThresholdBreaks( st, gdp, entries, hits, switched );
+			}
 		}
 		// Our own write is not an edit: re-record the fingerprint (the lock is
 		// released). A switched constraint_name is ours too, but must be read:

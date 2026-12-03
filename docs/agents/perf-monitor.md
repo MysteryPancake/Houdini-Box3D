@@ -23,7 +23,7 @@ Sub-stages are written out with their whole path (opening an event inside anothe
   `world.step` (`stepWorld`), so Box3D's time shows apart from the plugin's own stages. Each opens once per substep.
 * Post-Solve: Exporting Simulation Results (Compound Pieces, Writing Ids, Writing Back: Whole Objects, Copying Geometry,
   Writing Points, Agents); Updating Constraint States (Advancing Glue, Writing Joints, `jointsAfterStep`: Checking Quiet
-  Joints, Copying Geometry, Live Frames and Feedback); Recording Impacts (Writing Records); Recording Touches; Exporting
+  Joints, Copying Geometry, Live Frames and Feedback, Break Thresholds); Recording Impacts (Writing Records); Recording Touches; Exporting
   Contact Points; Updating Points (Writing Attributes, Aging, Deleting Dead Points); Exporting Collision Shapes;
   Estimating Memory (`claimMemory`; most solves keep the last estimate). The two exports show with their toggles on.
 

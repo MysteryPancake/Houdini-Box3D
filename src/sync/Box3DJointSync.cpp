@@ -1108,6 +1108,7 @@ bool processNetwork( Box3DSharedState& st, const NetworkRef& ref, const Anchors&
 	};
 	if ( !geo )
 		return stopMotors();
+	net.creatorId = geo->getCreatorId();
 	SIM_GeometryAutoReadLock lock( geo );
 	const GU_Detail* gdp = lock.getGdp();
 	if ( !gdp )
@@ -1118,6 +1119,10 @@ bool processNetwork( Box3DSharedState& st, const NetworkRef& ref, const Anchors&
 	// to a network with anchors that did not resolve, one with a joint on a
 	// removed body, and when pieces were renamed or an affector came or went.
 	const uint64_t fp = networkFingerprint( gdp );
+	// Break Thresholds: entries to read, and every constraint tested after an edit
+	net.breaks.present = gdp->findAttribute( GA_ATTRIB_DETAIL, kBreakEntries ) != nullptr;
+	if ( fp != net.fingerprint )
+		net.breaks.edited = true;
 	const bool bodiesMatter = st.allNetworksDirty || bodyRemoved ||
 							  ( net.needsBodies && ( st.bodiesAdded || !st.removedBodies.empty() ) ) ||
 							  net.nameVersion != st.nameVersion || net.retryNextStep;

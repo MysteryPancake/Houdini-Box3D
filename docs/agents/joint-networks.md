@@ -84,7 +84,25 @@ no such body is `agentAnchors`: no joint. `anchor_id` / `anchor_type` are in the
   (`applyNextSettings`): every primitive attribute `next_<setting>` that is set (a number above kUnsetFloat, a toggle
   or integer of 0 or more, a non-empty string) becomes `<setting>` (made with every other primitive "not set" if the
   geometry has none) and is cleared; `next_constraint_type` becomes `constraint_type` (written by hand: Constraint
-  Properties does not edit SideFX constraints). The Solver SOP's break wrangle does the same from a list of the
-  settings (`takenext`, `next_setting_names`). `constraint_type` itself is read for SideFX data only.
+  Properties does not edit SideFX constraints). `constraint_type` itself is read for SideFX data only.
+* Break Thresholds (`Box3DJointThresholds.cpp`, the Solver SOP's:
+  [solver-sop-constraints.md](solver-sop-constraints.md)): each network keeps the node that made its geometry
+  (`creatorId`, read with the geometry). Each step `refreshNetworkBreaks` evaluates that node's `soppath` (a Constraint
+  Network DOP's SOP import) at the step's end (`Box3DBreakClock`, set by the solver: the frame, At Frame's window of
+  half a DOP step), cooks that SOP and reads its kBreakEntries detail attribute (one dictionary per entry) into
+  `Box3DJointNetwork::breaks`, read again only when its hash changes. That SOP is only cooked when the network's own
+  geometry has the attribute (`present`, set by the sync), so a network without entries costs nothing. After a network's
+  results are written, `findThresholdBreaks` tests the primitives as Bullet's break wrangle does, from the readings just
+  written (`angle`, `distance` + `restlength`, `impact`, `torque`), the entries in order (a switched constraint can be
+  taken by a later entry under its new name and next settings, `restlength` and the scale attributes read from their
+  `next_` attributes when set; a switch with no next name deletes). Names match as patterns (`multiMatch`), worked out
+  once per string in the table. Only the primitives of joints that are not quiet are tested, since a quiet joint's
+  readings did not change, unless `testAll` (the entries changed, the network's geometry changed upstream, At Frame or
+  From Frame comes up this step, or an entry reads the live input): then every primitive not in `broken`, and a network
+  with nothing else to write is first tested under a read lock and only copied for writing when something breaks. Update
+  from Input reads the attribute from the same cooked SOP, matched by kPrimId. `applyThresholdBreaks` breaks a taken
+  joint as a Breakable one, then switches the primitive to its next constraint (anchors written where its frames were)
+  or adds it to `broken`, or both when a later entry takes it after the switch (Delete Constraints: the Solver SOP's
+  output removes the group unless Export Broken Constraints is on).
 * **Live frames** (`current_P` / `current_orient`, `local_P` / `local_orient`, edits, moving world anchors):
   [joint-live-frames.md](joint-live-frames.md).

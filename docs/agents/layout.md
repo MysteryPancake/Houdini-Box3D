@@ -23,6 +23,7 @@ src/                  The include root: includes are written "core/Box3DWorld.h"
     Box3DGlue.h         Header-only: SideFX Glue's impulse model (spread over bonds, half-life, break on
                         strength or on a contact estimate)
     Box3DMotion.h       Header-only: drag and speed limits of the POP-style attributes (implicit drag, clamps)
+    Box3DBreakRules.h   Header-only: a Break Thresholds entry, its frame rules and Variance
     Box3DGlueEstimate.h Header-only: the impulse estimate Bullet breaks glue on, per contact point
     Box3DCompound.h     Header-only: glue components (union-find), merging pieces into one body and splitting
                         its velocity
@@ -91,6 +92,7 @@ src/                  The include root: includes are written "core/Box3DWorld.h"
     Box3DCompoundPieces.cpp  Per-step piece queries: moves, live poses, glue hits, state and force for Force DOPs
     Box3DCompoundInternal.h  What those three share (namespace `compoundsync`); only they include it
     Box3DJointBreak.cpp    After the step: Glue, breaking, feedback and live frames written onto the networks
+    Box3DJointThresholds.cpp  Break Thresholds: a network's entries from its SOP, the primitives they take
     Box3DGlueEstimate.cpp  Glue's break estimate for a step's contacts (what Bullet breaks glue on)
     Box3DGlueFilter.cpp    No contacts between the pieces of a glue group (`applyGlueNoCollide`)
     Box3DGlueMaterial.cpp  A glue group's mass-weighted friction and bounce, as Bullet's (`applyGlueMaterials`)

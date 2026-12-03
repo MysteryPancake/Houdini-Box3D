@@ -37,6 +37,14 @@
 #include <utility>
 #include <vector>
 
+// When this step's Break Thresholds are tested (Box3DJointThresholds.cpp), set
+// by the solver: the global time and frame at the end of the step, the step and
+// half of it in frames (At Frame's window, as Bullet's 0.5 / Global Substeps).
+struct Box3DBreakClock
+{
+	double time = 0.0, frame = 0.0, stepFrames = 0.0, window = 0.0;
+};
+
 // One contact recorded for the Impacts data. `fromOther`: cp was read from the
 // other body's side.
 struct Box3DImpactHit
@@ -249,6 +257,9 @@ struct Box3DSharedState
 	// Enable Aging: the time step added to each constraint's `age` this step (the
 	// DOP step, not Time Scale-adjusted), 0 when aging is off.
 	float constraintAgeDt = 0.0f;
+	// Break Thresholds (Box3DJointThresholds.cpp): when this step ends. Each
+	// network's entries are in Box3DJointNetwork::breaks.
+	Box3DBreakClock breakClock;
 	// Joints that went over their threshold in any of this frame's Box3D steps
 	// (Substeps > 1), each destroyed right after the step it broke in
 	// (breakJointsInStep) and listed once, for jointsAfterStep to mark broken.
