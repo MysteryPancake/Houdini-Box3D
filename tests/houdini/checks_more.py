@@ -405,6 +405,52 @@ def test_dead_with_network():
 # ---------------------------------------------------------------------------
 
 
+def test_collider_friction_edit():
+    """The Friction of a collider changed while something slides on it: a flat slab (friction 1) launched at 5 m/s along
+    a Static Object's polygons, outside the solver and linked by the Merge's collide relationship, whose Box3D Data's
+    Friction (Set Always) goes from 0 to 1 on frame 7, stays 0, or goes from 1 to 0. The slab keeps its 5 m/s while the
+    friction is 0 and stops once it is 1. With the friction going to 0 it brakes up to the change, then keeps the speed
+    it has left. It rests on the collider (y 0.2) throughout, the frames around the change included."""
+    def run(tag, friction):
+        geo = new_geo(f"collider_friction_{tag}_grid")
+        grid = create(geo, "grid")
+        set_parm(grid, ["size"], (60, 60))
+        display(grid)
+        path, names = packed_boxes(f"collider_friction_{tag}_slab", [
+            {"size": (1, 0.4, 1), "center": (-20, 0.2, 0),
+             "attrs": {"active": 1, "friction": 1.0, "bounce": 0.0, "v": (5.0, 0.0, 0.0)}}])
+        dop = new_dopnet(f"collider_friction_{tag}")
+        static = create(dop, "staticobject", "ground")
+        set_parm(static, ["soppath"], grid.path())
+        data = box3d_data(dop, static, "ground_data", bounce=0.0)
+        set_expression(data, ["friction"], friction)
+        set_menu_token(data, ["parmop_friction"], "always")
+        solver = box3d_solver(dop, packed_object(dop, "pieces", path, keep_velocity=True))
+        both = merge(dop, [data, solver])
+        set_menu_token(both, ["affectortype"], "ordered")
+        finish(dop, both)
+        return step(dop, 48, lambda sim, f: packed_positions(sim, "pieces")[names[0]])
+
+    def speed(track, f):
+        return (track[f][0] - track[f - 1][0]) * hou.fps()
+
+    results = []
+    for label, tag, friction, want in (("0, then 1 from frame 7", "grip", "if($F < 7, 0, 1)", "5, then 0 by frame 48"),
+                                       ("0 throughout", "slick", "0", "5 on all three"),
+                                       ("1, then 0 from frame 7", "release", "if($F < 7, 1, 0)",
+                                        "between 1.5 and 4 from frame 8 on, the same on both")):
+        track = run(tag, friction)
+        v6, v8, v48 = speed(track, 6), speed(track, 8), speed(track, 48)
+        off = max(abs(p[1] - 0.2) for p in track.values())
+        ok = off < 0.02 and {"grip": close(v6, 5.0, 0.05) and close(v48, 0.0, 0.01),
+                             "slick": close(v6, 5.0, 0.05) and close(v8, 5.0, 0.05) and close(v48, 5.0, 0.05),
+                             "release": 1.5 < v8 < 4.0 and close(v48, v8, 0.05)}[tag]
+        results.append(Result("collider_friction_edit", Result.PASS if ok else Result.FAIL,
+                              f"Friction {label}: speed {v6:.2f} on frame 6, {v8:.2f} on 8, {v48:.2f} on 48 "
+                              f"(expected {want}); the slab is at most {off:.3f} from y 0.2"))
+    return results
+
+
 def test_animated_static():
     """A Static Object grid that rises to y = 1 over the first second, by its object's transform
     (followed through OBJ Path, with and without Use Deforming Geometry) and by a Transform SOP:
@@ -1190,6 +1236,7 @@ TESTS = {
     "dop_import": test_dop_import,
     "dead_with_network": test_dead_with_network,
     "animated_static": test_animated_static,
+    "collider_friction_edit": test_collider_friction_edit,
     "other_solver": test_other_solver,
     "affector_relationships": test_affector_relationships,
     "point_affectors": test_point_affectors,

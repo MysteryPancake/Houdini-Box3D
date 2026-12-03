@@ -20,7 +20,7 @@ authoritative. Snapshotting the world into the DOP cache is too slow, so don't.
   Box3D's own per-world count (`b3World_GetCounters`, which includes the hulls cloned into its database) plus the
   meshes and height fields it owns; a rough figure, not exact. That count visits every unique hull (about 2.5 ms for
   28,000), so `refreshMemoryEstimate` takes it again only every `kMemoryEvery` solves (`Box3DState.h`), or when the
-  number of affectors changed, or that of bodies, meshes or joints by more than an eighth.
+  number of affectors changed, or that of bodies, meshes or joints by more than an eighth (test `memory_estimate`).
   `getRequestedCacheSubclass` returns 1 (debug: `BOX3DDOP_REQUESTED_CACHE`).
 * Because a rebuild has only the geometry, the write-back always writes `P`, `orient`, `v`, `w` and packed transforms.
 

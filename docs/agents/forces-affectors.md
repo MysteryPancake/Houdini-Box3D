@@ -100,7 +100,7 @@ counter-clockwise, so triangles are flipped. A rotation + positive per-axis scal
 (`decomposeScaledRigid`, Box3DAffectorMath.h) goes to the body pose and the mesh scale (`setMeshScaleByHandle`), so an
 animated transform never rebuilds the mesh; shear or a mirror is baked into the vertices. Either way the body sits
 where the mesh's origin lands ([bodies.md](bodies.md), "Double precision"). Signature: P and
-primitive-list data ids, counts, friction / bounce, and the matrix when baked.
+primitive-list data ids, counts, friction / bounce (test `collider_friction_edit`), and the matrix when baked.
 
 **Height fields** (`findHeightVolume`, `prepareHeightField`, `buildHeightFieldBody`). The float `GEO_PrimVolume`
 named `height` that is one voxel thick (with no `name` attribute, the first such volume); other primitives are ignored.

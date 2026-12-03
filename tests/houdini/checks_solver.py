@@ -1,6 +1,7 @@
 """Solver, UI and caching checks: the joint / Data / Solver parameter UI, node messages, cache
 continuity, removing the object that carries the world, scene scale, a single thread."""
 
+import os
 import re
 import time
 
@@ -10,18 +11,25 @@ from b3dtest import (
     GROUND,
     Result,
     SetupError,
+    append_sop,
     box3d_solver,
+    constraint_lines,
     create,
+    display,
     finish,
     merge,
+    multisolver,
     new_dopnet,
+    new_geo,
     node_messages,
     packed_boxes,
     packed_object,
     packed_positions,
     plain_points,
     set_expression,
+    set_menu_token,
     set_parm,
+    sop_solver,
     step,
 )
 
@@ -295,6 +303,112 @@ def test_cache():
 
 
 # ---------------------------------------------------------------------------
+# The memory estimate the cache counts the world by (solver-state.md: refreshMemoryEstimate)
+# ---------------------------------------------------------------------------
+
+
+def memory_every():
+    """kMemoryEvery (Box3DState.h): how many solves an estimate is kept for."""
+    header = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "src", "sync", "Box3DState.h")
+    with open(header, encoding="utf-8") as f:
+        found = re.search(r"kMemoryEvery = (\d+);", f.read())
+    if not found:
+        raise SetupError("kMemoryEvery is not in src/sync/Box3DState.h")
+    return int(found.group(1))
+
+
+def revived_scene(tag, count, shape, at):
+    """100 static boxes and `count` more of `shape` (each its own size, so each its own hull or mesh), dead until frame
+    `at` (Reap Dead Points off: their points stay, without bodies), when a SOP Solver clears `dead`. One object, so no
+    relationship makes anything a collider. `at` 0: they stay dead, with the same attribute written. No gravity."""
+    pieces = [{"size": (0.5, 0.5, 0.5), "center": (i, 0, 0),
+               "attrs": {"active": 0, "id": i, "dead": 0, "bullet_georep": "box"}} for i in range(100)]
+    pieces += [{"size": (0.5 + 0.002 * i, 0.5, 0.5), "center": (i, 5, 0),
+                "attrs": {"active": 0, "id": 100 + i, "dead": 1, "bullet_georep": shape}} for i in range(count)]
+    path, _ = packed_boxes(f"memory_{tag}", pieces)
+    dop = new_dopnet(f"memory_{tag}")
+    edit = sop_solver(dop, f"if (@id >= 100) i@dead = {at} == 0 || @Frame < {at};")
+    solver = box3d_solver(dop, None, gravity=(0, 0, 0))
+    set_parm(solver, ["reapdead"], 0)
+    finish(dop, multisolver(dop, packed_object(dop, "pieces", path), [edit, solver]))
+    return dop
+
+
+def collider_scene(tag, at):
+    """A static box and a Static Object height field made on frame 10 outside the solver, whose collide relationship
+    with the box's object exists only with `at` not 0 (the geometry is there either way). A height field is not among
+    the world's meshes, so only the number of colliders changes."""
+    path, _ = packed_boxes(f"memory_{tag}", [{"size": (1, 1, 1), "center": (0, 3, 0), "attrs": {"active": 0, "id": 0}}])
+    geo = new_geo(f"memory_{tag}_field")
+    field = create(geo, "heightfield")
+    set_parm(field, ["size"], (20, 20))
+    set_parm(field, ["gridspacing"], 0.25)
+    display(field)
+    dop = new_dopnet(f"memory_{tag}")
+    static = create(dop, "staticobject", "ground")
+    set_parm(static, ["soppath"], field.path())
+    set_parm(static, ["createframe"], 10)
+    both = merge(dop, [static, box3d_solver(dop, packed_object(dop, "pieces", path), gravity=(0, 0, 0))])
+    set_menu_token(both, ["affectortype"], "ordered" if at else "none")
+    finish(dop, both)
+    return dop
+
+
+def joint_scene(tag, at):
+    """100 boxes, the first one dynamic, with 20 constraint lines to it that name a Weld from frame `at` on (0: never)
+    and no relationship before. No gravity."""
+    pieces = [{"size": (0.5, 0.5, 0.5), "center": (i, 0, 0), "attrs": {"active": int(i == 0), "id": i}}
+              for i in range(100)]
+    path, names = packed_boxes(f"memory_{tag}", pieces)
+    lines = constraint_lines(f"memory_{tag}_network",
+                             [(names[0], (0, 0, 0), name, (0, 0, 0), "Weld") for name in names[1:21]])
+
+    def later(node):
+        set_parm(node, ["class"], 1)
+        set_parm(node, ["snippet"], f's@constraint_name = {at} > 0 && @Frame >= {at} ? "Weld" : "None";')
+
+    dop = new_dopnet(f"memory_{tag}")
+    net = create(dop, "constraintnetwork", "constraint_network")
+    net.setInput(0, packed_object(dop, "pieces", path))
+    set_parm(net, ["soppath", "constraintsoppath", "geosoppath"], append_sop(lines, "attribwrangle", later))
+    net.setInput(1, create(dop, "box3d_weldconrel", "Weld"))
+    finish(dop, box3d_solver(dop, net, gravity=(0, 0, 0)))
+    return dop
+
+
+def test_memory_estimate():
+    """The world's size in the simulation's memory use (hou.DopSimulation.memoryUsage, what the cache limit counts), an
+    estimate taken again only every kMemoryEvery solves or when the world changes enough. Each case compares two runs
+    that hold the same geometry and differ in what is in the world from frame 10: the estimate is the memory each new
+    cached frame adds, and the difference between the runs is the change's. Half again as many bodies (50 more on 100),
+    a first mesh (one concave static piece), a new collider (a Static Object's height field) and the first joints (20
+    welds) are in the estimate on the frame they happen. 10 more hulls on 100 bodies (under an eighth) are not: they are
+    in it from the next estimate on, kMemoryEvery solves after the first one (frame 2)."""
+    every = memory_every()
+    frames = 2 + every + 4
+    scheduled = 2 + every  # the estimate after the first solve's, on frame 2
+
+    results = []
+    for label, tag, make, expected in (
+            ("50 more bodies on 100", "bodies", lambda t, at: revived_scene(t, 50, "convexhull", at), 10),
+            ("1 concave static piece", "mesh", lambda t, at: revived_scene(t, 1, "concave", at), 10),
+            ("a Static Object's height field", "collider", collider_scene, 10),
+            ("20 welds", "joints", joint_scene, 10),
+            ("10 more bodies on 100", "few", lambda t, at: revived_scene(t, 10, "convexhull", at), scheduled)):
+        runs = [step(make(f"{tag}_{at}", at), frames, lambda sim, f: sim.memoryUsage()) for at in (10, 0)]
+        # What a frame adds to the one, less what it adds to the other.
+        added = {f: (runs[0][f] - runs[0][f - 1]) - (runs[1][f] - runs[1][f - 1]) for f in range(2, frames + 1)}
+        final = added[frames]
+        first = next((f for f in sorted(added) if f >= 4 and added[f] > 0.5 * final), None)
+        ok = final > 200 and first == expected
+        results.append(Result("memory_estimate", Result.PASS if ok else Result.FAIL,
+                              f"{label} from frame 10: {final} bytes more a frame at the end (expected over 200), in "
+                              f"the estimate from frame {first} on (expected {expected}); by frame: "
+                              + ", ".join(f"{f}: {added[f]}" for f in (9, 10, 11, scheduled - 1, scheduled, frames))))
+    return results
+
+
+# ---------------------------------------------------------------------------
 # Removing the object that carries the world (status: world data rides on the first object)
 # ---------------------------------------------------------------------------
 
@@ -395,6 +509,7 @@ TESTS = {
     "ui": test_ui,
     "messages": test_messages,
     "cache": test_cache,
+    "memory_estimate": test_memory_estimate,
     "remove_world_object": test_remove_world_object,
     "scale": test_scale,
     "single_thread": test_single_thread,

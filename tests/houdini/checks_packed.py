@@ -30,6 +30,7 @@ from b3dtest import (
     packed_positions,
     packed_transform,
     point_attributes,
+    set_expression,
     set_parm,
     sop_solver,
     step,
@@ -918,6 +919,106 @@ def test_animated_follows_source():
     return results
 
 
+def reordered_source(tag, build):
+    """Four kinematic pieces whose source SOP moves each at its own speed (point i of the packed boxes rises
+    0.02 * (i + 1) a frame) and then runs `build(geo, last)`, which changes the source's points and returns its last
+    node. Returns (dop, source SOP, piece names)."""
+    pieces = [{"size": (1, 1, 1), "center": (3.0 * i, 0, 0), "attrs": {"active": 0, "animated": 1}} for i in range(4)]
+    path, names = packed_boxes(f"reordered_{tag}", pieces)
+    geo = hou.node(path).parent()
+    move = create(geo, "attribwrangle", "move")
+    move.setInput(0, hou.node(path))
+    set_parm(move, ["class"], 2)
+    set_parm(move, ["snippet"], "@P.y += 0.02 * (@ptnum + 1) * (@Frame - 1);")
+    source = build(geo, move)
+    display(source)
+    dop = new_dopnet(f"reordered_{tag}")
+    finish(dop, box3d_solver(dop, box3d_packed_object(dop, "pieces", source.path()), gravity=(0, 0, 0)))
+    return dop, source, names
+
+
+def test_animated_reordered_source():
+    """Kinematic pieces keep following the source piece of their own `name` when the source's points change during the
+    simulation: the order turned round by a Sort SOP on frame 12, the order shifted by one every frame, the names
+    passed on to the next point on frame 12 (the points keep their order and places, so each piece jumps to where
+    its name now is), and a piece missing from frame 8 to 11 (its point deleted, so the points after it move up, or
+    under another name, so it is there and moves on; the piece waits where it was and catches up when it is back). On
+    each of 20 frames every piece the source has is where the source has it (within 1e-4), and the others where they
+    were."""
+    def sort(menu, **parms):
+        def build(geo, last):
+            node = create(geo, "sort", "reorder")
+            node.setInput(0, last)
+            set_menu_token(node, ["ptsort"], menu)
+            for parm, expression in parms.items():
+                set_expression(node, [parm], expression)
+            return node
+        return build
+
+    def reverse_later(geo, last):
+        switch = create(geo, "switch", "reorder_later")
+        switch.setInput(0, last)
+        switch.setInput(1, sort("rev")(geo, last))
+        set_expression(switch, ["input"], "$F >= 12")
+        return switch
+
+    def rename(geo, last):
+        node = create(geo, "attribwrangle", "rename")
+        node.setInput(0, last)
+        set_parm(node, ["class"], 2)
+        set_parm(node, ["snippet"], 'if (@Frame >= 12) s@name = point(0, "name", (@ptnum + 1) % @numpt);')
+        return node
+
+    def leave(geo, last):
+        blast = create(geo, "blast", "leave")
+        blast.setInput(0, last)
+        set_menu_token(blast, ["grouptype"], "points")
+        set_parm(blast, ["group"], "1")
+        switch = create(geo, "switch", "leave_for_a_while")
+        switch.setInput(0, last)
+        switch.setInput(1, blast)
+        set_expression(switch, ["input"], "$F >= 8 && $F < 12")
+        return switch
+
+    def rename_one(geo, last):
+        node = create(geo, "attribwrangle", "another_name")
+        node.setInput(0, last)
+        set_parm(node, ["class"], 2)
+        set_parm(node, ["snippet"], 'if (@ptnum == 1 && @Frame >= 8 && @Frame < 12) s@name = "another";')
+        return node
+
+    results = []
+    for label, tag, build in (("reversed on frame 12", "reversed", reverse_later),
+                              ("order shifted every frame", "shifted", sort("shif", pointoffset="$F")),
+                              ("names passed on on frame 12", "renamed", rename),
+                              ("a piece missing on frames 8 to 11", "missing", leave),
+                              ("a piece under another name on frames 8 to 11", "another", rename_one)):
+        dop, source, names = reordered_source(tag, build)
+
+        def sample(sim, f):
+            geo = source.geometry()
+            return ([pt.attribValue("name") for pt in geo.points()],
+                    {pt.attribValue("name"): pt.position() for pt in geo.points()}, packed_positions(sim, "pieces"))
+
+        track = step(dop, 20, sample)
+        worst, worst_at, want = 0.0, "", {}
+        for f, (_, there, got) in track.items():
+            want.update(there)  # a piece that is missing stays
+            for name in names:
+                off = (got[name] - want[name]).length()
+                if off > worst:
+                    worst, worst_at = off, f" ({name}, frame {f})"
+        orders = len({tuple(order) for order, _, _ in track.values()})
+        apart = min((track[20][1][a] - track[20][1][b]).length() for a in names for b in names if a != b)
+        # The scene must do what it is for: the source's points change, and no two pieces are near each other.
+        ok = worst < 1e-4 and orders > 1 and apart > 1.0
+        results.append(Result("animated_reordered_source", Result.PASS if ok else Result.FAIL,
+                              f"{label}: a piece is at most {worst:.2e} from its place in the source{worst_at} "
+                              f"(expected below 1e-4); the source had its points in {orders} different orders "
+                              "(expected more than 1)"))
+    return results
+
+
 def nearest_approach(kind):
     """How close (smallest x) a free 0.2 box thrown from x 1.5 at 1 m/s along -x (no gravity) gets to a kinematic unit
     box at the origin with point `pscale` 2 whose source never moves, over 48 frames."""
@@ -1241,6 +1342,7 @@ TESTS = {
     "packed_object_initial_bullet": test_packed_object_initial_bullet,
     "packed_object_deforming": test_packed_object_deforming,
     "animated_follows_source": test_animated_follows_source,
+    "animated_reordered_source": test_animated_reordered_source,
     "animated_scale_follows_source": test_animated_scale_follows_source,
     "packed_object_initial_type": test_packed_object_initial_type,
     "packed_object_hand_set_shape": test_packed_object_hand_set_shape,
