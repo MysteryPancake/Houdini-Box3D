@@ -204,6 +204,4 @@ Each benchmark keeps its own results, so you can run one again without the other
 
 Add `--hip-only` to save the benchmarks as .hip files in `examples/bench` instead, with the Box3D DOP and SOP solvers and Bullet side by side.
 
-The benchmark below was run on 03/12/2026.
-
 <img src="./images/benchmark.svg">
