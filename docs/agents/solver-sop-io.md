@@ -14,7 +14,9 @@ and forces: [solver-sop.md](solver-sop.md). Index and rules: [CLAUDE.md](../../C
   collision then takes its rest from a Time Shift to the asset's Start Frame (`collision_rest`, `COLLISION_REST_VEX`,
   as RBD Bullet Solver's collision repack), so an animated collider re-imported every step keeps its starting
   `restxform` and gets `orient` as the rotation since. Box3D Configure's pack mode differs only in Split's Delete
-  Unused Groups (on, as RBD Configure's; `remove_unused_groups`).
+  Unused Groups (on, as RBD Configure's; `remove_unused_groups`). In the Solver SOP an input that is packed and named
+  already skips all of it (`switch_prepared`, `ALREADY_PREPARED_EXPR`; test `solver_sop_prepared_input`): moving colliders
+  would go through every node each frame.
 * Simulation Points: DOP Import of the pieces object, Fetch Geometry (`POINTS_TOGGLES`), primitives removed (an Add
   SOP's Delete Geometry But Keep the Points, found by `POINTS_ONLY_PARM`; a `removeprim` wrangle only if not), point
   attributes cut to `POINTS_KEEP` (with `scale`, which only an animated piece whose source scale changes has) plus the asset's `transferattributes`. Not Create Points to Represent Objects, which
@@ -34,24 +36,18 @@ and forces: [solver-sop.md](solver-sop.md). Index and rules: [CLAUDE.md](../../C
   name, and for Geometry, one in what was simulated (`simulated_render`: the Proxy output's pieces before their own
   `remove_deleted`, else the Geometry's, as Bullet's input 2). Those come from the same frame as the pieces they are
   checked against, so a piece in the input on the Start Frame that leaves it later and dies leaves the output (test
-  `solver_sop_left_input_bullet`). Transform Pieces is the asset's largest cost (nearly all in its
-  name matching), so the Geometry output has a faster path beside it (`fast_transform`, `switch_fast_transform`): one
-  point wrangle (`move_pieces_geometry`, `MOVE_PIECES_VEX`) finds each point's simulation point once, moves `P` by its
-  motion matrix and writes `w` and `v` as Transform Pieces does; `move_pieces_normals_geometry` also moves `N` by the
-  inverse transpose, and `move_pieces_packed_geometry` (`MOVE_PACKED_VEX`) is for packed pieces, whose rotation, scale
-  and shear are the packed primitive's 3x3 transform: it also sets it to the transform times the matrix's 3x3 with
-  `setprimintrinsic` on the point's own primitive (the order matters for a sheared piece; it still runs in parallel).
-  Separate wranglers, because Attributes to Create decides what may be written, and a bound `N` left out
-  of it errors, while one in it is made on pieces that have none. Only attribute bindings are written, never
-  `setpointattrib` and the like, whose queue stops a wrangle running in parallel. The Python expression of the Switch
-  (`FAST_TRANSFORM_EXPR`, Python because HScript cannot read an attribute's type) picks one only when the pieces
-  carry `name` on their points, neither they nor the simulation points carry `age`, the simulation points carry no
-  `scale` (an animated piece's), the attributes to copy are no more than `age` and `w`, and no point attribute besides
-  `P`, `N`, `w` and `v` is a position, vector, quaternion, normal or matrix; then 1 or 2 when the primitives are all
-  polygons, 3 when all are packed (PackedGeometry or PackedFragment) and the pieces have no `N`; else Transform Pieces.
-  Test `solver_sop_fast_transform` (differences from Transform Pieces under 1e-5, also for sheared polygons and for
-  packed pieces, plain, scaled and sheared). Timed on the `pile` benchmark scene through the Solver SOP (`box3dsop`, packed pieces): the packed
-  wrangle's frame is 15.7 ms at 10,000 pieces and 45 ms at 30,000, Transform Pieces' 32 ms and 88 ms.
+  `solver_sop_left_input_bullet`). Transform Pieces is the asset's largest cost (nearly all in its name matching), so
+  the Geometry output has faster paths beside it (`fast_transform`, `switch_fast_transform`). A point wrangle
+  (`move_pieces_geometry`) finds each point's simulation point once, by the point's `name` or its first primitive's,
+  moves `P` by its motion matrix and writes `w` and `v` as Transform Pieces does. `move_pieces_normals_geometry` also
+  turns a point `N`, `move_vertex_normals_geometry` after the first turns a vertex `N` (as Voronoi Fracture leaves), and
+  `move_pieces_packed_geometry` (`MOVE_PACKED_VEX`) sets packed pieces' 3x3 transform with `setprimintrinsic`.
+  Separate wrangles, because Attributes to Create decides what may be written, and a bound `N` left out of it errors,
+  while one in it is made on pieces that have none. Only attribute bindings are written, never `setpointattrib` and the
+  like, whose queue stops a wrangle running in parallel. The Switch's Python expression (`FAST_TRANSFORM_EXPR`, whose
+  comment has the conditions; HScript cannot read an attribute's type) takes Transform Pieces for anything else.
+  Test `solver_sop_fast_transform` (differences from Transform Pieces under 1e-5). Asset frame with a fast path and with
+  Transform Pieces: 30,000 packed pieces 45 and 88 ms, a Voronoi fracture of 358,000 points 69 and 104 ms.
 * World Scale (`WORLD_SCALE_TOGGLE` / `WORLD_SCALE`, first on the Solver tab; Bullet's usescale / Bullet World Scale):
   Transform SOPs scale every input (`world_scale_*`; the before-start outputs pass the unscaled inputs), each behind a
   Switch (`switch_<name>`) that takes it only while scaling (a Transform by 1 still copies every point);

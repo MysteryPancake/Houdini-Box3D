@@ -34,6 +34,7 @@
 #include <vector>
 
 class SIM_ObjectArray;
+class SIM_Solver;
 struct Box3DSharedState;
 struct Box3DJointEntry;
 
@@ -61,7 +62,8 @@ struct Box3DJointCounts
 // sync keeps per-object name lookups only while this is true.
 bool anyJointNetwork( SIM_ObjectArray& objects );
 
-void syncJoints( Box3DSharedState& st, SIM_ObjectArray& objects, Box3DJointCounts& counts );
+// `solver` (here and in jointsAfterStep) is for Performance Monitor events.
+void syncJoints( Box3DSharedState& st, SIM_ObjectArray& objects, Box3DJointCounts& counts, const SIM_Solver* solver );
 
 // SideFX Glue (core/Box3DGlue.h): syncJoints lists the live bonds and their
 // bodies each step; collectGlueHits after every Box3D step adds the impulse of
@@ -123,4 +125,4 @@ void breakJointsInStep( Box3DSharedState& st );
 // marked broken (`broken` primitive group, or switched to their
 // next_constraint_name), and the live frames and feedback attributes are
 // written onto the networks. Returns the number of joints that broke.
-int jointsAfterStep( Box3DSharedState& st, SIM_ObjectArray& objects );
+int jointsAfterStep( Box3DSharedState& st, SIM_ObjectArray& objects, const SIM_Solver* solver );

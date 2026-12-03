@@ -75,7 +75,7 @@ void SIM_Box3DWorld::claimMemory()
 {
 	if ( !myState )
 		return;
-	myState->memoryBytes.store( myState->estimatedBytes() );
+	myState->refreshMemoryEstimate();
 	myState->memoryOwner.store( this );
 }
 

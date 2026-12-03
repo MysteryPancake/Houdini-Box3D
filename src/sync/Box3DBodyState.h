@@ -497,7 +497,7 @@ struct Box3DDeletion
 // means the scan can be skipped.
 struct Box3DSyncFingerprint
 {
-	static constexpr GA_DataId kNoId = GA_DataId( -1 ); // attribute absent
+	static constexpr GA_DataId kNoId = static_cast<GA_DataId>( -1 ); // attribute absent
 
 	// Prop markers (kPropAttribNames in Box3DAttribNames.h, primsId, nodeProps,
 	// addImpact): when any changed, the scan also compares every body's settings.
@@ -649,9 +649,9 @@ struct Box3DObjectSync
 	// `force` / `torque` data ids right after the solver last zeroed them (or
 	// found them all zero): unchanged ids mean nothing new to apply.
 	// `restxform` data id the slots' rest rotations were split at (kNoId: none).
-	GA_DataId restCacheId = GA_DataId( -1 );
-	GA_DataId forceId = GA_DataId( -1 );
-	GA_DataId torqueId = GA_DataId( -1 );
+	GA_DataId restCacheId = static_cast<GA_DataId>( -1 );
+	GA_DataId forceId = static_cast<GA_DataId>( -1 );
+	GA_DataId torqueId = static_cast<GA_DataId>( -1 );
 	// Some body has `pointForced`: the object is visited for forces even when it
 	// has none this step.
 	bool pointForcedAny = false;
@@ -700,6 +700,7 @@ struct Box3DAffectorBody
 	b3dop::BodyHandle handle = 0; // 0: the last build failed (not retried until the signature changes)
 	uint64_t stamp = 0;			  // syncStamp that last saw the object as an affector
 	uint64_t signature = 0;		  // geometry + material + baked transform the shape was built from
+	uint64_t meshSignature = 0;	  // `signature` without the material
 	std::string name;			  // the affector object's name (joint anchors can name it)
 	double pos[3] = { 0, 0, 0 };  // the body's pose as last given to Box3D
 	float rot[4] = { 0, 0, 0, 1 };

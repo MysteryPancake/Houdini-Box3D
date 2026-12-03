@@ -14,12 +14,14 @@
 #include "core/Box3DMath.h"
 #include "core/Box3DShapes.h"
 
+#include <UT/UT_PerfMonAutoEvent.h>
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <functional>
 #include <iterator>
 #include <limits>
+#include <memory>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -521,14 +523,80 @@ bool shrink( Box3DSharedState& st, Box3DCompound& c, const std::vector<int>& cid
 	return true;
 }
 
-// One compound from `group` (sorted by key, the first is the leader, the
-// compound's origin). False, with nothing changed, if Box3D refuses a shape.
-bool merge( Box3DSharedState& st, const std::vector<Box3DBodyMirror*>& group )
+} // namespace compoundsync
+
+namespace
+{
+
+// Merging a group: how many pieces are worth reading on several threads, and how
+// many a thread takes at a time.
+constexpr size_t kMinParallelMerge = 64;
+constexpr size_t kMergeGrain = 16;
+
+// Pieces merged at once before their shapes are added in bulk.
+constexpr size_t kMinBulkMerge = 1024;
+
+// What merge() works out about a piece before any shape is made.
+struct MergePiece
+{
+	bool ok = false;
+	b3dop::BakedShapes baked;
+};
+
+// The piece `e` as a member of a compound at `lead` (`conj`: its rotation
+// inverted), its motion, and its shapes moved to where the compound has them.
+// Only reads the world. False if the body's pose or mass cannot be read.
+bool readMergePiece( const b3dop::Box3DWorld& w, Box3DBodyMirror& e, const Pose& lead, const float conj[4],
+					 Box3DCompoundMember& m, b3dop::RigidPiece& pc, b3dop::BakedShapes& baked )
+{
+	Pose mp;
+	float mass = 0, centre[3] = {}, inertia[3] = {}, off[3] = {};
+	if ( !bodyPose( w, e.handle, mp ) || !w.getMassDataByHandle( e.handle, mass, centre, inertia, off ) )
+		return false;
+	m.key = keyOf( e );
+	m.body = e.handle;
+	m.entry = &e;
+	const double d[3] = { mp.p[0] - lead.p[0], mp.p[1] - lead.p[1], mp.p[2] - lead.p[2] };
+	double r[3];
+	b3dop::quatRotate( conj, d, r );
+	for ( int i = 0; i < 3; ++i )
+		m.lp[i] = static_cast<float>( r[i] );
+	b3dop::quatMul( conj, mp.q, m.lq );
+	b3dop::sanitizeQuat( m.lq );
+	w.bakeShapesByHandle( e.handle, m.lp, m.lq, baked );
+	std::copy( centre, centre + 3, m.centre );
+	m.mass = mass;
+	float extent[3];
+	if ( w.extentByHandle( e.handle, extent ) )
+		m.radius = 0.5f * std::sqrt( extent[0] * extent[0] + extent[1] * extent[1] + extent[2] * extent[2] );
+	m.props = e.props;
+	m.shapeSig = e.shapeSig;
+
+	const double centre3[3] = { centre[0], centre[1], centre[2] };
+	double c3[3];
+	b3dop::quatRotate( mp.q, centre3, c3 );
+	for ( int i = 0; i < 3; ++i )
+	{
+		pc.pos[i] = mp.p[i] + c3[i];
+		pc.rot[i] = mp.q[i];
+		pc.inertia[i] = inertia[i];
+		pc.inertiaOff[i] = off[i];
+	}
+	pc.rot[3] = mp.q[3];
+	pc.mass = mass;
+	w.getVelocityByHandle( e.handle, pc.lin, pc.ang );
+	return true;
+}
+
+// The compound body of `group`, with the pieces still simulated beside it
+// (parkPieces makes it take their place). Null, with nothing changed, if Box3D
+// refuses a shape.
+std::unique_ptr<Box3DCompound> buildCompound( Box3DSharedState& st, const std::vector<Box3DBodyMirror*>& group )
 {
 	b3dop::Box3DWorld& w = st.world;
 	Pose lead;
 	if ( !bodyPose( w, group[0]->handle, lead ) )
-		return false;
+		return nullptr;
 
 	b3dop::BodySettings bs = b3dop::nodeBodyDefaults();
 	bs.type = b3dop::BodySettings::Type::Dynamic;
@@ -538,73 +606,40 @@ bool merge( Box3DSharedState& st, const std::vector<Box3DBodyMirror*>& group )
 		bs.startAwake = bs.startAwake || e->awake;
 	const BodyHandle body = w.createBody( bs, lead.p, lead.q );
 	if ( !body )
-		return false;
+		return nullptr;
 
 	auto c = std::make_unique<Box3DCompound>();
 	c->body = body;
-	std::vector<b3dop::RigidPiece> pieces;
 	float conj[4];
 	b3dop::quatConj( lead.q, conj );
+	// Read and bake the pieces first, on many threads: moving each hull is most
+	// of the work, and only adding the shapes to the body changes the world.
+	const size_t count = group.size();
+	std::vector<MergePiece> ready( count );
+	std::vector<b3dop::RigidPiece> pieces( count );
+	c->members.resize( count );
+	box3dParallelFor(
+		count,
+		[&]( size_t i ) {
+			ready[i].ok = readMergePiece( w, *group[i], lead, conj, c->members[i], pieces[i], ready[i].baked );
+		},
+		kMinParallelMerge, kMergeGrain );
 	int first = 0;
 	bool ok = true;
-	for ( Box3DBodyMirror* e : group )
+	for ( size_t i = 0; i < count && ok; ++i )
 	{
-		Pose mp;
-		float mass = 0, centre[3] = {}, inertia[3] = {}, off[3] = {};
-		if ( !bodyPose( w, e->handle, mp ) || !w.getMassDataByHandle( e->handle, mass, centre, inertia, off ) )
-		{
-			ok = false;
-			break;
-		}
-		Box3DCompoundMember m;
-		m.key = keyOf( *e );
-		m.body = e->handle;
-		m.entry = e;
-		const double d[3] = { mp.p[0] - lead.p[0], mp.p[1] - lead.p[1], mp.p[2] - lead.p[2] };
-		double r[3];
-		b3dop::quatRotate( conj, d, r );
-		for ( int i = 0; i < 3; ++i )
-			m.lp[i] = static_cast<float>( r[i] );
-		b3dop::quatMul( conj, mp.q, m.lq );
-		b3dop::sanitizeQuat( m.lq );
-		const int n = w.copyShapesByHandle( e->handle, body, m.lp, m.lq );
-		if ( n <= 0 )
-		{
-			ok = false;
-			break;
-		}
-		std::copy( centre, centre + 3, m.centre );
-		m.mass = mass;
-		float extent[3];
-		if ( w.extentByHandle( e->handle, extent ) )
-			m.radius = 0.5f * std::sqrt( extent[0] * extent[0] + extent[1] * extent[1] + extent[2] * extent[2] );
+		Box3DCompoundMember& m = c->members[i];
+		const int n = ready[i].ok ? w.copyShapesByHandle( m.body, body, m.lp, m.lq, &ready[i].baked ) : 0;
+		ready[i].baked.clear();
 		m.shapeFirst = first;
 		m.shapeCount = n;
 		first += n;
-		m.props = e->props;
-		m.shapeSig = e->shapeSig;
-		c->members.push_back( m );
-
-		b3dop::RigidPiece pc;
-		const double centre3[3] = { centre[0], centre[1], centre[2] };
-		double c3[3];
-		b3dop::quatRotate( mp.q, centre3, c3 );
-		for ( int i = 0; i < 3; ++i )
-		{
-			pc.pos[i] = mp.p[i] + c3[i];
-			pc.rot[i] = mp.q[i];
-			pc.inertia[i] = inertia[i];
-			pc.inertiaOff[i] = off[i];
-		}
-		pc.rot[3] = mp.q[3];
-		pc.mass = mass;
-		w.getVelocityByHandle( e->handle, pc.lin, pc.ang );
-		pieces.push_back( pc );
+		ok = n > 0;
 	}
 	if ( !ok )
 	{
 		w.destroyBody( body ); // its shapes go with it; the pieces are untouched
-		return false;
+		return nullptr;
 	}
 
 	w.applyMassFromShapes( body );
@@ -613,7 +648,13 @@ bool merge( Box3DSharedState& st, const std::vector<Box3DBodyMirror*>& group )
 		w.sleepByHandle( body );
 	else if ( mb.ok )
 		w.setVelocityByHandle( body, mb.lin, mb.ang );
+	return c;
+}
 
+// The compound takes the place of its pieces, which are parked (disabled).
+void parkPieces( Box3DSharedState& st, std::unique_ptr<Box3DCompound> c )
+{
+	b3dop::Box3DWorld& w = st.world;
 	Box3DCompound* raw = c.get();
 	installPoseRefresher( st );
 	for ( size_t i = 0; i < raw->members.size(); ++i )
@@ -627,6 +668,21 @@ bool merge( Box3DSharedState& st, const std::vector<Box3DBodyMirror*>& group )
 		st.compoundOf[m.body] = { raw, static_cast<int>( i ) };
 	}
 	st.compounds.push_back( std::move( c ) );
+}
+
+} // namespace
+
+namespace compoundsync
+{
+
+// One compound from `group` (sorted by key, the first is the leader, the
+// compound's origin). False, with nothing changed, if Box3D refuses a shape.
+bool merge( Box3DSharedState& st, const std::vector<Box3DBodyMirror*>& group )
+{
+	std::unique_ptr<Box3DCompound> c = buildCompound( st, group );
+	if ( !c )
+		return false;
+	parkPieces( st, std::move( c ) );
 	return true;
 }
 
@@ -926,20 +982,38 @@ void keepShrinkOrDissolve( Box3DSharedState& st, GroupPlan& plan,
 // 3. New compounds from the groups no compound covers.
 void mergeNewGroups( Box3DSharedState& st, GroupPlan& plan, bool& membership )
 {
+	std::vector<const std::vector<Box3DBodyMirror*>*> fresh;
+	size_t pieces = 0;
 	for ( size_t g = 0; g < plan.groups.size(); ++g )
 	{
 		if ( plan.covered[g] || !plan.ok[g] || plan.groups[g].size() < 2 )
 			continue;
 		std::sort( plan.groups[g].begin(), plan.groups[g].end(),
 				   []( const Box3DBodyMirror* a, const Box3DBodyMirror* b ) { return keyOf( *a ) < keyOf( *b ); } );
-		if ( merge( st, plan.groups[g] ) )
-			membership = true;
+		fresh.push_back( &plan.groups[g] );
+		pieces += plan.groups[g].size();
 	}
+	// Much of the world merges (a first frame, a rebuild): the copied shapes'
+	// broad-phase proxies are put in the tree together. All the bodies are built
+	// before any piece is parked, since removing a proxy would end that early.
+	const bool bulk = pieces >= kMinBulkMerge && pieces >= st.mirror.size() / 4;
+	if ( bulk )
+		st.world.beginBulkCreate();
+	std::vector<std::unique_ptr<Box3DCompound>> made;
+	made.reserve( fresh.size() );
+	for ( const std::vector<Box3DBodyMirror*>* group : fresh )
+		if ( std::unique_ptr<Box3DCompound> c = buildCompound( st, *group ) )
+			made.push_back( std::move( c ) );
+	if ( bulk )
+		st.world.endBulkCreate();
+	membership = membership || !made.empty();
+	for ( std::unique_ptr<Box3DCompound>& c : made )
+		parkPieces( st, std::move( c ) );
 }
 
 } // namespace
 
-void syncCompounds( Box3DSharedState& st )
+void syncCompounds( Box3DSharedState& st, const SIM_Solver* solver )
 {
 	if ( !st.glueCompounds )
 	{
@@ -965,12 +1039,16 @@ void syncCompounds( Box3DSharedState& st )
 	st.groupsSignature = st.glueSignature;
 	st.groupsBodyVersion = st.bodyVersion;
 	st.groupsRecheck = false;
-	if ( plan.partial )
-		planPartialGroups( st, plan );
-	else
-		planAllGroups( st, plan );
-	checkGroupsAlike( plan );
+	{
+		UT_PerfMonAutoSolveEvent perf( solver, "Pre-Solve}/{Updating Constraints}/{Planning Groups" );
+		if ( plan.partial )
+			planPartialGroups( st, plan );
+		else
+			planAllGroups( st, plan );
+		checkGroupsAlike( plan );
+	}
 
+	UT_PerfMonAutoSolveEvent perf( solver, "Pre-Solve}/{Updating Constraints}/{Merging Groups" );
 	// The compounds that can have changed: those with a piece in a component
 	// worked out again.
 	std::unordered_set<const Box3DCompound*> affected;

@@ -1,0 +1,34 @@
+# Performance Monitor events
+
+The solver's stages in Houdini's Performance Monitor. The step itself: [solver.md](solver.md). Index and rules:
+[CLAUDE.md](../../CLAUDE.md).
+
+Each stage is a `UT_PerfMonAutoSolveEvent(this, "<category>}/{<stage>")` (names written out in
+`SIM_SolverBox3D.cpp`; Houdini wraps a name in braces and nests at a `/` outside them). The Stats view then shows
+`{Category}` > `{Stage}`, as Bullet's Pre-Solve / Stepping Simulation / Post-Solve. A plain `A/B` or `A/{B}` gives
+unbalanced braces. Each category also gets an empty event of its own (`"Pre-Solve"`, `"Stepping Simulation"`,
+`"Post-Solve"`) where its phase starts in `solveObjectsSubclass`: a nested name alone leaves `{Category}` without an
+event, and Houdini 22.0.508 crashed in `FUSE_Performance::handleHipClearEvent` on the next scene clear after a profile
+was recorded and the Performance Monitor closed. The same holds at every level: each ancestor of a nested name must be an event the
+solver opens (a sub-stage's parent stage already is one), so a new nested event needs its parents opened too.
+Sub-stages are written out with their whole path (opening an event inside another does not nest them). In order:
+* Pre-Solve: Rebuilding World; Updating Animated Objects (`followSourceSops`: Finding Pieces, only when the list of
+  followers is made again, Reading Source SOPs, Writing Poses); Updating Bodies (`syncObject`: Checking
+  Changes, Reading Points, Planning Shapes, Checking Unchanged Points, Applying to Box3D); Updating Colliders
+  (Triangulating, Building Shapes); Removing Bodies; Updating Constraints (Reading Networks, which makes the joints,
+  Updating Glue Graph, Planning Groups, Merging Groups, Applying Glue Materials); Driving Joints (motors, re-aimed
+  joints, moving world anchors); Updating Motion Limits (the drag, wind and limit attributes).
+* Stepping Simulation: Applying Forces, Compound Motion, Glue Hits, Reading Moves, Compound Bridges, Collecting Contacts
+  (the per-step contacts for Recording Impacts), Merging Moves (with Substeps above 1) and Box3D Step, the measured
+  `world.step` (`stepWorld`), so Box3D's time shows apart from the plugin's own stages. Each opens once per substep.
+* Post-Solve: Exporting Simulation Results (Compound Pieces, Writing Ids, Writing Back: Whole Objects, Copying Geometry,
+  Writing Points, Agents); Updating Constraint States (Advancing Glue, Writing Joints, `jointsAfterStep`: Checking Quiet
+  Joints, Copying Geometry, Live Frames, Feedback); Recording Impacts (Writing Records); Recording Touches; Exporting
+  Contact Points; Updating Points (Writing Attributes, Aging, Deleting Dead Points); Exporting Collision Shapes;
+  Estimating Memory (`claimMemory`; most solves keep the last estimate). The two exports show with their toggles on.
+
+Events open per step, object, network or collider, never per point, joint or RBD Object, and only on the solve thread.
+Functions outside the solver class take it as a `solver` argument (`syncObject` from `StepProgress::solver`). Box3D's
+own per-part step timing (`Box3DWorld::stepProfile`, `b3World_GetProfile`) is not reported to the monitor: an overridden
+event adds its time to the solver node's, so the parts would count the step twice (a negative
+event cancelling them was rejected).

@@ -77,6 +77,20 @@ if(CLANG_FORMAT_EXE)
         WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} VERBATIM)
 endif()
 
+# `cmake --build build --target tidy` runs clang-tidy (.clang-tidy) on src/ and tests/, through a
+# configure of its own in build/tidy (tools/dev/tidy.py). Visual Studio brings both programs.
+find_program(CLANG_TIDY_EXE NAMES clang-tidy HINTS "${CMAKE_GENERATOR_INSTANCE}/VC/Tools/Llvm/x64/bin")
+find_program(B3DOP_NINJA_EXE NAMES ninja
+    HINTS "${CMAKE_GENERATOR_INSTANCE}/Common7/IDE/CommonExtensions/Microsoft/CMake/Ninja")
+find_package(Python3 COMPONENTS Interpreter QUIET)
+if(CLANG_TIDY_EXE AND Python3_Interpreter_FOUND AND (B3DOP_NINJA_EXE OR NOT WIN32))
+    add_custom_target(tidy
+        COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/tools/dev/tidy.py" "${CMAKE_BINARY_DIR}"
+            --cmake "${CMAKE_COMMAND}" --clang-tidy "${CLANG_TIDY_EXE}"
+            "$<$<BOOL:${B3DOP_NINJA_EXE}>:--ninja=${B3DOP_NINJA_EXE}>"
+        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} COMMAND_EXPAND_LISTS VERBATIM)
+endif()
+
 # ---------------------------------------------------------------------------
 # Core: plain C++ wrapper around Box3D. No Houdini headers in here.
 # ---------------------------------------------------------------------------

@@ -388,7 +388,7 @@ void placeBodies( const Box3DSharedState& st, const SIM_Object& obj, std::vector
 						 const size_t end = std::min( slots.size(), ( c + 1 ) * kChunk );
 						 for ( size_t i = c * kChunk; i < end; ++i )
 						 {
-							 const GA_Offset off = gdp->pointOffset( GA_Index( static_cast<GA_Size>( i ) ) );
+							 const GA_Offset off = gdp->pointOffset( static_cast<GA_Index>( i ) );
 							 const int64_t bid =
 								 id.isValid() ? static_cast<int64_t>( id.get( off ) ) : static_cast<int64_t>( i );
 							 const Box3DBodyMirror* e = st.mirror.find( b3dop::makeBodyKey( objectId, bid ) );
@@ -519,8 +519,9 @@ bool updateShapes( GU_Detail& gdp, const Box3DSharedState& st, const std::vector
 		return false;
 	const GA_ROHandleI marker( &gdp, GA_ATTRIB_DETAIL, kShapesSigName );
 	if ( !marker.isValid() || marker.getAttribute()->getTupleSize() < 2 ||
-		 static_cast<uint32_t>( marker.get( GA_Offset( 0 ), 0 ) ) != static_cast<uint32_t>( sig & 0xffffffffu ) ||
-		 static_cast<uint32_t>( marker.get( GA_Offset( 0 ), 1 ) ) != static_cast<uint32_t>( sig >> 32 ) )
+		 static_cast<uint32_t>( marker.get( static_cast<GA_Offset>( 0 ), 0 ) ) !=
+			 static_cast<uint32_t>( sig & 0xffffffffu ) ||
+		 static_cast<uint32_t>( marker.get( static_cast<GA_Offset>( 0 ), 1 ) ) != static_cast<uint32_t>( sig >> 32 ) )
 		return false;
 	if ( gdp.getNumPoints() != static_cast<GA_Size>( cache.points ) ||
 		 gdp.getNumPrimitives() != static_cast<GA_Size>( cache.lines ) )
@@ -528,10 +529,12 @@ bool updateShapes( GU_Detail& gdp, const Box3DSharedState& st, const std::vector
 	if ( cache.points == 0 )
 		return true; // nothing is drawn
 	// The points and polylines are the consecutive offsets they were built as.
-	const GA_Offset p0 = gdp.pointOffset( GA_Index( 0 ) );
-	const GA_Offset q0 = gdp.primitiveOffset( GA_Index( 0 ) );
-	if ( gdp.pointOffset( GA_Index( cache.points - 1 ) ) != p0 + static_cast<GA_Offset>( cache.points - 1 ) ||
-		 gdp.primitiveOffset( GA_Index( cache.lines - 1 ) ) != q0 + static_cast<GA_Offset>( cache.lines - 1 ) )
+	const GA_Offset p0 = gdp.pointOffset( static_cast<GA_Index>( 0 ) );
+	const GA_Offset q0 = gdp.primitiveOffset( static_cast<GA_Index>( 0 ) );
+	if ( gdp.pointOffset( static_cast<GA_Index>( cache.points - 1 ) ) !=
+			 p0 + static_cast<GA_Offset>( cache.points - 1 ) ||
+		 gdp.primitiveOffset( static_cast<GA_Index>( cache.lines - 1 ) ) !=
+			 q0 + static_cast<GA_Offset>( cache.lines - 1 ) )
 		return false;
 	GA_RWHandleV3 P( gdp.getP() );
 	GA_RWHandleV3 cd( &gdp, GA_ATTRIB_PRIMITIVE, "Cd" );
@@ -684,8 +687,8 @@ void rebuildShapes( GU_Detail& gdp, const Box3DSharedState& st, const std::vecto
 	GA_RWHandleI marker( gdp.addIntTuple( GA_ATTRIB_DETAIL, kShapesSigName, 2 ) );
 	if ( marker.isValid() )
 	{
-		marker.set( GA_Offset( 0 ), 0, static_cast<int>( sig & 0xffffffffu ) );
-		marker.set( GA_Offset( 0 ), 1, static_cast<int>( sig >> 32 ) );
+		marker.set( static_cast<GA_Offset>( 0 ), 0, static_cast<int>( sig & 0xffffffffu ) );
+		marker.set( static_cast<GA_Offset>( 0 ), 1, static_cast<int>( sig >> 32 ) );
 	}
 }
 
@@ -727,7 +730,7 @@ void buildContactGuide( const SIM_Object& obj, GU_Detail& out, const ContactGuid
 	Lines lines;
 	for ( GA_Size i = 0; i < count; ++i )
 	{
-		const GA_Offset off = gdp->pointOffset( GA_Index( i ) );
+		const GA_Offset off = gdp->pointOffset( static_cast<GA_Index>( i ) );
 		const UT_Vector3 pos = gdp->getPos3( off );
 		const float push = impulse.get( off );
 		const UT_Vector3& color = push > 0.0f ? pushed : speculative;

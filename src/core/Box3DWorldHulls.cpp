@@ -286,6 +286,11 @@ size_t Box3DWorld::estimatedBytes() const
 	return bytes;
 }
 
+void Box3DWorld::setMeshesChange( bool on )
+{
+	myImpl->meshesChange = on;
+}
+
 int Box3DWorld::meshCount() const
 {
 	return static_cast<int>( myImpl->sharedMeshes.size() );

@@ -51,6 +51,8 @@ private:
 
 // One subclass per joint type. Internal node name box3d_<type>conrel, default
 // Data Name <type> (the value `constraint_name` uses).
+// (A class name cannot be in parentheses.)
+// NOLINTBEGIN(bugprone-macro-parentheses)
 #define BOX3D_DECLARE_CONREL( ClassName, Type, Label )                                                                 \
 	class ClassName : public SIM_Box3DConRel                                                                           \
 	{                                                                                                                  \
@@ -77,6 +79,7 @@ private:
 		DECLARE_STANDARD_GETCASTTOTYPE();                                                                              \
 		DECLARE_DATAFACTORY( ClassName, SIM_Box3DConRel, Label, getDescription() );                                    \
 	}
+// NOLINTEND(bugprone-macro-parentheses)
 
 BOX3D_DECLARE_CONREL( SIM_Box3DConRelWeld, b3dop::JointType::Weld, "Box3D Weld Constraint Relationship" );
 BOX3D_DECLARE_CONREL( SIM_Box3DConRelSpherical, b3dop::JointType::Spherical,

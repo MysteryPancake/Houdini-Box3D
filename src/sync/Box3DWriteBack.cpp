@@ -363,7 +363,7 @@ int writeObjectResults( Box3DSharedState& st, GU_Detail* gdp, size_t begin, size
 	// Shared copy-on-write pages would race: a parallel pass hardens what it
 	// writes first.
 	if ( end - begin >= minParallelWrite() )
-		hardenWrittenPages( gdp, items, begin, end, written );
+		hardenWrittenPages( gdp, end - begin, [&]( size_t j ) { return items[begin + j].off; }, written );
 	parallelForEach( end - begin, [&]( size_t j ) { writer.write( items[begin + j] ); }, minParallelWrite() );
 	for ( GA_Attribute* attr : written )
 		if ( attr )
@@ -390,17 +390,27 @@ void SIM_SolverBox3D::writeResultsBack( SIM_Box3DWorld& worldData, SIM_ObjectArr
 	{
 		Box3DSharedState& st;
 		SIM_ObjectArray& objects;
+		const SIM_Solver* solver;
 		~AgentArrays()
 		{
+			UT_PerfMonAutoSolveEvent perf( solver,
+										   "Post-Solve}/{Exporting Simulation Results}/{Writing Back}/{Agents" );
 			writeAgentArrays( st, objects );
 		}
-	} agentArrays{ *st, objects };
+	} agentArrays{ *st, objects, this };
 	if ( st->moves.empty() )
 		return;
 
 	MovedBodies moved = collectMovedBodies( *st );
 	int missing = moved.missing;
-	warnCount( objects, writeWholeObjects( *st, objects, moved.wholeMoves ),
+	int wholeNotWritten = 0;
+	if ( !moved.wholeMoves.empty() )
+	{
+		UT_PerfMonAutoSolveEvent perf( this,
+									   "Post-Solve}/{Exporting Simulation Results}/{Writing Back}/{Whole Objects" );
+		wholeNotWritten = writeWholeObjects( *st, objects, moved.wholeMoves );
+	}
+	warnCount( objects, wholeNotWritten,
 			   "object(s) have Position data the solver cannot write (not a "
 			   "Position or Motion); their results were not written back" );
 
@@ -428,7 +438,12 @@ void SIM_SolverBox3D::writeResultsBack( SIM_Box3DWorld& worldData, SIM_ObjectArr
 		if ( !obj )
 			return;
 
-		SIM_GeometryCopy* geo = box3dWritableGeometry( *obj, SIM_GEOMETRY_DATANAME );
+		SIM_GeometryCopy* geo = nullptr;
+		{
+			UT_PerfMonAutoSolveEvent perf(
+				this, "Post-Solve}/{Exporting Simulation Results}/{Writing Back}/{Copying Geometry" );
+			geo = box3dWritableGeometry( *obj, SIM_GEOMETRY_DATANAME );
+		}
 		if ( !geo )
 		{
 			B3D_DEBUG_LOG_VERBOSE( "  writeBack: object id=%d Geometry is not writable and "
@@ -442,6 +457,8 @@ void SIM_SolverBox3D::writeResultsBack( SIM_Box3DWorld& worldData, SIM_ObjectArr
 		}
 
 		{
+			UT_PerfMonAutoSolveEvent perf(
+				this, "Post-Solve}/{Exporting Simulation Results}/{Writing Back}/{Writing Points" );
 			SIM_GeometryAutoWriteLock lock( geo );
 			missing += writeObjectResults( *st, &lock.getGdp(), begin, end );
 		}

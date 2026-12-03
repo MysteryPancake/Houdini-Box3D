@@ -49,6 +49,7 @@ Load only the file for the area you are changing.
 | [docs/agents/core-shapes.md](docs/agents/core-shapes.md) | `Box3DWorld` shapes, hull cache, meshes, ground; `Box3DShapes.h`, `Box3DMath.h` |
 | [docs/agents/solver-state.md](docs/agents/solver-state.md) | The shared world state (`SIM_Box3DWorld`, `Box3DSharedState`) |
 | [docs/agents/solver.md](docs/agents/solver.md) | The solver step: order, substeps, forces, Glue and joint stages |
+| [docs/agents/perf-monitor.md](docs/agents/perf-monitor.md) | The solver's Performance Monitor stages and how to name new ones |
 | [docs/agents/solver-sync.md](docs/agents/solver-sync.md) | `syncObject`, the skip fingerprint, write-back, threading |
 | [docs/agents/bodies.md](docs/agents/bodies.md) | Mid-simulation updates, building shapes, the rest transform, double precision |
 | [docs/agents/body-features.md](docs/agents/body-features.md) | Per-attribute features: sleep, CCD, locks, filters, impacts, ... |
@@ -93,7 +94,7 @@ The full file-by-file map is [docs/agents/layout.md](docs/agents/layout.md). In 
   digital assets), `examples/` (`make_examples.py`, with `scene_kit.py` and `box3d_samples/`, builds the example scenes
   into `examples/`, a git-ignored folder holding only its output, the tests' saved scenes in `examples/tests/` and the benchmarks'
   in `examples/bench/`) and `dev/` (`check_docs.py` checks the docs against
-  the code; `b3d.py` is the cross-platform launcher).
+  the code; `tidy.py` is the `tidy` target; `b3d.py` is the cross-platform launcher).
 * `tests/core_*.cpp` are the C++ tests (`ctest`); `tests/houdini/` the Houdini checks (`test.bat`, `run_tests.py`)
   and the benchmarks (`bench.py`).
 
@@ -113,7 +114,7 @@ Layering (keep it):
 * Houdini checks: `test.bat <names>` (`test.bat --list` for the names; with none it runs everything, which is slow).
   `python -I tests/python/test_harness.py` needs no Houdini.
 * Benchmarks: `python tools/dev/b3d.py bench <scenario>[:key=value,...] --kinds box3d,box3dsop` (scenarios and options: benchmarks.md).
-* Docs: `python tools/dev/check_docs.py`.
+* Docs: `python tools/dev/check_docs.py`. clang-tidy: `cmake --build build --target tidy`.
 
 **`HOME` decides where Houdini looks.** On Windows Houdini uses `%HOME%` as its preferences folder when it is set, and
 Git Bash sets it. Then Houdini (the plugin install, `hython`) uses `C:\Users\<you>\houdini22.0`, where the plugin is
@@ -152,6 +153,6 @@ folder appears, something ran Houdini with `HOME` set: delete the folder and fin
   comment too long to sit after its code goes on its own line above it.
 * Casts: `static_cast<T>(x)`, never `T(x)` or `(T)x` (clang-tidy's `google-readability-casting`).
 * Before finishing a change: the core builds with no warnings (`-Wall -Wextra -Wshadow -Wconversion`, MSVC `/W4`),
-  `ctest` passes, `clang-tidy -p build` is clean on the files you touched (`.clang-tidy`), and
+  `ctest` passes, `cmake --build build --target tidy` shows nothing in the files you touched (clang-tidy, `.clang-tidy`), and
   `python tools/dev/check_docs.py` passes. CI (`.github/workflows/ci.yml`) runs the same checks except clang-tidy. Text
   files are UTF-8 with LF line endings (`.editorconfig`).

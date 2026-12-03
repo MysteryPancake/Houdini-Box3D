@@ -93,6 +93,8 @@ unverified: [status.md](status.md), [status-areas.md](status-areas.md). Index an
      cone's 1.03 to 1.08, its centre 0.5 units off the centroid), so ours, exact, are only near.
   Unknowns: the cost of 27 bodies an agent at crowd sizes. Tests so far are `agent_*`; the rest go in
   `checks_agent.py`.
+* Point affectors (particles) in a rebuilt world start at their new places, without the step's velocity; mesh colliders
+  start at their earlier pose (`usePreviousPose`).
 * Constraint networks: the `anchor_pid` / `anchor_vid` matching. A missing
   `constraint_type` is `position` for Hard, Soft and Spring (`sidefx_hard_untyped`).
 * SideFX constraint data not mapped: Soft plasticity, Cone Twist's cones wider than 90 degrees, softness, translation

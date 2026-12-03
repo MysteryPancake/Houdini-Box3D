@@ -23,6 +23,7 @@
 #include <SIM/SIM_GeometryCopy.h>
 #include <SIM/SIM_Object.h>
 #include <SIM/SIM_ObjectArray.h>
+#include <UT/UT_PerfMonAutoEvent.h>
 #include <UT/UT_Quaternion.h>
 #include <UT/UT_StringHolder.h>
 #include <UT/UT_Vector3.h>
@@ -868,12 +869,19 @@ void ageConstraints( GU_Detail* gdp, float dt )
 // constraint_name switched.
 bool writeNetworkResults( const b3dop::Box3DWorld& world, const Box3DSharedState& st, GU_Detail* gdp,
 						  const std::vector<Box3DJointEntry*>& entries, const std::vector<Box3DJointEntry*>* broken,
-						  float ageDt )
+						  float ageDt, const SIM_Solver* solver )
 {
 	const PrimExists primOk{ gdp };
 	const bool switched = broken && writeBrokenJoints( world, gdp, primOk, *broken );
-	writeLiveFrames( world, st, gdp, entries, primOk );
-	writeFeedback( world, gdp, primOk, entries );
+	{
+		UT_PerfMonAutoSolveEvent perf( solver,
+									   "Post-Solve}/{Updating Constraint States}/{Writing Joints}/{Live Frames" );
+		writeLiveFrames( world, st, gdp, entries, primOk );
+	}
+	{
+		UT_PerfMonAutoSolveEvent perf( solver, "Post-Solve}/{Updating Constraint States}/{Writing Joints}/{Feedback" );
+		writeFeedback( world, gdp, primOk, entries );
+	}
 	if ( ageDt > 0.0f )
 		ageConstraints( gdp, ageDt );
 	return switched;
@@ -896,7 +904,7 @@ void breakJointsInStep( Box3DSharedState& st )
 	}
 }
 
-int jointsAfterStep( Box3DSharedState& st, SIM_ObjectArray& objects )
+int jointsAfterStep( Box3DSharedState& st, SIM_ObjectArray& objects, const SIM_Solver* solver )
 {
 	b3dop::Box3DWorld& world = st.world;
 
@@ -923,14 +931,24 @@ int jointsAfterStep( Box3DSharedState& st, SIM_ObjectArray& objects )
 		// Nothing broke, no age to add and every joint is as it was last written
 		// (both bodies at rest): the geometry is left alone, with no write lock,
 		// no new data ids and no fingerprint to take again.
-		markQuietJoints( world, st, entries );
+		{
+			UT_PerfMonAutoSolveEvent perf(
+				solver, "Post-Solve}/{Updating Constraint States}/{Writing Joints}/{Checking Quiet Joints" );
+			markQuietJoints( world, st, entries );
+		}
 		if ( !anyBroken && st.constraintAgeDt <= 0.0f && allQuiet( entries ) )
 			continue;
 		SIM_Object* obj = box3dObjectById( objects, net.objectId, st.objectsSorted );
 		NetworkSource src;
 		src.inGroup = net.inGroup;
 		src.relName = net.relName;
-		SIM_GeometryCopy* geo = obj ? writableNetworkGeometry( *obj, src ) : nullptr;
+		SIM_GeometryCopy* geo = nullptr;
+		if ( obj )
+		{
+			UT_PerfMonAutoSolveEvent perf(
+				solver, "Post-Solve}/{Updating Constraint States}/{Writing Joints}/{Copying Geometry" );
+			geo = writableNetworkGeometry( *obj, src );
+		}
 		net.writable = geo != nullptr;
 		if ( !geo )
 			continue;
@@ -939,7 +957,7 @@ int jointsAfterStep( Box3DSharedState& st, SIM_ObjectArray& objects )
 			SIM_GeometryAutoWriteLock lock( geo );
 			GU_Detail* gdp = &lock.getGdp();
 			switched = writeNetworkResults( world, st, gdp, entries, anyBroken ? &broken->second : nullptr,
-											st.constraintAgeDt );
+											st.constraintAgeDt, solver );
 		}
 		// Our own write is not an edit: re-record the fingerprint (the lock is
 		// released). A switched constraint_name is ours too, but must be read:

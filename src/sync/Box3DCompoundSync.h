@@ -17,13 +17,15 @@
 
 struct Box3DBodyMirror;
 struct Box3DCompound;
+class SIM_Solver;
 struct Box3DJointEntry;
 struct Box3DSharedState;
 
 // Merges the groups that qualify and dissolves the ones that changed (a bond
 // broke, a piece was removed, rebuilt or edited). With the solver's switch
 // (Box3DSharedState::glueCompounds) off, dissolves every compound.
-void syncCompounds( Box3DSharedState& st );
+// `solver` is for Performance Monitor events.
+void syncCompounds( Box3DSharedState& st, const SIM_Solver* solver );
 
 // With the solver's Write Compound IDs on, queues each compound piece's
 // `compound_id` (the lowest point id in its compound; -1 once it is out of one)

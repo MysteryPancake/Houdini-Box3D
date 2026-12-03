@@ -46,7 +46,10 @@ static ones only (Box3D's rule, plus the fork's mesh contact fix for a moving me
 `b3HeightFieldData`, so `Impl::bodyGeometry` owns them until the body, its shapes or the world go. Meshes are shared
 per world by content (`Impl::sharedMeshes`, keyed by a hash of vertices, indices, weld and material slots; a count of
 users frees one with its last body; `meshCount()`), so instances of one piece and identical affectors build and hold one
-mesh; each shape keeps its own scale and slot materials. A mesh's scale changes in place (`setMeshScaleByHandle`); a height field's cannot. Height
+mesh; each shape keeps its own scale and slot materials. A mesh's scale changes in place
+(`setMeshScaleByHandle`); a height field's cannot. While `setMeshesChange` is on (an affector rebuilt
+for more than its material, a `deforming` piece) a new mesh's tree takes Box3D's median split: a third less time to
+build on an 80,000 triangle grid, the step's time the same. Height
 fields are quantised to 16 bits over their own height range; `holes` become `B3_HEIGHT_FIELD_HOLE` cells.
 
 **Ground.** `ShapeType::Plane` (a Ground Plane DOP, a static `plane` piece) is a box, `groundBoxSpec()` in

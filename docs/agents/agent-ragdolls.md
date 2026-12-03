@@ -111,9 +111,9 @@ custom shape's volume, so its masses and the cone's centre are only near ours),
 `agent_joints_bullet` (PinnedRagdolls: the bodies near Bullet's on frame 6; on frames 24 and 48 the pinned hand, the
 ragdoll's centre and its spread against Bullet's), `agent_pose_box3d` (the posed joints are where the arrays say, the
 agent's point has moved), `agent_rebuild` (the world rebuilt from a checkpoint at frame 15: `pivot_agent` kept, the
-bodies on frame 30 near a straight run's), `agent_anchor_local` (moving the anchors' `P` changes nothing, moving their
-`local_P` moves the bodies as in Bullet), `agent_anchor_no_body` (a Pin to the rig's root makes no joint, with the
-warning) and `agent_not_ragdoll` (an agent out of the ragdoll state gets no body, and a Pin to it makes no joint) and
+bodies on frame 30 near a straight run's, Warm Starting off in both), `agent_anchor_local` (moving the
+anchors' `P` changes nothing, moving their `local_P` moves the bodies as in Bullet), `agent_anchor_no_body` (a Pin to the rig's root
+makes no joint, with the warning) and `agent_not_ragdoll` (an agent out of the ragdoll state gets no body, and a Pin to it makes no joint) and
 `agent_partial_bullet` (PartialRagdolls: the animated bodies on Bullet's, and the parts turned ragdoll near Bullet's),
 `agent_update_xform` (`bullet_updateagentxform` 0 keeps the agents' points) and `agent_leave_ragdoll` (agents leaving
 the ragdoll state: all animated, their bodies follow the animation; no longer ragdolls, their bodies go and their

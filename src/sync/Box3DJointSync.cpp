@@ -28,12 +28,14 @@
 #include <SIM/SIM_RelationshipArray.h>
 #include <SIM/SIM_Utils.h>
 #include <UT/UT_Matrix4.h>
+#include <UT/UT_PerfMonAutoEvent.h>
 #include <UT/UT_Quaternion.h>
 #include <UT/UT_String.h>
 #include <UT/UT_StringHolder.h>
 #include <UT/UT_Vector3.h>
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -325,10 +327,50 @@ struct JointSpec
 	bool mirroredA = false, mirroredB = false; // its ends on mirrored rig transforms
 };
 
+// The lines of a network read at a time, how many are worth several threads, and
+// how many a thread takes at a time.
+constexpr size_t kLineBlock = 4096;
+constexpr size_t kMinParallelLines = 256;
+constexpr size_t kLineGrain = 64;
+
 // One network's primitives, read from its geometry, into joints: make, update,
 // drop.
 class NetworkPass
 {
+	// Where the anchors of a primitive are, and whether they were edited.
+	struct LineFrames
+	{
+		b3dop::JointFrame fa, fb;	  // the frames the joint is made from
+		b3dop::JointFrame nowA, nowB; // where the anchors are now
+		bool useLive = false;		  // fa / fb are the written ones (current_P)
+		bool authoredEdited = false;
+		bool liveEdited = false;
+	};
+
+	// The frames a joint is created with.
+	struct MadeFrames
+	{
+		b3dop::JointFrame a, b;
+		bool local = false;	   // relative to the bodies
+		bool useLocal = false; // the saved ones (local_P / local_orient)
+	};
+
+	// A primitive as read for its joint (readLine): everything that only looks at
+	// the geometry, the world and the entries.
+	struct LineRead
+	{
+		const GA_Primitive* prim = nullptr;
+		const Box3DJointKind* kind = nullptr;
+		// The ends are plain anchors that resolved (point anchors with no
+		// anchor_id): `ab` to `made` are set. The others go through resolveEnds.
+		bool plain = false;
+		AnchorBody ab, bb;
+		b3dop::JointFrame authA, authB;
+		JointSpec spec;
+		LineFrames frames;
+		MadeFrames made;
+	};
+
 public:
 	NetworkPass( Box3DSharedState& st, const NetworkRef& ref, Box3DJointNetwork& net, const Anchors& anchors,
 				 const GU_Detail* gdp, Box3DJointCounts& counts )
@@ -353,16 +395,122 @@ public:
 		// A network made all at once (a first frame, a rebuilt world) would
 		// otherwise rehash the entry map every time it doubles.
 		mySt.joints.reserve( mySt.joints.size() + static_cast<size_t>( myGdp->getNumPrimitives() ) );
+		// Read in blocks: what each joint is made from on many threads, then the
+		// joints one after the other (Box3D makes them one at a time). A parked
+		// piece's pose is set when it is read, so with compounds it is one thread.
+		myAnchors.prepare();
+		const size_t minParallel = mySt.compounds.empty() ? kMinParallelLines : std::numeric_limits<size_t>::max();
+		std::vector<GA_Offset> lines;
+		std::vector<LineRead> read( std::min( kLineBlock, static_cast<size_t>( myGdp->getNumPrimitives() ) ) );
+		const auto flush = [&]() {
+			box3dParallelFor(
+				lines.size(),
+				[&]( size_t i ) {
+					read[i] = LineRead();
+					readLine( lines[i], read[i] );
+				},
+				minParallel, kLineGrain );
+			for ( size_t i = 0; i < lines.size(); ++i )
+				processPrimitive( lines[i], read[i] );
+			lines.clear();
+		};
 		for ( GA_Iterator it( myGdp->getPrimitiveRange() ); !it.atEnd(); ++it )
 		{
-			const GA_Offset off = *it;
-			const GA_Primitive* prim = myGdp->getPrimitive( off );
-			if ( prim )
-				processPrimitive( *prim, off );
+			lines.push_back( *it );
+			if ( lines.size() == kLineBlock )
+				flush();
 		}
+		flush();
 	}
 
 private:
+	// Only reads: several threads run it at once, each with its own `out`.
+	void readLine( GA_Offset off, LineRead& out ) const
+	{
+		out.prim = myGdp->getPrimitive( off );
+		if ( !out.prim || out.prim->getVertexCount() != 2 )
+			return;
+		out.kind = myRd.kind( off, myNet.kinds );
+		if ( !out.kind )
+			return;
+		const GA_Offset p0 = out.prim->getPointOffset( 0 ), p1 = out.prim->getPointOffset( 1 );
+		for ( const GA_Offset pt : { p0, p1 } )
+			if ( myRd.anchorKind( pt ) == AnchorKind::Agent || myRd.anchorId( pt ) >= 0 )
+				return;
+		const auto it = mySt.joints.find( entryKey( off ) );
+		const Box3DJointEntry* e = it != mySt.joints.end() ? &it->second : nullptr;
+		if ( ( e && e->broken ) || ( myRd.broken && myRd.broken->containsOffset( off ) ) )
+			return;
+		if ( !myAnchors.resolve( myRd.anchorName( p0 ), out.ab ) ||
+			 !myAnchors.resolve( myRd.anchorName( p1 ), out.bb ) )
+			return;
+		out.authA = asStored( myRd.authored( p0 ), myP64 );
+		out.authB = asStored( myRd.authored( p1 ), myP64 );
+		out.frames = framesFor( e, p0, p1, out.ab, out.bb, out.authA, out.authB );
+		out.spec = specFor( *out.kind, off, out.ab, out.bb, out.authA, out.authB, out.frames );
+		// A joint made before is most likely kept.
+		if ( !e || !e->made )
+			out.made = madeFrames( out.spec, out.ab, out.bb, p0, p1, out.frames, false, false );
+		out.plain = true;
+	}
+
+	// Where the anchors are, from the entry the joint has (null: none yet).
+	LineFrames framesFor( const Box3DJointEntry* e, GA_Offset p0, GA_Offset p1, const AnchorBody& ab,
+						  const AnchorBody& bb, const b3dop::JointFrame& authA, const b3dop::JointFrame& authB ) const
+	{
+		LineFrames f;
+		// On a written network current_P / current_orient say where the anchors
+		// are now, so a world rebuilt mid-simulation makes its joints from them
+		// exactly as frame 1 does from the authored P / orient.
+		b3dop::JointFrame la, lb;
+		const bool hasLive = myRd.live( p0, la ) && myRd.live( p1, lb );
+		// Edited upstream (a SOP Solver): the authored anchors differ from the ones
+		// the joint was made from, or the live ones from what was written. Remade
+		// from the authored anchors then (current_P is the old joint's).
+		f.authoredEdited = e && e->made && ( frameEdited( authA, e->authA ) || frameEdited( authB, e->authB ) );
+		f.liveEdited = hasLive && e && e->wrote && ( frameEdited( la, e->wroteA ) || frameEdited( lb, e->wroteB ) );
+		f.useLive = hasLive && !f.authoredEdited;
+		f.fa = f.useLive ? la : authA;
+		f.fb = f.useLive ? lb : authB;
+		// The live ones, else the authored (at rest) ones moved with their pieces.
+		f.nowA = f.useLive ? f.fa : restToNow( myWorld, ab, f.fa );
+		f.nowB = f.useLive ? f.fb : restToNow( myWorld, bb, f.fb );
+		return f;
+	}
+
+	// The frames to create the joint with: the saved local ones when they still
+	// apply (a world rebuilt mid-simulation), else from P / orient. The local
+	// frames are the joint's (with any SideFX offset), so they are compared with
+	// the frames the anchors give now.
+	MadeFrames madeFrames( const JointSpec& j, const AnchorBody& ab, const AnchorBody& bb, GA_Offset p0, GA_Offset p1,
+						   const LineFrames& f, bool edited, bool agentEnd ) const
+	{
+		const b3dop::BodyHandle a = ab.handle, b = bb.handle;
+		MadeFrames m;
+		const b3dop::JointFrame ja = jointFrameOf( f.fa, j.adjA ), jb = jointFrameOf( f.fb, j.adjB );
+		// An agent end's local_P / local_orient are authored, never saved frames.
+		b3dop::JointFrame la, lb;
+		m.useLocal = !edited && !agentEnd && myRd.savedLocal( p0, la ) && myRd.savedLocal( p1, lb ) &&
+					 localFrameAgrees( myWorld, a, la, ja ) && localFrameAgrees( myWorld, b, lb, jb );
+		m.local = m.useLocal;
+		m.a = m.useLocal ? la : f.useLive ? ja : restToNow( myWorld, ab, ja );
+		m.b = m.useLocal ? lb : f.useLive ? jb : restToNow( myWorld, bb, jb );
+		// A distance joint may measure its length from the world-space frames.
+		if ( !m.local && j.type != b3dop::JointType::Distance && myWorld.worldToLocal( a, m.a, la ) &&
+			 myWorld.worldToLocal( b, m.b, lb ) )
+		{
+			m.a = la;
+			m.b = lb;
+			m.local = true;
+		}
+		return m;
+	}
+
+	uint64_t entryKey( GA_Offset off ) const
+	{
+		return b3dop::mixHash( myRef.key, static_cast<uint64_t>( static_cast<int64_t>( off ) ) );
+	}
+
 	void dropJoint( Box3DJointEntry& e )
 	{
 		myWorld.destroyJoint( e.handle ); // harmless when already gone with a body
@@ -419,8 +567,7 @@ private:
 	// The joint entry of a primitive (made on first sight).
 	Box3DJointEntry& entryFor( GA_Offset off )
 	{
-		auto ins = mySt.joints.try_emplace(
-			b3dop::mixHash( myRef.key, static_cast<uint64_t>( static_cast<int64_t>( off ) ) ) );
+		auto ins = mySt.joints.try_emplace( entryKey( off ) );
 		Box3DJointEntry& e = ins.first->second;
 		if ( ins.second )
 		{
@@ -432,10 +579,9 @@ private:
 
 	// The type, settings and frame offsets for the primitive.
 	JointSpec specFor( const Box3DJointKind& kind, GA_Offset off, const AnchorBody& ab, const AnchorBody& bb,
-					   const b3dop::JointFrame& fa, const b3dop::JointFrame& fb, const b3dop::JointFrame& authA,
-					   const b3dop::JointFrame& authB, const b3dop::JointFrame& nowA,
-					   const b3dop::JointFrame& nowB ) const
+					   const b3dop::JointFrame& authA, const b3dop::JointFrame& authB, const LineFrames& f ) const
 	{
+		const b3dop::JointFrame &fa = f.fa, &fb = f.fb, &nowA = f.nowA, &nowB = f.nowB;
 		const b3dop::BodyHandle a = ab.handle, b = bb.handle;
 		JointSpec j;
 		if ( kind.sideFX )
@@ -532,15 +678,11 @@ private:
 		return j;
 	}
 
-	// (Re)make the joint from scratch. Exactly as before from the saved local
-	// frames when they still apply (a world rebuilt mid-simulation); else from P
-	// / orient, and the local frames are saved after the step. The local frames
-	// are the joint's (with any SideFX offset), so they are compared with the
-	// frames the anchors give now.
-	void makeJoint( Box3DJointEntry& e, const JointSpec& j, const AnchorBody& ab, const AnchorBody& bb, GA_Offset p0,
-					GA_Offset p1, const b3dop::JointFrame& fa, const b3dop::JointFrame& fb, uint64_t sig, bool edited,
-					bool fromLive )
+	// (Re)make the joint from scratch with the frames `m`.
+	void makeJoint( Box3DJointEntry& e, const JointSpec& j, const AnchorBody& ab, const AnchorBody& bb,
+					const LineFrames& f, const MadeFrames& m, uint64_t sig )
 	{
+		const b3dop::JointFrame &fa = f.fa, &fb = f.fb;
 		const b3dop::BodyHandle a = ab.handle, b = bb.handle;
 		dropJoint( e );
 		e.type = j.type;
@@ -559,23 +701,18 @@ private:
 		}
 		restRotationOf( myWorld, ab, e.restRotA );
 		restRotationOf( myWorld, bb, e.restRotB );
-		const b3dop::JointFrame ja = jointFrameOf( fa, j.adjA ), jb = jointFrameOf( fb, j.adjB );
-		b3dop::JointFrame la, lb;
-		// An agent end's local_P / local_orient are authored, never saved frames.
-		const bool useLocal = !edited && !e.agentEndA && !e.agentEndB && myRd.savedLocal( p0, la ) &&
-							  myRd.savedLocal( p1, lb ) && localFrameAgrees( myWorld, a, la, ja ) &&
-							  localFrameAgrees( myWorld, b, lb, jb );
 		// Live frames are where the anchors are now; authored ones are at rest, so
 		// a distance joint measuring its own length takes it at rest (what
 		// auto_restlength keeps), not between the moved anchors.
-		b3dop::JointSettings restSettings = j.s;
-		if ( e.madeRestLength >= 0.0f )
+		const bool atRest = !m.useLocal && !f.useLive && e.madeRestLength >= 0.0f;
+		b3dop::JointSettings restSettings;
+		if ( atRest )
+		{
+			restSettings = j.s;
 			restSettings.restLength = e.madeRestLength;
-		e.handle = useLocal	  ? myWorld.createJoint( j.type, a, b, la, lb, j.s, &e, true )
-				   : fromLive ? myWorld.createJoint( j.type, a, b, ja, jb, j.s, &e )
-							  : myWorld.createJoint( j.type, a, b, restToNow( myWorld, ab, ja ),
-													 restToNow( myWorld, bb, jb ), restSettings, &e );
-		e.writeLocal = !useLocal;
+		}
+		e.handle = myWorld.createJoint( j.type, a, b, m.a, m.b, atRest ? restSettings : j.s, &e, m.local );
+		e.writeLocal = !m.useLocal;
 		if ( e.handle )
 			++myCounts.created;
 		else
@@ -745,6 +882,17 @@ private:
 		return true;
 	}
 
+	// What resolveEnds notes for two plain anchors (LineRead::plain).
+	void notePlainEnds( Box3DJointEntry& e, const AnchorBody& ab, const AnchorBody& bb )
+	{
+		e.agentEndA = e.agentEndB = false;
+		if ( ab.byObjectName || bb.byObjectName )
+			myNet.needsBodies = true;
+		// No point to follow: forget a pin from an earlier anchor_id.
+		if ( e.extra )
+			e.extra->pinIdA = e.extra->pinIdB = -1;
+	}
+
 	// What the entry keeps for its kind: a Glue's strength settings (and the
 	// impact a rebuilt world carries on from), a Spring's bodies.
 	void noteKind( Box3DJointEntry& e, const JointSpec& j, GA_Offset off )
@@ -779,14 +927,18 @@ private:
 		}
 	}
 
-	void processPrimitive( const GA_Primitive& prim, GA_Offset off )
+	// The joint of a primitive, from what readLine made of it.
+	void processPrimitive( GA_Offset off, LineRead& r )
 	{
+		if ( !r.prim )
+			return;
+		const GA_Primitive& prim = *r.prim;
 		if ( prim.getVertexCount() != 2 )
 		{
 			++myCounts.notLines;
 			return;
 		}
-		const Box3DJointKind* kind = myRd.kind( off, myNet.kinds );
+		const Box3DJointKind* kind = r.kind;
 		if ( !kind )
 		{
 			++myCounts.unknown;
@@ -808,27 +960,18 @@ private:
 		}
 
 		const GA_Offset p0 = prim.getPointOffset( 0 ), p1 = prim.getPointOffset( 1 );
-		AnchorBody ab, bb;
-		b3dop::JointFrame authA, authB;
-		if ( !resolveEnds( e, p0, p1, ab, bb, authA, authB ) )
-			return;
+		AnchorBody &ab = r.ab, &bb = r.bb;
+		b3dop::JointFrame &authA = r.authA, &authB = r.authB;
+		LineFrames& f = r.frames;
+		if ( r.plain )
+			notePlainEnds( e, ab, bb );
+		else
+		{
+			if ( !resolveEnds( e, p0, p1, ab, bb, authA, authB ) )
+				return;
+			f = framesFor( &e, p0, p1, ab, bb, authA, authB );
+		}
 		const b3dop::BodyHandle a = ab.handle, b = bb.handle;
-		// On a written network current_P / current_orient say where the anchors
-		// are now, so a world rebuilt mid-simulation makes its joints from them
-		// exactly as frame 1 does from the authored P / orient.
-		b3dop::JointFrame la, lb;
-		const bool hasLive = myRd.live( p0, la ) && myRd.live( p1, lb );
-		// Edited upstream (a SOP Solver): the authored anchors differ from the ones
-		// the joint was made from, or the live ones from what was written. Remade
-		// from the authored anchors then (current_P is the old joint's).
-		const bool authoredEdited = e.made && ( frameEdited( authA, e.authA ) || frameEdited( authB, e.authB ) );
-		const bool liveEdited = hasLive && e.wrote && ( frameEdited( la, e.wroteA ) || frameEdited( lb, e.wroteB ) );
-		const bool useLive = hasLive && !authoredEdited;
-		const b3dop::JointFrame fa = useLive ? la : authA, fb = useLive ? lb : authB;
-		// Where the anchors are now: the live ones, else the authored (at rest)
-		// ones moved with their pieces.
-		const b3dop::JointFrame nowA = useLive ? fa : restToNow( myWorld, ab, fa ),
-								nowB = useLive ? fb : restToNow( myWorld, bb, fb );
 		// A ragdoll made fresh this step: its joints come on the next, as RBD
 		// Bullet Solver's (its first step solves none: every body falls freely).
 		// Until then each is a Filter joint, so the two bodies, which may overlap,
@@ -838,21 +981,25 @@ private:
 						   ( e.agentEndB && bb.entry->agentFreshStamp == mySt.syncStamp );
 		if ( fresh )
 			myNet.retryNextStep = true;
-		JointSpec j = fresh ? JointSpec{} : specFor( *kind, off, ab, bb, fa, fb, authA, authB, nowA, nowB );
-		if ( fresh )
-			j.type = b3dop::JointType::Filter;
+		if ( !r.plain )
+		{
+			r.spec = fresh ? JointSpec{} : specFor( *kind, off, ab, bb, authA, authB, f );
+			if ( fresh )
+				r.spec.type = b3dop::JointType::Filter;
+		}
+		const JointSpec& j = r.spec;
 		noteKind( e, j, off );
 
 		const bool live = myNet.writable;
-		uint64_t sig = jointSignature( j.type, a, b, fa, fb, !live );
+		uint64_t sig = jointSignature( j.type, a, b, f.fa, f.fb, !live );
 		if ( j.frameSig )
 			sig = b3dop::mixHash( sig, j.frameSig ) | 1;
-		const bool edited = live && ( authoredEdited || liveEdited );
+		const bool edited = live && ( f.authoredEdited || f.liveEdited );
 		// Only a world end's authored anchor moved (an animated constraint
 		// geometry): the joint follows it (followWorldAnchor) and is not remade.
 		// Written networks only: the others keep the frames in the signature.
 		const bool movedA = frameEdited( authA, e.authA ), movedB = frameEdited( authB, e.authB );
-		const bool worldEndMoved = live && authoredEdited && !liveEdited && a != b &&
+		const bool worldEndMoved = live && f.authoredEdited && !f.liveEdited && a != b &&
 								   ( ( !a && movedA && !movedB ) || ( !b && movedB && !movedA ) );
 		const bool same = myWorld.isJointValid( e.handle ) && e.sig == sig && e.type == j.type;
 
@@ -871,7 +1018,10 @@ private:
 		}
 		else
 		{
-			makeJoint( e, j, ab, bb, p0, p1, fa, fb, sig, edited, useLive );
+			// readLine worked the frames out for a joint never made before.
+			if ( !r.plain || e.made )
+				r.made = madeFrames( j, ab, bb, p0, p1, f, edited, e.agentEndA || e.agentEndB );
+			makeJoint( e, j, ab, bb, f, r.made, sig );
 			e.authA = authA;
 			e.authB = authB;
 			e.made = true;
@@ -1049,7 +1199,7 @@ bool anyJointNetwork( SIM_ObjectArray& objects )
 	return false;
 }
 
-void syncJoints( Box3DSharedState& st, SIM_ObjectArray& objects, Box3DJointCounts& counts )
+void syncJoints( Box3DSharedState& st, SIM_ObjectArray& objects, Box3DJointCounts& counts, const SIM_Solver* solver )
 {
 	// ---- gather: each Constraint Network relationship once (it is on every
 	// object it constrains), and each object's internal ConstraintGeometry ----
@@ -1094,6 +1244,7 @@ void syncJoints( Box3DSharedState& st, SIM_ObjectArray& objects, Box3DJointCount
 	bool changed = false;
 	if ( !refs.empty() )
 	{
+		UT_PerfMonAutoSolveEvent perf( solver, "Pre-Solve}/{Updating Constraints}/{Reading Networks" );
 		// A Spring whose bodies' masses changed since it was made is reprocessed
 		// (its Hz and damping ratio follow the masses): the networks to read again.
 		// Only while there are Springs (counted by the removal loop last step).
@@ -1129,12 +1280,14 @@ void syncJoints( Box3DSharedState& st, SIM_ObjectArray& objects, Box3DJointCount
 	// Bonds that only broke are taken out of the lists in place.
 	if ( !changed && !st.glueFull && st.glueDirty && !st.glueRemoved.empty() )
 	{
+		UT_PerfMonAutoSolveEvent perf( solver, "Pre-Solve}/{Updating Constraints}/{Updating Glue Graph" );
 		st.glueDirty = false;
 		st.networkEntriesDirty = true;
 		removeGlueBonds( st );
 	}
 	else if ( changed || st.glueDirty || st.glueFull )
 	{
+		UT_PerfMonAutoSolveEvent perf( solver, "Pre-Solve}/{Updating Constraints}/{Updating Glue Graph" );
 		st.glueDirty = false;
 		st.glueFull = false;
 		st.touchGlueBonds();

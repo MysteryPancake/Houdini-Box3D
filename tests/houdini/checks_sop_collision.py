@@ -325,6 +325,46 @@ def test_solver_sop_collision_prim_names():
     return results
 
 
+def test_solver_sop_prepared_input():
+    """An input that is packed and named already passes the preparation unchanged (switch_prepared in prepare_collision
+    and prepare_pieces): taken only then, and what the nodes it skips make of that input is the same geometry. An empty
+    name, a loose point, a shared point beside an unused one, polygons and, for the pieces, a primitive name each take the whole preparation."""
+    def described(geo):
+        return ([(p.attribValue("name"), tuple(round(x, 6) for x in p.position())) for p in geo.points()],
+                [(prim.type().name(), tuple(round(x, 6) for x in prim.intrinsicValue("transform"))) for prim in geo.prims()],
+                sorted(a.name() for a in geo.pointAttribs()), sorted(a.name() for a in geo.primAttribs()),
+                sorted(g.name() for g in geo.primGroups() + geo.pointGroups()))
+
+    results = []
+    boxes = [{"size": (1, 1, 1), "center": (2 * i, 3, 0), "rotate": (10 * i, 0, 0)} for i in range(3)]
+    for tag, cls, snippet, want_collision, want_pieces in (
+            ("named", None, "", 1, 1),
+            ("empty_name", "point", 'if (@ptnum == 1) s@name = "";', 0, 0),
+            ("loose_point", "detail", 'int p = addpoint(0, {0, 9, 0}); setpointattrib(0, "name", p, "loose");', 0, 0),
+            ("shared_point", "detail", 'setvertexpoint(0, 1, 0, 0);', 0, 0),
+            ("primitive_name", "primitive", 's@name = "other";', 1, 0),
+            ("polygons", "unpack", "", 0, 0)):
+        path, _ = packed_boxes(f"sop_prepared_{tag}", boxes)
+        src = hou.node(path)
+        last = src
+        if cls:
+            last = create(src.parent(), "unpack" if cls == "unpack" else "attribwrangle", "edit")
+            last.setInput(0, src)
+            if cls != "unpack":
+                set_parm(last, ["class"], cls)
+                set_parm(last, ["snippet"], snippet)
+        display(last)
+        sop = solver_sop(f"sop_prepared_{tag}_solver", geometry=last.path(), collision=last.path())
+        for subnet, want in (("prepare_collision", want_collision), ("prepare_pieces", want_pieces)):
+            net = sop.node(subnet)
+            took = net.node("switch_prepared").parm("input").eval()
+            same = not want or described(net.node("IN").geometry()) == described(net.node("delete_group").geometry())
+            results.append(Result("solver_sop_prepared_input", Result.PASS if took == want and same else Result.FAIL,
+                                  f"{tag}, {subnet}: passed on {took} (expected {want}); the preparation's own result "
+                                  f"{'is the same' if same else 'differs from the input'}"))
+    return results
+
+
 def test_solver_sop_collision_rest():
     """An animated collider that turns (5 degrees about y per frame, Collision Type Animated) keeps the
     rest it had on the Start Frame (collision_rest, as RBD Bullet Solver's collision repack): on frame
@@ -679,6 +719,7 @@ TESTS = {
     "solver_sop_collision_group_names": test_solver_sop_collision_group_names,
     "solver_sop_collider_group_names": test_solver_sop_collider_group_names,
     "solver_sop_collision_group_names_bullet": test_solver_sop_collision_group_names_bullet,
+    "solver_sop_prepared_input": test_solver_sop_prepared_input,
     "solver_sop_collision_rest": test_solver_sop_collision_rest,
     "solver_sop_world_anchor": test_solver_sop_world_anchor,
     "solver_sop_constraints_collision_bullet": test_solver_sop_constraints_collision_bullet,

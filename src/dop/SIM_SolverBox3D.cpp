@@ -510,7 +510,10 @@ SIM_Solver::SIM_Result SIM_SolverBox3D::solveObjectsSubclass( SIM_Engine& engine
 	// Also for a freshly made state, which starts unsorted.
 	st->objectsSorted = box3dObjectsSortedById( objects );
 
-	followSourceSops( *st, objects, now, dt );
+	{
+		UT_PerfMonAutoSolveEvent perf( this, "Pre-Solve}/{Updating Animated Objects" );
+		followSourceSops( *st, objects, now, dt, this );
+	}
 
 	// The physics advances by dt * Time Scale.
 	const double timeScale = std::max( 0.0, static_cast<double>( getTimeScale() ) );
@@ -543,18 +546,24 @@ SIM_Solver::SIM_Result SIM_SolverBox3D::solveObjectsSubclass( SIM_Engine& engine
 	// frame.
 	const int n = st->stepDt > 0.0f ? std::max( static_cast<int>( getSubsteps() ), 1 ) : 1;
 	const float subDt = st->stepDt / static_cast<float>( n );
-	reaimJoints( *st );		  // joints whose anchors are together aim along their line
-	driveJointMotors( *st );  // Cone Twist motors toward this frame's targets
-	driveWorldAnchors( *st ); // world anchors that move, over the frame
+	{
+		UT_PerfMonAutoSolveEvent perf( this, "Pre-Solve}/{Driving Joints" );
+		reaimJoints( *st );		  // joints whose anchors are together aim along their line
+		driveJointMotors( *st );  // Cone Twist motors toward this frame's targets
+		driveWorldAnchors( *st ); // world anchors that move, over the frame
+	}
 	{
 		const UT_Vector3 wind = getAmbientWind();
 		const float v[3] = { wind.x(), wind.y(), wind.z() };
 		for ( int k = 0; k < 3; ++k )
 			st->ambientWind[k] = std::isfinite( v[k] ) ? v[k] : 0.0f;
 	}
-	refreshMotion( *st, objects ); // drag, speed limit and wind attributes
-	refreshCompoundMotion( *st );  // ... combined for Glue as One Body
-	refreshAccelLimits( *st );	   // the bodies with accelmax / angaccelmax
+	{
+		UT_PerfMonAutoSolveEvent perf( this, "Pre-Solve}/{Updating Motion Limits" );
+		refreshMotion( *st, objects ); // drag, speed limit and wind attributes
+		refreshCompoundMotion( *st );  // ... combined for Glue as One Body
+		refreshAccelLimits( *st );	   // the bodies with accelmax / angaccelmax
+	}
 
 	// From here the step runs to the end (the write-back is quick), so the cached
 	// result is always a whole step.
@@ -596,11 +605,14 @@ SIM_Solver::SIM_Result SIM_SolverBox3D::solveObjectsSubclass( SIM_Engine& engine
 			collectGlueHits( *st );
 		}
 		collectTouches( *st );
-		st->world.getMoveEvents( st->moves ); // read once: write-back and impacts
-		applyAccelLimits( *st, st->moves, subDt );
-		applySpeedLimits( *st, st->moves );
-		// Before the step's own events: they carry the final poses.
-		st->moves.insert( st->moves.begin(), left.begin(), left.end() );
+		{
+			UT_PerfMonAutoSolveEvent e( this, "Stepping Simulation}/{Reading Moves" );
+			st->world.getMoveEvents( st->moves ); // read once: write-back and impacts
+			applyAccelLimits( *st, st->moves, subDt );
+			applySpeedLimits( *st, st->moves );
+			// Before the step's own events: they carry the final poses.
+			st->moves.insert( st->moves.begin(), left.begin(), left.end() );
+		}
 		{
 			UT_PerfMonAutoSolveEvent e( this, "Stepping Simulation}/{Compound Bridges" );
 			pruneCompoundBridges( *st );
@@ -653,11 +665,14 @@ SIM_Solver::SIM_Result SIM_SolverBox3D::solveObjectsSubclass( SIM_Engine& engine
 					collectGlueHits( *st );
 				}
 				collectTouches( *st ); // every step's events: Box3D clears them
-				st->world.getMoveEvents( events );
-				applyAccelLimits( *st, events, subDt );
-				applySpeedLimits( *st, events );
-				// Before the step's own events: they carry the final poses.
-				events.insert( events.begin(), left.begin(), left.end() );
+				{
+					UT_PerfMonAutoSolveEvent e( this, "Stepping Simulation}/{Reading Moves" );
+					st->world.getMoveEvents( events );
+					applyAccelLimits( *st, events, subDt );
+					applySpeedLimits( *st, events );
+					// Before the step's own events: they carry the final poses.
+					events.insert( events.begin(), left.begin(), left.end() );
+				}
 				{
 					UT_PerfMonAutoSolveEvent e( this, "Stepping Simulation}/{Compound Bridges" );
 					pruneCompoundBridges( *st );
@@ -676,6 +691,7 @@ SIM_Solver::SIM_Result SIM_SolverBox3D::solveObjectsSubclass( SIM_Engine& engine
 			}
 			// Box3D clears its move events every step, so merge them: the last
 			// event of a body is its final pose (and its fell-asleep flag).
+			UT_PerfMonAutoSolveEvent e( this, "Stepping Simulation}/{Merging Moves" );
 			mergeMoveEvents( *st, events, slot, mayRepeat );
 		}
 		warnCount( objects, forceStats.nonFinite, kNonFiniteForce );
@@ -692,7 +708,10 @@ SIM_Solver::SIM_Result SIM_SolverBox3D::solveObjectsSubclass( SIM_Engine& engine
 		}
 		// Before the write-back, which finds a point by its id: new points of an object with solver-made ids have
 		// theirs now.
-		writeAutoIds( *st, objects );
+		{
+			UT_PerfMonAutoSolveEvent e( this, "Post-Solve}/{Exporting Simulation Results}/{Writing Ids" );
+			writeAutoIds( *st, objects );
+		}
 		{
 			UT_PerfMonAutoSolveEvent e( this, "Post-Solve}/{Exporting Simulation Results}/{Writing Back" );
 			writeResultsBack( *worldData, objects );
@@ -707,14 +726,14 @@ SIM_Solver::SIM_Result SIM_SolverBox3D::solveObjectsSubclass( SIM_Engine& engine
 		st->constraintAgeDt = getEnableAging() ? static_cast<float>( dt ) : 0.0f;
 		{
 			UT_PerfMonAutoSolveEvent e( this, "Post-Solve}/{Updating Constraint States}/{Writing Joints" );
-			if ( const int broke = jointsAfterStep( *st, objects ) )
+			if ( const int broke = jointsAfterStep( *st, objects, this ) )
 				B3D_DEBUG_LOG( "  joints: %d broke", broke );
 		}
 	}
 	// Contacts are read before the queued point writes, aging and deletions.
 	{
 		UT_PerfMonAutoSolveEvent perf( this, "Post-Solve}/{Recording Impacts" );
-		recordImpacts( *st, objects, engine.getSimulationTime() );
+		recordImpacts( *st, objects, engine.getSimulationTime(), this );
 	}
 	{
 		UT_PerfMonAutoSolveEvent perf( this, "Post-Solve}/{Recording Touches" );
@@ -762,7 +781,10 @@ SIM_Solver::SIM_Result SIM_SolverBox3D::solveObjectsSubclass( SIM_Engine& engine
 
 	st->stampTime = now;
 	st->stamped = true;
-	worldData->claimMemory();
+	{
+		UT_PerfMonAutoSolveEvent perf( this, "Post-Solve}/{Estimating Memory" );
+		worldData->claimMemory();
+	}
 	return SIM_SOLVER_SUCCESS;
 }
 
@@ -855,7 +877,7 @@ bool SIM_SolverBox3D::syncFromGeometry( SIM_Box3DWorld& worldData, SIM_ObjectArr
 	Box3DAffectorCounts affectorCounts;
 	{
 		UT_PerfMonAutoSolveEvent perf( this, "Pre-Solve}/{Updating Colliders" );
-		syncAffectorBodies( *st, objects, affectorCounts );
+		syncAffectorBodies( *st, objects, affectorCounts, this );
 	}
 	warnCount( objects, affectorCounts.failed + affectorCounts.noGeo,
 			   "affector object(s) have no usable collision geometry (they need "
@@ -902,7 +924,6 @@ bool SIM_SolverBox3D::syncFromGeometry( SIM_Box3DWorld& worldData, SIM_ObjectArr
 		{
 			// Their per-point and source records go with them.
 			st->slots.erase( it->first );
-			st->sourcePoses.erase( it->first );
 			st->sourceCaches.erase( it->first );
 			it = st->objectSync.erase( it );
 		}
@@ -916,9 +937,10 @@ bool SIM_SolverBox3D::syncFromGeometry( SIM_Box3DWorld& worldData, SIM_ObjectArr
 	Box3DJointCounts jointCounts;
 	{
 		UT_PerfMonAutoSolveEvent perf( this, "Pre-Solve}/{Updating Constraints" );
-		syncJoints( *st, objects, jointCounts );
+		syncJoints( *st, objects, jointCounts, this );
 		releaseExpiredHolds( *st, st->stepDt );
-		syncCompounds( *st ); // glued groups as one body (off by default)
+		syncCompounds( *st, this ); // glued groups as one body (off by default)
+		UT_PerfMonAutoSolveEvent e( this, "Pre-Solve}/{Updating Constraints}/{Applying Glue Materials" );
 		applyGlueMaterials( *st, counts.added || counts.updated || counts.rebuilt || counts.retyped || removed );
 	}
 	{

@@ -13,6 +13,7 @@
 #include <cstdint>
 
 class SIM_ObjectArray;
+class SIM_Solver;
 struct Box3DSharedState;
 
 struct Box3DAffectorCounts
@@ -46,5 +47,6 @@ void clearPointSpheres( Box3DSharedState& st, Box3DAffectorBody& ab );
 
 // `objects` are the objects being solved (their affectors are gathered here).
 // Objects that are themselves in `objects` are never affectors: they are
-// simulated from their points. Called with Box3DSharedState::mutex held.
-void syncAffectorBodies( Box3DSharedState& st, SIM_ObjectArray& objects, Box3DAffectorCounts& counts );
+// simulated from their points. Called with Box3DSharedState::mutex held. `solver` is for Performance Monitor events.
+void syncAffectorBodies( Box3DSharedState& st, SIM_ObjectArray& objects, Box3DAffectorCounts& counts,
+						 const SIM_Solver* solver );

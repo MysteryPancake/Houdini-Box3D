@@ -28,9 +28,9 @@ returns false and the computed inertia stays. `getMassDataByHandle` can return t
 
 **Lazy poses.** A body parked in a compound (disabled, placed by its compound) is made lazy with `setLazyPose`:
 `invalidateLazyPoses` (O(1), once a step) makes every one stale, and the first read of a stale body through the API
-(`getTransformByHandle`, `bodyStateByHandle`, `extentByHandle`, `localToWorld`, `jointWorldFrames`, `jointFeedback`,
-`createJoint`, enabling it) calls the refresher the host set (`setPoseRefresher`), which sets the transform. A refresh
-is serialized and stores its epoch only once the transform is set, since several threads can read one body (test
+(`getTransformByHandle`, `bodyStateByHandle`, `extentByHandle`, `localToWorld`, `worldToLocal`, `jointWorldFrames`,
+`jointFeedback`, `createJoint`, enabling it) calls the refresher the host set (`setPoseRefresher`), which sets the
+transform. A refresh is serialized and stores its epoch only once the transform is set, since several threads can read one body (test
 `lazy_pose`). `jointWorldFramesAt` gives a joint's frames from poses the caller already has.
 
 **Changes to existing bodies.** `setMaterialByHandle` (every shape; Box3D re-mixes contact friction / restitution
@@ -48,7 +48,8 @@ speculative ones too (`ManifoldPointInfo`: separation, impulse 0 when it did not
 (the fork's impulse events, on with `enableContactImpulseEvents`); `getContactImpulseSums` gives them as one
 `ContactImpulseSum` per body pair (the points of a contact are adjacent, so runs of the same two bodies are added).
 `contactImpulsesByShape` sums the same impulses per shape in creation order (Box3D lists a body's shapes newest first,
-so it reverses them); a compound's pieces are its shapes, copied with `copyShapesByHandle`. They share a
+so it reverses them); a compound's pieces are its shapes, copied with `copyShapesByHandle`
+(`bakeShapesByHandle` moves their hulls ahead, and may run on several threads). They share a
 `thread_local` shape-id scratch and are called serially. Box3D accepts all of them on a disabled body (proxies are
 only touched when they exist).
 

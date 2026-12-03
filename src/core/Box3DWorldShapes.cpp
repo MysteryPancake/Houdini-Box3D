@@ -25,6 +25,18 @@ namespace b3dop
 
 namespace
 {
+
+// Where copyShapesByHandle puts a shape on its new body.
+b3Transform copiedShapeTransform( const float center[3], const float rotXYZW[4] )
+{
+	float rot[4] = { rotXYZW[0], rotXYZW[1], rotXYZW[2], rotXYZW[3] };
+	sanitizeQuat( rot ); // Box3D asserts on a non-unit quaternion
+	b3Transform local;
+	local.p = makeVec3( center );
+	local.q = makeQuat( rot );
+	return local;
+}
+
 // Scratch for a body's shapes (reused, so a call does not allocate).
 thread_local std::vector<b3ShapeId> tShapes;
 } // namespace
@@ -242,7 +254,35 @@ bool Box3DWorld::createHullShape( BodyHandle h, const BodySettings& body, HullId
 							   o ); // added to the world's database
 }
 
-int Box3DWorld::copyShapesByHandle( BodyHandle src, BodyHandle dst, const float center[3], const float rotXYZW[4] )
+void BakedShapes::clear()
+{
+	for ( void* hull : myHulls )
+		if ( hull )
+			b3DestroyHull( static_cast<b3HullData*>( hull ) );
+	myHulls.clear();
+}
+
+void Box3DWorld::bakeShapesByHandle( BodyHandle src, const float center[3], const float rotXYZW[4],
+									 BakedShapes& out ) const
+{
+	out.clear();
+	if ( !src || !center || !rotXYZW || !finite3( center ) || !finite3( rotXYZW ) || !std::isfinite( rotXYZW[3] ) )
+		return;
+	std::vector<b3ShapeId> shapes;
+	const int got = bodyShapes( b3LoadBodyId( src ), shapes );
+	const b3Transform local = copiedShapeTransform( center, rotXYZW );
+	// Creation order, as copyShapesByHandle.
+	for ( int i = got - 1; i >= 0; --i )
+	{
+		const b3ShapeId s = shapes[static_cast<size_t>( i )];
+		out.myHulls.push_back( b3Shape_GetType( s ) == b3_hullShape
+								   ? b3CloneAndTransformHull( b3Shape_GetHull( s ), local, b3Vec3_one )
+								   : nullptr );
+	}
+}
+
+int Box3DWorld::copyShapesByHandle( BodyHandle src, BodyHandle dst, const float center[3], const float rotXYZW[4],
+									const BakedShapes* baked )
 {
 	if ( !src || !dst || src == dst || !center || !rotXYZW || !finite3( center ) || !finite3( rotXYZW ) ||
 		 !std::isfinite( rotXYZW[3] ) )
@@ -258,11 +298,7 @@ int Box3DWorld::copyShapesByHandle( BodyHandle src, BodyHandle dst, const float 
 		if ( type != b3_hullShape && type != b3_sphereShape && type != b3_capsuleShape )
 			return -1; // meshes, planes...: nothing is copied
 	}
-	float rot[4] = { rotXYZW[0], rotXYZW[1], rotXYZW[2], rotXYZW[3] };
-	sanitizeQuat( rot ); // Box3D asserts on a non-unit quaternion
-	b3Transform local;
-	local.p = makeVec3( center );
-	local.q = makeQuat( rot );
+	const b3Transform local = copiedShapeTransform( center, rotXYZW );
 	int added = 0;
 	for ( int i = 0; i < got; ++i )
 	{
@@ -279,8 +315,13 @@ int Box3DWorld::copyShapesByHandle( BodyHandle src, BodyHandle dst, const float 
 		switch ( b3Shape_GetType( s ) )
 		{
 			case b3_hullShape:
-				made = b3CreateTransformedHullShape( to, &def, b3Shape_GetHull( s ), local, b3Vec3_one );
+			{
+				const size_t k = static_cast<size_t>( i );
+				const void* hull = baked && k < baked->myHulls.size() ? baked->myHulls[k] : nullptr;
+				made = hull ? b3CreateHullShape( to, &def, static_cast<const b3HullData*>( hull ) )
+							: b3CreateTransformedHullShape( to, &def, b3Shape_GetHull( s ), local, b3Vec3_one );
 				break;
+			}
 			case b3_sphereShape:
 			{
 				b3Sphere sphere = b3Shape_GetSphere( s );
@@ -357,7 +398,8 @@ Box3DWorld::Impl::SharedMesh* Box3DWorld::Impl::acquireMesh( const float* xyz, i
 	def.triangleCount = triangleCount;
 	def.weldVertices = weldTolerance > 0.0f;
 	def.weldTolerance = weld;
-	def.identifyEdges = true; // smooth rolling over triangle edges (less ghost collisions)
+	def.useMedianSplit = meshesChange; // a third less time to build, and a slightly worse tree
+	def.identifyEdges = true;		   // smooth rolling over triangle edges (less ghost collisions)
 	b3MeshData* mesh = b3CreateMesh( &def, nullptr, 0 );
 	if ( !mesh )
 		return nullptr;

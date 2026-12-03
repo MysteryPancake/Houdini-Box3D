@@ -741,6 +741,23 @@ int main()
 		JointFrame wl;
 		CHECK( w.localToWorld( 0, la, wl ) && wl.pos[0] == la.pos[0] ); // the world: unchanged
 
+		// worldToLocal gives the frames createJoint makes of the world-space ones,
+		// to the bit, and they come back as they are through framesAreLocal.
+		{
+			JointFrame fa, fb, ga, gb, ha, hb;
+			CHECK( w.worldToLocal( a, ta, fa ) && w.worldToLocal( b, tb, fb ) );
+			const JointSettings js = Box3DWorld::defaultJointSettings( JointType::Weld );
+			const JointHandle fromWorld = w.createJoint( JointType::Weld, a, b, ta, tb, js, nullptr );
+			const JointHandle fromLocal = w.createJoint( JointType::Weld, a, b, fa, fb, js, nullptr, true );
+			CHECK( w.jointLocalFrames( fromWorld, ga, gb ) && w.jointLocalFrames( fromLocal, ha, hb ) );
+			for ( int i = 0; i < 3; ++i )
+				CHECK( ga.pos[i] == ha.pos[i] && gb.pos[i] == hb.pos[i] );
+			for ( int i = 0; i < 4; ++i )
+				CHECK( ga.rot[i] == ha.rot[i] && gb.rot[i] == hb.rot[i] );
+			w.destroyJoint( fromWorld );
+			w.destroyJoint( fromLocal );
+		}
+
 		double pa[3], pb[3];
 		float qa[4] = {}, qb[4] = {};
 		w.getTransformByHandle( a, pa, qa );

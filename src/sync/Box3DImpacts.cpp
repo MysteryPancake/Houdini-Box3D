@@ -297,7 +297,7 @@ void collectImpacts( Box3DSharedState& st, bool append )
 	impactAddHits( st, st.impulseEvents, planStore );
 }
 
-void recordImpacts( Box3DSharedState& st, SIM_ObjectArray& objects, const SIM_Time& now )
+void recordImpacts( Box3DSharedState& st, SIM_ObjectArray& objects, const SIM_Time& now, const SIM_Solver* solver )
 {
 	using Hit = Box3DImpactHit;
 	// One step: the contacts of this step's move events. Substeps: the loop
@@ -305,6 +305,7 @@ void recordImpacts( Box3DSharedState& st, SIM_ObjectArray& objects, const SIM_Ti
 	if ( !st.impactsCollected )
 		collectImpacts( st, false );
 
+	UT_PerfMonAutoSolveEvent perf( solver, "Post-Solve}/{Recording Impacts}/{Writing Records" );
 	std::vector<int> wrote;
 	for ( size_t gi = 0; gi < st.impactGroupCount; ++gi )
 	{

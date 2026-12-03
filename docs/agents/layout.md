@@ -114,7 +114,8 @@ tools/                A folder per job, and beside them find_houdini.bat (the .b
   examples/           make_examples.py (the example scenes; its helpers scene_kit.py, and box3d_samples/: Box3D's
                       samples as scenes, a module per sample file)
   dev/                b3d.py (finds Houdini; runs the checks, examples, benchmarks or ctest on any OS),
-                      check_docs.py, houdini_network_dump.py (dumps a node's networks to text)
+                      check_docs.py, tidy.py (the `tidy` target), houdini_network_dump.py (dumps a node's
+                      networks to text)
 docs/agents/          Technical notes by area; CLAUDE.md is the index ("Where to look")
 tests/
   core_*.cpp          One exe per area: smoke, physics (with physics_shapes.cpp and physics_bodies.cpp), mesh,

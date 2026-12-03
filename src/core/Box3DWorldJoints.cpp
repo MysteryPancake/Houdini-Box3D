@@ -126,11 +126,10 @@ void fillBase( b3JointDef& base, const JointSettings& s, b3BodyId a, b3BodyId b,
 }
 
 // A world frame relative to a body's current transform.
-b3Transform toLocal( b3BodyId body, const JointFrame& f )
+b3Transform toLocal( const b3WorldTransform& t, const JointFrame& f )
 {
 	float q[4] = { f.rot[0], f.rot[1], f.rot[2], f.rot[3] };
 	sanitizeQuat( q );
-	const b3WorldTransform t = b3Body_GetTransform( body );
 	b3Vec3 d;
 	d.x = static_cast<float>( f.pos[0] - static_cast<double>( t.p.x ) );
 	d.y = static_cast<float>( f.pos[1] - static_cast<double>( t.p.y ) );
@@ -566,8 +565,8 @@ JointHandle Box3DWorld::createJoint( JointType type, BodyHandle a, BodyHandle b,
 	freshenPose( b );
 
 	const JointSettings s = sanitized( in );
-	const b3Transform fa = framesAreLocal ? asLocalFrame( frameA ) : toLocal( ida, frameA );
-	const b3Transform fb = framesAreLocal ? asLocalFrame( frameB ) : toLocal( idb, frameB );
+	const b3Transform fa = framesAreLocal ? asLocalFrame( frameA ) : toLocal( b3Body_GetTransform( ida ), frameA );
+	const b3Transform fb = framesAreLocal ? asLocalFrame( frameB ) : toLocal( b3Body_GetTransform( idb ), frameB );
 	if ( !b3IsValidVec3( fa.p ) || !b3IsValidVec3( fb.p ) )
 		return 0;
 
@@ -875,6 +874,27 @@ bool Box3DWorld::reaimJointFrameA( JointHandle h, float restLength, float minDis
 	shift[0] = next.x;
 	shift[1] = next.y;
 	shift[2] = next.z;
+	return true;
+}
+
+bool Box3DWorld::worldToLocal( BodyHandle h, const JointFrame& world, JointFrame& out ) const
+{
+	if ( !isValid() )
+		return false;
+	b3WorldTransform at = b3WorldTransform_identity; // no handle: the anchor body, at the origin
+	if ( h )
+	{
+		const b3BodyId id = b3LoadBodyId( h );
+		if ( !b3Body_IsValid( id ) )
+			return false;
+		freshenPose( h );
+		at = b3Body_GetTransform( id );
+	}
+	const b3Transform t = toLocal( at, world );
+	out.pos[0] = static_cast<double>( t.p.x );
+	out.pos[1] = static_cast<double>( t.p.y );
+	out.pos[2] = static_cast<double>( t.p.z );
+	storeQuat( t.q, out.rot );
 	return true;
 }
 

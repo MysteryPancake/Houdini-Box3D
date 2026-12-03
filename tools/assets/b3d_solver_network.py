@@ -432,27 +432,36 @@ def build_ground_guide(sub, dopnet, empty):
     return before_start(sub, dopnet, "switchif_beforestart_ground", choose, empty)
 
 
-# Transform Pieces is the largest cost of the asset's frame (about 2.4 microseconds a piece, even with everything asleep),
-# almost all of it in the nodes that match the pieces to the points by name. For the usual case (the pieces carry a
-# `name` on their points, and the only attributes to copy are `w`) one wrangle gives the same result: it finds each
-# piece's point once, moves `P` and the normals by the point's motion matrix and writes `w` and `v`. (A Transform by
-# Attribute with a matrix attribute per point, and a pass for `w` and `v`, took a third as long again.) Only attribute
-# bindings are written (no setpointattrib), so it runs in parallel. Anything else, such as an `age` to copy, other
-# Transfer Attributes or a point attribute of a type Transform Pieces would also move (a vector, quaternion or position
-# other than `P`), keeps Transform Pieces.
-MOVE_PIECES_VEX = """int pt = findattribval(1, "point", "name", s@name);
+# Transform Pieces is the largest cost of the asset's frame, almost all of it in the nodes that match the pieces to the
+# points by name. For the usual case (the only attributes to copy are `w`) a wrangle or two give the same result: each
+# finds a point's piece once, moves `P` and the normals by the piece's motion matrix and writes `w` and `v`. (A Transform
+# by Attribute with a matrix attribute per point, and a pass for `w` and `v`, took a third as long again.) Only attribute
+# bindings are written (no setpointattrib), so they run in parallel. Anything else, such as an `age` to copy, other
+# Transfer Attributes or a point or vertex attribute of a type Transform Pieces would also move (a vector, quaternion or
+# position other than `P`), keeps Transform Pieces.
+#
+# The piece is the point's `name`, else its first primitive's (Transform Pieces promotes the name that way), also for a
+# vertex: the piece of its point.
+FIND_PIECE_VEX = """\
+string name = haspointattrib(0, "name") ? point(0, "name", @ptnum)
+                                        : prim(0, "name", vertexprim(0, pointvertex(0, @ptnum)));
+int pt = findattribval(1, "point", "name", name);
 if (pt < 0)
     return;
+"""
+MOVE_PIECES_VEX = FIND_PIECE_VEX + """\
 matrix xf = pointtransform(1, pt);
 vector w = point(1, "w", pt);
 v@P *= xf;
 v@w = w;
 v@v = cross(w, v@P - point(1, "pivot", pt) * xf) + point(1, "v", pt);
 """
-# With normals on the pieces: N moves by the inverse transpose of the matrix, as Transform by Attribute does. A second
-# wrangle, not a bound attribute left out of Attributes to Create: that list also decides what may be written, so N
-# would be made on pieces that have none.
-MOVE_NORMALS_VEX = MOVE_PIECES_VEX + "v@N = normalize(v@N * transpose(invert(matrix3(xf))));\n"
+# Normals on the points or the vertices: the simulation points have no scale here, so the motion matrix is a rotation and
+# moves N as its inverse transpose would. The length of N stays, as Transform Pieces keeps it. A vertex turns by `orient`,
+# that same rotation, which is faster than building the matrix for each. Wrangles of their own, not a bound attribute left
+# out of Attributes to Create: that list also decides what may be written, so N would be made on pieces that have none.
+MOVE_NORMALS_VEX = MOVE_PIECES_VEX + "v@N *= matrix3(xf);\n"
+MOVE_VERTEX_NORMALS_VEX = FIND_PIECE_VEX + 'v@N = qrotate(point(1, "orient", pt), v@N);\n'
 # Packed pieces: a packed primitive's rotation, scale and shear are its transform (a 3x3 intrinsic), which the point
 # wrangle would leave alone, so its own wrangle turns it too: the transform times the motion matrix's 3x3, the
 # same product Transform Pieces makes (a sheared piece tells the order apart). `setprimintrinsic` on the point's own
@@ -464,22 +473,27 @@ if (len(prims) > 0)
     setprimintrinsic(0, "transform", prims[0], m * matrix3(xf));
 }
 """
-# Whether the fast path does what Transform Pieces would: the pieces carry `name` on their points and no age, the
-# simulation points carry no age and no scale (an animated piece's, which the wrangle does not apply), the attributes to
-# copy are no more than age and w, and no point attribute besides P, N, w and v has a type Transform by Attribute would
-# move. Then by what the primitives are: all polygons (a Mesh or a volume would need more) take the wrangle; all packed
-# (PackedGeometry or PackedFragment) and without N, the packed one; else Transform Pieces. 0: Transform Pieces, 1: the
-# wrangle, 2: the one with normals (the polygons have N), 3: the packed one.
+# Whether the fast path does what Transform Pieces would: the pieces have a `name` (points or primitives) and no age, the
+# simulation points carry `orient`, no age and no scale (an animated piece's, which the wrangle does not apply), the
+# attributes to copy are no more than age and w, and no point attribute besides P, N, w and v, nor vertex attribute besides N, has a type
+# Transform by Attribute would move (it leaves primitive attributes alone). Then by what the primitives are: all
+# polygons (a Mesh or a volume would need more) take the wrangles; all packed (PackedGeometry or PackedFragment) and
+# without N, the packed one; else Transform Pieces. 0: Transform Pieces, 1: the wrangle, 2: the one with point normals,
+# 3: the packed one, 4: the wrangle and the one for vertex normals.
 FAST_TRANSFORM_EXPR = (
-    '(lambda n, g, s: (lambda ok, has_n, polys, packed: ((1 + has_n) if polys else (3 if packed and not has_n else 0)) '
+    '(lambda n, g, s: (lambda ok, point_n, vertex_n, polys, packed: '
+    '((0 if point_n and vertex_n else 2 if point_n else 4 if vertex_n else 1) if polys '
+    'else (3 if packed and not point_n and not vertex_n else 0)) '
     'if ok else 0)('
-    'g is not None and s is not None and g.findPointAttrib("name") is not None '
+    'g is not None and s is not None '
+    'and (g.findPointAttrib("name") is not None or g.findPrimAttrib("name") is not None) '
     'and g.findPointAttrib("age") is None and s.findPointAttrib("age") is None '
-    'and s.findPointAttrib("scale") is None '
+    'and s.findPointAttrib("scale") is None and s.findPointAttrib("orient") is not None '
     'and set(n.parm("{attribs}").eval().split()) <= {{"age", "w"}} '
-    'and all(a.qualifier() not in ("Position", "Vector", "Quaternion", "Normal", "Matrix") '
-    'or a.name() in ("P", "N", "v", "w") for a in g.pointAttribs()), '
+    'and all(a.qualifier() not in ("Position", "Vector", "Quaternion", "Normal", "Matrix") or a.name() in moved '
+    'for attribs, moved in ((g.pointAttribs(), ("P", "N", "v", "w")), (g.vertexAttribs(), ("N",))) for a in attribs), '
     'g is not None and g.findPointAttrib("N") is not None, '
+    'g is not None and g.findVertexAttrib("N") is not None, '
     'g is not None and g.primCount() == g.countPrimType("Poly"), '
     'g is not None and g.primCount() == g.countPrimType("PackedGeometry") + g.countPrimType("PackedFragment")))'
     '(hou.pwd().parent(), hou.pwd().parent().node("{removed}").geometry(), '
@@ -487,24 +501,25 @@ FAST_TRANSFORM_EXPR = (
 
 
 def fast_transform(sub, removed, sim_points, xform):
-    """The Geometry output's Transform Pieces with the faster paths beside it: a Switch picking one of the four (the
+    """The Geometry output's Transform Pieces with the faster paths beside it: a Switch picking one of them (the
     others do not cook). Returns the Switch."""
-    moves = []
-    for name, snippet, writes in (("move_pieces_geometry", MOVE_PIECES_VEX, "P w v"),
-                                  ("move_pieces_normals_geometry", MOVE_NORMALS_VEX, "P N w v"),
-                                  ("move_pieces_packed_geometry", MOVE_PACKED_VEX, "P w v")):
+    pick = create(sub, "switch", "switch_fast_transform")
+    pick.setInput(0, xform)
+    moves = {}
+    for i, (name, source, cls, snippet, writes) in enumerate((
+            ("move_pieces_geometry", None, "point", MOVE_PIECES_VEX, "P w v"),
+            ("move_pieces_normals_geometry", None, "point", MOVE_NORMALS_VEX, "P N w v"),
+            ("move_pieces_packed_geometry", None, "point", MOVE_PACKED_VEX, "P w v"),
+            ("move_vertex_normals_geometry", "move_pieces_geometry", "vertex", MOVE_VERTEX_NORMALS_VEX, "N")), start=1):
         move = create(sub, "attribwrangle", name)
-        move.setInput(0, removed)
+        move.setInput(0, moves[source] if source else removed)
         move.setInput(1, sim_points)
-        move.parm("class").set("point")
+        move.parm("class").set(cls)
         move.parm("snippet").set(snippet)
         move.parm("vex_precision").set("64")  # Auto rounds P to float: pieces far from the origin keep their position
         set_named(move, "exportlist", writes)  # what it may write: `w` and `v` are made if missing
-        moves.append(move)
-    pick = create(sub, "switch", "switch_fast_transform")
-    pick.setInput(0, xform)
-    for i, move in enumerate(moves):
-        pick.setInput(i + 1, move)
+        moves[name] = move
+        pick.setInput(i, move)
     pick.parm("input").setExpression(
         FAST_TRANSFORM_EXPR.format(attribs=TRANSFER_ATTRIBUTES, removed=removed.name(), points=sim_points.name()),
         hou.exprLanguage.Python)
@@ -730,7 +745,14 @@ def build_network(sub):
     switch_on_spare_input(sim_source, nulls[PROXY])
     sim_prepared = prepare_input(sub, sim_source, "prepare_pieces", pack=True)
     # Collision: packed and named, rest from the start frame.
-    collision_prepared = prepare_input(sub, scaled[COLLISION], "prepare_collision", pack=True, collision=True)
+    # Empty unless the colliders are packed pieces (not Collide As Static Object, nor with Enable Collision Geometry off):
+    # the DOP network cooks all its inputs.
+    use_packed = create(sub, "switch", "switch_collision_packed")
+    use_packed.setInput(0, create(sub, "null", "no_collision_packed"))  # nothing wired: empty geometry
+    use_packed.setInput(1, scaled[COLLISION])
+    use_packed.parm("input").setExpression(f'ch("../{USE_COLLISIONS}") && !ch("../{COLLISION_SOURCE}")',
+                                           hou.exprLanguage.Hscript)
+    collision_prepared = prepare_input(sub, use_packed, "prepare_collision", pack=True, collision=True)
     # Bullet's collisiongroup / collisionignore names as collision bits, numbered over both.
     sim_pieces = b3d_prepare.collision_names(sub, "collision_names_pieces", sim_prepared, collision_prepared, warn)
     collision_pieces = b3d_prepare.collision_names(sub, "collision_names_collision", collision_prepared,
@@ -753,8 +775,15 @@ def build_network(sub):
     # Collision Type Deforming: the colliders' `deforming`, so the solver rebuilds their shapes every step.
     deforming = b3d_hda.attribute_create(sub, "collision_deforming", [
         ("deforming", "int", [f'ch("../{COLLISION_TYPE}") == 2'])], warn)
-    deforming.setInput(0, collision_rest(sub, dopnet, collision_pieces))
-    dopnet.setInput(DOP_COLLISION, deforming)
+    rest = collision_rest(sub, dopnet, collision_pieces)
+    deforming.setInput(0, rest)
+    # 0 is what a missing one means, so it is only written for Deforming, or over the input's own.
+    set_deforming = create(sub, "switch", "switch_collision_deforming")
+    set_deforming.setInput(0, rest)
+    set_deforming.setInput(1, deforming)
+    set_deforming.parm("input").setExpression(
+        f'ch("../{COLLISION_TYPE}") == 2 || haspointattrib(opinputpath(".", 0), "deforming")', hou.exprLanguage.Hscript)
+    dopnet.setInput(DOP_COLLISION, set_deforming)
     # Collide As Static Object: the same input unpacked, for the Static Object to read by path. Empty otherwise: the DOP
     # network cooks all its inputs, and unpacking animated pieces every frame is slow.
     unpacked = create(sub, "unpack", "collision_unpack")

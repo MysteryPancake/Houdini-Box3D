@@ -33,6 +33,11 @@ The core joint API: [joints.md](joints.md). Index and rules: [CLAUDE.md](../../C
   some anchor did not resolve (`Box3DJointNetwork::needsBodies`, also set for an anchor that resolves by an object's
   name), a piece was renamed (`nameVersion`), or an affector came or went. Otherwise its joints keep the network's
   `liveStamp`, like skipped objects' bodies.
+* The pass (`NetworkPass::run`) takes `kLineBlock` primitives at a time: `readLine` works out on all threads what each
+  joint is made from (kind, anchors, settings, frames, the local frames through `worldToLocal`), then
+  `processPrimitive` makes or updates the joints one after the other, since Box3D creates them on one thread.
+  `readLine` only reads, so it leaves agent anchors, anchors with an `anchor_id` and unresolved ones to `resolveEnds`
+  in the second part. While there are compounds it runs on one thread: reading a parked piece's pose sets it.
 * Per two-point primitive: `constraint_name` -> kind (missing or unknown: counted, ignored), anchors resolved
   (`Anchors::resolve`, tables of single-body objects and affectors built on the first resolve of a step, pieces
   searched in each object's own name map, first match in object order: empty = world; a piece name in any object in

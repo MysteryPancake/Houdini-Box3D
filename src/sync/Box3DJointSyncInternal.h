@@ -181,6 +181,12 @@ public:
 		return false;
 	}
 
+	// Builds the name tables now: resolve() may then run on several threads.
+	void prepare() const
+	{
+		buildTables();
+	}
+
 	// Empty: the world (0). Else a piece's `name` in any object, "object/piece",
 	// an object with a single body, or an affector object. False if nothing
 	// matches.

@@ -20,6 +20,8 @@
 #include "sync/Box3DJointState.h"
 
 #include <GA/GA_Types.h>
+#include <UT/UT_StringHolder.h>
+#include <UT/UT_StringMap.h>
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -99,41 +101,63 @@ struct Box3DSourcePose
 	double scale[3] = { 1, 1, 1 }; // the packed transform's row lengths
 };
 
-// What followSourceSops keeps per object so a step where nothing changed does
-// not walk every point again (Box3DSourceSync.cpp).
+// What followSourceSops keeps per object (Box3DSourceSync.cpp). Pieces are matched by name once, then by number: a
+// point's name is looked up again only when it differs from the one the point had before.
+
+// A piece that follows, or has followed, its source SOP. Its number is its place in Box3DSourceCache::pieces, kept for
+// as long as the object is.
+struct Box3DSourcePiece
+{
+	// The pose it had in the source when last read (`known`). The piece is moved only when this changes (and on its
+	// object's first step), so other edits (a SOP Solver) stand.
+	Box3DSourcePose pose;
+	bool known = false;
+	GA_Offset point = GA_INVALID_OFFSET; // its point in the source SOP, the last one of its name
+	bool follows = false;				 // in Box3DSourceCache::following
+	// This step: never read before it, in the source now, its pose changed, and the scale in it did.
+	bool fresh = false, read = false, moved = false, scaled = false;
+};
+
+// A point's name and the number of the piece it names (-1: none, or not looked up).
+struct Box3DSourceName
+{
+	UT_StringHolder name;
+	int piece = -1;
+};
+
+// A point of the object that follows.
 struct Box3DSourceFollower
 {
 	GA_Offset off = GA_INVALID_OFFSET;
-	std::string name;
+	int piece = -1;
 	float rest[4] = { 0, 0, 0, 1 };	   // the rotation of its restxform
 	double restScale[3] = { 1, 1, 1 }; // the row lengths of its restxform
 };
 
 struct Box3DSourceCache
 {
-	// The pieces that follow, and the markers of the geometry they were read
+	std::vector<Box3DSourcePiece> pieces;
+	UT_StringMap<int> numbers;	// piece name -> its number
+	std::vector<int> following; // the pieces of `followers`, each once
+	// The points that follow, and the markers of the geometry they were read
 	// from (not P or orient: the solver writes those every step).
 	bool followersKnown = false;
 	uint64_t followersKey = 0;
 	std::vector<Box3DSourceFollower> followers;
-	std::unordered_map<std::string, bool> wanted; // their names
-	// The source SOP's point for each wanted name, and the markers of the
-	// source it was read from.
-	bool indexKnown = false;
-	uint64_t indexKey = 0;
-	std::unordered_map<std::string, GA_Offset> index;
+	std::vector<Box3DSourceName> names; // per point of the object
+	// The source's names, per point, the markers they were read from and how many pieces there were then.
+	bool sourceKnown = false;
+	uint64_t sourceKey = 0;
+	size_t sourcePieces = 0;
+	std::vector<Box3DSourceName> sourceNames;
 };
 
 // Everything shared between timestep copies.
 struct Box3DSharedState
 {
 	b3dop::Box3DWorld world;
-	Box3DMirrorMap mirror; // key: makeBodyKey(object id, point id)
-	// Per object, by piece name: the pose its source SOP had when last read. A
-	// piece is moved only when this changes (and on its object's first step), so
-	// other edits (a SOP Solver) stand.
-	std::unordered_map<int, std::unordered_map<std::string, Box3DSourcePose>> sourcePoses;
-	std::unordered_map<int, Box3DSourceCache> sourceCaches; // per object
+	Box3DMirrorMap mirror;									// key: makeBodyKey(object id, point id)
+	std::unordered_map<int, Box3DSourceCache> sourceCaches; // per object: what its animated pieces follow
 
 	// Bumped once per sync; stampedCount current entries (equal to mirror.size():
 	// nothing to remove).
@@ -374,6 +398,29 @@ struct Box3DSharedState
 	// one that stepped it last (memoryOwner) reports it.
 	std::atomic<size_t> memoryBytes{ 0 };
 	std::atomic<const void*> memoryOwner{ nullptr };
+	// The estimate visits every hull in Box3D's database, so it is kept for kMemoryEvery solves, or until the number of
+	// affectors changes, or that of bodies, meshes or joints by more than an eighth (refreshMemoryEstimate). memoryAge
+	// counts the solves since it was taken, memoryCounts holds the numbers there were then.
+	static constexpr int kMemoryEvery = 24;
+	int memoryAge = kMemoryEvery;
+	std::array<size_t, 4> memoryCounts{}; // affectors, bodies, meshes, joints
+
+	void refreshMemoryEstimate()
+	{
+		const std::array<size_t, 4> counts = { affectors.size(), mirror.size(),
+											   static_cast<size_t>( world.meshCount() ), joints.size() };
+		bool changed = counts[0] != memoryCounts[0];
+		for ( size_t i = 1; i < counts.size(); ++i )
+		{
+			const size_t now = counts[i], was = memoryCounts[i];
+			changed = changed || ( now > was ? now - was : was - now ) > was / 8;
+		}
+		if ( ++memoryAge < kMemoryEvery && !changed )
+			return;
+		memoryAge = 0;
+		memoryCounts = counts;
+		memoryBytes.store( estimatedBytes() );
+	}
 
 	// A rough size of everything this state holds: Box3D's world, the per-body,
 	// per-object and per-joint records, and the scratch kept between steps.

@@ -43,7 +43,8 @@ inputs (Geometry, Constraints, Proxy, Collision) and four outputs (Geometry, Con
 * Collision: Default Shape Convex Hull. Collision Type (Static, Animated default, Deforming) drives Body Type
   (Kinematic unless Static) and the collision Packed Object's Overwrite Attributes from SOP (on unless Static), so the
   SOP is re-imported each step and the solver turns pose changes into kinematic targets; Deforming also sets
-  `deforming` on the colliders (`collision_deforming`, an Attribute Create). Both are the Packed Object's own
+  `deforming` on the colliders (`collision_deforming`, an Attribute Create behind `switch_collision_deforming`, which
+  also takes it to put 0 over the input's own). Both are the Packed Object's own
   parameters, so the nested asset stays locked. A point with `active = 0` and no `animated` stays static.
 * Collide As (`collisionsource`: Packed Pieces, Static Object): a `switch` (`collision_source`) between the
   `collision` Packed Object and a Static Object (`collision_static`, SOP Path the `COLLISION_STATIC` null) through a
@@ -51,7 +52,8 @@ inputs (Geometry, Constraints, Proxy, Collision) and four outputs (Geometry, Con
   affectors ignore packed primitives) on the World Scale'd Collision input, also the DOP network's fourth input
   (`DOP_STATIC`): the `use_collision` Switch counts that input's primitives (a height field has no points) instead of
   the packed collision's points. `switch_collision_static` leaves the null empty unless Enable Collision Geometry is on
-  and Collide As is Static Object, since the DOP network cooks all its inputs every frame.
+  and Collide As is Static Object, since the DOP network cooks all its inputs every frame. `switch_collision_packed`
+  empties the packed collision the other way round.
   Use Deforming Geometry follows Collision Type Deforming only; Animated does not move a Static Object.
   The collider's Material settings (`GROUND_MATERIAL`) link to both Box3D Data nodes; Shape and
   Contacts are disabled for a Static Object. Static Object keeps its default Collision Detection (a height field and a

@@ -214,6 +214,18 @@ int main()
 			CHECK( w.createHullShape( hullBody, b, hull ) );
 			CHECK( w.copyShapesByHandle( hullBody, viaHull, pl.c, q ) == 1 );
 			w.applyMassFromShapes( viaHull );
+			// Hulls moved ahead give the same shapes.
+			const BodyHandle viaBaked = w.createBody( b, p, kQid );
+			BakedShapes baked;
+			w.bakeShapesByHandle( hullBody, pl.c, q, baked );
+			CHECK( w.copyShapesByHandle( hullBody, viaBaked, pl.c, q, &baked ) == 1 );
+			baked.clear();
+			w.applyMassFromShapes( viaBaked );
+			float mb = 0, cb[3] = {}, ib[3] = {}, mh = 0, ch[3] = {}, ih[3] = {};
+			CHECK( w.getMassDataByHandle( viaBaked, mb, cb, ib ) && w.getMassDataByHandle( viaHull, mh, ch, ih ) );
+			CHECK( mb == mh );
+			for ( int i = 0; i < 3; ++i )
+				CHECK( cb[i] == ch[i] && ib[i] == ih[i] );
 			ShapeSpec box;
 			box.type = ShapeType::Box;
 			box.halfExtents[0] = hx;

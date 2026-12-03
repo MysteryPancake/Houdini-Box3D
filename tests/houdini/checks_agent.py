@@ -192,13 +192,19 @@ def test_agent_rebuild():
     """PinnedRagdolls in the Box3D Solver, its world rebuilt mid-simulation (a checkpoint written at frame 15, the scene
     saved and reopened, played on to 30) against a straight run, the agents spread apart (spread_agents: else they
     swing into each other, which makes any difference grow). The rebuilt bodies take their rest from the agent points'
-    arrays, so pivot_agent stays what it was (within 1e-4) and the bodies on frame 30 are on average within 0.05 of the
-    straight run's (warm starting and contacts start again, so not exactly)."""
+    arrays, so pivot_agent stays what it was (within 1e-4) and the bodies on frame 30 are on average within 0.01 of the
+    straight run's. Warm Starting is off in both: a rebuilt world has none of the last step's impulses, which no
+    attribute holds, and the thin limbs' joints are far from converged without them."""
+    def without_warm_starting(sim):
+        solver = next(n for n in sim.children() if n.type().name() == "box3d_solver")
+        set_parm(solver, ["enablewarmstarting"], 0)
+
     try:
         crowd, sim = agent_oracle.load("PinnedRagdolls", "box3d")
     except (StopIteration, hou.OperationFailed, hou.LoadWarning) as e:
         raise SetupError(f"the PinnedRagdolls example could not be loaded: {e}")
     spread_agents(crowd)
+    without_warm_starting(sim)
     for f in range(1, 31):
         hou.setFrame(f)
         sim.simulation().objects()
@@ -208,6 +214,7 @@ def test_agent_rebuild():
 
     crowd, sim = agent_oracle.load("PinnedRagdolls", "box3d")
     spread_agents(crowd)
+    without_warm_starting(sim)
     folder = tempfile.mkdtemp(prefix="box3d_agent_")
     set_parm(sim, ["explicitcache", "savecheckpoints"], 1)
     set_parm(sim, ["explicitcachename", "checkpointname"], os.path.join(folder, "ckpt.$SF.sim").replace("\\", "/"))
@@ -245,10 +252,10 @@ def test_agent_rebuild():
     if not gaps:
         raise SetupError("no agent bodies in the straight run")
     mean = sum(gaps) / len(gaps)
-    ok = pivot_off < 1e-4 and mean < 0.05 and len(straight) == len(resumed)
+    ok = pivot_off < 1e-4 and mean < 0.01 and len(straight) == len(resumed)
     return [Result("agent_rebuild", Result.PASS if ok else Result.FAIL,
                    f"after a rebuild at frame 15: pivot_agent moved at most {pivot_off:.6f}, the bodies on frame 30 are "
-                   f"{mean:.3f} from the straight run's on average ({len(resumed)} agents, {len(straight)} straight)")]
+                   f"{mean:.4f} from the straight run's on average ({len(resumed)} agents, {len(straight)} straight)")]
 
 # A Pin from agent 0's left hand to its rig transform `{target}`, added to the ragdolls' constraints: the hand's anchor
 # at its transform's origin, the other at the hand's place in `{target}`'s space (local_P), as an Agent Constraint

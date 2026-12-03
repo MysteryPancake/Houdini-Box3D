@@ -12,6 +12,7 @@ Collision mode (Collisions): as pack mode, but packed colliders keep a primitive
 is only on the primitive (then it moves to the point), and assembled ones are prefixed `static`.
 Names mode (Housecleaning): nothing is packed, pieces only get names, made the same way so they
 match pack mode's.
+An input that is packed and named already is passed on as it is (ALREADY_PREPARED_EXPR).
 
 Not a build script: imported by the two builders (run with hython, so this folder is on sys.path).
 """
@@ -166,6 +167,19 @@ for (int k = 0; k < len(allows); k++)
 setpointattrib(0, "collision_categorybits", i@ptnum, category);
 setpointattrib(0, "collision_maskbits", i@ptnum, mask);
 """
+# Whether the preparation would change nothing: every primitive is a packed one on a point of its own, no point is left
+# over, and every point has a name (and, unless the mode keeps it, no primitive has one). Then the input is passed on
+# (`switch_prepared`): an input that changes every frame, such as animated colliders, would go through every node here.
+# Python, as HScript cannot count primitive types. Equal counts still allow a shared point beside an unused one, so
+# `used_points` (the input without its unused points) must have as many.
+ALREADY_PREPARED_EXPR = (
+    '(lambda g: int(g is not None and g.primCount() > 0 '
+    'and g.primCount() == g.pointCount() == g.intrinsicValue("vertexcount") '
+    'and g.primCount() == g.countPrimType("PackedGeometry") + g.countPrimType("PackedFragment") '
+    'and g.findPointAttrib("name") is not None {prim_name}'
+    'and not g.globPoints("@name==\\"\\"") '
+    'and hou.pwd().parent().node("used_points").geometry().pointCount() == g.pointCount()))'
+    '(hou.pwd().parent().node("IN").geometry())')
 # Bullet's Path Attribute on its Assembles.
 PACK_PATH = "op:`opfullpath('.')`/pack"
 
@@ -261,7 +275,8 @@ def prepare_input(parent, src, name, pack, warn, prefix=DEFAULT_PREFIX, prefix_e
     net.setInput(0, src)
     for child in net.children():
         child.destroy()
-    inp = net.indirectInputs()[0]
+    inp = net.createNode("null", "IN")
+    inp.setInput(0, net.indirectInputs()[0])
 
     def node(type_name, node_name, inputs=(), parms=None, exprs=None):
         n = net.createNode(type_name, node_name)
@@ -342,7 +357,14 @@ def prepare_input(parent, src, name, pack, warn, prefix=DEFAULT_PREFIX, prefix_e
     last = merged
     ungroup = node("groupdelete", "delete_group", [last],
                    {"grouptype1": "prims", "group1": PACKED_GROUP})
-    out = node("output", "output0", [ungroup])
+    last = ungroup
+    if not remove_unused_groups:
+        node("add", "used_points", [inp], {"remove": 1})  # Remove Unused Points
+        last = node("switch", "switch_prepared", [ungroup, inp])
+        last.parm("input").setExpression(
+            ALREADY_PREPARED_EXPR.format(prim_name="" if collision else 'and g.findPrimAttrib("name") is None '),
+            hou.exprLanguage.Python)
+    out = node("output", "output0", [last])
     out.setDisplayFlag(True)
     out.setRenderFlag(True)
     tidy(net)

@@ -14,15 +14,18 @@
 #include <GEO/GEO_PrimVolume.h>
 #include <GU/GU_Detail.h>
 #include <SIM/SIM_DataFilter.h>
+#include <SIM/SIM_Engine.h>
 #include <SIM/SIM_Geometry.h>
 #include <SIM/SIM_Names.h>
 #include <SIM/SIM_Object.h>
 #include <SIM/SIM_ObjectArray.h>
 #include <SIM/SIM_Relationship.h>
 #include <SIM/SIM_SDF.h>
+#include <SIM/SIM_Time.h>
 #include <SIM/SIM_Utils.h>
 #include <UT/UT_Matrix3.h>
 #include <UT/UT_Matrix4.h>
+#include <UT/UT_PerfMonAutoEvent.h>
 #include <UT/UT_String.h>
 #include <UT/UT_Vector3.h>
 #include <UT/UT_VoxelArray.h>
@@ -294,6 +297,7 @@ struct AffectorInput
 	bool rigid = false; // pose + per-axis scale; else the matrix is baked
 	b3dop::BodySettings body;
 	uint64_t sig = 0;
+	uint64_t meshSig = 0; // `sig` without the material
 
 	// A height field (see prepareHeightField): `heightField` builds a Box3D
 	// height field posed by pos / rot with `scale` as its grid spacing and
@@ -371,19 +375,25 @@ b3dop::BodySettings affectorBodySettings( const SIM_Object& obj )
 	return body;
 }
 
+// `sig`, and `meshSig` from what the geometry gives: the material on top.
+void setSignature( AffectorInput& in, uint64_t meshSig )
+{
+	const float mat[2] = { in.body.props.friction, in.body.props.restitution };
+	in.meshSig = meshSig;
+	in.sig = b3dop::mixHash( meshSig, b3dop::hashFloats( mat, 2 ) );
+}
+
 // What the shape depends on: the points and polygons, the material, and (when
 // it cannot be split into pose and scale) the whole matrix, which is baked into
 // the vertices.
-uint64_t affectorSignature( const GU_Detail* gdp, const AffectorInput& in )
+void setAffectorSignature( const GU_Detail* gdp, AffectorInput& in )
 {
 	uint64_t sig = geometryIdentity( gdp, /*withUniqueId=*/false );
-	const float mat[2] = { in.body.props.friction, in.body.props.restitution };
-	sig = b3dop::mixHash( sig, b3dop::hashFloats( mat, 2 ) );
 	sig = b3dop::mixHash( sig, in.rigid ? 1 : 2 );
 	if ( !in.rigid )
 		for ( double d : in.m )
 			sig = b3dop::mixDouble( sig, d );
-	return sig;
+	setSignature( in, sig );
 }
 
 // A ground depends only on its material and size: the pose is the body's.
@@ -457,8 +467,6 @@ bool prepareHeightField( Box3DAffectorBody& ab, const GU_Detail* gdp, const GEO_
 	// triangle fallback (like a mesh) its matrix when baked.
 	uint64_t sig = b3dop::mixHash( b3dop::kHashSeed, ab.heightHash );
 	sig = hashFrame( sig, f );
-	const float mat[2] = { in.body.props.friction, in.body.props.restitution };
-	sig = b3dop::mixHash( sig, b3dop::hashFloats( mat, 2 ) );
 	if ( in.heightField )
 	{
 		sig = b3dop::mixHash( sig, in.transposed ? 3 : 4 );
@@ -471,7 +479,7 @@ bool prepareHeightField( Box3DAffectorBody& ab, const GU_Detail* gdp, const GEO_
 			for ( double d : in.m )
 				sig = b3dop::mixDouble( sig, d );
 	}
-	in.sig = sig;
+	setSignature( in, sig );
 	return true;
 }
 
@@ -604,6 +612,7 @@ void buildAffector( Box3DSharedState& st, Box3DAffectorBody& ab, int objectId, c
 {
 	destroyAffector( st, ab );
 	ab.signature = in.sig;
+	ab.meshSignature = in.meshSig;
 	ab.poseKnown = true;
 	ab.meshOrigin[0] = ab.meshOrigin[1] = ab.meshOrigin[2] = 0.0;
 	ab.movable = ab.kinematic = ab.driven = false;
@@ -699,6 +708,20 @@ void buildAffector( Box3DSharedState& st, Box3DAffectorBody& ab, int objectId, c
 				   in.rigid ? "" : " (transform baked)" );
 }
 
+// A collider seen for the first time (a rebuilt world has seen none) is built where it was before this step, then
+// driven to where it is now, as in a world that had it all along: joints are made against the earlier pose
+// (`current_P`), and it pushes what it touches. True if `in` now holds that earlier transform.
+bool usePreviousPose( const SIM_Object& obj, AffectorInput& in )
+{
+	const SIM_Engine& engine = obj.getEngine();
+	const SIM_Object* before = engine.getObjectAtTime( obj, engine.getSimulationTime() - engine.getTimeStep(), false );
+	AffectorInput was = in;
+	if ( !before || before == &obj || !readAffectorTransform( *before, was ) || !was.rigid )
+		return false;
+	in = was;
+	return true;
+}
+
 // ---- remove: objects that are no longer affectors
 // ---------------------------------------
 void removeStaleAffectors( Box3DSharedState& st, Box3DAffectorCounts& counts )
@@ -720,7 +743,8 @@ void removeStaleAffectors( Box3DSharedState& st, Box3DAffectorCounts& counts )
 
 } // namespace
 
-void syncAffectorBodies( Box3DSharedState& st, SIM_ObjectArray& objects, Box3DAffectorCounts& counts )
+void syncAffectorBodies( Box3DSharedState& st, SIM_ObjectArray& objects, Box3DAffectorCounts& counts,
+						 const SIM_Solver* solver )
 {
 	const std::vector<const SIM_Object*> affectors = gatherAffectors( objects );
 	counts.total = static_cast<int>( affectors.size() );
@@ -815,7 +839,7 @@ void syncAffectorBodies( Box3DSharedState& st, SIM_ObjectArray& objects, Box3DAf
 			}
 		}
 		else
-			in.sig = affectorSignature( gdp, in );
+			setAffectorSignature( gdp, in );
 
 		if ( ab.poseKnown && ab.signature == in.sig )
 		{
@@ -831,11 +855,23 @@ void syncAffectorBodies( Box3DSharedState& st, SIM_ObjectArray& objects, Box3DAf
 		}
 		mesh.xyz.clear();
 		mesh.tris.clear();
-		if ( !in.volume )
-			buildMesh( gdp, mesh );
-		else if ( !in.heightField )
-			buildHeightMesh( in.volume, in.frame, heights, mesh );
+		{
+			UT_PerfMonAutoSolveEvent perf( solver, "Pre-Solve}/{Updating Colliders}/{Triangulating" );
+			if ( !in.volume )
+				buildMesh( gdp, mesh );
+			else if ( !in.heightField )
+				buildHeightMesh( in.volume, in.frame, heights, mesh );
+		}
+		UT_PerfMonAutoSolveEvent perf( solver, "Pre-Solve}/{Updating Colliders}/{Building Shapes" );
+		// Geometry that replaces another is taken to keep changing (a deforming collider); a new material is not that.
+		st.world.setMeshesChange( ab.handle != 0 && ab.poseKnown && ab.meshSignature != in.meshSig );
+		const bool isNew = !ab.poseKnown && in.rigid && !in.heightField;
+		const AffectorInput target = in;
+		const bool earlier = isNew && usePreviousPose( *obj, in );
 		buildAffector( st, ab, obj->getObjectId(), in, mesh, baked, heights, counts );
+		st.world.setMeshesChange( false );
+		if ( earlier && ab.handle )
+			updateAffector( st, ab, target, counts );
 	}
 
 	removeStaleAffectors( st, counts );

@@ -271,6 +271,45 @@ int main()
 		CHECK( mw.meshCount() == 0 );
 	}
 
+	// ---- a floor grid built with setMeshesChange (a changing collider): a box
+	// rests on it as on any other ----
+	{
+		constexpr int kSide = 33;
+		constexpr int kHalf = kSide / 2;
+		std::vector<float> gridXyz;
+		std::vector<int32_t> gridTris;
+		for ( int z = 0; z < kSide; ++z )
+			for ( int x = 0; x < kSide; ++x )
+				gridXyz.insert( gridXyz.end(), { 0.5f * static_cast<float>( x - kHalf ), 0.0f,
+												 0.5f * static_cast<float>( z - kHalf ) } );
+		for ( int z = 0; z + 1 < kSide; ++z )
+			for ( int x = 0; x + 1 < kSide; ++x )
+			{
+				const int32_t a = z * kSide + x;
+				gridTris.insert( gridTris.end(), { a, a + kSide, a + 1, a + 1, a + kSide, a + kSide + 1 } );
+			}
+		KeyedWorld mw;
+		CHECK( mw.create( WorldSettings() ) );
+		const BodyHandle floor = mw.createBody( st, origin, qid );
+		mw.setMeshesChange( true );
+		CHECK( mw.createMeshShape( floor, st, gridXyz.data(), kSide * kSide, gridTris.data(),
+								   static_cast<int>( gridTris.size() / 3 ) ) );
+		mw.setMeshesChange( false );
+		BodySettings boxBody;
+		const double above[3] = { 3.2, 2.0, -2.7 };
+		const BodyHandle bx = mw.createBody( boxBody, above, qid );
+		ShapeSpec boxShape;
+		boxShape.type = ShapeType::Box;
+		boxShape.halfExtents[0] = boxShape.halfExtents[1] = boxShape.halfExtents[2] = 0.5f;
+		CHECK( mw.createShape( bx, boxBody, boxShape ) );
+		for ( int i = 0; i < 120; ++i )
+			mw.step( 1.0f / 60.0f );
+		double landed[3];
+		float q[4];
+		CHECK( mw.getTransformByHandle( bx, landed, q ) );
+		CHECK( std::fabs( landed[1] - 0.5 ) < 0.05 );
+	}
+
 	// ---- a kinematic mesh floor driven up into a resting cube (no gravity):
 	// the cube is pushed whatever the starting gap, as by a kinematic box ----
 	for ( const bool useMesh : { true, false } )

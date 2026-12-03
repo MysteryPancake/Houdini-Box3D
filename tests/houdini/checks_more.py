@@ -1089,6 +1089,65 @@ def position_rest_scene(tag, conrel_type, parms, together=False):
     return dop, names[0]
 
 
+def rebuilt_run(dop, start, end, sample):
+    """{frame: sample(simulation)} from `start` to `end`, the world rebuilt at `start`: a checkpoint is written there, the
+    scene saved and reopened (`dop` is gone after this)."""
+    folder = tempfile.mkdtemp(prefix="box3d_rebuilt_")
+    set_parm(dop, ["explicitcache", "savecheckpoints"], 1)
+    set_parm(dop, ["explicitcachename", "checkpointname"], os.path.join(folder, "ckpt.$SF.sim").replace("\\", "/"))
+    try:
+        set_parm(dop, ["explicitcachensteps", "checkpointtrail"], 1)
+    except SetupError:
+        pass
+    step(dop, start, lambda sim, f: None)
+    path, hip = dop.path(), os.path.join(folder, "saved.hip")
+    hou.hipFile.save(hip)
+    hou.hipFile.load(hip, suppress_save_prompt=True)
+    dop = hou.node(path)
+    found = {}
+    for f in range(start, end + 1):
+        hou.setFrame(f)
+        found[f] = sample(dop.simulation())
+    return found
+
+
+def test_moving_collider_rebuild():
+    """A packed box welded (Box3D Weld) to a Static Object that moves along x at 2 m/s (OBJ Path), the world rebuilt
+    mid-simulation (rebuilt_run) at frame 20 and played on to 48. The rebuilt collider starts the step where it was
+    before it and is driven on from there, so the weld gets the same frames and the box stays within 0.005 of a
+    straight run's on every frame."""
+    def scene(tag):
+        geo = new_geo(f"moving_collider_{tag}_grid")
+        display(create(geo, "box"))
+        set_expression(geo, ["tx"], "2 * $T")
+        path, names = packed_boxes(f"moving_collider_{tag}_pieces", [{"size": (1, 1, 1), "center": (0, 3, 0)}])
+        dop = new_dopnet(f"moving_collider_{tag}")
+        static = create(dop, "staticobject", "collider")
+        set_parm(static, ["soppath"], geo.node("box1").path())
+        set_parm(static, ["usetransform"], 0)
+        set_parm(static, ["objpath", "obj_path"], geo.path())
+        weld = create(dop, "box3d_weldconrel", "weld")
+        lines = constraint_lines(f"moving_collider_{tag}_network", [("collider", (0, 1, 0), names[0], (0, 1, 0), "Weld")])
+        net = create(dop, "constraintnetwork", "constraint_network")
+        net.setInput(0, merge(dop, [packed_object(dop, "pieces", path), static]))
+        set_parm(net, ["soppath", "constraintsoppath", "geosoppath"], lines)
+        net.setInput(1, weld)
+        finish(dop, box3d_solver(dop, net))
+        return dop, names[0]
+
+    dop, name = scene("straight")
+    straight = step(dop, 48, lambda sim, f: packed_positions(sim, "pieces")[name])
+    dop, name = scene("saved")
+    resumed = rebuilt_run(dop, 20, 48, lambda sim: packed_positions(sim, "pieces")[name])
+    gaps = {f: (resumed[f] - straight[f]).length() for f in resumed}
+    worst = max(gaps, key=gaps.get)
+    x, y = straight[48][0], straight[48][1]
+    ok = gaps[worst] < 0.005 and x > 3.5 and y > 2.9
+    return [Result("moving_collider_rebuild", Result.PASS if ok else Result.FAIL,
+                   f"the rebuilt run is at most {gaps[worst]:.4f} from the straight one (frame {worst}), {gaps[48]:.4f} at "
+                   f"48; the box is then at x {x:.2f}, y {y:.2f} (expected carried to about 3.9, at 3)")]
+
+
 def test_position_rest_rebuild():
     """A position-only SideFX joint with a Rest Length shifts its first anchor along the direction between the anchors at
     rest, fixed in that piece. The world is rebuilt mid-simulation (a checkpoint written at frame 20, the scene saved and
@@ -1103,23 +1162,8 @@ def test_position_rest_rebuild():
         tag = label.split()[0] + ("_together" if together else "")
         dop, name = position_rest_scene(f"rest_straight_{tag}", conrel_type, parms, together)
         straight = step(dop, 48, lambda sim, f: packed_positions(sim, "pieces")[name])
-        folder = tempfile.mkdtemp(prefix="box3d_rest_")
         dop2, name = position_rest_scene(f"rest_saved_{tag}", conrel_type, parms, together)
-        set_parm(dop2, ["explicitcache", "savecheckpoints"], 1)
-        set_parm(dop2, ["explicitcachename", "checkpointname"], os.path.join(folder, "ckpt.$SF.sim").replace("\\", "/"))
-        try:
-            set_parm(dop2, ["explicitcachensteps", "checkpointtrail"], 1)
-        except SetupError:
-            pass
-        step(dop2, 20, lambda sim, f: None)
-        hip = os.path.join(folder, "saved.hip")
-        hou.hipFile.save(hip)
-        hou.hipFile.load(hip, suppress_save_prompt=True)
-        dop2 = hou.node(f"/obj/rest_saved_{tag}")
-        resumed = {}
-        for f in range(20, 49):
-            hou.setFrame(f)
-            resumed[f] = packed_positions(dop2.simulation(), "pieces")[name]
+        resumed = rebuilt_run(dop2, 20, 48, lambda sim: packed_positions(sim, "pieces")[name])
         moved = (straight[20] - straight[1]).length()
         off = (resumed[48] - straight[48]).length()
         ok = ok and off < 0.005 and moved > 0.5
@@ -1133,6 +1177,7 @@ TESTS = {
     "messages_clear": test_messages_clear,
     "saved_cache": test_saved_cache,
     "position_rest_rebuild": test_position_rest_rebuild,
+    "moving_collider_rebuild": test_moving_collider_rebuild,
     "point_order": test_point_order,
     "duplicate_name_point_order": test_duplicate_name_point_order,
     "duplicate_id_first_point_wins": test_duplicate_id_first_point_wins,

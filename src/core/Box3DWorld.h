@@ -415,6 +415,25 @@ struct BodyProps
 	}
 };
 
+// The moved hulls of one body's shapes (Box3DWorld::bakeShapesByHandle), one per
+// shape in creation order, null for a shape that is no hull.
+class BakedShapes
+{
+public:
+	BakedShapes() = default;
+	BakedShapes( const BakedShapes& ) = delete;
+	BakedShapes& operator=( const BakedShapes& ) = delete;
+	~BakedShapes()
+	{
+		clear();
+	}
+	void clear();
+
+private:
+	friend class Box3DWorld;
+	std::vector<void*> myHulls; // b3HullData
+};
+
 // A shape's own settings in place of its body's (a packed piece's). A material
 // or filter field applies only when its bit is in `set`; the others are the
 // body's, at creation and through setMaterialByHandle, setSurfaceByHandle and
@@ -639,7 +658,17 @@ public:
 	// only. Returns how many were added, or -1 if there is a shape of another
 	// kind or a body or a shape could not be made (some may be added by then:
 	// destroyShapesByHandle(dst) clears them).
-	int copyShapesByHandle( BodyHandle src, BodyHandle dst, const float center[3], const float rotXYZW[4] );
+	// `baked` (optional): what bakeShapesByHandle made for the same arguments,
+	// with the same result.
+	int copyShapesByHandle( BodyHandle src, BodyHandle dst, const float center[3], const float rotXYZW[4],
+							const BakedShapes* baked = nullptr );
+	// The slow part of copyShapesByHandle, the moved hulls, worked out ahead.
+	// Only reads the world, so several threads may bake at once while nothing
+	// changes it.
+	void bakeShapesByHandle( BodyHandle src, const float center[3], const float rotXYZW[4], BakedShapes& out ) const;
+	// While on, new meshes are built for speed over quality: for geometry that
+	// is expected to change again soon (a deforming collider). Off by default.
+	void setMeshesChange( bool on );
 	// A triangle mesh (xyz: body-local vertices, triangles: 3 indices each,
 	// CCW). Static or kinematic bodies only; false for a dynamic body, fewer than
 	// 3 vertices or 1 triangle, non-finite vertices or out-of-range indices.
@@ -932,6 +961,10 @@ public:
 	// A body-relative frame in world space with the body's current pose (null
 	// handle: the world).
 	bool localToWorld( BodyHandle h, const JointFrame& local, JointFrame& out ) const;
+	// The inverse: the local frame createJoint would make of a world-space one,
+	// so passing it with `framesAreLocal` makes the same joint. Only reads the
+	// body.
+	bool worldToLocal( BodyHandle h, const JointFrame& world, JointFrame& out ) const;
 	// userData of the joints whose force or torque went over their threshold in
 	// the last step.
 	int brokenJoints( std::vector<void*>& userData ) const;

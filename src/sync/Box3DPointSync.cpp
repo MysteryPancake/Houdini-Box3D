@@ -504,10 +504,12 @@ bool rebuildPointShapes( ScanContext& ctx, const Box3DPointSlot& s, const ShapeP
 		b.type = entry.type;
 		b.props = p;
 		b.props.density = boxDensity( p, plan.shapes().totalVolume );
+		world.setMeshesChange( s.deforming );
 		if ( addAllShapes( world, h, b, plan.shapes() ) )
 			entry.shapeless = false;
 		else
 			noShape = true;
+		world.setMeshesChange( false );
 	}
 	applyBodyMass( world, h, p, plan.shapes().totalVolume, entry.restRot,
 				   false );	 // even with no shapes: clears Box3D's dirty mass

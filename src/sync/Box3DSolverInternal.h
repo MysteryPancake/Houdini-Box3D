@@ -68,6 +68,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <functional>
 #include <initializer_list>
 #include <iterator>
 #include <map>
@@ -747,7 +748,8 @@ void collectImpacts( Box3DSharedState& st, bool append );
 // Merges one Box3D step's move events into st.moves (the frame's, by body).
 void mergeMoveEvents( Box3DSharedState& st, const std::vector<b3dop::BodyMove>& events,
 					  std::unordered_map<b3dop::BodyHandle, size_t>& slot, bool mayRepeat );
-void recordImpacts( Box3DSharedState& st, SIM_ObjectArray& objects, const SIM_Time& now );
+// `solver` is for Performance Monitor events.
+void recordImpacts( Box3DSharedState& st, SIM_ObjectArray& objects, const SIM_Time& now, const SIM_Solver* solver );
 // Add Touch Data: the point attributes written by recordTouches, and the pieces' touching state. collectTouches reads
 // a Box3D step's begin / end events (appended: the frame's steps), recordTouches writes the frame's result.
 inline constexpr const char* kTouchCountName = "touchcount";
@@ -894,8 +896,9 @@ void removeContactPoints( SIM_ObjectArray& objects );
 // P and `orient` its piece has in that SOP at the end of the step (`now`,
 // simulation time), written as an edit would be, when that pose differs from
 // the one last read (the first read compares with the SOP a step `dt` earlier).
-// Pieces are matched by `name`.
-void followSourceSops( Box3DSharedState& st, SIM_ObjectArray& objects, double now, double dt );
+// Pieces are matched by `name`. `solver` is for Performance Monitor events.
+void followSourceSops( Box3DSharedState& st, SIM_ObjectArray& objects, double now, double dt,
+					   const SIM_Solver* solver );
 
 // ---- shared by the post-step files (Box3DPostStep.cpp, Box3DWriteBack.cpp,
 // Box3DImpacts.cpp) ----
@@ -1045,8 +1048,9 @@ bool ensureResultAttribs( GU_Detail* gdp );
 // Harden only the offset ranges the parallel write pass touches (hardenAllPages
 // takes a range). Written offsets are bucketed by 1024 and runs of buckets
 // hardened; nearly all hit: one full call. `end` is the first offset after a
-// run, right whether the HDK reads it as exclusive or not.
-void hardenWrittenPages( const GU_Detail* gdp, const std::vector<Box3DWriteItem>& items, size_t begin, size_t end,
+// run, right whether the HDK reads it as exclusive or not. The written points
+// are pointAt( 0 .. count - 1 ); invalid offsets and null attributes are skipped.
+void hardenWrittenPages( const GU_Detail* gdp, size_t count, const std::function<GA_Offset( size_t )>& pointAt,
 						 const std::array<GA_Attribute*, 5>& attrs );
 
 // ---- shared by the point-sync files (Box3DPointSync.cpp,

@@ -71,7 +71,7 @@ public:
 
 protected:
 	explicit SIM_Box3DData( const SIM_DataFactory* factory );
-	virtual ~SIM_Box3DData();
+	~SIM_Box3DData() override;
 
 private:
 	static const SIM_DopDescription* getDescription();

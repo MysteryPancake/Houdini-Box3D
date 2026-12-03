@@ -41,6 +41,8 @@ public:
 		{
 			(void)myGroup.wait();
 		}
+		// A destructor has nobody to tell.
+		// NOLINTNEXTLINE(bugprone-empty-catch)
 		catch ( ... )
 		{
 		}

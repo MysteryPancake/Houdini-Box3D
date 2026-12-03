@@ -103,6 +103,7 @@ struct Box3DWorld::Impl
 		float weld = 0.0f;
 	};
 	std::unordered_map<uint64_t, SharedMesh> sharedMeshes; // by content hash
+	bool meshesChange = false;							   // setMeshesChange
 	struct OwnedGeometry
 	{
 		std::vector<uint64_t> meshKeys; // one per mesh shape, into sharedMeshes

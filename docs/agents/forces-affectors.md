@@ -67,10 +67,10 @@ not evaluated, so its end is not seen) and pieces of a compound.
 ## Affector static colliders
 
 `Box3DAffectors.cpp` (`syncAffectorBodies`, after the objects, mutex held). Objects the solver is not given but that
-affect a solved object through a collision relationship become static bodies. Each relationship the solved objects are
+affect a solved object through a collision relationship become static bodies: a height field if the geometry has one,
+else a triangle mesh of its polygons. Each relationship the solved objects are
 in is read once (its affector group, `gatherAffectors`): asking every object for its `getConstAffectors` walked the
-relationship's whole group each time, which cost 60 ms a step for 2000 RBD Objects. They become static bodies: a
-height field if the geometry has one, else a triangle mesh of its polygons.
+relationship's whole group each time, which cost 60 ms a step for 2000 RBD Objects.
 
 * Gather: affectors of every solved object through its Collide relationships (`kCollideRelationship`; RBD Bullet Solver
   takes the same: Source, Target, Group, Empty, Pump, Sink and Initial Overlap relationships, and a Collide one pointing
@@ -87,8 +87,10 @@ height field if the geometry has one, else a triangle mesh of its polygons.
   ground) is retyped kinematic on its first move and driven by `setTargetTransformByHandle(pose, stepDt)` each change,
   so it pushes what it touches, as Bullet does; the velocity is cleared on the first step without one (`driven`).
   Height fields and grounds are teleported (`setTransformByHandle`). An inactive RBD Object (Create Active Object off)
-  is one of these: Houdini does not give the solver such an object. Tests `bullet_inactive_push` (a box carried at 2
+  is one of these. Tests `bullet_inactive_push` (a box carried at 2
   and 10 m/s as Bullet does), `rbd_object_active`.
+  A new mesh is built at its pose before the step (`usePreviousPose`), as `current_P` is, and driven from there (test
+  `moving_collider_rebuild`).
 * A failed build keeps handle 0 until the signature changes (one warning per step).
 * Core: `createMeshShape` (static or kinematic bodies) / `createHeightFieldShape` (static only). Box3D keeps pointers
   to the mesh and height-field data, so `Impl::bodyGeometry` owns them until the body, its shapes or the world go.

@@ -94,7 +94,7 @@ public:
 
 	// Three floats (PRM_XYZ_J lays them out as x / y / z).
 	Box3DParms& vector( const char* name, const char* label, std::array<double, 3> def, const char* help,
-						PRM_Type type = PRM_FLT_J, const char* disableWhen = nullptr )
+						const PRM_Type& type = PRM_FLT_J, const char* disableWhen = nullptr )
 	{
 		return add( type, name, label, { def[0], def[1], def[2] }, 3, nullptr, nullptr, help, disableWhen );
 	}
@@ -135,8 +135,8 @@ public:
 			{
 				for ( const Group& g : myGroups )
 					myTabDefaults.emplace_back( static_cast<fpreal>( g.count ), g.label );
-				myBuilt.push_back( PRM_Template( PRM_SWITCHER, static_cast<int>( myTabDefaults.size() ), &myTabsName,
-												 myTabDefaults.data() ) );
+				myBuilt.emplace_back( PRM_SWITCHER, static_cast<int>( myTabDefaults.size() ), &myTabsName,
+									  myTabDefaults.data() );
 			}
 			// Each subfolder's switcher goes just before its first parameter.
 			size_t sub = 0;
@@ -160,8 +160,8 @@ public:
 				myStrings.push_back( myFolderPrefix + std::to_string( i ) );
 				myNames.emplace_back( myStrings.back().c_str() );
 				myFolderDefaults.emplace_back( static_cast<fpreal>( g.count ), g.label );
-				myBuilt.push_back( PRM_Template( PRM_SWITCHER, 1, &myNames.back(), &myFolderDefaults.back(), nullptr,
-												 nullptr, nullptr, &PRM_SpareData::groupTypeSimple ) );
+				myBuilt.emplace_back( PRM_SWITCHER, 1, &myNames.back(), &myFolderDefaults.back(), nullptr, nullptr,
+									  nullptr, &PRM_SpareData::groupTypeSimple );
 				myBuilt.insert( myBuilt.end(), at( g.start ), at( g.start + static_cast<size_t>( g.count ) ) );
 				next = g.start + static_cast<size_t>( g.count );
 			}
@@ -185,8 +185,8 @@ private:
 		myStrings.push_back( myFolderPrefix + "sub" + std::to_string( i ) );
 		myNames.emplace_back( myStrings.back().c_str() );
 		myFolderDefaults.emplace_back( static_cast<fpreal>( g.count ), g.label );
-		myBuilt.push_back( PRM_Template( PRM_SWITCHER, 1, &myNames.back(), &myFolderDefaults.back(), nullptr, nullptr,
-										 nullptr, &PRM_SpareData::groupTypeSimple ) );
+		myBuilt.emplace_back( PRM_SWITCHER, 1, &myNames.back(), &myFolderDefaults.back(), nullptr, nullptr, nullptr,
+							  &PRM_SpareData::groupTypeSimple );
 	}
 
 	PRM_Range* range( Range r )
@@ -196,8 +196,8 @@ private:
 		return &myRanges.back();
 	}
 
-	Box3DParms& add( PRM_Type type, const char* name, const char* label, std::initializer_list<double> defs, int size,
-					 PRM_Range* r, PRM_ChoiceList* menu, const char* help, const char* disableWhen )
+	Box3DParms& add( const PRM_Type& type, const char* name, const char* label, std::initializer_list<double> defs,
+					 int size, PRM_Range* r, PRM_ChoiceList* menu, const char* help, const char* disableWhen )
 	{
 		myNames.emplace_back( name, label );
 		myDefaults.emplace_back();
@@ -214,7 +214,7 @@ private:
 			myConditions.emplace_back( myStrings.back().c_str(), PRM_CONDTYPE_DISABLE );
 			cond = &myConditions.back();
 		}
-		myParms.push_back( PRM_Template( type, size, &myNames.back(), d.data(), menu, r, 0, 0, 1, help, cond ) );
+		myParms.emplace_back( type, size, &myNames.back(), d.data(), menu, r, nullptr, nullptr, 1, help, cond );
 		if ( myInSub )
 			++mySubs.back().count;
 		else if ( !myGroups.empty() )

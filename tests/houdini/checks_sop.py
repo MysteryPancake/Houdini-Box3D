@@ -877,18 +877,27 @@ def test_solver_sop_proxy():
 
 def test_solver_sop_fast_transform():
     """The Geometry output's faster path (one wrangle) against Transform Pieces, for unpacked pieces that fall and tumble
-    onto the ground: without normals, with normals, and with a point attribute of vector type, which the wrangle does not
-    move, so Transform Pieces must be taken. P, w, v and N must differ by under 1e-5 between the two, and the Switch
-    must pick path 1, 2 and 0. Then pieces that carry a shear or a scale: polygons sheared in their SOP (the wrangle
+    onto the ground: without normals, with point normals, with vertex normals (of length 2, which must stay), the same two
+    with the `name` on the primitives as Voronoi Fracture leaves it, and with a point or a vertex attribute of vector type,
+    which the wrangles do not move, so Transform Pieces must be taken. P, w, v and N must differ by under 1e-5 between the
+    two, and the Switch must pick path 1, 2, 4, 1, 4, 0 and 0. Then pieces that carry a shear or a scale: polygons sheared in their SOP (the wrangle
     moves their points as Transform Pieces does: path 1, under 1e-5), and packed pieces (plain, scaled 1.5, sheared),
     whose rotation is their packed transform: the packed wrangle (path 3) must give Transform Pieces' packed transform and
     points to under 1e-5, turned, with the scale and shear kept (a sheared piece tells the order of the product apart),
     and the Geometry output must be the same; packed pieces with a vector point attribute take Transform Pieces."""
     ground, _ = packed_boxes("sop_fast_ground", [GROUND])
     results = []
-    for label, normals, extra, want_path in (("no normals", False, "", 1), ("normals", True, "", 2),
-                                             ("typed vector", False, 'v@up = {0, 1, 0}; setattribtypeinfo(0, "point", "up", "vector");', 0)):
-        tag = label.replace(" ", "_")
+    vertex_normals = "v@N = 2 * prim_normal(0, @primnum, 0.5, 0.5);"
+    for label, normals, name_class, cls, extra, want_path in (
+            ("no normals", False, "point", None, "", 1), ("normals", True, "point", None, "", 2),
+            ("vertex normals", False, "point", "vertex", vertex_normals, 4),
+            ("primitive name", False, "primitive", None, "", 1),
+            ("primitive name, vertex normals", False, "primitive", "vertex", vertex_normals, 4),
+            ("typed vector", False, "point", "point",
+             'v@up = {0, 1, 0}; setattribtypeinfo(0, "point", "up", "vector");', 0),
+            ("typed vertex vector", False, "point", "vertex",
+             'v@up = {0, 1, 0}; setattribtypeinfo(0, "vertex", "up", "vector");', 0)):
+        tag = label.replace(",", "").replace(" ", "_")
         raw = new_geo(f"sop_fast_{tag}")
         box = create(raw, "box", "box")
         set_parm(box, ["t"], (0.3, 2.5, 0.2))
@@ -899,17 +908,21 @@ def test_solver_sop_fast_transform():
             set_parm(nrm, ["type"], 0)  # point normals
             nrm.setInput(0, last)
             last = nrm
-        wr = create(raw, "attribwrangle", "extra")  # the piece's name on its points, as the fast path needs
-        set_parm(wr, ["class"], "point")
-        set_parm(wr, ["snippet"], 's@name = "piece0"; ' + extra)
-        wr.setInput(0, last)
-        last = wr
+        for node_name, node_class, snippet in (("name", name_class, 's@name = "piece0";'), ("extra", cls, extra)):
+            if not node_class:
+                continue
+            wr = create(raw, "attribwrangle", node_name)
+            set_parm(wr, ["class"], node_class)
+            set_parm(wr, ["snippet"], snippet)
+            wr.setInput(0, last)
+            last = wr
         display(last)
         sop = solver_sop(f"sop_fast_{tag}_solver", geometry=last.path(), collision=ground)
         play(sop, 20, lambda s, f: None)
         path = sop.node("switch_fast_transform").parm("input").eval()
         reference = sop.node("transform_geometry").geometry()
-        wrangle = sop.node("move_pieces_normals_geometry" if want_path == 2 else "move_pieces_geometry").geometry()
+        wrangle = sop.node({2: "move_pieces_normals_geometry", 4: "move_vertex_normals_geometry"}.get(
+            want_path, "move_pieces_geometry")).geometry()
         worst = {}
         for attrib in ("P", "w", "v", "N"):
             if reference.findPointAttrib(attrib) is None or wrangle.findPointAttrib(attrib) is None:
@@ -918,7 +931,15 @@ def test_solver_sop_fast_transform():
                 va = tuple(a.position()) if attrib == "P" else a.attribValue(attrib)
                 vb = tuple(b.position()) if attrib == "P" else b.attribValue(attrib)
                 worst[attrib] = max(worst.get(attrib, 0.0), max(abs(x - y) for x, y in zip(va, vb)))
-        ok = path == want_path and all(v < 1e-5 for v in worst.values()) and (want_path == 0 or "P" in worst)
+        if want_path == 4:  # N, turned from the input's
+            pairs = [(hou.Vector3(x.attribValue("N")), hou.Vector3(y.attribValue("N")), hou.Vector3(z.attribValue("N")))
+                     for a, b, c in zip(reference.prims(), wrangle.prims(), last.geometry().prims())
+                     for x, y, z in zip(a.vertices(), b.vertices(), c.vertices())]
+            worst["N"] = max((x - y).length() for x, y, _ in pairs)
+            turned = max((y - z).length() for _, y, z in pairs) > 0.05 and abs(pairs[0][1].length() - 2) < 1e-4
+        else:
+            turned = True
+        ok = path == want_path and all(v < 1e-5 for v in worst.values()) and (want_path == 0 or "P" in worst) and turned
         if normals:
             ok = ok and "N" in worst
         results.append(Result("solver_sop_fast_transform", Result.PASS if ok else Result.FAIL,

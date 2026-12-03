@@ -34,8 +34,8 @@ What no script checks: Escape mid-step, the viewport, motion blur, how greyed-ou
   glued pair (`glue_compound_id`: the pair's `compound_id` goes to -1 with nothing broken) and by a kinematic piece
   (`glue_compound_kinematic`). At Strength 20000 most of the building's bonds break from its weight in both modes
   before anything hits it (Glue counts a resting body's contact impulse as a hit, as Bullet does:
-  [joints-sidefx.md](joints-sidefx.md)). Not checked: other scenes, a slow heavy body, bridges of bonds remade while
-  pieces are held, and `clang-tidy` on the HDK files (`src/sync`, `src/dop`).
+  [joints-sidefx.md](joints-sidefx.md)). Not checked: other scenes, a slow heavy body and bridges of bonds remade while
+  pieces are held.
 
 * Packed Object Initial Object Type (`initialstate`): not checked are the Solver SOP's collision object (Custom) and the
   Pieces tab's Body Type greying out with the menu (hython's `Parm.isDisabled()` never evaluates conditionals: Auto
@@ -73,7 +73,7 @@ What no script checks: Escape mid-step, the viewport, motion blur, how greyed-ou
 **Build**
 * Linux plugin build (only the core builds in CI): `build.sh`, gcc warnings in `src/dop` / `src/sync`, the dso and
   icon copies, `hython tests/houdini/run_tests.py`.
-* The Houdini-side files have not been through `-Wshadow` / `-Wconversion` (GCC / Clang) or clang-tidy.
+* The Houdini-side files have not been through `-Wshadow` / `-Wconversion` (GCC / Clang).
 * The Threads default (`performanceCoreCount`) on macOS (`hw.perflevel0`) and ARM Linux (`cpu_capacity`).
 
 **Houdini behaviour**

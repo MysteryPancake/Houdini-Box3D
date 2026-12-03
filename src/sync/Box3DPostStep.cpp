@@ -68,7 +68,7 @@ bool ensureResultAttribs( GU_Detail* gdp )
 // takes a range). Written offsets are bucketed by 1024 and runs of buckets
 // hardened; nearly all hit: one full call. `end` is the first offset after a
 // run, right whether the HDK reads it as exclusive or not.
-void hardenWrittenPages( const GU_Detail* gdp, const std::vector<Box3DWriteItem>& items, size_t begin, size_t end,
+void hardenWrittenPages( const GU_Detail* gdp, size_t count, const std::function<GA_Offset( size_t )>& pointAt,
 						 const std::array<GA_Attribute*, 5>& attrs )
 {
 	constexpr int64_t kBucketBits = 10; // 1024 offsets
@@ -76,9 +76,9 @@ void hardenWrittenPages( const GU_Detail* gdp, const std::vector<Box3DWriteItem>
 	const size_t numBuckets = static_cast<size_t>( ( numOffsets >> kBucketBits ) + 1 );
 	std::vector<char> hit( numBuckets, 0 );
 	size_t hitCount = 0;
-	for ( size_t k = begin; k < end; ++k )
+	for ( size_t k = 0; k < count; ++k )
 	{
-		const GA_Offset off = items[k].off;
+		const GA_Offset off = pointAt( k );
 		if ( off == GA_INVALID_OFFSET || static_cast<int64_t>( off ) < 0 || static_cast<int64_t>( off ) >= numOffsets )
 			continue;
 		char& h = hit[static_cast<size_t>( static_cast<int64_t>( off ) >> kBucketBits )];

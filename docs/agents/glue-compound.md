@@ -9,7 +9,10 @@ Index and rules: [CLAUDE.md](../../CLAUDE.md).
   velocity from `mergePieces`). Each piece keeps its own body, disabled: Box3D parks a disabled body's joints, so the
   welds sleep and the per-point sync, mirror and joints stay as they are. A group merges only when every piece is a
   plain dynamic body with the default inertia and the same body-level settings (`sameBodyLevel`) and no other joint
-  touches it. After the step `expandCompoundMoves` adds a move event per piece (compound pose * offset, velocity
+  touches it. `buildCompound` reads the pieces and moves their hulls on all threads (`bakeShapesByHandle`), then adds
+  the shapes; `parkPieces` disables the pieces. When much of the world merges (`kMinBulkMerge`), `mergeNewGroups`
+  builds every body inside one `beginBulkCreate` before parking any piece: removing a proxy would put the waiting ones
+  in the tree at once. After the step `expandCompoundMoves` adds a move event per piece (compound pose * offset, velocity
   `pieceVelocity` kept on the entry as `glueLin` / `glueAng`), so the write-back is the usual one. The parked bodies
   are lazy (`setLazyPose`, see core.md): their transforms are not set each step, and whatever reads one through the
   world API (`installPoseRefresher`: compound pose * the piece's offset) or enables it finds it where its piece is. A
