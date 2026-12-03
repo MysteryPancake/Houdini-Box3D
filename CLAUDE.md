@@ -155,5 +155,5 @@ folder appears, something ran Houdini with `HOME` set: delete the folder and fin
 * Casts: `static_cast<T>(x)`, never `T(x)` or `(T)x` (clang-tidy's `google-readability-casting`).
 * Before finishing a change: the core builds with no warnings (`-Wall -Wextra -Wshadow -Wconversion`, MSVC `/W4`),
   `ctest` passes, `cmake --build build --target tidy` shows nothing in the files you touched (clang-tidy, `.clang-tidy`), and
-  `python tools/dev/check_docs.py` passes. CI (`.github/workflows/ci.yml`) runs the same checks except clang-tidy. Text
-  files are UTF-8 with LF line endings (`.editorconfig`).
+  `python tools/dev/check_docs.py` passes. CI (`.github/workflows/ci.yml`) runs the same checks, clang-tidy only on
+  the core and the C++ tests (the rest needs an HDK). Text files are UTF-8 with LF line endings (`.editorconfig`).

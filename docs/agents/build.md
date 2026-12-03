@@ -34,8 +34,9 @@ How the project is built, tested and packaged. The digital assets' own notes are
   fails on any warning; the plugin's files need an HDK build. One file, after that, from a Visual Studio prompt:
   `clang-tidy -p build/tidy <file>`. `format` / `format-check` targets run clang-format; `.githooks/pre-commit` checks staged files once enabled
   (`git config core.hooksPath .githooks`).
-* CI (`.github/workflows/ci.yml`): format check (clang-format 19.1.5, Visual Studio 2022's), `tools/dev/check_docs.py`, core-only build and
-  `ctest` on Linux and Windows. No HDK, so no plugin build.
+* CI (`.github/workflows/ci.yml`): format check (clang-format 19.1.5, Visual Studio 2022's), `tools/dev/check_docs.py`,
+  core-only build and `ctest` on Linux and Windows, clang-tidy on the core and the C++ tests on Linux (pinned in the
+  workflow). No HDK, so no plugin build: only the local `tidy` target checks the Houdini-side files.
 * `BOX3DDOP_DEBUG` (default OFF) defines `BOX3DDOP_DEBUG=1` for the plugin and `b3dop_core`; with it off nothing writes
   to stdout / stderr. The value is cached in `build/`: reconfigure or delete `build/` to clear a stale ON.
 * `BOX3D_DIR` (default `extern/box3d`) points at Box3D's `CMakeLists.txt`.

@@ -65,6 +65,14 @@ jobs:
       - name: Test
         run: ctest --test-dir build -C RelWithDebInfo --output-on-failure
       # Linux only (Makefiles write build/compile_commands.json). The Houdini-side files need an HDK.
+      # Pinned: each version adds checks. The closest on PyPI to Visual Studio 2022's 19.1.5.
+      - uses: actions/setup-python@v5
+        if: matrix.os == 'ubuntu-latest' && matrix.double == 'ON'
+        with:
+          python-version: "3.12"
+      - name: Install clang-tidy
+        if: matrix.os == 'ubuntu-latest' && matrix.double == 'ON'
+        run: pip install clang-tidy==19.1.0.1
       - name: clang-tidy
         if: matrix.os == 'ubuntu-latest' && matrix.double == 'ON'
         run: >

@@ -19,5 +19,5 @@ Checks: >
   google-readability-casting,
   readability-inconsistent-declaration-parameter-name,
   misc-confusable-identifiers
-HeaderFilterRegex: '[/\\](src[/\\](core|dop|sync)|tests)[/\\]'
+HeaderFilterRegex: '[/\\](src[/\\](core|dop|sop|sync)|tests)[/\\]'
 FormatStyle: file
