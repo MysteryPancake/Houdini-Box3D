@@ -8,14 +8,19 @@ Run from the repository root, with the plugin built:
     hython tests/houdini/bench.py pile:n=20000,frames=100    # one variant (any scenario parameter)
     hython tests/houdini/bench.py joints:type=hard_all,layout=grid --kinds box3d,box3dsop --repeat 3
     hython tests/houdini/bench.py pile --threads 1           # HOUDINI_MAXTHREADS=1, Box3D on all of them
-    hython tests/houdini/bench.py pile --compare tests/houdini/out/bench/before.json
+    hython tests/houdini/bench.py pile --compare D:/bench_before
+
+Each scenario has its own results file, tests/houdini/out/bench/results/<scenario>.json: a run replaces only what it ran
+(per variant and solver) and the chart, tests/houdini/out/bench/latest.svg, is redrawn from all of them, so one
+scenario can be run again on its own. Results are saved after every run of a solver, so stopping a run keeps the rest.
 
 The solvers (--kinds): box3d is the Box3D Solver DOP in a DOP network, box3dsop the Box3D Solver SOP asset (the
 same geometry on its inputs, with Box3D Configure and Box3D Constraint Properties for the settings the DOP scenes put
 on DOP nodes), bullet RBD Bullet Solver in a DOP network. box3dsop against box3d is what the SOP adds, printed after
-the runs ("SOP against DOP"). bulletsop (RBD Bullet Solver SOP) exists in `fracture` only and is not run unless named.
+the runs ("SOP against DOP"). bulletsop (RBD Bullet Solver SOP) is in `fracture` and
+`breaking`, where it is not run unless named, and is what `emission` compares with (both emit in their SOPs).
 A scenario is run in the kinds it has (`--list`): the SOP asset has no equivalent of a Force DOP or a SOP Solver
-between the objects and the solver, so `edit`, `objects`, `churn` and `forcedop` are DOP only.
+between the objects and the solver, so `edit`, `objects`, `churn` and `forcedop` are DOP only, and so is `agents`.
 
 Each run is its own hython process (a fresh hip file, a cold start). It plays frames 1..N, timing every frame
 (setFrame and the DOP cook, or the SOP cook for the SOP asset, as a user waits for it), then resets the simulation and
@@ -25,9 +30,10 @@ Post-Solve, so what is not under `Box3D Step` is the plugin's own code) and each
 the frame is the whole SOP cook, so the stages are those of its inner DOP network and the rest is the asset's own SOP
 nodes (input packing, the outputs).
 
-Results are saved to tests/houdini/out/bench/<time>.json and latest.json (compare against a saved one with
---compare), with a bar chart of Bullet against Box3D, in seconds per frame, next to them as <time>.svg and latest.svg
-(bench_chart.py redraws one from a saved .json without Houdini). Timing is noisy: use --repeat, keep other work off the machine, and treat under about 10% as noise.
+Every run prints the ratio to the results it replaces; --compare names other ones (a scenario's file, or a folder such as
+a copy of results/). A variant of your own (pile:n=60000) is saved in the scenario's file too but is not in the chart,
+and neither is a run with --threads. bench_chart.py redraws a chart from saved results without Houdini. Timing is
+noisy: use --repeat, keep other work off the machine, and treat under about 10% as noise.
 
 --hip also saves each variant as a hip file to open and compare by eye: the scene built once per solver, side by side
 (Box3D at the origin, the others along +X), in examples/bench/<scenario>_<key>-<value>.hip. --hip-only saves the hip files
@@ -61,7 +67,7 @@ OUT_DIR = os.path.join(HERE, "out", "bench")
 HIP_DIR = os.path.normpath(os.path.join(HERE, "..", "..", "examples", "bench"))
 KIND_LABELS = {"box3d": "Box3D Solver DOP", "box3dsop": "Box3D Solver SOP", "bullet": "RBD Bullet Solver",
                "bulletsop": "RBD Bullet Solver SOP"}
-DEFAULT_KINDS = "box3d,box3dsop,bullet"
+RESULTS_DIR = os.path.join(OUT_DIR, "results")  # <scenario>.json: the latest record of each variant and solver
 
 
 # ---------------------------------------------------------------------------
@@ -381,10 +387,32 @@ def key_of(record):
     return json.dumps([record["scenario"], record["params"], record["kind"], record.get("threads")], sort_keys=True)
 
 
-def print_comparison(records, path):
-    with open(path) as f:
-        old = {key_of(r): r for r in json.load(f)}
-    print(f"\nAgainst {path} (new / old, per phase median; below 1 is faster)")
+def store(record):
+    """Puts one record in its scenario's results file: it replaces the same variant in the same solver, and records of
+    a sweep variant that the scenario no longer has are dropped. `sweep` is whether the record belongs to the sweep,
+    which is what the chart draws."""
+    name = record["scenario"]
+    sc = bench_scenes.SCENARIOS[name]
+    sweep = {json.dumps({**sc.defaults, **v}, sort_keys=True) for v in sc.sweep}
+
+    def in_sweep(r):
+        return not r.get("threads") and json.dumps(r["params"], sort_keys=True) in sweep
+
+    record["sweep"] = in_sweep(record)
+    path = os.path.join(RESULTS_DIR, name + ".json")
+    kept = [r for r in bench_chart.load(path) if key_of(r) != key_of(record) and (not r.get("sweep") or in_sweep(r))]
+    os.makedirs(RESULTS_DIR, exist_ok=True)
+    with open(path + ".tmp", "w") as f:  # a run stopped while writing leaves the old file whole
+        json.dump(kept + [record], f)
+    os.replace(path + ".tmp", path)
+
+
+def print_comparison(records, old, label):
+    """new / old per phase, for the records that `old` has the same run of."""
+    old = {key_of(r): r for r in old}
+    if not any(key_of(r) in old for r in records):
+        return
+    print(f"\nAgainst {label} (new / old, per phase median; below 1 is faster)")
     for r in records:
         before = old.get(key_of(r))
         if not before or "phase_stats" not in r or "phase_stats" not in before:
@@ -393,8 +421,6 @@ def print_comparison(records, path):
         for label, s in r["phase_stats"].items():
             if label in before["phase_stats"] and before["phase_stats"][label]["median"] > 0:
                 cells.append(f"{label} {s['median'] / before['phase_stats'][label]['median']:.2f}")
-        if before.get("first_ms") and r.get("first_ms"):
-            cells.insert(0, f"first {r['first_ms'] / before['first_ms']:.2f}")
         shown = ",".join(f"{k}={v}" for k, v in r["params"].items())
         print(f"  {r['scenario']}:{shown} {r['kind']}: " + ", ".join(cells))
 
@@ -435,15 +461,15 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("scenarios", nargs="*", help="scenario names, or name:key=value,... for one variant")
     parser.add_argument("--list", action="store_true")
-    parser.add_argument("--kinds", default=DEFAULT_KINDS,
-                        help="solvers to run: box3d (DOP), box3dsop, bullet, bulletsop (default " + DEFAULT_KINDS + ")")
+    parser.add_argument("--kinds", help="solvers to run: box3d (DOP), box3dsop, bullet, bulletsop (default: the ones the "
+                        "scenario has, without bulletsop where it has bullet)")
     parser.add_argument("--repeat", type=int, default=1, help="runs per variant; the median-total run is kept")
     parser.add_argument("--budget", type=float, default=600.0, help="seconds of stepping before a run stops early")
     parser.add_argument("--threads", type=int, help="HOUDINI_MAXTHREADS for the runs, Box3D on all of them")
     parser.add_argument("--no-stages", action="store_true", help="do not print the Performance Monitor stages")
     parser.add_argument("--no-perfmon", action="store_true", help="do not record the Performance Monitor")
     parser.add_argument("--no-rewind", action="store_true", help="skip the reset and second frame 1")
-    parser.add_argument("--compare", help="a saved results file to compare with")
+    parser.add_argument("--compare", help="results to compare with instead of the ones replaced: a file or a folder of them")
     parser.add_argument("--no-chart", action="store_true", help="do not draw the SVG bar chart")
     parser.add_argument("--hip", action="store_true",
                         help="also save each variant, both solvers side by side, to examples/bench/ as a hip file")
@@ -460,8 +486,11 @@ def main():
             print(f"{name:10} {sc.doc}\n{'':10} kinds {kinds}\n{'':10} defaults {sc.defaults}; sweep {sc.sweep}\n")
         return 0
     wanted = args.scenarios or list(bench_scenes.SCENARIOS)
-    kinds = [k for k in args.kinds.split(",") if k]
+    asked = [k for k in args.kinds.split(",") if k] if args.kinds else None
     records, hip_failed = [], False
+    old = bench_chart.load(args.compare or RESULTS_DIR)
+    if args.compare and not old:
+        raise SystemExit(f"no results in {args.compare}")
     for token in wanted:
         name, overrides = parse_spec(token)
         sc = bench_scenes.SCENARIOS[name]
@@ -471,6 +500,7 @@ def main():
             shown = sorted(set(variant) | ({"n"} & set(params)))
             print(f"\n{label_of(name, params, shown)}", flush=True)
             available = sc.kinds_for(params) if sc.kinds_for else sc.kinds
+            kinds = asked or [k for k in available if k != "bulletsop" or "bullet" not in available]
             if args.hip or args.hip_only:
                 hip_kinds = [k for k in kinds if k in available]
                 path = os.path.join(HIP_DIR, hip_name(name, params, shown))
@@ -491,25 +521,20 @@ def main():
                     runs.append(summarise(run_isolated(spec)))
                 record = median_run(runs)
                 records.append(record)
+                store(record)
                 print_record(record, not args.no_stages)
                 sys.stdout.flush()
     if args.hip_only:
         return 1 if hip_failed else 0
     print_sop_overhead(records)
-    os.makedirs(OUT_DIR, exist_ok=True)
-    stamp = time.strftime("%Y%m%d_%H%M%S")
-    for path in (os.path.join(OUT_DIR, f"{stamp}.json"), os.path.join(OUT_DIR, "latest.json")):
-        with open(path, "w") as f:
-            json.dump(records, f)
-    print(f"\nSaved to {os.path.join(OUT_DIR, stamp + '.json')}")
+    print(f"\nSaved to {RESULTS_DIR}")
     if not args.no_chart:
-        drawn = [bench_chart.write(records, os.path.join(OUT_DIR, name)) for name in (f"{stamp}.svg", "latest.svg")]
-        if any(drawn):
-            print(f"Chart: {os.path.join(OUT_DIR, stamp + '.svg')}")
+        chart = os.path.join(OUT_DIR, "latest.svg")
+        if bench_chart.write(bench_chart.load(RESULTS_DIR), chart):
+            print(f"Chart: {chart}")
         else:
-            print("No chart: it needs runs of both box3d and bullet (and box3dsop for its third bar).")
-    if args.compare:
-        print_comparison(records, args.compare)
+            print("No chart: it needs a sweep variant that ran in both Box3D and Bullet.")
+    print_comparison(records, old, args.compare or "the results replaced")
     return 1 if hip_failed or any("error" in r for r in records) else 0
 
 

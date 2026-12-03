@@ -88,6 +88,17 @@ def test_solver_sop_collision_static():
     y = settle(packed)
     results.append(Result("solver_sop_collision_static", Result.PASS if close(y or 0, 0.5, 0.03) else Result.FAIL,
                           f"Packed Pieces (the default): box at y={y} (expected 0.5)"))
+    # The Static Object's geometry is only made while it is what collides.
+    counts = []
+    for source, use in ((0, 1), (1, 1), (1, 0)):
+        set_parm(packed, ["collisionsource"], source)
+        set_parm(packed, ["usecollisions"], use)
+        counts.append(len(packed.node("COLLISION_STATIC").geometry().prims()))
+    results.append(Result("solver_sop_collision_static", Result.PASS if counts == [0, 6, 0] else Result.FAIL,
+                          f"unpacked collider's primitives with Packed Pieces, Static Object, Static Object and "
+                          f"collisions off: {counts} (expected [0, 6, 0])"))
+    set_parm(packed, ["collisionsource"], 0)
+    set_parm(packed, ["usecollisions"], 1)
 
     # Material reaches the Static Object's Box3D Data.
     mat = solver_sop("sop_static_material", geometry=pieces, collision=grid.path())

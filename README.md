@@ -4,7 +4,7 @@
 
 Houdini wrapper for [Box3D](https://github.com/erincatto/box3d), one of the fastest rigid body solvers currently available.
 
-Currently Box3D runs 5-30x faster than Bullet. Run the [benchmarks](#benchmarking) to see for yourself!
+Currently Box3D runs 2-75x faster than Bullet. Run the [benchmarks](#benchmarking) to see for yourself!
 
 <img src="./images/pig_pile.webp" width="500">
 
@@ -200,8 +200,10 @@ Use `bench.bat --list` to get a list of benchmarks. By default it runs everythin
 bench.bat bench1 bench2 bench3
 ```
 
+Each benchmark keeps its own results, so you can run one again without the others. The chart is saved to `tests/houdini/out/bench/latest.svg`.
+
 Add `--hip-only` to save the benchmarks as .hip files in `examples/bench` instead, with the Box3D DOP and SOP solvers and Bullet side by side.
 
-The benchmark below was run on 29/11/2026.
+The benchmark below was run on 03/12/2026.
 
 <img src="./images/benchmark.svg">

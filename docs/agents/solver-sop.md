@@ -50,8 +50,10 @@ inputs (Geometry, Constraints, Proxy, Collision) and four outputs (Geometry, Con
   Box3D Data (`collision_static_data`, Set Initial). The null follows `collision_unpack` (an Unpack SOP, since
   affectors ignore packed primitives) on the World Scale'd Collision input, also the DOP network's fourth input
   (`DOP_STATIC`): the `use_collision` Switch counts that input's primitives (a height field has no points) instead of
-  the packed collision's points. Use Deforming Geometry follows Collision Type Deforming only; Animated does not move
-  a Static Object. The collider's Material settings (`GROUND_MATERIAL`) link to both Box3D Data nodes; Shape and
+  the packed collision's points. `switch_collision_static` leaves the null empty unless Enable Collision Geometry is on
+  and Collide As is Static Object, since the DOP network cooks all its inputs every frame.
+  Use Deforming Geometry follows Collision Type Deforming only; Animated does not move a Static Object.
+  The collider's Material settings (`GROUND_MATERIAL`) link to both Box3D Data nodes; Shape and
   Contacts are disabled for a Static Object. Static Object keeps its default Collision Detection (a height field and a
   mesh both arrive as affectors, [forces-affectors.md](forces-affectors.md)). Test `solver_sop_collision_static`.
 * The Constraint Network DOP uses Second Context Geometry and Attach Internal Constraints to Object, with Reload from

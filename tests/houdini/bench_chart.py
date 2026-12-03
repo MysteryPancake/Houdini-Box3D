@@ -1,19 +1,21 @@
 """Bar chart (SVG) of Box3D against RBD Bullet Solver, from the JSON that bench.py saves: the Box3D Solver DOP, and the
 Box3D Solver SOP when the scenario was run in it too.
 
-bench.py writes one next to its results on every run (out/bench/<time>.svg and latest.svg). To redraw one from a saved
-results file, with plain Python (no Houdini needed):
+bench.py redraws out/bench/latest.svg from every scenario's results file on every run. To draw one from saved results (a
+file, or a folder of them), with plain Python (no Houdini needed):
 
-    python tests/houdini/bench_chart.py tests/houdini/out/bench/latest.json chart.svg "optional title"
+    python tests/houdini/bench_chart.py tests/houdini/out/bench/results chart.svg "optional title"
 
 One group of horizontal bars per scenario (Bullet, Box3D, Box3D SOP), in seconds per frame (lower is better). The
 figure is the median of the frames after frame 1 (frame 1 is the scene's build, not stepping), averaged over the
 scenario's variants that the solvers ran (when the SOP ran in some of them, only those, so the bars average the same
 variants). A scenario that is far slower than the rest (more than OUTLIER_RATIO times the next one, in Bullet) gets a
-panel of its own, so it does not flatten the other bars. Scenarios without Bullet are left out.
+panel of its own, so it does not flatten the other bars. Scenarios without Bullet are left out. A scenario that runs in
+the Solver SOPs only is marked (SOP): its Bullet is the RBD Bullet Solver SOP.
 """
 
 import json
+import os
 import statistics
 import sys
 from xml.sax.saxutils import escape
@@ -31,6 +33,16 @@ WIDTH, LEFT, RIGHT = 1280, 110, 90
 BAR, GAP, ROW_GAP = 14, 3, 17
 
 
+def load(path):
+    """The records in a results file, or in every .json of a folder; [] when there is none."""
+    if os.path.isdir(path):
+        return [r for name in sorted(os.listdir(path)) if name.endswith(".json") for r in load(os.path.join(path, name))]
+    if not os.path.exists(path):
+        return []
+    with open(path) as f:
+        return json.load(f)
+
+
 def seconds_per_frame(record):
     """Median seconds per frame over frames 2.. (every frame when there is only one)."""
     frames = {int(f): ms for f, ms in record.get("frames_ms", {}).items()}
@@ -39,27 +51,33 @@ def seconds_per_frame(record):
 
 
 def collect(records):
-    """[{name, box3d, bullet, box3dsop or None, truncated}] for every scenario that has runs of Box3D and Bullet, in
-    seconds per frame."""
-    pairs = {}
+    """[{name, bullet, box3d or None, box3dsop or None, truncated}] for every scenario with runs of Box3D and Bullet, in
+    seconds per frame. Records of variants outside the sweep (`sweep` false, see bench.store) are left out."""
+    variants_of = {}
     for r in records:
-        if "error" in r or not r.get("frames_ms"):
+        if "error" in r or not r.get("frames_ms") or not r.get("sweep", True):
             continue
-        key = (r["scenario"], json.dumps(r["params"], sort_keys=True), r.get("threads"))
-        pairs.setdefault(key, {})[r["kind"]] = r
-    by_scenario = {}
-    for (name, _, _), kinds in pairs.items():
-        if "box3d" in kinds and "bullet" in kinds:
-            by_scenario.setdefault(name, []).append(kinds)
+        key = json.dumps([r["params"], r.get("threads")], sort_keys=True)
+        variants_of.setdefault(r["scenario"], {}).setdefault(key, {})[r["kind"]] = r
     rows = []
-    for name, variants in by_scenario.items():
+    for name, by_key in variants_of.items():
+        variants = list(by_key.values())
+        sop_only = not any("bullet" in v for v in variants)
+        bullet = "bulletsop" if sop_only else "bullet"
+        variants = [v for v in variants if bullet in v and ("box3dsop" if sop_only else "box3d") in v]
         with_sop = [v for v in variants if "box3dsop" in v]
         variants = with_sop or variants
+        if not variants:
+            continue
+
+        def mean(kind, of=variants):
+            return statistics.fmean(seconds_per_frame(v[kind]) for v in of)
+
         rows.append({
-            "name": name,
-            "box3d": statistics.fmean(seconds_per_frame(v["box3d"]) for v in variants),
-            "bullet": statistics.fmean(seconds_per_frame(v["bullet"]) for v in variants),
-            "box3dsop": statistics.fmean(seconds_per_frame(v["box3dsop"]) for v in with_sop) if with_sop else None,
+            "name": name + (" (SOP)" if sop_only else ""),
+            "box3d": None if sop_only else mean("box3d"),
+            "bullet": mean(bullet),
+            "box3dsop": mean("box3dsop") if with_sop else None,
             "truncated": any(r.get("truncated") for v in variants for r in v.values()),
         })
     return rows
@@ -71,7 +89,7 @@ def split_outliers(rows):
     outliers = []
     while len(rest) > 2 and rest[0]["bullet"] > OUTLIER_RATIO * rest[1]["bullet"]:
         outliers.append(rest.pop(0))
-    return sorted(rest, key=lambda r: r["box3d"]), outliers
+    return sorted(rest, key=lambda r: r["box3d"] if r["box3d"] is not None else r["box3dsop"]), outliers
 
 
 def nice_step(top):
@@ -158,7 +176,7 @@ def render(records, title=TITLE):
         'aria-label="Bar chart of median seconds per frame, Bullet and Box3D (DOP and SOP), by scenario">\n'
         "<style>\n"
         ".bg{fill:#fcfcfb}.tx{fill:#0b0b0b}.mu{fill:#52514e}.grid{stroke:#e1e0d9}.axis{stroke:#c3c2b7}\n"
-        f".bullet{{fill:{BULLET}}}.box{{fill:{BOX3D}}}\n"
+        f".bullet{{fill:{BULLET}}}.box{{fill:{BOX3D}}}.sop{{fill:{BOX3D_SOP}}}\n"
         "@media (prefers-color-scheme: dark){.bg{fill:#151515}.tx{fill:#f0efec}.mu{fill:#c3c2b7}"
         ".grid{stroke:#2c2c2a}.axis{stroke:#383835}}\n"
         "</style>\n"
@@ -182,9 +200,7 @@ def main(argv):
     if len(argv) not in (3, 4):
         print(__doc__.strip().split("\n\n")[1] + "  [title]")
         return 2
-    with open(argv[1]) as f:
-        records = json.load(f)
-    if not write(records, argv[2], *argv[3:]):
+    if not write(load(argv[1]), argv[2], *argv[3:]):
         print("no scenario has runs of both Box3D and Bullet in that file")
         return 1
     print("wrote " + argv[2])

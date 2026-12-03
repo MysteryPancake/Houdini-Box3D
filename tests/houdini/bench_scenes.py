@@ -13,6 +13,9 @@ its fall). `SCENARIOS` is the registry bench.py reads: name -> Scenario."""
 
 import math
 
+import agent_oracle
+import hou
+
 from b3dtest import (
     box3d_data,
     box3d_solver,
@@ -52,6 +55,12 @@ DOP_KINDS = ("box3d", "bullet")  # a scene the SOP asset cannot take: it has no 
 SOP_KINDS = (SOP, "bulletsop")
 
 
+# Every sweep is sized so that Bullet takes about 0.1 s a frame in each variant (the chart's figure: the median frame,
+# bench_chart.seconds_per_frame), so the scenarios share a reference. A box pile is slow until it has landed (about frame 60
+# to 75) and far cheaper after it, so a run of 120 frames has its median on that edge, where it is mostly noise: box
+# piles run 80 frames (the median is the fall) or 240 (the settled pile).
+
+
 class Scenario:
     def __init__(self, build, doc, defaults, sweep=(), kinds=ALL_KINDS, kinds_for=None):
         self.build = build
@@ -86,7 +95,8 @@ def copy_packed(geo, shape, points):
     copy.setInput(1, points)
     set_parm(copy, ["pack", "packgeo"], 1)
     set_parm(copy, ["targetattribs"], 1)
-    set_parm(copy, ["applyattribs1"], "name active animated v w orient pscale life age id")
+    set_parm(copy, ["applyattribs1"], "name active animated v w orient pscale life age id "
+             "bullet_georep bullet_groupconnected rbdbullet_emit")
     display(copy)
     return copy
 
@@ -201,8 +211,8 @@ def sop_scene(tag, p, frames, phases, geometry=None, constraints=None, collision
 
 def lattice_geo(tag, nx, ny, nz, shape="box", size=0.8, extra=""):
     """A SOP object of packed shapes on a jittered nx x ny x nz lattice, named p0, p1, ...: (the packed SOP's path,
-    count). shape: box, or a polygon sphere of rows x cols given as "sphere:8x12" (a convex hull of about that many
-    points). extra: VEX run for each point (`pt` is its number, `n` its body number)."""
+    count). shape: box, jack (three crossed bars, not connected to each other), or a polygon sphere of rows x cols given as
+    "sphere:8x12" (a convex hull of about that many points). extra: VEX run for each point (`pt` is its number, `n` its body number)."""
     geo = new_geo(tag)
     pts = create(geo, "attribwrangle", "lattice")
     set_parm(pts, ["class"], 0)
@@ -220,6 +230,12 @@ def lattice_geo(tag, nx, ny, nz, shape="box", size=0.8, extra=""):
         set_parm(src, ["rad"], (size / 2,) * 3)
         set_parm(src, ["rows"], rows)
         set_parm(src, ["cols"], cols)
+    elif shape == "jack":
+        src = create(geo, "merge", "jack")
+        for axis in range(3):
+            bar = create(geo, "box", f"bar{axis}")
+            set_parm(bar, ["size"], tuple(size if k == axis else 0.2 * size for k in range(3)))
+            src.setInput(axis, bar)
     else:
         src = create(geo, "box")
         set_parm(src, ["size"], (size,) * 3)
@@ -256,14 +272,14 @@ def pile_kinds(p):
 
 
 @scenario("pile", "N boxes (or sphere hulls) dropped in a lattice onto a ground box: the fall, the pile, then the "
-          "settled scene (the cost of a scene where nothing moves). Options: shape box|sphere:RxC, substeps, passes, "
-          "sleep, forcedop (not in the Solver SOP), impacts, exportshapes.",
+          "settled scene (the cost of a scene where nothing moves). Options: shape box|sphere:RxC, layers (12), substeps, "
+          "passes, sleep, forcedop (not in the Solver SOP), impacts, exportshapes.",
           {"n": 20000, "frames": 240, "shape": "box"},
-          sweep=[{"n": 5000}, {"n": 20000}, {"n": 60000, "frames": 150}],
+          sweep=[{"n": 17328}],
           kinds_for=pile_kinds)
 def scene_pile(kind, p):
     n = int(p["n"])
-    nx, ny, nz = pile_dims(n)
+    nx, ny, nz = pile_dims(n, int(p.get("layers", 12)))
     path, _ = lattice_geo("pile_pieces", nx, ny, nz, p["shape"], 0.8 if p["shape"] == "box" else 0.9)
     if kind == SOP:  # the ground on the Collision input, Static: it never moves
         return sop_scene("pile", p, int(p["frames"]), phases_for(int(p["frames"])), geometry=path,
@@ -285,7 +301,7 @@ EDITS = {"none": None, "touch_v": "v@v = v@v;", "damp_v": "v@v *= 0.999;", "touc
           "writes the same value (does the skip survive?), damp_v changes it, none is the control (same Multiple "
           "Solver, no edit).",
           {"n": 20000, "frames": 240, "edit": "none"},
-          sweep=[{"edit": "none"}, {"edit": "touch_v"}, {"edit": "damp_v"}],
+          sweep=[{"n": 3468, "frames": 80, "edit": e} for e in ("none", "touch_v", "damp_v")],
           kinds=DOP_KINDS)
 def scene_edit(kind, p):
     n = int(p["n"])
@@ -368,7 +384,9 @@ def collider_sop(p, pieces, nx, nz):
           "the mesh is a Collision input that Box3D Configure makes a static concave one, and the sweep a wrangle "
           "moving the kinematic box on the Collision input.",
           {"n": 8000, "frames": 120, "type": "mesh", "res": 400},
-          sweep=[{"type": "mesh", "res": 200}, {"type": "mesh", "res": 500}, {"type": "animated"}])
+          sweep=[{"type": "mesh", "res": 200, "n": 3174, "frames": 80},
+                 {"type": "mesh", "res": 350, "n": 1944, "frames": 80},
+                 {"type": "animated", "n": 3174, "frames": 80}])
 def scene_collider(kind, p):
     n = int(p["n"])
     nx, ny, nz = pile_dims(n, 6)
@@ -405,7 +423,7 @@ def scene_collider(kind, p):
           "falling onto them: the cost of following animated pieces. In the Solver SOP the kinematic boxes are the "
           "Collision input (Collision Type Animated), moved by a wrangle on it.",
           {"n": 5000, "frames": 96},
-          sweep=[{"n": 1000}, {"n": 5000}, {"n": 20000}])
+          sweep=[{"n": 24400}])
 def scene_animated(kind, p):
     n = int(p["n"])
     side = max(1, math.ceil(math.sqrt(n)))
@@ -574,7 +592,7 @@ def joints_sop(p, parms, line_attrs):
           "Box3D's own joints go through Box3D Constraint Properties, SideFX's are set on the solver, breaks 0 turns its "
           "Break Thresholds off.",
           {"type": "hard_all", "layout": "chains", "n": 20000, "frames": 200, "dynamic": 0, "length": 20, "restlength": 0.0},
-          sweep=[{"layout": "chains"}, {"layout": "grid", "n": 10000}, {"layout": "pairs", "n": 40000}],
+          sweep=[{"layout": "chains", "n": 11200}, {"layout": "grid", "n": 3249}, {"layout": "pairs", "n": 15000}],
           kinds_for=joint_kinds)
 def scene_joints(kind, p):
     node_type, parms, line_attrs, _ = JOINT_TYPES[p["type"]]
@@ -611,8 +629,8 @@ def scene_joints(kind, p):
           "debris. Options: w, h, strength (Glue; the default holds the wall intact, a low one makes it fall apart by itself), group (bricks per glued block; 0 = one block), compound 0|1 (Box3D's "
           "Glue as One Body).",
           {"w": 80, "h": 40, "strength": 1e8, "group": 0, "frames": 120},
-          sweep=[{"compound": 1}, {"compound": 0}, {"w": 40, "h": 20, "compound": 1},
-                 {"group": 5, "compound": 1}])
+          sweep=[{"w": 210, "h": 105, "compound": 1}, {"w": 210, "h": 105, "compound": 0},
+                 {"w": 130, "h": 65, "group": 5, "compound": 1}])
 def scene_wall(kind, p):
     return build_wall(kind, p)
 
@@ -694,7 +712,7 @@ def build_wall(kind, p):
           "the cube whole), compound 0|1 (Box3D's Glue as One Body), breaknames (the Solver SOP's Break Thresholds' "
           "Constraint Names; `Glue` makes the break check look at every constraint).",
           {"sep": 0.1, "strength": 1e9, "compound": 1, "frames": 60, "breaknames": ""},
-          sweep=[{"compound": 1}, {"compound": 0}, {"sep": 0.07, "compound": 1}],
+          sweep=[{"sep": 0.0415, "compound": 1}, {"sep": 0.0415, "compound": 0}],
           kinds=ALL_KINDS + ("bulletsop",))
 def scene_fracture(kind, p):
     geo = new_geo("fracture")
@@ -751,6 +769,16 @@ def scene_fracture(kind, p):
     return Scene(dop, frames, phases)
 
 
+@scenario("breaking", "`fracture` with a Glue Strength the landing breaks, so the cube comes apart: constraints breaking, "
+          "Glue as One Body splitting up, the broken lines written back. At Strength 100 it breaks partly (Bullet breaks "
+          "more of it than Box3D), at 1 every piece comes loose in both.",
+          {"sep": 0.085, "strength": 100.0, "compound": 1, "frames": 60, "breaknames": ""},
+          sweep=[{"compound": 1}, {"compound": 0}, {"strength": 1.0, "sep": 0.108}],
+          kinds=ALL_KINDS + ("bulletsop",))
+def scene_breaking(kind, p):
+    return scene_fracture(kind, p)
+
+
 # ---------------------------------------------------------------------------
 # Paths the pile scenes do not take
 # ---------------------------------------------------------------------------
@@ -771,7 +799,7 @@ def ground_grid(tag, size, res=2):
           "lattice), dropped onto a Static Object grid: the whole-object path, which the packed-point scenes never "
           "take. Per-object overhead shows here, not in the pile.",
           {"n": 2000, "frames": 120},
-          sweep=[{"n": 500}, {"n": 2000}, {"n": 5000}],
+          sweep=[{"n": 1536}],
           kinds=DOP_KINDS)
 def scene_objects(kind, p):
     n = int(p["n"])
@@ -806,7 +834,8 @@ def scene_objects(kind, p):
           "Solver SOP the grid is the Collision input, Collide As Static Object: Collision Type Static for none and "
           "Deforming for the others (a Transform SOP moves it for move).",
           {"n": 8000, "res": 200, "motion": "none", "frames": 120},
-          sweep=[{"motion": "none"}, {"motion": "move"}, {"motion": "deform"}])
+          sweep=[{"motion": "none", "n": 3468, "frames": 80}, {"motion": "move", "n": 3468, "frames": 80},
+                 {"motion": "deform", "n": 5292, "frames": 80}])
 def scene_static(kind, p):
     n, res, motion = int(p["n"]), int(p["res"]), p["motion"]
     nx, ny, nz = pile_dims(n)
@@ -918,7 +947,8 @@ def scene_churn(kind, p):
 @scenario("hulls", "The pile with convex hull pieces of different sizes (a polygon sphere of rows x cols points), "
           "for the cost of building and stepping hulls: look at `first` / frame 2 and Pre-Solve.",
           {"n": 2000, "frames": 120},
-          sweep=[{"shape": "sphere:6x8"}, {"shape": "sphere:12x16"}, {"shape": "sphere:24x32"}])
+          sweep=[{"shape": "sphere:6x8", "n": 1200}, {"shape": "sphere:12x16", "n": 588},
+                 {"shape": "sphere:24x32", "n": 176, "layers": 11}])
 def scene_hulls(kind, p):
     return scene_pile(kind, p)
 
@@ -930,10 +960,172 @@ def feature_kinds(p):
     return ("box3d", SOP) if any(p.get(k) is not None for k in ("impacts", "exportshapes", "sleep")) else ALL_KINDS
 
 
-@scenario("features", "The 20000-box pile with one setting changed: Add Impact Data, Export Collision Shapes, gravity as a "
-          "Force DOP (not in the Solver SOP), Substeps 4, sleeping off. Box3D only where Bullet has no such setting.",
+@scenario("features", "The pile with one setting changed: Add Impact Data, Export Collision Shapes, gravity as a "
+          "Force DOP (not in the Solver SOP), Substeps 4 (a larger pile: Bullet steps it faster), sleeping off. Box3D "
+          "only where Bullet has no such setting.",
           {"n": 20000, "frames": 120, "shape": "box"},
-          sweep=[{}, {"impacts": 1}, {"exportshapes": 1}, {"forcedop": 1}, {"substeps": 4}, {"sleep": 0}],
+          sweep=[{"n": 3468, "frames": 80, **setting}
+                 for setting in ({}, {"impacts": 1}, {"exportshapes": 1}, {"forcedop": 1}, {"sleep": 0})]
+          + [{"n": 6912, "frames": 80, "substeps": 4}],
           kinds_for=feature_kinds)
 def scene_features(kind, p):
     return scene_pile(kind, p)
+
+
+@scenario("concave", "A pile of jacks (three crossed bars) whose bodies have several hulls each: `georep` concave or "
+          "compound, with bullet_groupconnected 1 (a hull per bar).",
+          {"n": 588, "frames": 120, "georep": "concave"},
+          sweep=[{"n": 588}])
+def scene_concave(kind, p):
+    n, frames = int(p["n"]), int(p["frames"])
+    nx, ny, nz = pile_dims(n)
+    path, _ = lattice_geo("concave_pieces", nx, ny, nz, "jack", 0.9, extra=(
+        f'setpointattrib(0, "bullet_georep", pt, "{p["georep"]}"); setpointattrib(0, "bullet_groupconnected", pt, 1);'))
+    if kind == SOP:
+        return sop_scene("concave", p, frames, phases_for(frames), geometry=path,
+                         collision=ground_for("concave_ground", nx, nz), settings={"collisiontype": 0})
+    dop = new_dopnet("concave")
+    ground = packed_object(dop, "ground", ground_for("concave_ground", nx, nz))
+    last, _ = make_solver(kind, dop, merge(dop, [packed_object(dop, "pieces", path), ground]), p)
+    finish(dop, last)
+    return Scene(dop, frames, phases_for(frames))
+
+
+@scenario("heightfield", "A pile of N boxes dropped onto a HeightField (hills, one voxel per `spacing`), a Static Object in the "
+          "DOP solvers and the Collision input (Collide As Static Object) in the Solver SOP.",
+          {"n": 2700, "spacing": 0.25, "frames": 80})
+def scene_heightfield(kind, p):
+    n, frames = int(p["n"]), int(p["frames"])
+    nx, ny, nz = pile_dims(n)
+    path, _ = lattice_geo("heightfield_pieces", nx, ny, nz)
+    width = max(40.0, 2.0 * max(nx, nz) + 6.0)
+    geo = new_geo("heightfield_ground")
+    field = create(geo, "heightfield")
+    set_parm(field, ["size"], (width, width))
+    set_parm(field, ["gridspacing"], float(p["spacing"]))
+    hills = create(geo, "volumewrangle", "hills")
+    hills.setInput(0, field)
+    set_parm(hills, ["snippet"], "@height = 0.5 * (sin(@P.x * 0.5) * cos(@P.z * 0.5) - 1);")
+    display(hills)
+    if kind == SOP:
+        return sop_scene("heightfield", p, frames, phases_for(frames), geometry=path, collision=hills.path(),
+                         settings={"collisionsource": 1, "collisiontype": 0})
+    dop = new_dopnet("heightfield")
+    ground = create(dop, "staticobject", "ground")
+    set_parm(ground, ["soppath"], hills.path())
+    set_parm(ground, ["usetransform"], 1)
+    set_menu_token(ground, ["mode"], "heightfield")  # Bullet falls through without it
+    last, _ = make_solver(kind, dop, merge(dop, [packed_object(dop, "pieces", path), ground]), p)
+    finish(dop, last)
+    return Scene(dop, frames, phases_for(frames))
+
+
+# ---------------------------------------------------------------------------
+# Forces, emission, agents
+# ---------------------------------------------------------------------------
+
+# `pops` -> the POP nodes before the solver: (node type, its parameters)
+POPS = {
+    "force": [("popforce", {"force": (4.0, 0.0, 0.0), "amp": 5.0})],
+    "wind": [("popwind", {"wind": (5.0, 0.0, 0.0), "airresist": 1.0, "amp": 3.0})],
+    "drag": [("popdrag", {"airresist": 1.0}), ("popdragspin", {"spinresist": 1.0})],
+}
+
+
+@scenario("forces", "A pile of N boxes with POP nodes before the solver (the Solver SOP's are in its FORCES, wired to "
+          "PRESOLVE): `pops` force (POP Force with noise), wind (POP Wind with noise) or drag (POP Drag and POP Drag "
+          "Spin).",
+          {"n": 3468, "pops": "force", "frames": 80},
+          sweep=[{"pops": "force", "n": 3888}, {"pops": "wind", "n": 3888}, {"pops": "drag", "n": 3468}])
+def scene_forces(kind, p):
+    n, frames = int(p["n"]), int(p["frames"])
+    nx, ny, nz = pile_dims(n)
+    path, _ = lattice_geo("forces_pieces", nx, ny, nz)
+
+    def pop_nodes(parent):
+        nodes = []
+        for node_type, parms in POPS[p["pops"]]:
+            node = create(parent, node_type)
+            for name, value in parms.items():
+                set_parm(node, [name], value)
+            nodes.append(node)
+        return nodes
+
+    ground = ground_for("forces_ground", nx, nz)
+    if kind == SOP:
+        scene = sop_scene("forces", p, frames, phases_for(frames), geometry=path, collision=ground,
+                          settings={"collisiontype": 0})
+        forces = scene.sop.node("dopnet/FORCES")
+        last = None
+        for node in pop_nodes(forces):
+            if last is not None:
+                node.setInput(0, last)
+            last = node
+        forces.node("PRESOLVE").setInput(0, last)
+        return scene
+    dop = new_dopnet("forces")
+    objs = merge(dop, [packed_object(dop, "pieces", path), packed_object(dop, "ground", ground)])
+    pops = pop_nodes(dop)
+    if kind == "box3d":
+        last = multisolver(dop, objs, pops + [box3d_solver(dop, None)])
+    else:
+        last = create(dop, "gravity", "gravity")
+        last.setInput(0, multisolver(dop, objs, pops + [create(dop, "bulletrbdsolver", "bullet_solver")]))
+    finish(dop, last)
+    return Scene(dop, frames, phases_for(frames))
+
+
+@scenario("emission", "Emit RBDs in the Solver SOPs (Box3D's and RBD Bullet Solver SOP): `rate` boxes thrown down at the "
+          "ground every frame, so the last frame has rate x frames of them.",
+          {"rate": 144, "frames": 60},
+          kinds=SOP_KINDS)
+def scene_emission(kind, p):
+    rate, frames = int(p["rate"]), int(p["frames"])
+    side = max(1, math.ceil(math.sqrt(rate)))
+    # 24 m/s down is 1 m a frame, clear of the next frame's boxes, and 4 m apart the pile stays well below the emitters
+    path, _ = lattice_geo("emission_source", side, 1, side, extra=(
+        'setpointattrib(0, "P", pt, p * {4, 1, 4} + {0, 12, 0}); setpointattrib(0, "v", pt, {0, -24, 0}); '
+        'setpointattrib(0, "rbdbullet_emit", pt, 1);'))
+    geo = new_geo("emission")
+    source = create(geo, "object_merge", "source")
+    set_parm(source, ["objpath1"], path)
+    solver = create(geo, "box3d_solver" if kind == SOP else "rbdbulletsolver", "solver")
+    move = create(geo, "attribwrangle", "move_emitters")
+    move.setInput(0, source)
+    set_parm(move, ["class"], 2)
+    set_parm(move, ["snippet"], "@P += (rand(@Frame) - 0.5) * {3, 0, 3};")
+    solver.setInput(0, move)
+    set_parm(solver, ["useground"], 1)
+    set_parm(solver, ["useemission"], 1)
+    display(solver)
+    inner = [c for c in solver.allSubChildren() if c.type().name() == "dopnet"]
+    if not inner:
+        raise SetupError("the solver SOP has no DOP network inside")
+    return Scene(inner[0], frames, [("start", 2, frames // 2), ("full", frames // 2 + 1, frames)], sop=solver)
+
+
+@scenario("agents", "N crowd agents as ragdolls, dropped on the ground: SideFX's PinnedRagdolls example (27 bodies an "
+          "agent) with a grid of agents and without its pins. Needs the Houdini examples.",
+          {"n": 324, "frames": 80},
+          kinds=DOP_KINDS)
+def scene_agents(kind, p):
+    n, frames = int(p["n"]), int(p["frames"])
+    try:
+        crowd, sim = agent_oracle.load("PinnedRagdolls", kind)
+        source, align = crowd.node("crowdsource"), crowd.node("align_agents")
+        side = max(1, math.ceil(math.sqrt(n)))
+        grid = create(crowd, "grid", "agent_points")
+        set_menu_token(grid, ["orient"], "xy")  # align_agents lays the agents, and the grid, down along Z
+        set_parm(grid, ["size"], ((side - 1) * 2.2 or 1.0,) * 2)
+        set_parm(grid, ["rows"], side)
+        set_parm(grid, ["cols"], side)
+        points = create(crowd, "add", "points_only")  # Crowd Source scatters on a surface, and places one agent per point
+        points.setInput(0, grid)
+        set_parm(points, ["keep"], 1)
+        source.setInput(1, points)
+        set_parm(align, ["rx"], -90)
+        set_parm(align, ["ty"], 3)
+        crowd.node("EXTERNAL_CONSTRAINTS").setInput(0, create(crowd, "null", "no_pins"))
+    except (hou.Error, AttributeError, StopIteration) as e:
+        raise SetupError(f"the PinnedRagdolls example: {e}") from e
+    return Scene(sim, frames, [("fall", 2, 24), ("landed", 25, frames)])

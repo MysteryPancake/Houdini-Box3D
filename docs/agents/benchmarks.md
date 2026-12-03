@@ -6,7 +6,8 @@
 `hython tests/houdini/bench.py` (or `bench.bat`, or `python tools/dev/b3d.py bench`) times scenes in the Box3D Solver
 DOP (`box3d`), the Box3D Solver SOP (`box3dsop`) and RBD Bullet Solver (`bullet`, a DOP; `--kinds` picks); it is
 not part of `run_tests.py` and nothing in it passes or fails. `--list` names the scenarios (`bench_scenes.py`: pile,
-edit, collider, animated, joints, wall, fracture, objects, static, churn, hulls, features), each with
+edit, collider, animated, joints, wall, fracture, breaking, objects, static, churn, hulls, features, concave,
+heightfield, forces, emission, agents), each with
 parameters (`name:key=value,...`) and a default sweep.
 
 * `box3dsop` runs the same scene through the asset (`sop_scene` in `bench_scenes.py`): a geo object of Object Merges
@@ -19,8 +20,13 @@ parameters (`name:key=value,...`) and a default sweep.
   difference to `box3d` is what the asset adds: the input preparation, Transform Pieces onto the pieces, the
   constraint outputs and Break Thresholds (on, as the asset ships; `breaks 0` turns them off). `bench.py` prints it
   after the runs ("SOP against DOP": median ms per frame per phase, `box3dsop` over `box3d`). A scene that edits the
-  DOP network itself has no SOP form, so `edit`, `objects`, `churn` and `forcedop` run in the DOP solvers only.
-* The chart (`bench_chart.py`) draws Bullet, Box3D and Box3D SOP bars per scenario.
+  DOP network itself has no SOP form, so `edit`, `objects`, `churn` and `forcedop` run in the DOP solvers only (as
+  does `agents`).
+* The chart (`bench_chart.py`) draws Bullet, Box3D and Box3D SOP bars per scenario. A scenario without `bullet`
+  (`emission`) is marked (SOP): its Bullet is `bulletsop` and it has no Box3D DOP bar.
+* Each scenario's `sweep` is sized for a Bullet frame of about 0.1 s in every variant, so the bars share a reference. The
+  figure is the chart's (median frame), which falls on the edge between the fall and the settled pile in a 120-frame
+  pile: keep box piles at 80 or 240 frames. How a solver scales with size is a run of its own (`pile:n=60000`).
 * Each run is its own hython process: frames 1..N timed as `setFrame` plus the DOP cook, grouped into the scene's
   phases (median, p95, max per frame), then Reset Simulation and frame 2 again (`rewind`: the world rebuild; the
   forced `cook` is what makes it re-solve). Frame 1 is its own `first` phase: the scene's SOPs cook there and Box3D
@@ -29,16 +35,28 @@ parameters (`name:key=value,...`) and a default sweep.
   under the solver node; Bullet has none, only its node time) and the time of every DOP node. Stepping
   Simulation/Box3D Step is the time of Box3D's `world.step` (`solver.md`); the rest of the solver's stages are the
   plugin's own code, the part to optimise. A frame's total minus its nodes is the DOP engine.
-* Results go to `tests/houdini/out/bench/` (`latest.json` and a timestamped copy); `--compare file.json` prints the
-  ratio per phase. `--repeat N` keeps the median run, `--threads N` sets `HOUDINI_MAXTHREADS`, `--budget` caps a run.
+* Results go to `tests/houdini/out/bench/results/<scenario>.json` (`store`), written after every run of a solver: the
+  latest record of each variant, kind and `--threads`, so a run replaces only what it ran. `sweep` in a record is
+  whether its variant is in the scenario's current sweep (run without `--threads`): only those are charted, and they are
+  dropped when the sweep no longer has them. `latest.svg` is redrawn from every file. The ratio per phase to the
+  replaced results is printed after the runs; `--compare` takes a file or a folder (a copy of `results/`) instead.
+* `--repeat N` keeps the median run, `--threads N` sets `HOUDINI_MAXTHREADS`, `--budget` caps a run.
 * `--hip` also saves each variant to `examples/bench/<scenario>_<key>-<value>.hip` (`--hip-only`: that and no timing),
   from one more hython child (`write_hip`): the scene built once per solver, objects named `box3d_...` / `bullet_...`
   (`b3dtest.OBJ_PREFIX`), each solver's in a network box, only the object showing the simulation displayed, and each
   solver's moved along +X (`tx`) past the previous one's frame-1 width. It is saved on frame 1 with no simulation cache.
 * `fracture` is a Voronoi-fractured cube (Points from Volume) glued by the fracture's own constraints, dropped on the
   ground, in the DOP solvers (Assemble packs the pieces, a Constraint Network holds the Glue) and through the Box3D
-  Solver SOP (`box3dsop`) or the RBD Bullet Solver SOP (`bulletsop`, not in the default kinds) (`sep`: smaller is more
+  Solver SOP (`box3dsop`) or the RBD Bullet Solver SOP (`bulletsop`, not in its default kinds) (`sep`: smaller is more
   pieces). A SOP's frame time includes its Break Thresholds.
+* `breaking` is the fracture scene with a Glue Strength the landing breaks. Equal Strengths do not break equally in the
+  two solvers ([todo.md](todo.md)), so the sweep has a Strength that breaks part of it and one that breaks every line.
+* `concave` is a pile of jacks (three unconnected bars, a hull each). `heightfield`'s Static Object needs Mode Height
+  Field for Bullet: without it the boxes fall through; Box3D reads the height volume either way. `forces` puts POP
+  nodes before the solver (`POPS` in `bench_scenes.py`), in the Solver SOP's `dopnet/FORCES`.
+* `emission` is Emit RBDs in both Solver SOPs, its emitters 4 m apart and moved every frame so the pile stays below
+  them. `agents` is SideFX's PinnedRagdolls example (`agent_oracle.load`) with a grid of agents instead of its line and
+  no pins: Crowd Source places an agent per point only when its points input has no primitives (else it scatters).
 * `objects` is the whole-object path (RBD Objects from an RBD Point Object), `static` a pile on a Static Object
   (`motion` none / move / deform), `churn` bodies dying (Enable Aging, every piece carrying an `id`: the solver would make
   one, but the scene sets its own) and, with `births 1`,

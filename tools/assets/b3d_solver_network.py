@@ -9,6 +9,7 @@ from b3d_layouts import DOP_LAYOUT, SOLVER_LAYOUT
 from b3d_solver_activeage import build_active_age_sop, build_age_sop, build_constraint_age_sop
 from b3d_solver_common import (
     COLLISION,
+    COLLISION_SOURCE,
     COLLISION_TYPE,
     CONSTRAINTS,
     CONSTRAINTS_TOGGLES,
@@ -754,10 +755,16 @@ def build_network(sub):
         ("deforming", "int", [f'ch("../{COLLISION_TYPE}") == 2'])], warn)
     deforming.setInput(0, collision_rest(sub, dopnet, collision_pieces))
     dopnet.setInput(DOP_COLLISION, deforming)
-    # Collide As Static Object: the same input unpacked, for the Static Object to read by path.
+    # Collide As Static Object: the same input unpacked, for the Static Object to read by path. Empty otherwise: the DOP
+    # network cooks all its inputs, and unpacking animated pieces every frame is slow.
     unpacked = create(sub, "unpack", "collision_unpack")
     unpacked.setInput(0, scaled[COLLISION])
-    create(sub, "null", STATIC_NULL).setInput(0, unpacked)
+    use_static = create(sub, "switch", "switch_collision_static")
+    use_static.setInput(0, create(sub, "null", "no_collision_static"))  # nothing wired: empty geometry
+    use_static.setInput(1, unpacked)
+    use_static.parm("input").setExpression(f'ch("../{USE_COLLISIONS}") && ch("../{COLLISION_SOURCE}")',
+                                           hou.exprLanguage.Hscript)
+    create(sub, "null", STATIC_NULL).setInput(0, use_static)
     dopnet.setInput(DOP_STATIC, sub.node(STATIC_NULL))
     for child in dopnet.children():
         child.destroy()
