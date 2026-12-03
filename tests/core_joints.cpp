@@ -9,6 +9,7 @@
 #include <cstdio>
 #include <set>
 #include <string>
+#include <vector>
 
 using namespace b3dop;
 
@@ -827,6 +828,69 @@ int main()
 				CHECK( !settings.count( fb.extraName[k] ) );
 		}
 		steps( w, 5 );
+	}
+
+	// jointState gives what jointWorldFrames, jointFeedback (bar the
+	// separations) and the bodies' transforms give, for every type, between two
+	// bodies and on the world.
+	{
+		Box3DWorld w;
+		CHECK( w.create( ws ) );
+		struct Made
+		{
+			JointHandle j;
+			JointType type;
+			BodyHandle a, b;
+		};
+		std::vector<Made> made;
+		for ( int t = 0; t < kJointTypeCount; ++t )
+		{
+			const JointType type = static_cast<JointType>( t );
+			const BodyHandle a = box( w, 3.0 * t, 5, 0 ), b = box( w, 3.0 * t + 1.0, 5, 0 );
+			const JointSettings s = Box3DWorld::defaultJointSettings( type );
+			made.push_back(
+				{ w.createJoint( type, a, b, frame( 3.0 * t + 0.5, 5, 0 ), frame( 3.0 * t + 0.5, 5, 0 ), s ), type, a,
+				  b } );
+			made.push_back(
+				{ w.createJoint( type, 0, a, frame( 3.0 * t, 6, 0 ), frame( 3.0 * t, 6, 0 ), s ), type, 0, a } );
+		}
+		steps( w, 10 );
+		const auto near = []( double x, double y ) { return std::fabs( x - y ) <= 1e-6 * ( 1.0 + std::fabs( y ) ); };
+		for ( const Made& m : made )
+		{
+			CHECK( m.j != 0 );
+			JointState js;
+			JointFrame fa, fb;
+			JointFeedback rd;
+			CHECK( w.jointState( m.j, m.type, true, js ) && w.jointWorldFrames( m.j, fa, fb ) &&
+				   w.jointFeedback( m.j, m.type, rd ) );
+			for ( int k = 0; k < 3; ++k )
+				CHECK( near( js.a.pos[k], fa.pos[k] ) && near( js.b.pos[k], fb.pos[k] ) &&
+					   near( js.feedback.force[k], rd.force[k] ) && near( js.feedback.torque[k], rd.torque[k] ) &&
+					   near( js.feedback.forceMoment[k], rd.forceMoment[k] ) );
+			for ( int k = 0; k < 4; ++k )
+				CHECK( near( js.a.rot[k], fa.rot[k] ) && near( js.b.rot[k], fb.rot[k] ) );
+			CHECK( js.feedback.extraCount == rd.extraCount );
+			for ( int k = 0; k < rd.extraCount; ++k )
+				CHECK( std::string( js.feedback.extraName[k] ) == rd.extraName[k] &&
+					   near( js.feedback.extra[k], rd.extra[k] ) && js.feedback.extraIsAngle[k] == rd.extraIsAngle[k] );
+			const BodyHandle bodies[2] = { m.a, m.b };
+			const float* rots[2] = { js.rotA, js.rotB };
+			for ( int i = 0; i < 2; ++i )
+			{
+				double pos[3];
+				float q[4] = { 0, 0, 0, 1 };
+				if ( bodies[i] )
+					CHECK( w.getTransformByHandle( bodies[i], pos, q ) );
+				for ( int k = 0; k < 4; ++k )
+					CHECK( near( rots[i][k], q[k] ) );
+			}
+			JointState framesOnly;
+			CHECK( w.jointState( m.j, m.type, false, framesOnly ) && framesOnly.feedback.extraCount == 0 &&
+				   near( framesOnly.a.pos[0], fa.pos[0] ) );
+		}
+		JointState none;
+		CHECK( !w.jointState( 0, JointType::Weld, true, none ) );
 	}
 
 	// Settings that hold NaN compare equal to themselves: the sync updates a

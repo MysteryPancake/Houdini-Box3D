@@ -108,7 +108,7 @@ Glue, Hard, Spring, Bullet Soft and Cone Twist mapped onto Box3D joints. Joint n
   anchor line so the frames meet when the anchors are `separation` apart (Soft / Spring / Hard all with a rest
   length), or are as far apart as now (`holdSeparation`: Glue; anchors from Connect Adjacent
   Pieces sit at the centroids, and a plain weld there would pull the pieces together). The joint is made from
-  `applyFrameOffset(anchor, adj)`; `writeLiveFrames` and the `next_constraint_name` switch write
+  `applyFrameOffset(anchor, adj)`; `writeJointResults` and the `next_constraint_name` switch write
   `removeFrameOffset(frame, adj)` back as `current_P` / `current_orient`, so the anchors stay anchors, and `local_P` /
   `local_orient` hold the joint's own frames (compared with the offset anchors in `localFrameAgrees`). Offsets are
   fixed when the joint is made; their inputs (rotations, separation, the hold flag, not the anchor positions) are in

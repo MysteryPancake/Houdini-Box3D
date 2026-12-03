@@ -716,6 +716,48 @@ void Box3DWorld::updateJoint( JointHandle h, JointType type, const JointSettings
 	b3Joint_WakeBodies( id );
 }
 
+namespace
+{
+
+// The per-type readings (jointFeedbackExtras' names, in its order).
+void readFeedbackExtras( b3JointId id, JointType type, JointFeedback& out )
+{
+	float v[JointFeedback::kMaxExtra] = { 0, 0, 0 };
+	switch ( type )
+	{
+		case JointType::Spherical:
+			v[0] = b3SphericalJoint_GetConeAngle( id );
+			v[1] = b3SphericalJoint_GetTwistAngle( id );
+			v[2] = b3Length( b3SphericalJoint_GetMotorTorque( id ) );
+			break;
+		case JointType::Revolute:
+			v[0] = b3RevoluteJoint_GetAngle( id );
+			v[1] = b3RevoluteJoint_GetMotorTorque( id );
+			break;
+		case JointType::Prismatic:
+			v[0] = b3PrismaticJoint_GetTranslation( id );
+			v[1] = b3PrismaticJoint_GetSpeed( id );
+			v[2] = b3PrismaticJoint_GetMotorForce( id );
+			break;
+		case JointType::Distance:
+			v[0] = b3DistanceJoint_GetCurrentLength( id );
+			v[1] = b3DistanceJoint_GetMotorForce( id );
+			break;
+		case JointType::Wheel:
+			v[0] = b3WheelJoint_GetSpinSpeed( id );
+			v[1] = b3WheelJoint_GetSteeringAngle( id );
+			v[2] = b3WheelJoint_GetSpinTorque( id );
+			break;
+		default:
+			break;
+	}
+	out.extraCount = jointFeedbackExtras( type, out.extraName, out.extraIsAngle );
+	for ( int k = 0; k < out.extraCount; ++k )
+		out.extra[k] = v[k];
+}
+
+} // namespace
+
 bool Box3DWorld::jointFeedback( JointHandle h, JointType type, JointFeedback& out ) const
 {
 	out = JointFeedback();
@@ -741,43 +783,7 @@ bool Box3DWorld::jointFeedback( JointHandle h, JointType type, JointFeedback& ou
 	// Box3D has not implemented the wheel's angular separation yet (a todo that
 	// asserts): 0.
 	out.angularSeparation = type == JointType::Wheel ? 0.0f : b3Joint_GetAngularSeparation( id );
-	auto extra = [&]( const char* name, float v, bool angle ) {
-		if ( out.extraCount >= JointFeedback::kMaxExtra )
-			return;
-		out.extraName[out.extraCount] = name;
-		out.extra[out.extraCount] = v;
-		out.extraIsAngle[out.extraCount] = angle;
-		++out.extraCount;
-	};
-	switch ( type )
-	{
-		case JointType::Spherical:
-			extra( "current_cone_angle", b3SphericalJoint_GetConeAngle( id ), true );
-			extra( "current_twist_angle", b3SphericalJoint_GetTwistAngle( id ), true );
-			extra( "motor_torque", b3Length( b3SphericalJoint_GetMotorTorque( id ) ),
-				   false ); // a vector: its size
-			break;
-		case JointType::Revolute:
-			extra( "current_angle", b3RevoluteJoint_GetAngle( id ), true );
-			extra( "motor_torque", b3RevoluteJoint_GetMotorTorque( id ), false );
-			break;
-		case JointType::Prismatic:
-			extra( "current_translation", b3PrismaticJoint_GetTranslation( id ), false );
-			extra( "current_speed", b3PrismaticJoint_GetSpeed( id ), false );
-			extra( "motor_force", b3PrismaticJoint_GetMotorForce( id ), false );
-			break;
-		case JointType::Distance:
-			extra( "current_length", b3DistanceJoint_GetCurrentLength( id ), false );
-			extra( "motor_force", b3DistanceJoint_GetMotorForce( id ), false );
-			break;
-		case JointType::Wheel:
-			extra( "current_spin_speed", b3WheelJoint_GetSpinSpeed( id ), true );
-			extra( "current_steering_angle", b3WheelJoint_GetSteeringAngle( id ), true );
-			extra( "spin_torque", b3WheelJoint_GetSpinTorque( id ), false );
-			break;
-		default:
-			break;
-	}
+	readFeedbackExtras( id, type, out );
 	return true;
 }
 
@@ -803,6 +809,50 @@ bool Box3DWorld::jointWorldFrames( JointHandle h, JointFrame& a, JointFrame& b )
 	freshenPose( b3StoreBodyId( b3Joint_GetBodyB( id ) ) );
 	frameToWorld( b3Body_GetTransform( b3Joint_GetBodyA( id ) ), b3Joint_GetLocalFrameA( id ), a );
 	frameToWorld( b3Body_GetTransform( b3Joint_GetBodyB( id ) ), b3Joint_GetLocalFrameB( id ), b );
+	return true;
+}
+
+bool Box3DWorld::jointState( JointHandle h, JointType type, bool withFeedback, JointState& out ) const
+{
+	if ( !isJointValid( h ) )
+		return false;
+	const b3JointId id = b3LoadJointId( h );
+	const b3BodyId bodies[2] = { b3Joint_GetBodyA( id ), b3Joint_GetBodyB( id ) };
+	b3WorldTransform xf[2];
+	for ( int i = 0; i < 2; ++i )
+	{
+		freshenPose( b3StoreBodyId( bodies[i] ) );
+		xf[i] = b3Body_GetTransform( bodies[i] );
+	}
+	frameToWorld( xf[0], b3Joint_GetLocalFrameA( id ), out.a );
+	frameToWorld( xf[1], b3Joint_GetLocalFrameB( id ), out.b );
+	const bool worldEnd[2] = { B3_ID_EQUALS( bodies[0], myImpl->anchor ), B3_ID_EQUALS( bodies[1], myImpl->anchor ) };
+	float* rots[2] = { out.rotA, out.rotB };
+	for ( int i = 0; i < 2; ++i )
+	{
+		if ( worldEnd[i] )
+		{
+			rots[i][0] = rots[i][1] = rots[i][2] = 0.0f;
+			rots[i][3] = 1.0f;
+		}
+		else
+			storeQuat( xf[i].q, rots[i] );
+	}
+	out.feedback = JointFeedback();
+	if ( !withFeedback )
+		return true;
+	JointFeedback& fb = out.feedback;
+	storeVec3( b3Joint_GetConstraintForce( id ), fb.force );
+	storeVec3( b3Joint_GetConstraintTorque( id ), fb.torque );
+	if ( !worldEnd[0] )
+	{
+		// As jointFeedback: (anchor A - A's position) x force.
+		const float r[3] = { static_cast<float>( out.a.pos[0] - static_cast<double>( xf[0].p.x ) ),
+							 static_cast<float>( out.a.pos[1] - static_cast<double>( xf[0].p.y ) ),
+							 static_cast<float>( out.a.pos[2] - static_cast<double>( xf[0].p.z ) ) };
+		cross3( r, fb.force, fb.forceMoment );
+	}
+	readFeedbackExtras( id, type, fb );
 	return true;
 }
 

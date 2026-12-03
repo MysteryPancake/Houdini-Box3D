@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <array>
 #include <cstring>
+#include <initializer_list>
 #include <string>
 #include <vector>
 
@@ -944,6 +945,58 @@ struct JointFeedback
 	const char* extraName[kMaxExtra] = { nullptr, nullptr, nullptr };
 	float extra[kMaxExtra] = { 0, 0, 0 };
 	bool extraIsAngle[kMaxExtra] = { false, false, false }; // radians (written in degrees)
+};
+
+// The per-type readings JointFeedback carries for `type`, in its order: names
+// and whether each is an angle. Returns how many (0 for types with none).
+inline int jointFeedbackExtras( JointType type, const char* names[JointFeedback::kMaxExtra],
+								bool isAngle[JointFeedback::kMaxExtra] )
+{
+	struct Extra
+	{
+		const char* name;
+		bool angle;
+	};
+	auto fill = [&]( std::initializer_list<Extra> list ) {
+		int n = 0;
+		for ( const Extra& x : list )
+		{
+			names[n] = x.name;
+			isAngle[n] = x.angle;
+			++n;
+		}
+		return n;
+	};
+	switch ( type )
+	{
+		case JointType::Spherical:
+			// motor_torque: a vector, written as its size
+			return fill(
+				{ { "current_cone_angle", true }, { "current_twist_angle", true }, { "motor_torque", false } } );
+		case JointType::Revolute:
+			return fill( { { "current_angle", true }, { "motor_torque", false } } );
+		case JointType::Prismatic:
+			return fill( { { "current_translation", false }, { "current_speed", false }, { "motor_force", false } } );
+		case JointType::Distance:
+			return fill( { { "current_length", false }, { "motor_force", false } } );
+		case JointType::Wheel:
+			return fill(
+				{ { "current_spin_speed", true }, { "current_steering_angle", true }, { "spin_torque", false } } );
+		default:
+			return 0;
+	}
+}
+
+// A joint after a step, read in one call (Box3DWorld::jointState): its world
+// frames (as jointWorldFrames), its bodies' rotations (identity for the
+// world), and with feedback asked for, its readings (as jointFeedback, except
+// that linearSeparation and angularSeparation are left 0).
+struct JointState
+{
+	JointFrame a, b;
+	float rotA[4] = { 0, 0, 0, 1 };
+	float rotB[4] = { 0, 0, 0, 1 };
+	JointFeedback feedback;
 };
 
 } // namespace b3dop

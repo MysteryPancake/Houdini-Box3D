@@ -78,7 +78,7 @@ no such body is `agentAnchors`: no joint. `anchor_id` / `anchor_type` are in the
   frames in the joint signature (see below).
 * `next_constraint_name`: a broken joint whose primitive has one is not marked broken. Its `constraint_name` is set to
   it and the attribute cleared (so it switches once), its local frames (read before it was destroyed) put through the
-  bodies' poses give the anchors' `current_P` / `current_orient` (`switchFrames`: written by `writeLiveFrames` as if
+  bodies' poses give the anchors' `current_P` / `current_orient` (`switchFrames`: written by `writeJointResults` as if
   the joint were live), and the fingerprint is zeroed so the next sync reprocesses the network and makes the new joint
   from the saved local frames, exactly where the previous one was. It also takes its next settings
   (`applyNextSettings`): every primitive attribute `next_<setting>` that is set (a number above kUnsetFloat, a toggle

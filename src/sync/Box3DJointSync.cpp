@@ -658,7 +658,7 @@ private:
 			// the line set the switch and the value.
 			b3dop::resolveJointToggles( j.s, j.type );
 			// A distance joint that measured its own rest length keeps it (see
-			// writeLiveFrames).
+			// writeMadeJoints).
 			if ( j.type == b3dop::JointType::Distance && !( j.s.restLength >= 0.0f ) && myRd.autoRest.isValid() )
 			{
 				const float made = myRd.autoRest.get( off );

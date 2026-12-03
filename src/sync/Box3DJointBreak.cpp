@@ -23,6 +23,7 @@
 #include <SIM/SIM_GeometryCopy.h>
 #include <SIM/SIM_Object.h>
 #include <SIM/SIM_ObjectArray.h>
+#include <UT/UT_ParallelUtil.h>
 #include <UT/UT_PerfMonAutoEvent.h>
 #include <UT/UT_Quaternion.h>
 #include <UT/UT_StringHolder.h>
@@ -30,10 +31,11 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <cstdint>
 #include <cstring>
-#include <deque>
 #include <functional>
 #include <initializer_list>
+#include <iterator>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -42,71 +44,50 @@
 namespace
 {
 
-// After the step, for a written network: every live joint's anchors get
-// current_P / current_orient set to where its frames are now (P / orient stay
-// as authored), and joints made from P / orient save
-// their local frames to local_P / local_orient (relative to their pieces: exact
-// on a rebuild, wherever the pieces are). A distance joint made with a negative
-// rest length gets its starting distance written to `auto_restlength` (not
-// `restlength`, which multiplies the node's value), so a world rebuilt
-// mid-simulation keeps it.
-template <class PrimOk>
-void writeLiveFrames( const b3dop::Box3DWorld& world, const Box3DSharedState& st, GU_Detail* gdp,
-					  const std::vector<Box3DJointEntry*>& entries, const PrimOk& primOk )
+// A point float attribute, made if missing (a quaternion one typed so). One
+// stored 32-bit beside a 64-bit P, made before P became 64-bit, is widened, so
+// it keeps what is written.
+void ensurePointFloat( GU_Detail* gdp, const char* name, int size, bool quat, GA_Storage storage = GA_STORE_REAL32 )
 {
-	if ( entries.empty() )
+	GA_Attribute* attr = gdp->findPointAttribute( name );
+	if ( !attr )
+	{
+		gdp->addFloatTuple( GA_ATTRIB_POINT, name, size, GA_Defaults( 0.0 ), nullptr, nullptr, storage );
+		if ( quat )
+			if ( GA_Attribute* added = gdp->findPointAttribute( name ) )
+				added->setTypeInfo( GA_TYPE_QUATERNION );
 		return;
-	const bool p64 = box3dP64( gdp );
-	auto ensure = [&]( const char* name, int size, bool quat, bool& created, GA_Storage storage = GA_STORE_REAL32 ) {
-		created = false;
-		GA_Attribute* attr = gdp->findPointAttribute( name );
-		if ( !attr )
-		{
-			gdp->addFloatTuple( GA_ATTRIB_POINT, name, size, GA_Defaults( 0.0 ), nullptr, nullptr, storage );
-			created = true;
-			if ( quat )
-				if ( GA_Attribute* added = gdp->findPointAttribute( name ) )
-					added->setTypeInfo( GA_TYPE_QUATERNION );
-			return;
-		}
-		// A 32-bit one made before P became 64-bit: widened, so it keeps what is
-		// written.
-		const GA_AIFTuple* tuple = attr->getAIFTuple();
-		if ( storage == GA_STORE_REAL64 && tuple && tuple->getStorage( attr ) == GA_STORE_REAL32 )
-			tuple->setStorage( attr, GA_STORE_REAL64 );
-	};
-	// A new current_orient is 0,0,0,0 on every point: "not written" for the
-	// points of joints that are not live (see NetworkReader::live).
-	bool created = false;
-	// World positions: 64-bit beside a 64-bit P.
-	ensure( kCurrentP, 3, false, created, p64 ? GA_STORE_REAL64 : GA_STORE_REAL32 );
-	ensure( kCurrentOrient, 4, true, created );
-	GA_RWHandleV3D pH( gdp, GA_ATTRIB_POINT, kCurrentP );
-	GA_RWHandleQ orientH( gdp, GA_ATTRIB_POINT, kCurrentOrient );
-	if ( !pH.isValid() || !orientH.isValid() )
-		return;
+	}
+	const GA_AIFTuple* tuple = attr->getAIFTuple();
+	if ( storage == GA_STORE_REAL64 && tuple && tuple->getStorage( attr ) == GA_STORE_REAL32 )
+		tuple->setStorage( attr, GA_STORE_REAL64 );
+}
+
+// After the step, for a written network, what a joint writes once after it is
+// made: joints made from P / orient save their local frames to local_P /
+// local_orient (relative to their pieces: exact on a rebuild, wherever the
+// pieces are), and a distance joint made with a negative rest length gets its
+// starting distance written to `auto_restlength` (not `restlength`, which
+// multiplies the node's value), so a world rebuilt mid-simulation keeps it.
+// Serial, and only called when markQuietJoints found such a joint. The live
+// frames and readings are writeJointResults'.
+template <class PrimOk>
+void writeMadeJoints( const b3dop::Box3DWorld& world, GU_Detail* gdp, const std::vector<Box3DJointEntry*>& entries,
+					  const PrimOk& primOk )
+{
 	bool wroteRestLength = false, wroteLocal = false;
 	GA_RWHandleF restLengthH;
 	GA_RWHandleV3 localPH;
 	GA_RWHandleQ localQH;
-
-	// The rare per-joint work (rest length, local frames) is serial, and only
-	// looks at the joints that have some; the live frames, one write per bond
-	// every step, go in parallel afterwards, each looking up its own primitive.
-	size_t active = 0;
 	for ( Box3DJointEntry* e : entries )
 	{
-		if ( e->quiet )
-			continue;
-		++active;
-		if ( e->madeRestLength < 0.0f && !e->writeLocal )
+		if ( e->quiet || ( e->madeRestLength < 0.0f && !e->writeLocal ) )
 			continue;
 		if ( !primOk( e->prim ) )
 			continue;
-		const GA_Primitive* prim = gdp->getPrimitive( e->prim );
-		if ( !prim || prim->getVertexCount() != 2 )
+		GA_Offset pts[2];
+		if ( !primOk.twoPoints( e->prim, pts ) )
 			continue;
-		const GA_Offset pts[2] = { prim->getPointOffset( 0 ), prim->getPointOffset( 1 ) };
 		if ( e->madeRestLength >= 0.0f )
 		{
 			if ( !restLengthH.isValid() )
@@ -130,8 +111,8 @@ void writeLiveFrames( const b3dop::Box3DWorld& world, const Box3DSharedState& st
 			{
 				if ( !localPH.isValid() )
 				{
-					ensure( "local_P", 3, false, created );
-					ensure( "local_orient", 4, true, created );
+					ensurePointFloat( gdp, "local_P", 3, false );
+					ensurePointFloat( gdp, "local_orient", 4, true );
 					localPH = GA_RWHandleV3( gdp, GA_ATTRIB_POINT, "local_P" );
 					localQH = GA_RWHandleQ( gdp, GA_ATTRIB_POINT, "local_orient" );
 				}
@@ -154,62 +135,6 @@ void writeLiveFrames( const b3dop::Box3DWorld& world, const Box3DSharedState& st
 			}
 			e->writeLocal = false;
 		}
-	}
-
-	// Each joint reads the world and the geometry (read-only calls may run in
-	// parallel) and writes its own entry and its own two points, whose pages are
-	// hardened first.
-	std::atomic<bool> wroteFrames{ false };
-	auto writeOne = [&]( size_t i ) {
-		Box3DJointEntry* e = entries[i];
-		if ( e->quiet || !primOk( e->prim ) )
-			return;
-		const GA_Primitive* prim = gdp->getPrimitive( e->prim );
-		if ( !prim || prim->getVertexCount() != 2 )
-			return;
-		const GA_Offset pts[2] = { prim->getPointOffset( 0 ), prim->getPointOffset( 1 ) };
-		b3dop::JointFrame fa, fb;
-		// A bond inside a compound joins two parked bodies, which are not kept
-		// where their pieces are: the frames come from the compound's pose.
-		b3dop::BodyPose poseA, poseB;
-		const bool found = e->inCompound && compoundJointPoses( st, *e, poseA, poseB )
-							   ? world.jointWorldFramesAt( e->handle, poseA.p, poseA.q, poseB.p, poseB.q, fa, fb )
-							   : world.jointWorldFrames( e->handle, fa, fb );
-		if ( found )
-		{
-			// The anchors, not the frames (SideFX data may offset the frames from
-			// them).
-			e->wroteA = asStored( anchorFrameOf( fa, e->adjA ), p64 );
-			e->wroteB = asStored( anchorFrameOf( fb, e->adjB ), p64 );
-			e->wrote = true;
-		}
-		else if ( !e->switchFrames )
-			return;				 // broken, or never made
-		e->switchFrames = false; // (switched: wroteA / wroteB are set already)
-		const b3dop::JointFrame* frames[2] = { &e->wroteA, &e->wroteB };
-		for ( int k = 0; k < 2; ++k )
-		{
-			const b3dop::JointFrame& f = *frames[k];
-			pH.set( pts[k], box3dVec3D( f.pos ) );
-			orientH.set( pts[k], UT_QuaternionF( f.rot[0], f.rot[1], f.rot[2], f.rot[3] ) );
-		}
-		wroteFrames.store( true, std::memory_order_relaxed );
-	};
-	constexpr size_t kMinParallelFrames = 256;
-	if ( active >= kMinParallelFrames )
-	{
-		pH.getAttribute()->hardenAllPages();
-		orientH.getAttribute()->hardenAllPages();
-	}
-	// (parallel only with the pages hardened, which is when this many are live)
-	if ( active > 0 )
-		box3dParallelFor( entries.size(), writeOne, active >= kMinParallelFrames ? 0 : entries.size() + 1, 64 );
-	// Only what was written changes its data id (anything watching these
-	// attributes sees a change only when there is one).
-	if ( wroteFrames.load() )
-	{
-		pH.getAttribute()->bumpDataId();
-		orientH.getAttribute()->bumpDataId();
 	}
 	if ( wroteRestLength )
 		restLengthH.getAttribute()->bumpDataId();
@@ -373,6 +298,11 @@ void refreshNetworkEntries( Box3DSharedState& st )
 	st.networkEntries.clear();
 	for ( auto& je : st.joints )
 		st.networkEntries[je.second.network].push_back( &je.second );
+	// In primitive order: the write-back's threads then each write a run of
+	// neighbouring primitives (and the joints were made in that order).
+	for ( auto& kv : st.networkEntries )
+		std::sort( kv.second.begin(), kv.second.end(),
+				   []( const Box3DJointEntry* a, const Box3DJointEntry* b ) { return a->prim < b->prim; } );
 }
 } // namespace
 
@@ -480,19 +410,31 @@ int breakJoints( Box3DSharedState& st, EntriesByNetwork& brokeIn )
 }
 
 // Whether a primitive offset still names a primitive of the (written) geometry.
+// Both calls read the topology alone: asking a detail for a GA_Primitive makes
+// every primitive object it has not made yet (GA_PrimitiveList::get), which a
+// network copied for writing has not, and that cost more than the write-back.
 struct PrimExists
 {
 	const GU_Detail* gdp;
 	bool operator()( GA_Offset off ) const
 	{
-		return off >= 0 && off < gdp->getNumPrimitiveOffsets() && gdp->getPrimitive( off ) != nullptr;
+		return off >= 0 && off < gdp->getNumPrimitiveOffsets() && gdp->getPrimitiveMap().isOffsetActive( off );
+	}
+	// The points of a two-vertex primitive (an existing one); false for any other.
+	bool twoPoints( GA_Offset prim, GA_Offset pts[2] ) const
+	{
+		if ( gdp->getPrimitiveVertexCount( prim ) != 2 )
+			return false;
+		for ( int k = 0; k < 2; ++k )
+			pts[k] = gdp->vertexPoint( gdp->getPrimitiveVertexOffset( prim, k ) );
+		return true;
 	}
 };
 
 // A broken joint with a next_constraint_name switches to it: its joint is
 // remade as that constraint at the next step, from where the pieces are now,
 // and the attribute is cleared. The anchors go where the broken joint's frames
-// are now (writeLiveFrames).
+// are now (writeJointResults).
 void switchToNextConstraint( const b3dop::Box3DWorld& world, Box3DJointEntry& e, bool p64 )
 {
 	e.broken = false;
@@ -636,14 +578,21 @@ bool writeBrokenJoints( const b3dop::Box3DWorld& world, GU_Detail* gdp, const Pr
 }
 
 // Every joint is quiet (markQuietJoints): nothing of it needs writing.
-bool allQuiet( const std::vector<Box3DJointEntry*>& entries )
-{
-	return std::all_of( entries.begin(), entries.end(), []( const Box3DJointEntry* e ) { return e->quiet; } );
-}
-
 // The bodies' relative rotation since rest, in radians (Bullet's `angle`): 0
 // while the joint holds them as they started, however they were rotated then.
-// Box3D's own reading compares the bodies' absolute rotations instead.
+// Box3D's own reading compares the bodies' absolute rotations instead. `now`
+// are the bodies' rotations now.
+float angleSinceRest( const Box3DJointEntry& e, const float nowA[4], const float nowB[4] )
+{
+	float sinceA[4], sinceB[4], rel[4];
+	box3dAbsoluteToRest( e.restRotA, nowA, sinceA );
+	box3dAbsoluteToRest( e.restRotB, nowB, sinceB );
+	box3dAbsoluteToRest( sinceA, sinceB, rel );
+	const float w = std::min( 1.0f, std::fabs( rel[3] ) );
+	return 2.0f * std::acos( w );
+}
+
+// The same, reading the bodies' rotations (identity for the world).
 float angleSinceRest( const b3dop::Box3DWorld& world, const Box3DJointEntry& e, float fallback )
 {
 	float now[2][4] = { { 0, 0, 0, 1 }, { 0, 0, 0, 1 } };
@@ -654,180 +603,42 @@ float angleSinceRest( const b3dop::Box3DWorld& world, const Box3DJointEntry& e, 
 		if ( bodies[i] && !world.getTransformByHandle( bodies[i], pos, now[i] ) )
 			return fallback;
 	}
-	float sinceA[4], sinceB[4], rel[4];
-	box3dAbsoluteToRest( e.restRotA, now[0], sinceA );
-	box3dAbsoluteToRest( e.restRotB, now[1], sinceB );
-	box3dAbsoluteToRest( sinceA, sinceB, rel );
-	const float w = std::min( 1.0f, std::fabs( rel[3] ) );
-	return 2.0f * std::acos( w );
+	return angleSinceRest( e, now[0], now[1] );
 }
 
-// One joint's readings, worked out before they are written.
-struct FeedbackItem
-{
-	Box3DJointEntry* e;
-	b3dop::JointFeedback fb;
-	float distance;
-	float angle;
-	bool ok;		// the readings were taken
-	bool primValid; // the joint's primitive is in the geometry
-};
-
-// Feedback, under the Constraint Network DOP's names: force / distance for the
-// linear part, torque / angle (radians) for the angular part, plus the per-type
-// readings.
-void writeFeedback( const b3dop::Box3DWorld& world, GU_Detail* gdp, const PrimExists& primOk,
-					const std::vector<Box3DJointEntry*>& entries )
-{
-	if ( allQuiet( entries ) )
-		return;
-	// The handles by name (a handful, all string literals): a linear search with
-	// no string built per lookup. A deque, so the references stay valid.
-	std::deque<std::pair<const char*, GA_RWHandleF>> scalars;
-	auto scalar = [&]( const char* name ) -> GA_RWHandleF& {
-		for ( auto& s : scalars )
-			if ( s.first == name || std::strcmp( s.first, name ) == 0 )
-				return s.second;
-		if ( !gdp->findPrimitiveAttribute( name ) )
-			gdp->addFloatTuple( GA_ATTRIB_PRIMITIVE, name, 1 );
-		scalars.emplace_back( name, GA_RWHandleF( gdp, GA_ATTRIB_PRIMITIVE, name ) );
-		return scalars.back().second;
-	};
-	GA_RWHandleF& forceH = scalar( "force" );
-	GA_RWHandleF& distH = scalar( "distance" );
-	GA_RWHandleF& torqueH = scalar( "torque" );
-	GA_RWHandleF& angleH = scalar( "angle" );
-	// The joints that carry readings this step.
-	// Kept between steps (a reference: the lambdas below run on other threads,
-	// which would each find their own empty copy of a thread_local): no
-	// allocation, and no fresh pages to touch for thousands of joints.
-	thread_local std::vector<FeedbackItem> itemStore;
-	itemStore.clear();
-	std::vector<FeedbackItem>& items = itemStore;
-	items.reserve( entries.size() );
-	bool glueImpactNeeded = false;
-	for ( Box3DJointEntry* e : entries )
-	{
-		if ( e->quiet )
-			continue;
-		if ( e->glue && e->inCompound )
-		{
-			// A weld inside a compound carries nothing: zeros once, then `impact`
-			// when it changed.
-			if ( e->extra && primOk( e->prim ) )
-			{
-				if ( !e->feedbackZeroed )
-				{
-					for ( GA_RWHandleF* h : { &forceH, &distH, &torqueH, &angleH } )
-						if ( h->isValid() )
-							h->set( e->prim, 0.0f );
-					e->feedbackZeroed = true;
-				}
-				if ( e->extra->glueImpact != e->impactWritten )
-				{
-					GA_RWHandleF& impactH = scalar( kImpact );
-					if ( impactH.isValid() )
-						impactH.set( e->prim, e->extra->glueImpact );
-					e->impactWritten = e->extra->glueImpact;
-				}
-			}
-			continue;
-		}
-		e->feedbackZeroed = false;
-		// (a Glue's impact is written with the readings below; its primitive is
-		// looked up there too)
-		glueImpactNeeded = glueImpactNeeded || ( e->glue && e->extra );
-		items.push_back( { e, {}, 0.0f, 0.0f, false, false } );
-	}
-	GA_RWHandleF* impactH = glueImpactNeeded ? &scalar( kImpact ) : nullptr;
-
-	// The readings of every joint (read-only calls on the world and the entry,
-	// one item each) are worked out in parallel; the attributes the per-type
-	// readings need are made serially; the values are then written in parallel,
-	// each joint to its own primitive, once the pages are hardened.
-	constexpr size_t kMinParallelFeedback = 256;
-	const auto forEach = [&items]( const auto& f ) { box3dParallelFor( items.size(), f, kMinParallelFeedback, 64 ); };
-	forEach( [&]( size_t i ) {
-		FeedbackItem& it = items[i];
-		const Box3DJointEntry* e = it.e;
-		it.primValid = primOk( e->prim );
-		if ( !it.primValid )
-			return;
-		it.ok = world.jointFeedback( e->handle, e->type, it.fb );
-		if ( !it.ok )
-			return;
-		// As RBD Bullet Solver: how far apart the two anchors are now (the ones
-		// written to current_P), not how far the joint is from satisfied.
-		// (writeLiveFrames, just before, stored this step's anchors.)
-		it.distance = it.fb.linearSeparation;
-		if ( e->wrote )
-		{
-			const double d[3] = { e->wroteA.pos[0] - e->wroteB.pos[0], e->wroteA.pos[1] - e->wroteB.pos[1],
-								  e->wroteA.pos[2] - e->wroteB.pos[2] };
-			it.distance = static_cast<float>( b3dop::length3( d ) );
-		}
-		it.angle = angleSinceRest( world, *e, it.fb.angularSeparation );
-	} );
-	for ( const FeedbackItem& it : items )
-		if ( it.ok )
-			for ( int k = 0; k < it.fb.extraCount; ++k )
-				scalar( it.fb.extraName[k] );
-	if ( items.size() >= kMinParallelFeedback )
-		for ( auto& sc : scalars )
-			if ( sc.second.isValid() )
-				sc.second.getAttribute()->hardenAllPages();
-	forEach( [&]( size_t i ) {
-		const FeedbackItem& it = items[i];
-		if ( !it.primValid )
-			return;
-		const GA_Offset prim = it.e->prim;
-		if ( impactH && impactH->isValid() && it.e->glue && it.e->extra )
-		{
-			impactH->set( prim, it.e->extra->glueImpact );
-			it.e->impactWritten = it.e->extra->glueImpact;
-		}
-		if ( !it.ok )
-			return;
-		if ( forceH.isValid() )
-			forceH.set( prim, b3dop::length3( it.fb.force ) );
-		if ( distH.isValid() )
-			distH.set( prim, it.distance );
-		// As RBD Bullet Solver: the force's moment about the first piece's centre.
-		if ( torqueH.isValid() )
-			torqueH.set( prim, b3dop::length3( it.fb.forceMoment ) );
-		if ( angleH.isValid() )
-			angleH.set( prim, it.angle );
-		for ( int k = 0; k < it.fb.extraCount; ++k )
-		{
-			// Made above: only found here.
-			GA_RWHandleF& h = scalar( it.fb.extraName[k] );
-			if ( h.isValid() )
-				h.set( prim, it.fb.extraIsAngle[k] ? it.fb.extra[k] * b3dop::kRadToDeg : it.fb.extra[k] );
-		}
-	} );
-	for ( auto& sc : scalars )
-		if ( sc.second.isValid() )
-			sc.second.getAttribute()->bumpDataId();
-}
-
-// A body that can still move: not the world, not static, and awake.
+// A body that can still move: awake (a static body never is; not the world).
 bool bodyMoves( const b3dop::Box3DWorld& world, b3dop::BodyHandle h )
 {
-	return h && world.typeByHandle( h ) != b3dop::BodySettings::Type::Static && world.isAwakeByHandle( h );
+	return h && world.isAwakeByHandle( h );
 }
+
+// What markQuietJoints found among a network's joints this step.
+struct JointsToWrite
+{
+	size_t active = 0;	 // joints not quiet
+	bool made = false;	 // some have a rest length or local frames to write (writeMadeJoints)
+	bool impact = false; // some write a Glue's `impact`
+	uint32_t types = 0;	 // a bit per JointType of the live joints with readings
+};
 
 // Joints whose bodies are both at rest and were already written that way, and
 // joints that broke and had their last values written: their frames and
-// feedback cannot have changed, so this step does not write them.
-void markQuietJoints( const b3dop::Box3DWorld& world, const Box3DSharedState& st,
-					  const std::vector<Box3DJointEntry*>& entries )
+// feedback cannot have changed, so this step does not write them. Also sums up
+// what the others will write.
+JointsToWrite markQuietJoints( const b3dop::Box3DWorld& world, const Box3DSharedState& st,
+							   const std::vector<Box3DJointEntry*>& entries )
 {
-	// One entry per iteration: the world is only read (as in writeFeedback's
-	// parallel pass) and each iteration writes its own entry.
-	constexpr size_t kMinParallelQuiet = 512;
-	box3dParallelFor(
-		entries.size(),
-		[&]( size_t i ) {
+	std::atomic<size_t> active{ 0 };
+	std::atomic<uint32_t> types{ 0 };
+	std::atomic<bool> made{ false }, impact{ false };
+	// One entry per iteration: the world is only read and each iteration writes
+	// its own entry; the sums are kept per block.
+	auto block = [&]( size_t begin, size_t end ) {
+		size_t n = 0;
+		uint32_t t = 0;
+		bool m = false, g = false;
+		for ( size_t i = begin; i < end; ++i )
+		{
 			Box3DJointEntry* e = entries[i];
 			// A bond inside a compound joins parked bodies (never awake) that move
 			// with their compound: it is at rest when the compound's body is.
@@ -837,18 +648,284 @@ void markQuietJoints( const b3dop::Box3DWorld& world, const Box3DSharedState& st
 				const auto c = st.compoundOf.find( e->bodyA );
 				compoundAwake = c == st.compoundOf.end() || world.isAwakeByHandle( c->second.first->body );
 			}
-			const bool asleep =
-				e->handle && !compoundAwake && !bodyMoves( world, e->bodyA ) && !bodyMoves( world, e->bodyB );
-			const bool nothingPending = !e->writeLocal && !e->switchFrames && e->madeRestLength < 0.0f &&
-										// a Glue's impact decays each step until it reaches zero
-										( !e->glue || ( e->extra && e->extra->glueImpact == e->impactWritten ) );
+			// A world end that follows its animated anchor is a kinematic body of
+			// its own (Box3DJointExtra::anchorBody), not the entry's 0.
+			const bool anchorMoves = e->extra && bodyMoves( world, e->extra->anchorBody );
+			const bool asleep = e->handle && !compoundAwake && !anchorMoves && !bodyMoves( world, e->bodyA ) &&
+								!bodyMoves( world, e->bodyB );
+			const bool impactPending = e->glue && e->extra && e->extra->glueImpact != e->impactWritten;
+			const bool madePending = e->writeLocal || e->madeRestLength >= 0.0f;
+			// (a Glue's impact decays each step until it reaches zero)
+			const bool nothingPending =
+				!madePending && !e->switchFrames && ( !e->glue || ( e->extra && !impactPending ) );
 			// A joint that broke has no frames or feedback left to write, only a
 			// Glue's final impact.
 			const bool spent = e->broken && !e->handle && nothingPending;
 			e->quiet = spent || ( asleep && e->asleepWritten && e->wrote && nothingPending );
 			e->asleepWritten = asleep;
+			if ( e->quiet )
+				continue;
+			++n;
+			m = m || madePending;
+			if ( e->glue && e->inCompound )
+			{
+				// Its readings are zeros; only a changed impact is written.
+				g = g || impactPending;
+				continue;
+			}
+			g = g || ( e->glue && e->extra );
+			if ( e->handle )
+				t |= 1u << static_cast<unsigned>( e->type );
+		}
+		if ( n )
+			active.fetch_add( n, std::memory_order_relaxed );
+		if ( t )
+			types.fetch_or( t, std::memory_order_relaxed );
+		if ( m )
+			made.store( true, std::memory_order_relaxed );
+		if ( g )
+			impact.store( true, std::memory_order_relaxed );
+	};
+	constexpr size_t kMinParallelQuiet = 512;
+	if ( entries.size() < kMinParallelQuiet )
+		block( 0, entries.size() );
+	else
+		UTparallelFor( UT_BlockedRange<size_t>( 0, entries.size(), 256 ),
+					   [&]( const UT_BlockedRange<size_t>& r ) { block( r.begin(), r.end() ); } );
+	JointsToWrite out;
+	out.active = active.load();
+	out.types = types.load();
+	out.made = made.load();
+	out.impact = impact.load();
+	return out;
+}
+
+// After the step, for a written network, every joint that is not quiet in one
+// parallel pass: the live frames, its anchors' current_P / current_orient set
+// to where the joint's frames are now (P / orient stay as authored), and the
+// readings on its primitive, under the Constraint Network DOP's names: force /
+// distance for the linear part, torque / angle (radians) for the angular part,
+// a Glue's impact, plus the per-type readings. Each joint reads the world (read-only
+// calls may run in parallel) and writes its own entry, its own two points and its own
+// primitive, whose pages are hardened first; every attribute is made before.
+void writeJointResults( const b3dop::Box3DWorld& world, const Box3DSharedState& st, GU_Detail* gdp,
+						const std::vector<Box3DJointEntry*>& entries, const PrimExists& primOk,
+						const JointsToWrite& todo )
+{
+	if ( todo.active == 0 )
+		return;
+	const bool p64 = box3dP64( gdp );
+	// A new current_orient is 0,0,0,0 on every point: "not written" for the
+	// points of joints that are not live (see NetworkReader::live).
+	// World positions: 64-bit beside a 64-bit P.
+	ensurePointFloat( gdp, kCurrentP, 3, false, p64 ? GA_STORE_REAL64 : GA_STORE_REAL32 );
+	ensurePointFloat( gdp, kCurrentOrient, 4, true );
+	GA_RWHandleV3D pH( gdp, GA_ATTRIB_POINT, kCurrentP );
+	GA_RWHandleQ orientH( gdp, GA_ATTRIB_POINT, kCurrentOrient );
+	const bool framesOk = pH.isValid() && orientH.isValid();
+
+	// The readings' handles, made serially: the four every joint has, the
+	// impact, then the per-type ones, found in the pass by their index.
+	std::vector<std::pair<const char*, GA_RWHandleF>> scalars;
+	scalars.reserve( 16 );
+	auto scalar = [&]( const char* name ) {
+		for ( size_t i = 0; i < scalars.size(); ++i )
+			if ( std::strcmp( scalars[i].first, name ) == 0 )
+				return static_cast<int>( i );
+		if ( !gdp->findPrimitiveAttribute( name ) )
+			gdp->addFloatTuple( GA_ATTRIB_PRIMITIVE, name, 1 );
+		scalars.emplace_back( name, GA_RWHandleF( gdp, GA_ATTRIB_PRIMITIVE, name ) );
+		return static_cast<int>( scalars.size() - 1 );
+	};
+	const int forceI = scalar( "force" ), distI = scalar( "distance" ), torqueI = scalar( "torque" ),
+			  angleI = scalar( "angle" );
+	const int impactI = todo.impact ? scalar( kImpact ) : -1;
+	// (-1: none made, so not written)
+	int extraI[b3dop::kJointTypeCount][b3dop::JointFeedback::kMaxExtra];
+	for ( int t = 0; t < b3dop::kJointTypeCount; ++t )
+	{
+		std::fill( std::begin( extraI[t] ), std::end( extraI[t] ), -1 );
+		if ( !( todo.types & ( 1u << static_cast<unsigned>( t ) ) ) )
+			continue;
+		const char* names[b3dop::JointFeedback::kMaxExtra];
+		bool isAngle[b3dop::JointFeedback::kMaxExtra];
+		const int n = b3dop::jointFeedbackExtras( static_cast<b3dop::JointType>( t ), names, isAngle );
+		for ( int k = 0; k < n; ++k )
+			extraI[t][k] = scalar( names[k] );
+	}
+	auto handle = [&]( int i ) -> GA_RWHandleF* {
+		GA_RWHandleF* h = i >= 0 ? &scalars[static_cast<size_t>( i )].second : nullptr;
+		return h && h->isValid() ? h : nullptr;
+	};
+	GA_RWHandleF* forceH = handle( forceI );
+	GA_RWHandleF* distH = handle( distI );
+	GA_RWHandleF* torqueH = handle( torqueI );
+	GA_RWHandleF* angleH = handle( angleI );
+	GA_RWHandleF* impactH = handle( impactI );
+
+	constexpr size_t kMinParallelJoints = 256;
+	const bool parallel = todo.active >= kMinParallelJoints;
+	if ( parallel )
+	{
+		if ( framesOk )
+		{
+			pH.getAttribute()->hardenAllPages();
+			orientH.getAttribute()->hardenAllPages();
+		}
+		for ( auto& sc : scalars )
+			if ( sc.second.isValid() )
+				sc.second.getAttribute()->hardenAllPages();
+	}
+
+	// Joints share anchor points (a fracture's ~15 per piece): each point is
+	// written once, after the pass, from the lowest entry that writes it (the
+	// value index * 2 + end), so no two threads write one point and which joint's
+	// anchor is kept does not depend on timing.
+	constexpr uint32_t kNoWriter = UINT32_MAX;
+	std::vector<std::atomic<uint32_t>> writer( framesOk ? static_cast<size_t>( gdp->getNumPointOffsets() ) : 0 );
+	for ( auto& w : writer )
+		w.store( kNoWriter, std::memory_order_relaxed );
+	auto claim = [&]( GA_Offset pt, uint32_t v ) {
+		std::atomic<uint32_t>& w = writer[static_cast<size_t>( pt )];
+		uint32_t cur = w.load( std::memory_order_relaxed );
+		while ( v < cur && !w.compare_exchange_weak( cur, v, std::memory_order_relaxed ) )
+		{
+		}
+	};
+	auto writeOne = [&]( size_t i ) {
+		Box3DJointEntry* e = entries[i];
+		if ( e->quiet || !primOk( e->prim ) )
+			return;
+		const GA_Offset primOff = e->prim;
+		const bool compoundGlue = e->glue && e->inCompound;
+
+		// ---- live frames
+		b3dop::JointState js;
+		bool haveState = false;
+		GA_Offset pts[2];
+		if ( framesOk && primOk.twoPoints( primOff, pts ) )
+		{
+			// A bond inside a compound joins two parked bodies, which are not kept
+			// where their pieces are: the frames come from the compound's pose.
+			b3dop::BodyPose poseA, poseB;
+			bool found;
+			if ( e->inCompound && compoundJointPoses( st, *e, poseA, poseB ) )
+				found = world.jointWorldFramesAt( e->handle, poseA.p, poseA.q, poseB.p, poseB.q, js.a, js.b );
+			else
+				found = haveState = world.jointState( e->handle, e->type, !compoundGlue, js );
+			bool write = true;
+			if ( found )
+			{
+				// The anchors, not the frames (SideFX data may offset the frames from
+				// them).
+				e->wroteA = asStored( anchorFrameOf( js.a, e->adjA ), p64 );
+				e->wroteB = asStored( anchorFrameOf( js.b, e->adjB ), p64 );
+				e->wrote = true;
+			}
+			else if ( !e->switchFrames )
+				write = false; // broken, or never made
+			if ( write )
+			{
+				e->switchFrames = false; // (switched: wroteA / wroteB are set already)
+				for ( uint32_t k = 0; k < 2; ++k )
+					claim( pts[k], static_cast<uint32_t>( i ) * 2 + k );
+			}
+		}
+
+		// ---- readings
+		if ( compoundGlue )
+		{
+			// A weld inside a compound carries nothing: zeros once, then `impact`
+			// when it changed.
+			if ( !e->extra )
+				return;
+			if ( !e->feedbackZeroed )
+			{
+				for ( GA_RWHandleF* h : { forceH, distH, torqueH, angleH } )
+					if ( h )
+						h->set( primOff, 0.0f );
+				e->feedbackZeroed = true;
+			}
+			if ( e->extra->glueImpact != e->impactWritten && impactH )
+			{
+				impactH->set( primOff, e->extra->glueImpact );
+				e->impactWritten = e->extra->glueImpact;
+			}
+			return;
+		}
+		e->feedbackZeroed = false;
+		if ( impactH && e->glue && e->extra )
+		{
+			impactH->set( primOff, e->extra->glueImpact );
+			e->impactWritten = e->extra->glueImpact;
+		}
+		b3dop::JointFeedback rd;
+		float angle;
+		if ( haveState )
+		{
+			rd = js.feedback;
+			// A world end is identity, as its rest rotation is, even when the joint
+			// has it on a moving anchor's body (followWorldAnchor).
+			static const float kIdentity[4] = { 0, 0, 0, 1 };
+			angle = angleSinceRest( *e, e->bodyA ? js.rotA : kIdentity, e->bodyB ? js.rotB : kIdentity );
+		}
+		else
+		{
+			if ( !world.jointFeedback( e->handle, e->type, rd ) )
+				return;
+			angle = angleSinceRest( world, *e, rd.angularSeparation );
+		}
+		// As RBD Bullet Solver: how far apart the two anchors are now (the ones
+		// written to current_P), not how far the joint is from satisfied.
+		float distance = rd.linearSeparation;
+		if ( e->wrote )
+		{
+			const double d[3] = { e->wroteA.pos[0] - e->wroteB.pos[0], e->wroteA.pos[1] - e->wroteB.pos[1],
+								  e->wroteA.pos[2] - e->wroteB.pos[2] };
+			distance = static_cast<float>( b3dop::length3( d ) );
+		}
+		if ( forceH )
+			forceH->set( primOff, b3dop::length3( rd.force ) );
+		if ( distH )
+			distH->set( primOff, distance );
+		// As RBD Bullet Solver: the force's moment about the first piece's centre.
+		if ( torqueH )
+			torqueH->set( primOff, b3dop::length3( rd.forceMoment ) );
+		if ( angleH )
+			angleH->set( primOff, angle );
+		const int t = static_cast<int>( e->type );
+		for ( int k = 0; k < rd.extraCount; ++k )
+			if ( GA_RWHandleF* h = handle( extraI[t][k] ) )
+				h->set( primOff, rd.extraIsAngle[k] ? rd.extra[k] * b3dop::kRadToDeg : rd.extra[k] );
+	};
+	box3dParallelFor( entries.size(), writeOne, parallel ? 0 : entries.size() + 1, 64 );
+	std::atomic<bool> wroteFrames{ false };
+	box3dParallelFor(
+		writer.size(),
+		[&]( size_t p ) {
+			const uint32_t v = writer[p].load( std::memory_order_relaxed );
+			if ( v == kNoWriter )
+				return;
+			const Box3DJointEntry* e = entries[v / 2];
+			const b3dop::JointFrame& f = ( v & 1 ) ? e->wroteB : e->wroteA;
+			const GA_Offset pt = static_cast<GA_Offset>( p );
+			pH.set( pt, box3dVec3D( f.pos ) );
+			orientH.set( pt, UT_QuaternionF( f.rot[0], f.rot[1], f.rot[2], f.rot[3] ) );
+			if ( !wroteFrames.load( std::memory_order_relaxed ) ) // (one store, not one per point)
+				wroteFrames.store( true, std::memory_order_relaxed );
 		},
-		kMinParallelQuiet );
+		parallel ? 0 : writer.size() + 1, 256 );
+
+	// Only what was written changes its data id (anything watching these
+	// attributes sees a change only when there is one).
+	if ( wroteFrames.load() )
+	{
+		pH.getAttribute()->bumpDataId();
+		orientH.getAttribute()->bumpDataId();
+	}
+	for ( auto& sc : scalars )
+		if ( sc.second.isValid() )
+			sc.second.getAttribute()->bumpDataId();
 }
 
 // Enable Aging, as RBD Bullet Solver: every constraint primitive's `age` (made
@@ -869,18 +946,16 @@ void ageConstraints( GU_Detail* gdp, float dt )
 // constraint_name switched.
 bool writeNetworkResults( const b3dop::Box3DWorld& world, const Box3DSharedState& st, GU_Detail* gdp,
 						  const std::vector<Box3DJointEntry*>& entries, const std::vector<Box3DJointEntry*>* broken,
-						  float ageDt, const SIM_Solver* solver )
+						  const JointsToWrite& todo, float ageDt, const SIM_Solver* solver )
 {
 	const PrimExists primOk{ gdp };
 	const bool switched = broken && writeBrokenJoints( world, gdp, primOk, *broken );
 	{
-		UT_PerfMonAutoSolveEvent perf( solver,
-									   "Post-Solve}/{Updating Constraint States}/{Writing Joints}/{Live Frames" );
-		writeLiveFrames( world, st, gdp, entries, primOk );
-	}
-	{
-		UT_PerfMonAutoSolveEvent perf( solver, "Post-Solve}/{Updating Constraint States}/{Writing Joints}/{Feedback" );
-		writeFeedback( world, gdp, primOk, entries );
+		UT_PerfMonAutoSolveEvent perf(
+			solver, "Post-Solve}/{Updating Constraint States}/{Writing Joints}/{Live Frames and Feedback" );
+		if ( todo.made )
+			writeMadeJoints( world, gdp, entries, primOk );
+		writeJointResults( world, st, gdp, entries, primOk, todo );
 	}
 	if ( ageDt > 0.0f )
 		ageConstraints( gdp, ageDt );
@@ -931,12 +1006,13 @@ int jointsAfterStep( Box3DSharedState& st, SIM_ObjectArray& objects, const SIM_S
 		// Nothing broke, no age to add and every joint is as it was last written
 		// (both bodies at rest): the geometry is left alone, with no write lock,
 		// no new data ids and no fingerprint to take again.
+		JointsToWrite todo;
 		{
 			UT_PerfMonAutoSolveEvent perf(
 				solver, "Post-Solve}/{Updating Constraint States}/{Writing Joints}/{Checking Quiet Joints" );
-			markQuietJoints( world, st, entries );
+			todo = markQuietJoints( world, st, entries );
 		}
-		if ( !anyBroken && st.constraintAgeDt <= 0.0f && allQuiet( entries ) )
+		if ( !anyBroken && st.constraintAgeDt <= 0.0f && todo.active == 0 )
 			continue;
 		SIM_Object* obj = box3dObjectById( objects, net.objectId, st.objectsSorted );
 		NetworkSource src;
@@ -956,7 +1032,7 @@ int jointsAfterStep( Box3DSharedState& st, SIM_ObjectArray& objects, const SIM_S
 		{
 			SIM_GeometryAutoWriteLock lock( geo );
 			GU_Detail* gdp = &lock.getGdp();
-			switched = writeNetworkResults( world, st, gdp, entries, anyBroken ? &broken->second : nullptr,
+			switched = writeNetworkResults( world, st, gdp, entries, anyBroken ? &broken->second : nullptr, todo,
 											st.constraintAgeDt, solver );
 		}
 		// Our own write is not an edit: re-record the fingerprint (the lock is

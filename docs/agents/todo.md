@@ -4,11 +4,9 @@ What is still to do, and what to add to the Box3D fork. Keep each item to a line
 unverified: [status.md](status.md), [status-areas.md](status-areas.md). Index and rules: [CLAUDE.md](../../CLAUDE.md).
 
 * Glue's frame cost on a 3200 brick wall (`bench.py wall:w=80,h=40`, Glue as One Body on; 5.5 ms, welds 10 to 13): of
-  Updating Constraint States' 1.1 to 1.4 ms, Advancing Glue was 0.2 (below) and Writing Joints (`jointsAfterStep`) 0.9
-  to 1.1 (welds 1.6 to 2.1). Timed inside it, `markQuietJoints` + `allQuiet` are 0.06 to 0.15 ms and everything else
-  is `writeNetworkResults` writing the moved joints' `current_P` / `current_orient` and readings (1.0 ms awake, 0
-  asleep, already parallel and only for joints that changed), so a dirty count would save nothing: only writing fewer
-  attributes would. Glue Hits is 0.4 to 0.5 as a compound and 1.5 on welds, from two `collectGlueHits` calls a frame
+  Updating Constraint States' 1.1 to 1.4 ms, Advancing Glue was 0.2 (below); Writing Joints is
+  [joint-live-frames.md](joint-live-frames.md)'s "Cost". Glue Hits is 0.4 to 0.5 as a compound and 1.5 on welds, from
+  two `collectGlueHits` calls a frame
   (Substeps 2). As a compound each call is 0.2 to 0.25 ms: the prelude and the impulse events cost nothing, 0.04 to
   0.07 is `contactImpulsesByShape` of the one compound, and 0.15 is the loop over 3200 pieces (about 50 ns each: the
   `compoundOf` lookup is 0.05 of it, the rest cache misses on the member and compound structs). Keeping each glue

@@ -925,6 +925,10 @@ public:
 	// these on bodies at the same poses gives the same joint, so a world rebuilt
 	// mid-simulation can remake its joints from them.
 	bool jointWorldFrames( JointHandle h, JointFrame& a, JointFrame& b ) const;
+	// The joint's world frames, its bodies' rotations and, with withFeedback,
+	// its readings (JointState), from one look at the joint and its bodies:
+	// what jointWorldFrames and jointFeedback give, without the separations.
+	bool jointState( JointHandle h, JointType type, bool withFeedback, JointState& out ) const;
 	// The same with the two bodies' poses given (the joint's own local frames
 	// are all it reads), so a joint on bodies whose transform is not kept
 	// current (setLazyPose) can be asked without making it current.

@@ -53,10 +53,9 @@ Index and rules: [CLAUDE.md](../../CLAUDE.md).
     read. A piece's force and torque go to the compound about its centre of mass (`compoundPieceForce`); a Force DOP
     reads its state from the compound (`compoundPieceState`). A bond inside a compound (`Box3DJointEntry::inCompound`,
     set by `markCompoundBonds`) writes force, torque, distance and angle as zero once and `impact` when it changed.
-    Live frames are written in parallel (`writeLiveFrames`, above `kMinParallelFrames` bonds; each joint looks up its
-    own primitive, only a joint with a rest length or local frames to write is looked at serially). `writeFeedback`
-    takes its readings and writes a Glue's `impact` in parallel too, and `advanceGlue` builds the bond list and writes
-    impacts back in parallel. Impacts data is made for pieces too: a compound's body has no entry, so
+    Live frames and readings are written in one parallel pass ([joint-live-frames.md](joint-live-frames.md), "Cost"),
+    and `advanceGlue` builds the bond list and writes impacts back in parallel. Impacts data is made for pieces too: a
+    compound's body has no entry, so
     `attributeCompoundEvents` (`Box3DImpacts.cpp`) points each event's user data at the piece whose shape the point is
     on (`ContactImpulse::shapeA` / `shapeB` against `shapeKeysByHandle` and the members' shape ranges) before the
     records are planned; the Impact Min Speed filter still asks about the compound's own body. The collision guide

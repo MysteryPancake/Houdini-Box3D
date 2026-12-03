@@ -1,12 +1,13 @@
 # Joint live frames
 
-What `writeLiveFrames` writes onto a written network after each step (`current_*`, `local_*`, `auto_restlength`), how
+What `writeJointResults` and `writeMadeJoints` write onto a written network after each step (`current_*`, `local_*`,
+`auto_restlength`), how
 an upstream edit of the anchors is told from it, and moving world anchors. Networks, nodes and the rest of the
 after-step write-back: [joint-networks.md](joint-networks.md). Index and rules: [CLAUDE.md](../../CLAUDE.md).
 
 **Houdini** (`Box3DJointSync.cpp`, `Box3DJointBreak.cpp`):
-* **Live frames** (written networks): after every step `writeLiveFrames` sets each live joint's anchor points'
-  `current_P` / `current_orient` to where its frames are now (`Box3DWorld::jointWorldFrames`: body pose times local
+* **Live frames** (written networks): after every step `writeJointResults` sets each live joint's anchor points'
+  `current_P` / `current_orient` to where its frames are now (`Box3DWorld::jointState`: body pose times local
   frame; a world end does not move). `P` / `orient` are never written: the Constraint Network DOP documents `P` as the
   anchor's initial world position, and Houdini's constraint guide moves each anchor with its piece itself, so a live
   `P` would be drawn twice as far (`anchor_positions` checks both). `NetworkReader::frame` reads `current_*` when
@@ -43,6 +44,15 @@ after-step write-back: [joint-networks.md](joint-networks.md). Index and rules: 
     the write and an unchanged network still skips. Writing happens every step except for a network whose joints are all
     quiet (`markQuietJoints`: bodies at rest and already written, or broken joints with their last values written); with
     nothing broken and no Enable Aging it is left alone (no write lock, new data ids or fingerprint).
+  * Cost: `markQuietJoints` also sums up what the others will write (`JointsToWrite`: how many, which types' readings,
+    an `impact`, a joint with local frames or a rest length to save). Every attribute is then made serially and the
+    joints written in one parallel pass (`writeJointResults`, above `kMinParallelJoints`): each reads its frames,
+    bodies' rotations and readings in one `jointState` call and writes its own entry, points and primitive. The rare
+    once-per-joint writes (`writeMadeJoints`: `local_*`, `auto_restlength`) are a serial pass that runs only when some
+    joint has one. Primitives are found through the topology (`PrimExists`): asking for a `GA_Primitive` makes every
+    primitive object of a network copied for writing. Each network's entries are kept in primitive order
+    (`refreshNetworkEntries`), so each thread writes neighbouring primitives: a third of the pass on a 100,000-joint
+    fracture.
   * A Constraint Network with Overwrite with SOP re-imports the SOP every step, dropping `current_*`: the joints
     carry on (their signature leaves the frames out), but a world rebuilt from a cached frame other than the first
     makes them from the authored anchors there.
