@@ -67,28 +67,6 @@ bool glueSameGroup( const Box3DSharedState& st, b3dop::BodyHandle body, int grou
 inline constexpr float kMovingKinematicSpeed2 = 1e-4f;
 bool glueIgnoresContact( const Box3DSharedState& st, b3dop::BodyHandle other, int group );
 
-// Destroys the bridges whose bond's joint is gone (broke mid-frame).
-void pruneCompoundBridges( Box3DSharedState& st );
-
-// At the start of a frame, before syncCompounds: advances the clock holds are
-// measured on by the frame's time and lets the groups merge again once their
-// hold has run out.
-void releaseExpiredHolds( Box3DSharedState& st, float frameDt );
-
-// Before a Box3D step: a compound is one rigid body, so a fast heavy body that
-// reaches it takes the whole building's mass and rebounds in that step, where
-// glued pieces on their weld joints give way. So a body of `seen` (the move
-// events of the last step: faster than kGlueHoldMinSpeed, not glued itself,
-// able to deliver more than the weakest bond's break impulse) whose motion over
-// the next kGlueHoldLeadSeconds (two frames at least) reaches a compound
-// (`Box3DWorld::approachingBodies`) takes the pieces in its way out of the
-// compound, all the way through it (pathThroughBounds), for kGlueHoldSeconds:
-// they are enabled where the compound has them (a move event each in `moves`,
-// to go before the step's own) and stay unmerged, as with Glue as One Body off,
-// while a body keeps coming near them.
-void holdCompoundsForApproach( Box3DSharedState& st, const std::vector<b3dop::BodyMove>& seen,
-							   std::vector<b3dop::BodyMove>& moves );
-
 // Before every Box3D step with Glue Inertial Load on: each compound's motion,
 // which the load of its pieces is worked out from (`pieceLoad`).
 void recordCompoundMotion( Box3DSharedState& st );

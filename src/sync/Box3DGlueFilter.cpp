@@ -3,7 +3,7 @@
 // No contacts inside a glue group, as in RBD Bullet Solver, where a glue
 // cluster is one rigid body. Two pieces bonded to each other never collide
 // (their weld says so); this keeps apart the rest of the group too: pieces on
-// welds, and pieces held out of a compound against its body. Each group has a
+// welds that are not bonded to each other. Each group has a
 // number (Box3DWorld::setNoCollideGroups) that its largest part keeps when it
 // splits, so only the smaller parts have their pairs looked for again. Static
 // and kinematic pieces have no number and join nothing: two structures glued to

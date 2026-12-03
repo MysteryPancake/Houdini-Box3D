@@ -79,8 +79,8 @@ def test_glue_compound_id():
     """`compound_id` on the points of glued pieces run as one body, with Write Compound IDs on: the lowest point number
     in the compound for each piece of it (a row of 3 boxes glued together reads 0, 0, 0) and -1 for a loose one (a
     fourth box) and the ground. Off, the attribute does not exist. A 1000 kg box thrown at 10 m/s into a pair of glued
-    boxes (a Strength of 2e4, which the resting pair holds) finds them in one compound before it arrives and out of it
-    after: Glue as One Body lets the pieces go in a fast body's way. With a Strength of 1e3 the resting pair's own
+    boxes (a Strength of 2e4, which the resting pair holds) finds them in one compound before it arrives and leaves
+    them in it: the hit does not break the bond. With a Strength of 1e3 the resting pair's own
     weight is a hit that breaks the bond, so they read -1 throughout."""
     rows, ok = [], True
     row = [{"size": (1, 1, 1), "center": (0.5 + i, 0.5, 0), "attrs": {"active": 1}} for i in range(3)]
@@ -96,17 +96,17 @@ def test_glue_compound_id():
     pieces = [{"size": (1, 1, 1), "center": (1.5, 0.5, 0), "attrs": {"active": 1}},
               {"size": (1, 1, 1), "center": (2.5, 0.5, 0), "attrs": {"active": 1}},
               {"size": (1, 1, 1), "center": (-4.5, 0.5, 0), "attrs": {"v": (10.0, 0.0, 0.0)}}, GROUND]
-    for strength, want_before in ((2e4, [0, 0]), (1e3, [-1, -1])):
+    for strength, want in ((2e4, [0, 0]), (1e3, [-1, -1])):
         dop, _names = glue_scene(tag("glue_cid_hit"), pieces, [(0, (2.0, 0.5, 0.0), 1, (2.0, 0.5, 0.0))], strength,
                                  keep_velocity=True)
         set_parm(dop.node("box3d_solver"), ["compoundids"], 1)
         track = step(dop, 24, compound_ids)
         before = track[4][:2] if track[4] else None
         after = track[24][:2] if track[24] else None
-        good = before == want_before and after == [-1, -1]
+        good = before == want and after == want
         ok = ok and good
         rows.append(f"hit pair at Strength {strength:g}: {before} on frame 4, {after} on frame 24 "
-                    f"({'ok' if good else 'wrong'}; expected {want_before}, [-1, -1])")
+                    f"({'ok' if good else 'wrong'}; expected {want} on both)")
     return [Result("glue_compound_id", Result.PASS if ok else Result.FAIL, "; ".join(rows))]
 
 

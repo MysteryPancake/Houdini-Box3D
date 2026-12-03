@@ -20,7 +20,6 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
-#include <limits>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -279,115 +278,6 @@ inline float pieceLoad( const MergedBody& before, const MergedBody& after, const
 	const double d[3] = { static_cast<double>( lin1[0] ) - lin0[0], static_cast<double>( lin1[1] ) - lin0[1],
 						  static_cast<double>( lin1[2] ) - lin0[2] };
 	return mass * static_cast<float>( length3( d ) );
-}
-
-// The box a body covers going through a compound: its own bounds (half size
-// `half` about `com`) swept along its velocity `lin` until its centre leaves
-// the compound's bounds [`lo`, `hi`], so every piece it will plow through is
-// inside. False (and just its own bounds) when it is not heading into or
-// through them: at rest, or with its centre already out of the bounds on an
-// axis it is moving away along, from where it is only leaving them.
-inline bool pathThroughBounds( const double com[3], const float lin[3], double half, const double lo[3],
-							   const double hi[3], double outLo[3], double outHi[3] )
-{
-	double t = std::numeric_limits<double>::infinity();
-	for ( int i = 0; i < 3; ++i )
-	{
-		const double v = lin[i];
-		if ( v > 1e-6 )
-			t = std::min( t, ( hi[i] - com[i] ) / v );
-		else if ( v < -1e-6 )
-			t = std::min( t, ( lo[i] - com[i] ) / v );
-	}
-	const bool through = std::isfinite( t ) && t >= 0.0;
-	if ( !through )
-		t = 0.0;
-	for ( int i = 0; i < 3; ++i )
-	{
-		const double d = static_cast<double>( lin[i] ) * t;
-		outLo[i] = com[i] - half + std::min( 0.0, d );
-		outHi[i] = com[i] + half + std::max( 0.0, d );
-	}
-	return through;
-}
-
-// The pieces held out of their compounds while a fast body comes through
-// (holdCompoundsForApproach), each with the time it may merge again.
-// Houdini-free so its rules are tested in tests/core_compound.cpp; pieces are
-// named by BodyHandle.
-class GlueHolds
-{
-public:
-	bool empty() const
-	{
-		return myUntil.empty();
-	}
-	size_t size() const
-	{
-		return myUntil.size();
-	} // (the tests count them)
-	bool held( uint64_t piece ) const
-	{
-		return myUntil.count( piece ) != 0;
-	}
-	// Holds `piece` until `until` (never shortens a hold it has).
-	void hold( uint64_t piece, double until )
-	{
-		double& t = myUntil[piece];
-		t = std::max( t, until );
-	}
-	// Holds `start` and the held pieces reached from it through `neighbours`
-	// (called as neighbours(piece, visit), visit(other) for each bonded piece),
-	// until `until`: the structure a body is still coming through, not every held
-	// piece in the scene.
-	template <class Neighbours> void refresh( uint64_t start, double until, Neighbours&& neighbours )
-	{
-		std::vector<uint64_t> stack{ start };
-		while ( !stack.empty() )
-		{
-			const uint64_t piece = stack.back();
-			stack.pop_back();
-			const auto it = myUntil.find( piece );
-			if ( it == myUntil.end() || it->second >= until )
-				continue;
-			it->second = until;
-			neighbours( piece, [&stack]( uint64_t other ) { stack.push_back( other ); } );
-		}
-	}
-	// Lets go of the pieces whose time is up at `now`. True if any were.
-	bool expire( double now )
-	{
-		bool released = false;
-		for ( auto it = myUntil.begin(); it != myUntil.end(); )
-		{
-			if ( it->second > now )
-			{
-				++it;
-				continue;
-			}
-			it = myUntil.erase( it );
-			released = true;
-		}
-		return released;
-	}
-
-private:
-	std::unordered_map<uint64_t, double> myUntil;
-};
-
-// A frame given in a piece's own axes (`pos`, `rot`), in the axes of the
-// compound body that carries the piece at `lp` / `lq` (the piece's place in
-// it): what a weld to the compound's body needs in place of the weld to the
-// piece.
-inline void frameInCompound( const float lp[3], const float lq[4], const double pos[3], const float rot[4],
-							 double outPos[3], float outRot[4] )
-{
-	double r[3];
-	quatRotate( lq, pos, r );
-	for ( int i = 0; i < 3; ++i )
-		outPos[i] = static_cast<double>( lp[i] ) + r[i];
-	quatMul( lq, rot, outRot );
-	sanitizeQuat( outRot );
 }
 
 } // namespace b3dop

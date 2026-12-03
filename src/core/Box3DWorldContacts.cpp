@@ -1,8 +1,7 @@
 // Box3DWorldContacts.cpp
 //
 // Box3DWorld's contacts and events: the impulse a body's contacts carried, the
-// contact points and supports, impulse, hit and move events, and which bodies a
-// fast mover is about to reach.
+// contact points and supports, and impulse, hit and move events.
 #include "Box3DDebug.h"
 #include "Box3DShapes.h"
 #include "Box3DWorldInternal.h"
@@ -113,86 +112,6 @@ float Box3DWorld::contactImpulseByHandle( BodyHandle h, const BodyHandle* skip, 
 		}
 	}
 	return total;
-}
-
-namespace
-{
-
-struct SweptBodies
-{
-	std::vector<b3BodyId> ids;
-	b3BodyId self;
-};
-
-bool collectSweptBody( b3ShapeId shape, void* context )
-{
-	SweptBodies& c = *static_cast<SweptBodies*>( context );
-	const b3BodyId body = b3Shape_GetBody( shape );
-	if ( sameBody( body, c.self ) )
-		return true;
-	// One entry per shape: the caller sorts and drops the repeats.
-	c.ids.push_back( body );
-	return true;
-}
-
-} // namespace
-
-void Box3DWorld::approachingBodies( const BodyHandle* movers, size_t count, float dt, float minSpeed, float minMomentum,
-									std::vector<Approach>& out ) const
-{
-	if ( !isValid() || !( dt > 0.0f ) )
-		return;
-	SweptBodies hit;
-	for ( size_t i = 0; i < count; ++i )
-	{
-		if ( !movers[i] )
-			continue;
-		const b3BodyId id = b3LoadBodyId( movers[i] );
-		if ( !b3Body_IsValid( id ) || b3Body_GetType( id ) == b3_staticBody || !b3Body_IsAwake( id ) ||
-			 b3Body_GetShapeCount( id ) == 0 )
-			continue;
-		const b3Vec3 v = b3Body_GetLinearVelocity( id );
-		if ( !b3IsValidVec3( v ) || b3Length( v ) < minSpeed )
-			continue;
-		const bool dynamic = b3Body_GetType( id ) == b3_dynamicBody;
-		const float mass = dynamic ? b3Body_GetMass( id ) : 0.0f;
-		if ( dynamic && !( mass * b3Length( v ) >= minMomentum ) )
-			continue;
-		b3AABB box = b3Body_ComputeAABB( id );
-		const b3Vec3 size = b3Sub( box.upperBound, box.lowerBound );
-		const float half = 0.5f * std::max( size.x, std::max( size.y, size.z ) );
-		const b3Vec3 d = b3MulSV( dt, v );
-		box.lowerBound = b3Add( box.lowerBound, b3Min( d, b3Vec3_zero ) );
-		box.upperBound = b3Add( box.upperBound, b3Max( d, b3Vec3_zero ) );
-		hit.ids.clear();
-		hit.self = id;
-		b3World_OverlapAABB( myImpl->worldId, box, b3DefaultQueryFilter(), collectSweptBody, &hit );
-		std::sort( hit.ids.begin(), hit.ids.end(),
-				   []( const b3BodyId& x, const b3BodyId& y ) { return b3StoreBodyId( x ) < b3StoreBodyId( y ); } );
-		hit.ids.erase( std::unique( hit.ids.begin(), hit.ids.end(), sameBody ), hit.ids.end() );
-		const b3Pos centre = b3Body_GetWorldCenter( id );
-		for ( const b3BodyId& target : hit.ids )
-		{
-			// The mover's velocity relative to what the target does at the mover's
-			// centre: a body that moves with the target (a carrier, a platform) is
-			// not coming at it.
-			const b3Vec3 r = b3SubPos( centre, b3Body_GetWorldCenter( target ) );
-			const b3Vec3 atMover =
-				b3Add( b3Body_GetLinearVelocity( target ), b3Cross( b3Body_GetAngularVelocity( target ), r ) );
-			const b3Vec3 rel = b3Sub( v, atMover );
-			if ( !b3IsValidVec3( rel ) || b3Length( rel ) < minSpeed )
-				continue;
-			Approach a;
-			a.mover = movers[i];
-			a.target = b3StoreBodyId( target );
-			a.moverMass = mass;
-			storePos( centre, a.moverCom );
-			storeVec3( v, a.moverLin );
-			storeVec3( rel, a.relLin );
-			a.moverHalf = half;
-			out.push_back( a );
-		}
-	}
 }
 
 int Box3DWorld::contactImpulsesByShape( BodyHandle h, std::vector<float>& out,

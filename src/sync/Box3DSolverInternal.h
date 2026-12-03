@@ -747,7 +747,7 @@ bool wantsImpacts( const Box3DSharedState& st );
 void collectImpacts( Box3DSharedState& st, bool append );
 // Merges one Box3D step's move events into st.moves (the frame's, by body).
 void mergeMoveEvents( Box3DSharedState& st, const std::vector<b3dop::BodyMove>& events,
-					  std::unordered_map<b3dop::BodyHandle, size_t>& slot, bool mayRepeat );
+					  std::unordered_map<b3dop::BodyHandle, size_t>& slot );
 // `solver` is for Performance Monitor events.
 void recordImpacts( Box3DSharedState& st, SIM_ObjectArray& objects, const SIM_Time& now, const SIM_Solver* solver );
 // Add Touch Data: the point attributes written by recordTouches, and the pieces' touching state. collectTouches reads

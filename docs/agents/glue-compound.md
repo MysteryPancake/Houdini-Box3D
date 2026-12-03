@@ -3,8 +3,8 @@
 `gluecompound`: a glued group runs as one Box3D body. The Glue model itself: [joints-sidefx.md](joints-sidefx.md).
 Index and rules: [CLAUDE.md](../../CLAUDE.md).
 
-* **Glue as One Body** (`gluecompound`, on by default; `Box3DCompoundSync.cpp`, with `Box3DCompoundSplit.cpp`,
-  `Box3DCompoundHold.cpp` and `Box3DCompoundPieces.cpp`): after `syncJoints`, a group of bonded
+* **Glue as One Body** (`gluecompound`, on by default; `Box3DCompoundSync.cpp`, with `Box3DCompoundSplit.cpp`
+  and `Box3DCompoundPieces.cpp`): after `syncJoints`, a group of bonded
   pieces runs as one Box3D body that carries copies of the pieces' shapes (`copyShapesByHandle`, mass from the shapes,
   velocity from `mergePieces`). Each piece keeps its own body, disabled: Box3D parks a disabled body's joints, so the
   welds sleep and the per-point sync, mirror and joints stay as they are. A group merges only when every piece is a
@@ -29,38 +29,10 @@ Index and rules: [CLAUDE.md](../../CLAUDE.md).
   pieces that left may form new compounds. A group is dissolved whole when a piece is removed, rebuilt, changed
   (`shapeSig`, `props`) or edited by another node (`glueEdited`, set where the sync sees the edit), or when less than
   half of it stays together; its pieces are enabled where the compound left them and the groups are worked out again.
-  * Hit by a fast body, or hitting something: a compound is rigid, so it would throw back a heavy fast body in the
-    step it is hit, and a compound landing on the ground would take the whole hit through the few pieces that touch
-    and be stopped before its bonds could break (Box3D breaks bonds only after a step). `holdCompoundsForApproach`
-    (before each Box3D step) takes the pieces in the way out of the compound instead.
-  * Which bodies: the last step's move events faster than `kGlueHoldMinSpeed`. `Box3DWorld::approachingBodies` keeps
-    those with the momentum to break the weakest bond (`weakestBreak`; a kinematic body has no limit; nothing is held
-    when no bond can break) whose bounds, swept for `kGlueHoldLeadSeconds` (two frames at least), overlap another body
-    (static ones, the ground, too). The pair must be closing (`Approach::relLin`: relative to the target's motion),
-    and the body must not be of the target's glue group (`glueSameGroup`). The momentum is compared with
-    `compoundWeakest` or, for a held piece, `nodeWeakest`. `weakestBreak` is kept until a bond changes (`glueEpoch`), and
-    what a call asks of one compound for each body near it (`CompoundReading`: weakest bond, bounds, its pieces' centres)
-    is read once until pieces leave it.
-  * Which pieces: `releaseNear` takes those within `Box3DCompoundMember::radius` of the body's bounds swept to where its
-    centre leaves the compound (`pathThroughBounds`), grown by `kGlueHoldHaloScale` times its half size. It is the whole
-    way through, because a rigid piece left behind the freed ones throws the body back. They leave with `shrink` (a move
-    event each ahead of the step's own), or the compound is dissolved when fewer than two would stay.
-  * A compound heading into something (`releaseTowards`): the same test with the compound as the mover (`byBody` holds
-    its body). The pieces within one piece radius of the overlap of the compound's swept bounds with the target's are
-    freed, so a landing runs on welds at the contact and the rest of the compound stays one body.
-  * Holds: the pieces go into `glueHold` (`b3dop::GlueHolds`, `tests/core_compound.cpp`) until `glueClock` passes
-    `kGlueHoldSeconds` from the last body near them. A body near held pieces extends the ones bonded to them
-    (`GlueHolds::refresh`). `syncCompounds` leaves held pieces and their bonds out of the glue graph.
-  * Bridges: a bond between a held piece and a piece still in the compound has its own weld parked with the compound's
-    piece (Box3D leaves a joint disabled while either body is), so a `Box3DBridge` welds the free piece to the
-    compound's body at that piece's place (`bridgeBond`, `frameInCompound`). `bridgeReleased` and `bridgeBoundaries`
-    make them, `dropBridges` and `pruneBridges` remove them, `bridgesDirty` asks `syncCompounds` to make them again.
-  * Merging back: `releaseExpiredHolds` (start of the frame) advances the clock and lets go of the pieces whose time is
-    up (`GlueHolds::expire`); the compound is then one group larger than its members and is dissolved and merged whole.
   * No contacts inside a glue group, with the switch on or off (`applyGlueNoCollide`, `Box3DGlueFilter.cpp`, after
     `syncCompounds`): every dynamic body of a group, and each compound of it, gets the group's number
     (`Box3DWorld::setNoCollideGroups`, [core.md](core.md)), as Bullet's glue cluster is one rigid body. So pieces on
-    welds and held pieces do not touch each other or the compound, bonded or not. Static and kinematic pieces have no
+    welds do not touch each other, bonded or not. Static and kinematic pieces have no
     number and join nothing: Bullet holds structures glued to one ground rigid, but welds bend, and the structures
     would pass through each other (`glue_shared_ground`). A dynamic piece collides with a static one of its group
     unless bonded to it. `stableGroupNumbers` keeps the number with the largest part when a group splits, so the smaller

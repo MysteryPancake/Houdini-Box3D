@@ -352,24 +352,9 @@ struct Box3DSharedState
 	uint64_t groupsSignature = ~static_cast<uint64_t>( 0 ); // of the Glue graph, as grouped
 	uint64_t groupsBodyVersion = ~static_cast<uint64_t>( 0 );
 	bool groupsRecheck = true;
-	// The pieces taken out of their compounds for a fast body coming at them
-	// (holdCompoundsForApproach), with the glueClock time each may merge again.
-	// glueClock is the simulated time, advanced a frame at a time by
-	// releaseExpiredHolds.
-	b3dop::GlueHolds glueHold;
-	double glueClock = 0.0;
 	// Each compound's body -> the glue group its pieces are in, for contacts
 	// with a compound of the same group (collectGlueHits makes it).
 	std::unordered_map<b3dop::BodyHandle, int> compoundGroup;
-	// A compound lost or gained pieces while some are held: its bridges
-	// (Box3DBridge) are worked out again.
-	bool bridgesDirty = false;
-	// The weakest break impulse of any bond (the Glue's Strength over
-	// kGlueHoldBreakScale; infinity: none can break), good while glueEpoch is the
-	// one it was worked out at: what a body has to be able to deliver to be looked
-	// at at all.
-	float glueMinBreak = 0.0f;
-	uint64_t glueMinBreakEpoch = ~0ull;
 	// Live SideFX Spring joints last step: syncJoints looks for changed masses
 	// only while there are any.
 	size_t springEntries = 0;

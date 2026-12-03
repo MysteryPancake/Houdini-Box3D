@@ -146,38 +146,17 @@ struct Reach
 	}
 };
 
-} // namespace
-
-namespace compoundsync
-{
-
-// Whether the piece of a glue node is held out of its compound
-// (holdCompoundsForApproach): held pieces are not part of any group, they and
-// their bonds are left out of the grouping.
-bool heldNode( const Box3DSharedState& st, int node )
-{
-	return !st.glueHold.empty() && st.glueHold.held( st.glueNodes[static_cast<size_t>( node )].body );
-}
-
-} // namespace compoundsync
-
-namespace
-{
-
 // Whether glue nodes `a` and `b` are still joined through live bonds, found by
 // searching from both at once, a node at a time, until the searches meet. In a
 // mesh of bonds (a wall) the neighbours of a broken bond are joined by a short
 // way round and the searches meet within a few nodes; when one side is used up
 // without meeting, or the search grows past `kMaxNodes`, the answer is false
-// (the caller works the components out the full way). Held pieces are left out
-// as reachFrom leaves them.
+// (the caller works the components out the full way).
 bool stillJoined( const Box3DSharedState& st, int a, int b )
 {
 	constexpr size_t kMaxNodes = 512;
 	if ( a == b )
 		return true;
-	if ( heldNode( st, a ) || heldNode( st, b ) )
-		return false;
 	std::unordered_map<int, char> mark; // 1: reached from a, 2: from b
 	std::vector<int> queue[2] = { { a }, { b } };
 	size_t head[2] = { 0, 0 };
@@ -194,7 +173,7 @@ bool stillJoined( const Box3DSharedState& st, int a, int b )
 		for ( const BodyHandle h : st.glueNodes[static_cast<size_t>( n )].partners )
 		{
 			const auto it = st.glueNodeOf.find( h );
-			if ( it == st.glueNodeOf.end() || heldNode( st, it->second ) )
+			if ( it == st.glueNodeOf.end() )
 				continue;
 			const auto ins = mark.emplace( it->second, static_cast<char>( side + 1 ) );
 			if ( !ins.second )
@@ -216,7 +195,7 @@ Reach reachFrom( const Box3DSharedState& st, const std::vector<int>& seeds )
 	std::vector<int> stack;
 	for ( const int seed : seeds )
 	{
-		if ( r.of.count( seed ) || heldNode( st, seed ) )
+		if ( r.of.count( seed ) )
 			continue;
 		const int id = static_cast<int>( r.nodes.size() );
 		r.nodes.emplace_back();
@@ -230,7 +209,7 @@ Reach reachFrom( const Box3DSharedState& st, const std::vector<int>& seeds )
 			for ( const BodyHandle h : st.glueNodes[static_cast<size_t>( n )].partners )
 			{
 				const auto it = st.glueNodeOf.find( h );
-				if ( it != st.glueNodeOf.end() && !heldNode( st, it->second ) && r.of.emplace( it->second, id ).second )
+				if ( it != st.glueNodeOf.end() && r.of.emplace( it->second, id ).second )
 					stack.push_back( it->second );
 			}
 		}
@@ -311,12 +290,11 @@ namespace
 
 // Takes a piece out of its compound: enabled (a piece the user disabled stays
 // disabled) and, if the compound's pose `cp` is known, put where the compound
-// has it, moving as `motion` says (asleep if the compound is not `awake`) and
-// given a move event in `moves` (optional, for a split in the middle of a
-// frame). A piece another node edited keeps the pose the edit gave it, and the
+// has it, moving as `motion` says (asleep if the compound is not
+// `awake`). A piece another node edited keeps the pose the edit gave it, and the
 // velocity of its point.
 void releasePiece( b3dop::Box3DWorld& w, const Box3DCompoundMember& m, const Pose* cp, bool awake,
-				   const b3dop::MergedBody& motion, std::vector<b3dop::BodyMove>* moves )
+				   const b3dop::MergedBody& motion )
 {
 	Box3DBodyMirror& e = *m.entry;
 	if ( e.props.enabled )
@@ -329,9 +307,9 @@ void releasePiece( b3dop::Box3DWorld& w, const Box3DCompoundMember& m, const Pos
 	{
 		const Pose pp = placed( *cp, m );
 		w.setTransformByHandle( m.body, pp.p, pp.q );
-		float lin[3] = { 0, 0, 0 }, ang[3] = { 0, 0, 0 };
 		if ( awake )
 		{
+			float lin[3], ang[3];
 			double com[3];
 			centreOf( pp, m, com );
 			b3dop::pieceVelocity( motion, com, lin, ang );
@@ -341,8 +319,6 @@ void releasePiece( b3dop::Box3DWorld& w, const Box3DCompoundMember& m, const Pos
 		{
 			w.sleepByHandle( m.body );
 		}
-		if ( moves )
-			moves->push_back( moveAt( e, m.body, pp, !awake, lin, ang ) );
 	}
 	e.inCompound = false;
 	e.glueEdited = false;
@@ -370,12 +346,10 @@ namespace compoundsync
 
 // Enables the pieces where the compound left them and destroys the compound
 // body. Pieces whose entry is gone (`entry` null) were destroyed with their
-// points. `moves` (optional): gets a move event for each piece, for a release
-// in the middle of a frame.
-void dissolve( Box3DSharedState& st, Box3DCompound& c, std::vector<b3dop::BodyMove>* moves )
+// points.
+void dissolve( Box3DSharedState& st, Box3DCompound& c )
 {
 	b3dop::Box3DWorld& w = st.world;
-	dropBridges( st, c );
 	Pose cp;
 	b3dop::MergedBody mb;
 	bool awake = false;
@@ -384,7 +358,7 @@ void dissolve( Box3DSharedState& st, Box3DCompound& c, std::vector<b3dop::BodyMo
 	{
 		st.compoundOf.erase( m.body );
 		if ( m.entry )
-			releasePiece( w, m, have ? &cp : nullptr, awake, mb, moves );
+			releasePiece( w, m, have ? &cp : nullptr, awake, mb );
 	}
 	w.destroyBody( c.body );
 }
@@ -430,15 +404,6 @@ void markCompoundBonds( Box3DSharedState& st, const std::vector<int>* nodes )
 			mark( e );
 }
 
-// Takes the compound out of the list (its body and pieces are dissolve's).
-void eraseCompound( Box3DSharedState& st, const Box3DCompound* c )
-{
-	const auto it = std::find_if( st.compounds.begin(), st.compounds.end(),
-								  [c]( const std::unique_ptr<Box3DCompound>& p ) { return p.get() == c; } );
-	if ( it != st.compounds.end() )
-		st.compounds.erase( it );
-}
-
 } // namespace compoundsync
 
 namespace
@@ -465,10 +430,7 @@ namespace compoundsync
 // where the compound has them, their shapes destroyed, and the body keeps the
 // momentum of the pieces that stay, which still move as one rigid body. False,
 // with nothing changed, if the compound's body cannot be read.
-// `leave` and `moves` as for dissolve: the pieces that leave take `leave`'s
-// motion, the ones that stay keep the compound's now.
-bool shrink( Box3DSharedState& st, Box3DCompound& c, const std::vector<int>& cid, int mainId,
-			 std::vector<b3dop::BodyMove>* moves )
+bool shrink( Box3DSharedState& st, Box3DCompound& c, const std::vector<int>& cid, int mainId )
 {
 	b3dop::Box3DWorld& w = st.world;
 	Pose cp;
@@ -477,13 +439,6 @@ bool shrink( Box3DSharedState& st, Box3DCompound& c, const std::vector<int>& cid
 	if ( !bodyPose( w, c.body, cp ) || !bodyMotion( w, c.body, was, awake ) )
 		return false;
 
-	{
-		std::unordered_set<BodyHandle> leaving;
-		for ( size_t k = 0; k < c.members.size(); ++k )
-			if ( cid[k] != mainId )
-				leaving.insert( c.members[k].body );
-		dropBridges( st, c, &leaving );
-	}
 	std::vector<Box3DCompoundMember> kept;
 	std::vector<std::pair<int, int>> doomed;
 	kept.reserve( c.members.size() );
@@ -497,7 +452,7 @@ bool shrink( Box3DSharedState& st, Box3DCompound& c, const std::vector<int>& cid
 		}
 		doomed.emplace_back( m.shapeFirst, m.shapeCount );
 		st.compoundOf.erase( m.body );
-		releasePiece( w, m, &cp, awake, was, moves );
+		releasePiece( w, m, &cp, awake, was );
 	}
 	w.destroyShapeRangesByHandle( c.body, doomed );
 
@@ -566,9 +521,6 @@ bool readMergePiece( const b3dop::Box3DWorld& w, Box3DBodyMirror& e, const Pose&
 	w.bakeShapesByHandle( e.handle, m.lp, m.lq, baked );
 	std::copy( centre, centre + 3, m.centre );
 	m.mass = mass;
-	float extent[3];
-	if ( w.extentByHandle( e.handle, extent ) )
-		m.radius = 0.5f * std::sqrt( extent[0] * extent[0] + extent[1] * extent[1] + extent[2] * extent[2] );
 	m.props = e.props;
 	m.shapeSig = e.shapeSig;
 
@@ -749,19 +701,6 @@ struct GroupPlan
 	}
 };
 
-// Pieces held out of their compound stay joined to it: the bridges are made
-// again when the compounds or the bonds changed, also when nothing is grouped
-// again.
-void rebuildBridges( Box3DSharedState& st )
-{
-	if ( !st.bridgesDirty )
-		return;
-	st.bridgesDirty = false;
-	if ( !st.glueHold.empty() )
-		for ( auto& c : st.compounds )
-			bridgeBoundaries( st, *c );
-}
-
 // 1. Compounds whose pieces changed since they were merged. Only a full
 // scan of an object (or a body added or removed) can change a piece's entry,
 // settings or shapes; a step with none leaves them as merged, and checking
@@ -792,14 +731,13 @@ bool dissolveChangedCompounds( Box3DSharedState& st, bool& membership )
 // 2. The groups again, only when the glue graph or the bodies changed. When
 // only bonds broke (the lists were taken apart in place), only the components
 // those bonds were in are worked out again. True when the compounds and groups
-// are settled without working them out (bridges made again as needed).
+// are settled without working them out.
 bool settledWithoutRegrouping( Box3DSharedState& st, bool dissolved )
 {
 	const bool bodiesSame = st.bodyVersion == st.groupsBodyVersion;
 	if ( !dissolved && !st.groupsRecheck && bodiesSame && st.glueSignature == st.groupsSignature )
 	{
 		st.glueTouched.clear();
-		rebuildBridges( st );
 		return true;
 	}
 	// Only bonds broke (their two nodes are in glueTouched, a pair each), and
@@ -823,7 +761,6 @@ bool settledWithoutRegrouping( Box3DSharedState& st, bool dissolved )
 		{
 			st.groupsSignature = st.glueSignature;
 			st.glueTouched.clear();
-			rebuildBridges( st );
 			return true;
 		}
 	}
@@ -835,7 +772,6 @@ bool settledWithoutRegrouping( Box3DSharedState& st, bool dissolved )
 		if ( st.glueTouched.empty() && !st.groupsRecheck )
 		{
 			st.groupsSignature = st.glueSignature;
-			rebuildBridges( st );
 			return true;
 		}
 	}
@@ -866,13 +802,7 @@ void planPartialGroups( Box3DSharedState& st, GroupPlan& plan )
 void planAllGroups( Box3DSharedState& st, GroupPlan& plan )
 {
 	b3dop::Box3DWorld& w = st.world;
-	// Held pieces are out of the graph: their bonds join nothing here, so each
-	// is a group of one that is never merged.
-	std::vector<b3dop::GlueBond> list = glueBondList( st, false, false );
-	if ( !st.glueHold.empty() )
-		for ( b3dop::GlueBond& g : list )
-			if ( g.a >= 0 && g.b >= 0 && ( heldNode( st, g.a ) || heldNode( st, g.b ) ) )
-				g.a = g.b = -1;
+	const std::vector<b3dop::GlueBond> list = glueBondList( st, false, false );
 	plan.comp = b3dop::glueComponents( st.glueNodes.size(), list );
 
 	std::unordered_map<BodyHandle, Box3DBodyMirror*> byHandle;
@@ -1022,11 +952,9 @@ void syncCompounds( Box3DSharedState& st, const SIM_Solver* solver )
 			dissolveAll( st );
 			markCompoundBonds( st );
 		}
-		st.glueHold = b3dop::GlueHolds();
 		st.groupsRecheck = true;
 		return;
 	}
-	pruneBridges( st );
 
 	bool membership = false; // a compound was dissolved or made
 	const bool dissolved = dissolveChangedCompounds( st, membership );
@@ -1066,9 +994,5 @@ void syncCompounds( Box3DSharedState& st, const SIM_Solver* solver )
 	mergeNewGroups( st, plan, membership );
 	st.glueTouched.clear();
 	if ( membership )
-	{
 		markCompoundBonds( st, plan.partial ? &affectedNodes : nullptr );
-		st.bridgesDirty = true;
-	}
-	rebuildBridges( st );
 }

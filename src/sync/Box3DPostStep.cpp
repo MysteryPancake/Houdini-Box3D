@@ -477,10 +477,9 @@ void deleteDeadPoints( Box3DSharedState& st, SIM_ObjectArray& objects )
 // Many events: sorted in parallel into those that overwrite a slot already
 // taken, those that take a new one (their slots numbered by a serial pass over
 // the kinds) and those without an entry (serial, last). Each body is in the
-// events once unless `mayRepeat` (a compound taken apart reports its pieces
-// again), which merges serially.
+// events once.
 void mergeMoveEvents( Box3DSharedState& st, const std::vector<b3dop::BodyMove>& events,
-					  std::unordered_map<b3dop::BodyHandle, size_t>& slot, bool mayRepeat )
+					  std::unordered_map<b3dop::BodyHandle, size_t>& slot )
 {
 	const auto serialOne = [&]( const b3dop::BodyMove& mv ) {
 		Box3DBodyMirror* e = static_cast<Box3DBodyMirror*>( mv.userData );
@@ -524,7 +523,7 @@ void mergeMoveEvents( Box3DSharedState& st, const std::vector<b3dop::BodyMove>& 
 			},
 			0, kCheapGrain );
 	};
-	if ( mayRepeat || n < minParallelWrite() )
+	if ( n < minParallelWrite() )
 	{
 		stampPending();
 		for ( const b3dop::BodyMove& mv : events )

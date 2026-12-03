@@ -22,17 +22,12 @@ unverified: [status.md](status.md), [status-areas.md](status-areas.md). Index an
 * Break Thresholds with nothing to break still cost about 4 ms a frame on the `fracture` bench scene: the SOP Solver's
   import and rewrite ([solver-sop-constraints.md](solver-sop-constraints.md)). Testing the thresholds in the C++ solver
   would remove it.
-* `glue_fracture_vs_bullet` (Box, Points from Volume, Voronoi Fracture's constraints named Glue, frame 24): Box3D's
-  equivalent Strength is 0.10 to 0.21x Bullet's with Glue as One Body on and 0.09 to 0.21x with it off (means over
-  four drop heights; a single landing scatters by about a quarter), only checked on that scene: Box3D holds
-  about 10x better than Bullet at low Strength there.
-* `glue_compound_hit` fails: the ball's speed after the hit is -0.4 as one body and 1.8 on welds (x -9.3 and 18.8 on
-  frame 130), and as one body no piece is freed from the compound as the ball arrives.
-* `glue_compound_bridges` (a beam balanced on a block, a ball falling on its tip) passes only at Strength 2e5. At 1e5
-  the hold frees 5 of 8 pieces on the first frame, `kGlueHoldHaloScale` times the ball's size around its path, and the
-  3 left in the compound are held up by one bridge weld and creep off the block; a halo of 1 fixes that but the ball
-  bounces back in `glue_compound_hit`. At 3e5 the beam tilts: a bridge weld carries the hit into the compound in the
-  step it lands, where welds would have broken. Welds hold the beam at every Strength tried.
+* `glue_fracture_vs_bullet` (Box, Points from Volume, Voronoi Fracture's constraints named Glue, frame 24) fails with
+  Glue as One Body on: Box3D's equivalent Strength is 0.04 to 0.06x Bullet's, against 0.15 to 0.24x with it off (one
+  landing, which scatters by about a quarter). A compound takes the landing as one rigid body, through the pieces that
+  touch. Only checked on that scene.
+* `glue_compound_kinematic` fails in its toppled case: the column on welds has 2 of its 3 bonds broken on frame 24, as
+  one body all 3. Not traced.
 * Point affectors answer nothing back: Bullet writes `Feedback` impacts onto the particles (a POP object with a
   Collide Relationship the box affects), which Box3D does not, and its box ends slower than ours after a row of moving
   particles hits it (`point_affectors`: 5.1 m against 7.5 m): Bullet's particles are not infinite mass. Particles with
@@ -45,8 +40,7 @@ unverified: [status.md](status.md), [status-areas.md](status-areas.md). Index an
   falling box is still in free fall (v.y -9.0) at the end of frame 23 with its bottom 0.14 into the pair, Box3D making no
   contact between two dynamic bodies until the next step's pair update, so no hit exists to break on before frame 24
   (Substeps 4 gets within the contact margin one substep earlier). Breaking between substeps would not move it; the
-  contact has to be predicted before the step (a shape cast of each moving glued body, as `holdCompoundsForApproach`
-  finds a fast body's path) or found by an overlap query after it. At Strengths so low that the weight breaks the bonds
+  contact has to be predicted before the step (a shape cast of each moving glued body) or found by an overlap query after it. At Strengths so low that the weight breaks the bonds
   (3e3), Bullet breaks them on frame 2 to 4 and Box3D on 7 to 10, a different cause: Bullet estimates every contact of
   the group each frame (a resting body's gravity step is its speed), where Box3D estimates only hits and counts the rest by
   their real impulse.
@@ -140,7 +134,7 @@ unverified: [status.md](status.md), [status-areas.md](status-areas.md). Index an
     Force Threshold (Bullet's `force` of a Glue is the difference of its pieces' forces times their mean mass, Box3D's
     is the joint's), the Group parameter, plastic flow, the VEX snippet.
 * Glue as one body (`gluecompound`, `Box3DCompound*.cpp`, how it works: glue-compound.md; on by default, so the
-  glue tests run it; `glue_compound_break`, `glue_compound_load`, `glue_compound_vs_welds`, `glue_compound_hit`,
+  glue tests run it; `glue_compound_break`, `glue_compound_load`, `glue_compound_vs_welds`, `glue_compound_beam`,
   `glue_compound_sleep`, `glue_compound_id`, `glue_compound_kinematic`, `glue_compound_many_groups`,
   `glue_compound_guide`, `glue_compound_impacts` and `core_compound` check it). Not covered: pieces with another
   joint or a custom inertia (they stay on welds, as does their whole group), a group changed only by editing a piece's settings

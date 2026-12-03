@@ -26,35 +26,11 @@
 namespace b3dop
 {
 
-// What a body must be able to deliver for holdCompoundsForApproach to free the
-// pieces in its way, as a share of the weakest bond's Strength: Bullet breaks a
-// glued body that lands on an estimate several times the impulse the step
-// carries (core/Box3DGlueEstimate.h), which the momentum it brings falls short
-// of by about this much. A heuristic for when to free pieces, not the break
-// test.
-constexpr float kGlueHoldBreakScale = 5.3f;
-
 // An impact below this (N*s) is zero: a decayed impact would otherwise halve
 // for minutes before it underflowed, and the frame would not be idle until it
 // did. Far below anything a bond's strength is set against.
 constexpr float kGlueImpactFloor = 1e-6f;
 
-// A compound is taken apart (see holdCompoundsForApproach) for a body that is
-// faster than this (m/s) and can deliver more than the weakest bond's break
-// impulse, and stays apart this many seconds after the last such body came
-// near it.
-constexpr float kGlueHoldMinSpeed = 2.0f;
-constexpr float kGlueHoldSeconds = 2.0f;
-// How far ahead (seconds of the body's motion) it is looked for: only when the
-// release starts, which has to be before the body touches the compound (the
-// pieces must be free in the step it hits; at least two frames are used, see
-// holdCompoundsForApproach). Which pieces are freed is the body's whole way
-// through the compound, not what it reaches in this time.
-constexpr float kGlueHoldLeadSeconds = 0.25f;
-// The pieces taken out of a compound are those in the body's swept bounds grown
-// by this many times its own half size, so the pieces around its path can
-// give way too.
-constexpr float kGlueHoldHaloScale = 3.0f;
 // The most rounds of propagation a bond may ask for: each costs a pass over
 // every bond every frame, so a typo (1e6) must not freeze the solve.
 constexpr int kMaxGlueIterations = 1000;

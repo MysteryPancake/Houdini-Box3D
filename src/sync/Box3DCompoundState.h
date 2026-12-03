@@ -1,7 +1,6 @@
 // Box3DCompoundState.h
 //
-// The solver's compound state: glued groups run as one body, their members and
-// bridges.
+// The solver's compound state: glued groups run as one body, and their members.
 #pragma once
 
 #include "core/Box3DCompound.h"
@@ -33,24 +32,10 @@ struct Box3DCompoundMember
 	float lq[4] = { 0, 0, 0, 1 };  // rotation in the compound body's space
 	float centre[3] = { 0, 0, 0 }; // the piece's centre of mass, in its own space
 	float mass = 0.0f;			   // the piece's own mass
-	float radius = 0.0f;		   // half the diagonal of its bounds
 	int shapeFirst = 0;			   // its shapes are [shapeFirst, +shapeCount) in
 	int shapeCount = 0;			   // the compound's, in creation order
 	b3dop::BodyProps props;		   // as merged
 	uint64_t shapeSig = 0;		   // as merged
-};
-
-// A Glue bond between a piece of a compound and a piece that is not in it (one
-// taken out while a fast body comes through, `Box3DSharedState::glueHold`). The
-// bond's own weld is parked with the piece that is in the compound, so this
-// weld joins the free piece to the compound's body at that piece's place in
-// it. `original` is the bond's joint, which wakes by itself when its piece
-// leaves the compound.
-struct Box3DBridge
-{
-	b3dop::JointHandle original = 0;
-	b3dop::JointHandle handle = 0;
-	b3dop::BodyHandle member = 0; // the piece in the compound
 };
 
 // A glued group run as one Box3D body (core/Box3DCompound.h).
@@ -58,7 +43,6 @@ struct Box3DCompound
 {
 	b3dop::BodyHandle body = 0;
 	std::vector<Box3DCompoundMember> members;
-	std::vector<Box3DBridge> bridges;
 	// The impulse on each of its shapes in the last Box3D step read for the glue
 	// (contactImpulsesByShape), the collectGlueHits call it belongs to, and
 	// whether the body was awake and dynamic then (a sleeping one has no hits).

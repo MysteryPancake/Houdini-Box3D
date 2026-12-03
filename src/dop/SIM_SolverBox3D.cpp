@@ -162,8 +162,7 @@ const SIM_DopDescription* SIM_SolverBox3D::getDescription()
 			.subfolder( "Glue" )
 			.toggle( "gluecompound", "Glue as One Body", true,
 					 "Run each group of glued pieces as one rigid body: stiffer "
-					 "and faster for large chunks. A fast heavy body frees the "
-					 "pieces in its way." )
+					 "and faster for large chunks." )
 			.number( "gluecompoundload", "Glue Inertial Load", 0.0, R{ 0, 10 },
 					 "Also breaks glued bonds away from a hit, by the load that "
 					 "slowing the whole body puts on them. 0 is off, 1 is "
@@ -588,11 +587,9 @@ SIM_Solver::SIM_Result SIM_SolverBox3D::solveObjectsSubclass( SIM_Engine& engine
 			const ForceStats fs = applyExternalForces( *st, objects, getForcesWake(), subDt );
 			warnCount( objects, fs.nonFinite, kNonFiniteForce );
 		}
-		std::vector<b3dop::BodyMove> left; // pieces of a compound taken apart
 		{
 			UT_PerfMonAutoSolveEvent e( this, "Stepping Simulation}/{Compound Motion" );
 			recordCompoundMotion( *st );
-			holdCompoundsForApproach( *st, st->moves, left );
 		}
 		stepWorld( this, st->world, subDt );
 		if ( wantHits )
@@ -610,18 +607,10 @@ SIM_Solver::SIM_Result SIM_SolverBox3D::solveObjectsSubclass( SIM_Engine& engine
 			st->world.getMoveEvents( st->moves ); // read once: write-back and impacts
 			applyAccelLimits( *st, st->moves, subDt );
 			applySpeedLimits( *st, st->moves );
-			// Before the step's own events: they carry the final poses.
-			st->moves.insert( st->moves.begin(), left.begin(), left.end() );
-		}
-		{
-			UT_PerfMonAutoSolveEvent e( this, "Stepping Simulation}/{Compound Bridges" );
-			pruneCompoundBridges( *st );
 		}
 	}
 	else
 	{
-		// The last frame's events: the bodies to look at before the first step.
-		const std::vector<b3dop::BodyMove> lastFrame = std::move( st->moves );
 		st->moves.clear();
 		st->brokenThisFrame.clear();
 		st->brokenCollected = true;
@@ -647,15 +636,11 @@ SIM_Solver::SIM_Result SIM_SolverBox3D::solveObjectsSubclass( SIM_Engine& engine
 				const ForceStats fs = applyExternalForces( *st, objects, getForcesWake(), subDt, &carry );
 				forceStats.nonFinite = std::max( forceStats.nonFinite, fs.nonFinite );
 			}
-			bool mayRepeat = false; // a body may be in `events` twice
 			{
-				std::vector<b3dop::BodyMove> left; // pieces of a compound taken apart
 				{
 					UT_PerfMonAutoSolveEvent e( this, "Stepping Simulation}/{Compound Motion" );
 					recordCompoundMotion( *st );
-					holdCompoundsForApproach( *st, i == 0 ? lastFrame : events, left );
 				}
-				mayRepeat = !left.empty();
 				stepWorld( this, st->world, subDt );
 				// Before the glue reads them; appended across the frame's steps.
 				if ( collectHits )
@@ -670,12 +655,6 @@ SIM_Solver::SIM_Result SIM_SolverBox3D::solveObjectsSubclass( SIM_Engine& engine
 					st->world.getMoveEvents( events );
 					applyAccelLimits( *st, events, subDt );
 					applySpeedLimits( *st, events );
-					// Before the step's own events: they carry the final poses.
-					events.insert( events.begin(), left.begin(), left.end() );
-				}
-				{
-					UT_PerfMonAutoSolveEvent e( this, "Stepping Simulation}/{Compound Bridges" );
-					pruneCompoundBridges( *st );
 				}
 				// Joint events are cleared by the next step too, and a joint over its
 				// threshold must not hold through the frame's later steps: it is
@@ -692,7 +671,7 @@ SIM_Solver::SIM_Result SIM_SolverBox3D::solveObjectsSubclass( SIM_Engine& engine
 			// Box3D clears its move events every step, so merge them: the last
 			// event of a body is its final pose (and its fell-asleep flag).
 			UT_PerfMonAutoSolveEvent e( this, "Stepping Simulation}/{Merging Moves" );
-			mergeMoveEvents( *st, events, slot, mayRepeat );
+			mergeMoveEvents( *st, events, slot );
 		}
 		warnCount( objects, forceStats.nonFinite, kNonFiniteForce );
 	}
@@ -938,7 +917,6 @@ bool SIM_SolverBox3D::syncFromGeometry( SIM_Box3DWorld& worldData, SIM_ObjectArr
 	{
 		UT_PerfMonAutoSolveEvent perf( this, "Pre-Solve}/{Updating Constraints" );
 		syncJoints( *st, objects, jointCounts, this );
-		releaseExpiredHolds( *st, st->stepDt );
 		syncCompounds( *st, this ); // glued groups as one body (off by default)
 		{
 			UT_PerfMonAutoSolveEvent e( this, "Pre-Solve}/{Updating Constraints}/{Applying Glue Materials" );

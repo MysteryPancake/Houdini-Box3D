@@ -88,7 +88,7 @@ int planSmallSplit( const Box3DSharedState& st, Box3DCompound& c, const std::vec
 			for ( const BodyHandle h : st.glueNodes[static_cast<size_t>( node )].partners )
 			{
 				const auto it = st.glueNodeOf.find( h );
-				if ( it == st.glueNodeOf.end() || heldNode( st, it->second ) )
+				if ( it == st.glueNodeOf.end() )
 					continue;
 				const auto in = st.compoundOf.find( h );
 				if ( in == st.compoundOf.end() || in->second.first != &c )
@@ -211,7 +211,7 @@ void splitOffSmallPieces( Box3DSharedState& st )
 			if ( !seen.insert( node ).second )
 				continue;
 			const auto in = st.compoundOf.find( st.glueNodes[static_cast<size_t>( node )].body );
-			if ( in == st.compoundOf.end() || heldNode( st, node ) )
+			if ( in == st.compoundOf.end() )
 			{
 				left.push_back( node );
 				continue;
@@ -284,8 +284,7 @@ void splitOffSmallPieces( Box3DSharedState& st )
 				continue;
 			std::sort( g.pieces.begin(), g.pieces.end(),
 					   []( const Box3DBodyMirror* a, const Box3DBodyMirror* b ) { return keyOf( *a ) < keyOf( *b ); } );
-			if ( merge( st, g.pieces ) && !st.glueHold.empty() )
-				bridgeBoundaries( st, *st.compounds.back() );
+			merge( st, g.pieces );
 		}
 	}
 	if ( !affectedNodes.empty() )

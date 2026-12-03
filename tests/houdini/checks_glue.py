@@ -1,10 +1,7 @@
 """SideFX Glue and Hard in Box3D, compared with Bullet where it has the same: impacts, breaking, Glue as One Body,
-bridges, Glue Inertial Load."""
+Glue Inertial Load."""
 
-import importlib.util
 import itertools
-import os
-import sys
 
 import hou
 from b3dtest import (
@@ -185,53 +182,6 @@ def test_glue_compound_vs_welds():
         rows.append(f"Strength at which it stops breaking {strength[True]:.0f} as one body, {strength[False]:.0f} on welds "
                     f"(ratio {ratio:.2f}, expected 0.67 to 1.5)")
     return [Result("glue_compound_vs_welds", Result.PASS if ok else Result.FAIL, "; ".join(rows))]
-
-
-def test_glue_compound_hit():
-    """The `building` example (2600 glued pieces, a 110 tonne ball thrown at it at 30 m/s): with Glue as One Body on the
-    ball must do what it does on weld joints (the switch off), not be thrown back by the building as one rigid body (that
-    rebounded it at -12 m/s where the welds slowed it to -1 or 3). Thrown from 32 away at 3e5, its speed after the hit is
-    within 1.5 m/s of the weld speed, and on frame 130, past the time the released pieces are held for (they merge back
-    into compounds), it is within 6 of where it is on welds. A throw from 12 away is not checked: the ball hits the
-    building before it has settled, and the two modes then differ by a few m/s. Each run is a new scene, as the scene is
-    large."""
-    here = os.path.dirname(os.path.abspath(__file__))
-    spec = importlib.util.spec_from_file_location("make_examples", os.path.join(here, "..", "..", "tools", "examples", "make_examples.py"))
-    examples = importlib.util.module_from_spec(spec)
-    sys.modules["make_examples"] = examples
-    spec.loader.exec_module(examples)
-
-    from checks_sop_common import named_positions, play
-
-    def ball_x(sop, f):
-        return named_positions(sop.geometry(0))["ball"][0]
-
-    def run(compound, strength, start_x, frames, hit_frame):
-        """(the ball's speed between hit_frame - 1 and hit_frame, its x on the last frame)"""
-        hou.hipFile.clear(suppress_save_prompt=True)
-        sop, _frames = examples.scene_building(start_x)
-        sop.parm("glue_strength").set(strength)
-        sop.parm("gluecompound").set(1 if compound else 0)
-        try:
-            xs = play(sop, frames, ball_x)
-        finally:
-            # The runner lays the scene out for review after the test, which takes over 10 GB cooked this far: the
-            # copy it saves is kept on the first frame.
-            keep_scene()
-            hou.hipFile.clear(suppress_save_prompt=True)
-        speed = (xs[hit_frame] - xs[hit_frame - 1]) * hou.fps()
-        return speed, xs[frames]
-
-    try:
-        rows, ok = [], True
-        (on, x_on), (off, x_off) = run(True, 3e5, -32.0, 130, 26), run(False, 3e5, -32.0, 130, 26)
-        ok = ok and abs(on - off) <= 1.5 and abs(x_on - x_off) <= 6.0
-        rows.append(f"from 32 away at 3e+05 its speed after the hit is {on:.1f} and {off:.1f}, and on frame 130 it is at x {x_on:.1f} "
-                    f"and {x_off:.1f}")
-    finally:
-        sys.modules.pop("make_examples", None)
-    return [Result("glue_compound_hit", Result.PASS if ok else Result.FAIL,
-                   "; ".join(rows) + " (expected speeds within 1.5 m/s of each other, positions within 6)")]
 
 
 def test_glue_group_contacts():
@@ -528,10 +478,9 @@ def glue_beam_run(strength, compound, ball, frames=36):
     return [pos[n] for n in names[1:9]]
 
 
-def test_glue_compound_bridges():
+def test_glue_compound_beam():
     """A beam of 8 glued boxes lying on a fixed block under its middle four, its ends in the air with only the glue to
-    hold them, stays as it is as one body or on welds, and when a heavy ball falls on its right tip (the pieces near it
-    are freed from the compound while it comes, and the rest stays in it, joined to them by bridges) the left end is
+    hold them, stays as it is as one body or on welds, and when a heavy ball falls on its right tip the left end is
     still in the air where it is on welds. Without a ball no box is more than 0.1 from where it started after 36 frames
     (one body and welds); with it box 0 is within 0.3 of its place on welds and above y 4.5 in both."""
     strength = 2e5
@@ -546,7 +495,7 @@ def test_glue_compound_bridges():
     gap = sum((a - b) ** 2 for a, b in zip(welds[0], body[0])) ** 0.5
     ok = ok and gap < 0.3 and welds[0][1] > 4.5 and body[0][1] > 4.5
     rows.append(f"ball on the tip: left end at y {body[0][1]:.2f} as one body, {welds[0][1]:.2f} on welds ({gap:.3f} apart)")
-    return [Result("glue_compound_bridges", Result.PASS if ok else Result.FAIL,
+    return [Result("glue_compound_beam", Result.PASS if ok else Result.FAIL,
                    "; ".join(rows) + " (expected under 0.1 and 0.1, then within 0.3 and above 4.5)")]
 
 
@@ -756,7 +705,6 @@ TESTS = {
     "glue_compound_break": test_glue_compound_break,
     "glue_compound_load": test_glue_compound_load,
     "glue_compound_vs_welds": test_glue_compound_vs_welds,
-    "glue_compound_hit": test_glue_compound_hit,
     "glue_group_contacts": test_glue_group_contacts,
     "glue_compound_sleep": test_glue_compound_sleep,
     "glue_impact_scale": test_glue_impact_scale,
@@ -764,7 +712,7 @@ TESTS = {
     "glue_impact_trace": test_glue_impact_trace,
     "glue_fracture_vs_bullet": test_glue_fracture_vs_bullet,
     "glue_break_substeps": test_glue_break_substeps,
-    "glue_compound_bridges": test_glue_compound_bridges,
+    "glue_compound_beam": test_glue_compound_beam,
     "glue_break_match": test_glue_break_match,
     "sidefx_hard_untyped": test_sidefx_hard_untyped,
 }

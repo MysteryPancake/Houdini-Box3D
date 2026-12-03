@@ -32,13 +32,6 @@ What no script checks: Escape mid-step, the viewport, motion blur, how greyed-ou
   `compound_retype` (a packed point turning static and moving), `compound_rbd_object` (an RBD Object with its own Bullet
   Data, and with Box3D Data's Default Shape Compound, static and changing Body Type) and `default_shape_menus`. Not run:
   a compound with mesh children (the solver makes none).
-* Glue as One Body releasing the pieces in a fast body's way (`holdCompoundsForApproach`,
-  [glue-compound.md](glue-compound.md)): run by the `building` example (`glue_compound_hit`), by a box thrown at a
-  glued pair (`glue_compound_id`: the pair's `compound_id` goes to -1 with nothing broken) and by a kinematic piece
-  (`glue_compound_kinematic`). At Strength 20000 most of the building's bonds break from its weight in both modes
-  before anything hits it (Glue counts a resting body's contact impulse as a hit, as Bullet does:
-  [joints-sidefx.md](joints-sidefx.md)). Not checked: other scenes, a slow heavy body and bridges of bonds remade while
-  pieces are held.
 
 * Packed Object Initial Object Type (`initialstate`): not checked are the Solver SOP's collision object (Custom) and the
   Pieces tab's Body Type greying out with the menu (hython's `Parm.isDisabled()` never evaluates conditionals: Auto

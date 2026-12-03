@@ -118,8 +118,8 @@ bool compoundGlueHits( Box3DSharedState& st, BodyHandle body, float& hits )
 			st.world.typeByHandle( c.body ) == b3dop::BodySettings::Type::Dynamic && st.world.isAwakeByHandle( c.body );
 		if ( c.hitsActive )
 		{
-			// Contacts with pieces of its own group (the pieces held out of it, say,
-			// resting on it) carry weight, not hits.
+			// Contacts with pieces of its own group (one on welds resting on it,
+			// say) carry weight, not hits.
 			const int group = compoundGlueGroup( st, c );
 			const std::function<bool( BodyHandle )> sameGroup = [&st, group]( BodyHandle other ) {
 				return glueIgnoresContact( st, other, group );

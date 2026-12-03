@@ -73,8 +73,7 @@ What is still to do: [todo.md](todo.md). Index and rules: [CLAUDE.md](../../CLAU
   fractured block holds 4 to 7 times better here (`glue_fracture_vs_bullet`). Only contacts above Box3D's hit
   threshold (`impactMinSpeed`, else Box3D's default) are estimated; slower ones count by their real impulse, as a
   resting body's weight does. A kinematic piece in a group, or one whose mass is not finite, leaves its group out of the
-  estimate. The hold that frees pieces for a fast body (`kGlueHoldBreakScale`) is a heuristic of its own and frees pieces
-  at Strengths where the estimate would not break the bond (a row of 4 hit by a box). Cost (`wall` of 4000 bricks,
+  estimate. Cost (`wall` of 4000 bricks,
   `bench.py`): the estimate adds 0.4 to 0.8 ms to a 11 to 14 ms frame while the wall is hit or falling apart (one glued
   block, or groups of 5), and nothing when no contact is fast. Substeps 4 and 8 (`glue_break_substeps`): Bullet makes
   one estimate a frame whatever the Substeps, and Box3D's first estimate is the same at 2 and 4 (a box landing on a row:
