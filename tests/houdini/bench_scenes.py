@@ -744,6 +744,8 @@ def scene_fracture(kind, p):
         set_parm(solver, ["useground"], 1)
         if kind == SOP and p.get("compound") is not None:
             set_parm(solver, ["gluecompound"], p["compound"])
+        if p.get("breaks") is not None:  # SOP_OPTIONS' Break Thresholds toggle: this scene makes its own solver
+            set_parm(solver, ["enable_constraintbreaks"], p["breaks"])
         if p.get("breaknames"):
             set_parm(solver, ["constraint_names1"], str(p["breaknames"]))
         inner = [c for c in solver.allSubChildren() if c.type().name() == "dopnet"]

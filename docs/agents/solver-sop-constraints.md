@@ -33,7 +33,10 @@ and rules: [CLAUDE.md](../../CLAUDE.md).
   detail wrangle `break_matches`, `MATCH_VEX`; a name that is not a plain word may be a pattern and always runs it).
   It reads the simulated constraints, not the input, so switched, updated and emitted names count. The SOP Solver's
   import and rewrite remain: on the `fracture` bench scene (102,000 Glue lines) a frame is 65.7 ms skipping, 67.9
-  looping and 61.4 with Break Thresholds off. Test `solver_sop_break_names_match`.
+  looping and 61.4 with Break Thresholds off. Testing the thresholds in the C++ solver after its write-back instead
+  was tried and dropped: no clear gain on that scene (the frame differences were within run-to-run noise), for a hidden
+  solver DOP string the asset fills from its multiparm by a Python expression (a SIM_Data has no multiparms) and a
+  one-frame lag behind Enable Attribute Update from SOPs. Test `solver_sop_break_names_match`.
   The primitive wrangle `break_constraints` (`BREAK_VEX`) deletes the primitives whose `impact` passes an
   entry's threshold, or switches them to `next_constraint_name`. The entries run in order, so a constraint one
   switches to another name can be taken by a later one, as Bullet's. The entry's settings are spare parameters of the
