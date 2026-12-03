@@ -49,8 +49,16 @@ users frees one with its last body; `meshCount()`), so instances of one piece an
 mesh; each shape keeps its own scale and slot materials. A mesh's scale changes in place
 (`setMeshScaleByHandle`); a height field's cannot. While `setMeshesChange` is on (an affector rebuilt
 for more than its material, a `deforming` piece) a new mesh's tree takes Box3D's median split: a third less time to
-build on an 80,000 triangle grid, the step's time the same. Height
-fields are quantised to 16 bits over their own height range; `holes` become `B3_HEIGHT_FIELD_HOLE` cells.
+build on an 80,000 triangle grid, the step's time the same. A mesh whose last body goes while it is on waits in
+`Impl::retiredMeshes` (by `topologyKey`, the hash of its triangles and slots) until the flag is set again, so turn it
+on before destroying the old shapes: a new mesh with the same triangles and slots, unwelded, is `b3RefitMesh`'d from it
+(`refitRetiredMesh`; `meshRefitCount`), keeping the tree and triangle order and computing the bounds and edge data again
+(17 to 12 ms on that grid). It is built anew when a triangle becomes or stops being degenerate (`SharedMesh::skipped`
+holds the ones Box3D left out) or the tree's cost passes `kMaxRefitCostRatio` times its lowest since it was built
+(`core_mesh`, `deforming_concave_piece`). A world rebuilt mid-simulation starts from another tree, which does not show:
+600 boxes on a rippling grid drift a mean of about 0.04 m in the 48 frames after a rebuild with the kept tree and
+without it, and 0.01 m on a still grid. Height fields are quantised to 16 bits over their own height range; `holes`
+become `B3_HEIGHT_FIELD_HOLE` cells.
 
 **Ground.** `ShapeType::Plane` (a Ground Plane DOP, a static `plane` piece) is a box, `groundBoxSpec()` in
 `Box3DShapes.h`: `GroundSize` (x, depth, z), its top face the plane y = 0 of the static body that holds it (a dynamic

@@ -310,6 +310,125 @@ int main()
 		CHECK( std::fabs( landed[1] - 0.5 ) < 0.05 );
 	}
 
+	// ---- a floor whose vertices change every step, its body made again each time
+	// as a deforming collider's is: the tree is kept (setMeshesChange), and a box
+	// rides the ripple as on a floor built anew. A floor whose vertices are scrambled, so that
+	// neighbours end up far apart, or one with other triangles is built anew. ----
+	{
+		constexpr int kSide = 33;
+		constexpr int kHalf = kSide / 2;
+		std::vector<int32_t> gridTris;
+		for ( int z = 0; z + 1 < kSide; ++z )
+			for ( int x = 0; x + 1 < kSide; ++x )
+			{
+				const int32_t a = z * kSide + x;
+				gridTris.insert( gridTris.end(), { a, a + kSide, a + 1, a + 1, a + kSide, a + kSide + 1 } );
+			}
+		const int triCount = static_cast<int>( gridTris.size() / 3 );
+		const auto ripple = [&]( int step, bool scrambled ) {
+			std::vector<float> xyz;
+			for ( int z = 0; z < kSide; ++z )
+				for ( int x = 0; x < kSide; ++x )
+				{
+					const float px = 0.5f * static_cast<float>( x - kHalf );
+					const float pz = 0.5f * static_cast<float>( z - kHalf );
+					const float y = 0.1f * std::sin( 0.05f * static_cast<float>( step ) ) * std::cos( 0.4f * px );
+					// scrambled: neighbours in the grid end up far apart
+					const float off = scrambled ? 5.0f * static_cast<float>( ( x * 7 + z * 13 ) % 11 ) : 0.0f;
+					xyz.insert( xyz.end(), { px + off, y, pz - off } );
+				}
+			return xyz;
+		};
+		double rest[2] = { 0, 0 };
+		for ( const bool keep : { false, true } )
+		{
+			KeyedWorld mw;
+			CHECK( mw.create( WorldSettings() ) );
+			BodySettings boxBody;
+			const double above[3] = { 0.1, 1.0, -0.2 };
+			const BodyHandle bx = mw.createBody( boxBody, above, qid );
+			ShapeSpec boxShape;
+			CHECK( mw.createShape( bx, boxBody, boxShape ) );
+			BodyHandle floor = 0;
+			const auto remake = [&]( const std::vector<float>& xyz, const int32_t* t, int count ) {
+				mw.setMeshesChange( keep );
+				if ( floor )
+					mw.destroyBody( floor );
+				floor = mw.createBody( st, origin, qid );
+				CHECK( mw.createMeshShape( floor, st, xyz.data(), kSide * kSide, t, count ) );
+				mw.setMeshesChange( false );
+				CHECK( mw.meshCount() == 1 );
+			};
+			constexpr int kSteps = 180;
+			for ( int i = 0; i < kSteps; ++i )
+			{
+				remake( ripple( i, false ), gridTris.data(), triCount );
+				mw.step( 1.0f / 60.0f );
+			}
+			CHECK( mw.meshRefitCount() == ( keep ? kSteps - 1 : 0 ) );
+			double at[3];
+			float q[4];
+			CHECK( mw.getTransformByHandle( bx, at, q ) );
+			rest[keep ? 1 : 0] = at[1];
+
+			const int before = mw.meshRefitCount();
+			remake( ripple( 0, true ), gridTris.data(), triCount ); // the kept tree is too loose
+			CHECK( mw.meshRefitCount() == before );
+			remake( ripple( 0, true ), gridTris.data(), triCount - 1 ); // other triangles
+			CHECK( mw.meshRefitCount() == before );
+		}
+		std::printf( "rippling floor: box y=%.4f built anew, %.4f tree kept\n", rest[0], rest[1] );
+		CHECK( std::fabs( rest[0] - rest[1] ) < 0.02 );
+		CHECK( rest[1] > 0.3 && rest[1] < 0.8 );
+	}
+
+	// ---- which meshes are refitted, with the shapes of one body made again as a
+	// deforming piece's are (destroyShapesByHandle): a quad and a sliver on its edge ----
+	{
+		KeyedWorld mw;
+		CHECK( mw.create( WorldSettings() ) );
+		const BodyHandle floor = mw.createBody( st, origin, qid );
+		const int32_t sliverTris[] = { 0, 1, 2, 0, 2, 3, 0, 4, 1 };
+		float lift = 0.0f;
+		// Makes the shapes again, the sliver sliverDepth wide; true if the tree was kept.
+		const auto refitted = [&]( float sliverDepth, const uint8_t* slots, bool flagFirst = true ) {
+			lift += 0.01f;
+			const float xyz[] = { 0, 0, 0, 1, 0, 0, 1, lift, -1, 0, 0, -1, 0.5f, 0, sliverDepth };
+			ShapeOverrides slippery;
+			slippery.set = ShapeOverrides::Friction;
+			slippery.friction = 0.0f;
+			MeshMaterials mats;
+			mats.indices = slots;
+			mats.slots = &slippery;
+			mats.slotCount = 1;
+			const int before = mw.meshRefitCount();
+			if ( flagFirst )
+				mw.setMeshesChange( true );
+			mw.destroyShapesByHandle( floor );
+			if ( !flagFirst )
+				mw.setMeshesChange( true );
+			CHECK( mw.createMeshShape( floor, st, xyz, 5, sliverTris, 3, 0.0f, nullptr, slots ? &mats : nullptr ) );
+			mw.setMeshesChange( false );
+			CHECK( mw.meshCount() == 1 );
+			return mw.meshRefitCount() > before;
+		};
+		CHECK( !refitted( 0.0f, nullptr ) ); // the first one
+		CHECK( refitted( 0.0f, nullptr ) );	 // the sliver is still degenerate
+		CHECK( refitted( 0.0f, nullptr ) );
+		CHECK( !refitted( 0.5f, nullptr ) ); // it has an area now
+		CHECK( refitted( 0.5f, nullptr ) );
+		CHECK( !refitted( 0.0f, nullptr ) ); // and is degenerate again
+		CHECK( refitted( 0.0f, nullptr ) );
+		CHECK( !refitted( 0.0f, nullptr, false ) ); // the flag came after the old shapes went
+
+		const uint8_t first[] = { 1, 0, 0 };
+		const uint8_t second[] = { 0, 1, 0 };
+		CHECK( !refitted( 0.0f, first ) ); // it had no slots
+		CHECK( refitted( 0.0f, first ) );
+		CHECK( !refitted( 0.0f, second ) ); // other triangles are in slot 1
+		CHECK( refitted( 0.0f, second ) );
+	}
+
 	// ---- a kinematic mesh floor driven up into a resting cube (no gravity):
 	// the cube is pushed whatever the starting gap, as by a kinematic box ----
 	for ( const bool useMesh : { true, false } )

@@ -289,11 +289,17 @@ size_t Box3DWorld::estimatedBytes() const
 void Box3DWorld::setMeshesChange( bool on )
 {
 	myImpl->meshesChange = on;
+	myImpl->freeRetiredMeshes();
 }
 
 int Box3DWorld::meshCount() const
 {
 	return static_cast<int>( myImpl->sharedMeshes.size() );
+}
+
+int Box3DWorld::meshRefitCount() const
+{
+	return myImpl->meshRefits;
 }
 
 int Box3DWorld::hullCacheSize() const

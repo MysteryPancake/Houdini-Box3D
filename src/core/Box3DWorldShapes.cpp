@@ -346,6 +346,58 @@ int Box3DWorld::copyShapesByHandle( BodyHandle src, BodyHandle dst, const float 
 	return added;
 }
 
+// How much worse than at its best a kept tree may get before the mesh is built anew.
+constexpr float kMaxRefitCostRatio = 1.5f;
+
+bool Box3DWorld::Impl::refitRetiredMesh( const std::vector<b3Vec3>& verts, SharedMesh& made )
+{
+	const auto it = retiredMeshes.find( made.topologyKey );
+	if ( it == retiredMeshes.end() || it->second.empty() )
+		return false;
+	SharedMesh& old = it->second.front();
+	if ( old.xyz.size() != made.xyz.size() || old.tris != made.tris || old.slots != made.slots )
+		return false;
+	const float best = old.treeCost > 0.0f ? old.treeCost : b3GetMeshTreeCost( old.data );
+	made.data = b3RefitMesh( old.data, verts.data(), static_cast<int>( verts.size() ), old.skipped.data(),
+							 static_cast<int>( old.skipped.size() / 3 ), kMaxRefitCostRatio * best );
+	if ( made.data )
+	{
+		made.treeCost = std::min( best, b3GetMeshTreeCost( made.data ) );
+		made.skipped = std::move( old.skipped );
+		++meshRefits;
+	}
+	b3DestroyMesh( old.data );
+	it->second.pop_front();
+	return made.data != nullptr;
+}
+
+bool Box3DWorld::Impl::buildMesh( std::vector<b3Vec3>& verts, SharedMesh& made ) const
+{
+	const size_t triangleCount = made.tris.size() / 3;
+	std::vector<int> degenerate( triangleCount );
+	b3MeshDef def = {};
+	def.vertices = verts.data();
+	def.stride = 0;
+	def.indices = made.tris.data();
+	def.materialIndices = made.slots.empty() ? nullptr : made.slots.data();
+	def.vertexCount = static_cast<int>( verts.size() );
+	def.triangleCount = static_cast<int>( triangleCount );
+	def.weldVertices = made.weld > 0.0f;
+	def.weldTolerance = made.weld;
+	def.useMedianSplit = meshesChange; // a third less time to build, and a slightly worse tree
+	def.identifyEdges = true;		   // smooth rolling over triangle edges (less ghost collisions)
+	made.data = b3CreateMesh( &def, degenerate.data(), def.triangleCount );
+	if ( !made.data )
+		return false;
+	degenerate.resize( static_cast<size_t>( made.data->degenerateCount ) );
+	for ( const int t : degenerate )
+	{
+		const int32_t* tri = made.tris.data() + static_cast<size_t>( t ) * 3;
+		made.skipped.insert( made.skipped.end(), tri, tri + 3 );
+	}
+	return true;
+}
+
 Box3DWorld::Impl::SharedMesh* Box3DWorld::Impl::acquireMesh( const float* xyz, int vertexCount,
 															 const int32_t* triangles, int triangleCount,
 															 float weldTolerance, const uint8_t* slotIndices,
@@ -361,11 +413,11 @@ Box3DWorld::Impl::SharedMesh* Box3DWorld::Impl::acquireMesh( const float* xyz, i
 	// mesh's own copy of what it was built from; a different mesh with the same
 	// hash takes the next free key.
 	const float weld = weldTolerance > 0.0f ? weldTolerance : 0.0f;
-	uint64_t key = hashFloats( xyz, floatCount );
-	key = hashBytes( key, triangles, indexCount * sizeof( int32_t ) );
-	key = mixHash( key, static_cast<uint64_t>( std::hash<float>()( weld ) ) );
+	uint64_t topologyKey = hashBytes( kHashSeed, triangles, indexCount * sizeof( int32_t ) );
 	if ( slotBytes )
-		key = hashBytes( mixHash( key, 0x5107ull ), slotIndices, slotBytes );
+		topologyKey = hashBytes( mixHash( topologyKey, 0x5107ull ), slotIndices, slotBytes );
+	uint64_t key = mixHash( hashFloats( xyz, floatCount ), topologyKey );
+	key = mixHash( key, static_cast<uint64_t>( std::hash<float>()( weld ) ) );
 	for ( ;; ++key )
 	{
 		const auto it = sharedMeshes.find( key );
@@ -385,31 +437,17 @@ Box3DWorld::Impl::SharedMesh* Box3DWorld::Impl::acquireMesh( const float* xyz, i
 	std::vector<b3Vec3> verts( static_cast<size_t>( vertexCount ) );
 	for ( int i = 0; i < vertexCount; ++i )
 		verts[static_cast<size_t>( i )] = makeVec3( xyz + 3 * i );
-	std::vector<int32_t> idx( triangles, triangles + indexCount ); // b3MeshDef wants non-const
-	std::vector<uint8_t> slotIdx;
+	SharedMesh made;
+	made.xyz.assign( xyz, xyz + floatCount );
+	made.tris.assign( triangles, triangles + indexCount );
 	if ( slotBytes )
-		slotIdx.assign( slotIndices, slotIndices + slotBytes );
-	b3MeshDef def = {};
-	def.vertices = verts.data();
-	def.stride = 0;
-	def.indices = idx.data();
-	def.materialIndices = slotIdx.empty() ? nullptr : slotIdx.data();
-	def.vertexCount = vertexCount;
-	def.triangleCount = triangleCount;
-	def.weldVertices = weldTolerance > 0.0f;
-	def.weldTolerance = weld;
-	def.useMedianSplit = meshesChange; // a third less time to build, and a slightly worse tree
-	def.identifyEdges = true;		   // smooth rolling over triangle edges (less ghost collisions)
-	b3MeshData* mesh = b3CreateMesh( &def, nullptr, 0 );
-	if ( !mesh )
+		made.slots.assign( slotIndices, slotIndices + slotBytes );
+	made.weld = weld;
+	made.topologyKey = topologyKey;
+	if ( !( weld == 0.0f && refitRetiredMesh( verts, made ) ) && !buildMesh( verts, made ) )
 		return nullptr;
 	SharedMesh& shared = sharedMeshes[key];
-	shared.data = mesh;
-	shared.xyz.assign( xyz, xyz + floatCount );
-	shared.tris.assign( triangles, triangles + indexCount );
-	shared.slots = std::move( slotIdx );
-	shared.weld = weld;
-	shared.users = 0;
+	shared = std::move( made );
 	keyOut = key;
 	return &shared;
 }

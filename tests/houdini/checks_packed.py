@@ -801,6 +801,38 @@ def test_packed_object_deforming():
     return results
 
 
+def test_deforming_concave_piece():
+    """A static concave packed piece (a triangle mesh) with Deforming on, whose points move inside the packed primitive:
+    the middle of a grid sinks 0.01 a frame to -0.24 on frame 25 and is back at 0 on frame 49, its ends stay. A box on
+    the middle follows it down and up, so each frame's mesh has that frame's shape."""
+    geo = new_geo("deforming_concave_floor")
+    grid = create(geo, "grid", "floor_grid")
+    set_parm(grid, ["size"], (6.0, 6.0))
+    set_parm(grid, ["rows"], 25)
+    set_parm(grid, ["cols"], 25)
+    sink = create(geo, "attribwrangle", "sink")
+    sink.setInput(0, grid)
+    set_parm(sink, ["snippet"], "float depth = 0.01 * (24 - abs(@Frame - 25)); "
+                                "@P.y = -depth * (1 - smooth(1, 2, abs(@P.x)));")
+    pack = create(geo, "pack", "pack")
+    pack.setInput(0, sink)
+    attrs = create(geo, "attribwrangle", "attrs")
+    attrs.setInput(0, pack)
+    set_parm(attrs, ["snippet"], 's@name = "floor"; i@active = 0; i@animated = 0; s@bullet_georep = "concave";')
+    display(attrs)
+    box_path, names = packed_boxes("deforming_concave_box", [{"size": (0.5, 0.5, 0.5), "center": (0, 0.25, 0)}])
+    dop = new_dopnet("deforming_concave")
+    floor = box3d_packed_object(dop, "floor", attrs.path(), deforming=1)
+    solver = box3d_solver(dop, merge(dop, [floor, packed_object(dop, "box", box_path)]))
+    finish(dop, solver)
+    track = step(dop, 49, lambda sim, f: packed_positions(sim, "box")[names[0]][1])
+    ok = close(track[25], 0.01, 0.04) and close(track[49], 0.25, 0.04)
+    messages = node_messages(solver)
+    return [Result("deforming_concave_piece", Result.PASS if ok else Result.FAIL,
+                   f"box at y {track[25]:.3f} on frame 25 (expected 0.01, sunk with the floor), {track[49]:.3f} on frame 49 "
+                   f"(expected 0.25, lifted again)" + (f"; messages: {messages}" if messages else ""))]
+
+
 def follow_source_poses(kind, tag, count, source_vex="", start=None, moving_sop=True, frames=13):
     """{frame: {piece name: (position, orient)}} of `count` kinematic pieces (animated = 1) whose source SOP rises 0.1
     and turns 3 degrees per frame (a Transform SOP; `moving_sop` off: not at all), after `source_vex` ran over their
@@ -1341,6 +1373,7 @@ TESTS = {
     "packed_object_initial_state": test_packed_object_initial_state,
     "packed_object_initial_bullet": test_packed_object_initial_bullet,
     "packed_object_deforming": test_packed_object_deforming,
+    "deforming_concave_piece": test_deforming_concave_piece,
     "animated_follows_source": test_animated_follows_source,
     "animated_reordered_source": test_animated_reordered_source,
     "animated_scale_follows_source": test_animated_scale_follows_source,

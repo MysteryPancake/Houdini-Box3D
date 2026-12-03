@@ -668,6 +668,8 @@ public:
 	void bakeShapesByHandle( BodyHandle src, const float center[3], const float rotXYZW[4], BakedShapes& out ) const;
 	// While on, new meshes are built for speed over quality: for geometry that
 	// is expected to change again soon (a deforming collider). Off by default.
+	// Turn it on before destroying the old shapes: a new mesh with the same
+	// triangles as a destroyed one then keeps its tree, which is faster still.
 	void setMeshesChange( bool on );
 	// A triangle mesh (xyz: body-local vertices, triangles: 3 indices each,
 	// CCW). Static or kinematic bodies only; false for a dynamic body, fewer than
@@ -1045,6 +1047,8 @@ public:
 	// The distinct triangle meshes this world holds (bodies with the same mesh
 	// share one).
 	int meshCount() const;
+	// How many meshes kept a destroyed one's tree (setMeshesChange).
+	int meshRefitCount() const;
 	// The distinct ShapeOverrides the live shapes use (each held once).
 	int overrideSetCount() const;
 	static size_t sharedHullBytes();

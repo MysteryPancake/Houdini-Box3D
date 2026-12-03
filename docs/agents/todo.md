@@ -157,6 +157,9 @@ Features to add in the fork. Once one exists, the wrapper maps it and the entry 
 * **Wide cones.** `b3SphericalJoint_SetConeLimit` and `SetConeLimits` assert each angle is at most 90°: Cone Twist's
   wider cones need that lifted.
 
+* **Stored mesh adjacency.** `b3RefitMesh` finds the edge pairs and vertex fans again, about 2.3 of the 12 ms a refit of
+  an 80,000 triangle grid takes. Kept with the mesh they would cost memory per mesh; reading them back is untimed.
+
 Workarounds in the wrapper that the engine could own, roughly by value:
 
 * **A hull build that always succeeds.** `b3CreateHull` fails when the vertex, face or edge limits are exceeded, or

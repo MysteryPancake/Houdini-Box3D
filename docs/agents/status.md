@@ -24,6 +24,9 @@ What no script checks: Escape mid-step, the viewport, motion blur, how greyed-ou
   `pivot` rest path. RBD Packed Object's own `update_pivot` wrangle rounds `P` to float (VEX precision Auto), so use the
   Box3D Packed Object (its wranglers are 64-bit) for far scenes.
 
+* A deforming collider's kept tree ([core-shapes.md](core-shapes.md), "Meshes"): `kMaxRefitCostRatio` is not tuned on a
+  character or cloth, and its scrub drift is measured in the core only, not in Houdini.
+
 * Static `compound` bodies (`createCompoundShape`, `addCompounds`): checked by `core_baked_compound`, the Compound samples
   (Simple, Spheres, Hulls, Tile Floor) and the Houdini checks `shape_kinds`, `compound_surface_midsim`,
   `compound_retype` (a packed point turning static and moving), `compound_rbd_object` (an RBD Object with its own Bullet

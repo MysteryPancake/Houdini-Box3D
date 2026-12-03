@@ -13,6 +13,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <deque>
 #include <functional>
 #include <memory>
 #include <mutex>
@@ -101,9 +102,32 @@ struct Box3DWorld::Impl
 		std::vector<int32_t> tris;
 		std::vector<uint8_t> slots; // per-triangle material slots (empty: all 0)
 		float weld = 0.0f;
+		uint64_t topologyKey = 0;	  // hash of tris and slots
+		std::vector<int32_t> skipped; // three indices per degenerate triangle, which the mesh does not hold
+		float treeCost = 0.0f;		  // the lowest b3GetMeshTreeCost since its tree was built (0: not refitted yet)
 	};
 	std::unordered_map<uint64_t, SharedMesh> sharedMeshes; // by content hash
 	bool meshesChange = false;							   // setMeshesChange
+	// Meshes whose last body went while meshesChange is on, which the next ones
+	// with the same triangles are refitted from, by topologyKey and first in first
+	// out, so pieces made again in the same order each get their own tree. Freed
+	// when it is set again.
+	std::unordered_map<uint64_t, std::deque<SharedMesh>> retiredMeshes;
+	int meshRefits = 0; // meshRefitCount
+	// Sets made.data to `verts` on the tree of a retired mesh with made's triangles,
+	// which is used up, and made's treeCost and skipped with it; false if there is
+	// none or its tree does not suit the new shape.
+	bool refitRetiredMesh( const std::vector<b3Vec3>& verts, SharedMesh& made );
+	// Sets made.data (and skipped) to a mesh built from scratch from made's triangles,
+	// slots and weld; false if Box3D refuses it.
+	bool buildMesh( std::vector<b3Vec3>& verts, SharedMesh& made ) const;
+	void freeRetiredMeshes()
+	{
+		for ( const auto& kv : retiredMeshes )
+			for ( const SharedMesh& m : kv.second )
+				b3DestroyMesh( m.data );
+		retiredMeshes.clear();
+	}
 	struct OwnedGeometry
 	{
 		std::vector<uint64_t> meshKeys; // one per mesh shape, into sharedMeshes
@@ -154,7 +178,10 @@ struct Box3DWorld::Impl
 			const auto it = sharedMeshes.find( key );
 			if ( it != sharedMeshes.end() && --it->second.users <= 0 )
 			{
-				b3DestroyMesh( it->second.data );
+				if ( meshesChange && it->second.weld == 0.0f )
+					retiredMeshes[it->second.topologyKey].push_back( std::move( it->second ) );
+				else
+					b3DestroyMesh( it->second.data );
 				sharedMeshes.erase( it );
 			}
 		}
@@ -187,6 +214,7 @@ struct Box3DWorld::Impl
 		for ( auto& kv : sharedMeshes )
 			b3DestroyMesh( kv.second.data );
 		sharedMeshes.clear();
+		freeRetiredMeshes();
 	}
 };
 
