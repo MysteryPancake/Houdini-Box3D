@@ -258,9 +258,9 @@ void collectGlueHits( Box3DSharedState& st )
 	for ( const auto& c : st.compounds )
 		st.compoundGroup[c->body] = compoundGlueGroup( st, *c );
 	// A contact with a piece of its own group (or with the body of a compound of
-	// it) is not a hit: pieces of one glued structure press on each other with
-	// its weight (and push each other along with whatever hits it, which the hit
-	// itself counts). Not bonded to each other, they do collide.
+	// it) is not a hit: pieces of one glued structure press on each other with its
+	// weight. Dynamic pieces do not collide (applyGlueNoCollide), but they do with
+	// the structure's static and kinematic ones.
 	const bool weightPossible = !st.glueNodes.empty();
 	int group = -1;
 	const std::function<bool( b3dop::BodyHandle )> sameGroup = [&st, &group]( b3dop::BodyHandle other ) {

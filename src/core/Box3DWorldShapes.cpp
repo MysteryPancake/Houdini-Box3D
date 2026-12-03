@@ -106,6 +106,7 @@ b3ShapeDef shapeDefFor( const BodySettings& b, bool updateMass, const ShapeOverr
 	// Begin / end touch events (getTouchEvents): a push per contact that starts or stops touching. A contact has
 	// them when either of its shapes does, so a static shape needs none.
 	def.enableContactEvents = true;
+	def.enableCustomFiltering = true; // setNoCollideGroups; a world without any has no callback
 	return def;
 }
 
@@ -311,6 +312,7 @@ int Box3DWorld::copyShapesByHandle( BodyHandle src, BodyHandle dst, const float 
 		def.filter = b3Shape_GetFilter( s );
 		def.enableHitEvents = true;
 		def.enableContactEvents = true;
+		def.enableCustomFiltering = true;
 		b3ShapeId made = b3_nullShapeId;
 		switch ( b3Shape_GetType( s ) )
 		{
@@ -1401,6 +1403,130 @@ void Box3DWorld::setFilterByHandle( BodyHandle h, const CollisionFilter& f )
 		const ShapeOverrides* o = shapeOverrides( s );
 		b3Shape_SetFilter( s, o ? toB3Filter( o->filterOver( f ) ) : bf, true ); // no-op when unchanged
 	}
+}
+
+namespace
+{
+
+using NoCollideTable = std::vector<NoCollideEntry>;
+
+int noCollideGroupOf( const NoCollideTable& table, BodyHandle h )
+{
+	const size_t i = static_cast<size_t>( b3LoadBodyId( h ).index1 );
+	return i < table.size() && table[i].body == h ? table[i].group : 0;
+}
+
+// Box3D's custom filter (setNoCollideGroups): called from its worker threads
+// for pairs the other filters let through; the table does not change in a step.
+bool filterNoCollide( b3ShapeId a, b3ShapeId b, void* context )
+{
+	const NoCollideTable& table = *static_cast<const NoCollideTable*>( context );
+	const int group = noCollideGroupOf( table, b3StoreBodyId( b3Shape_GetBody( a ) ) );
+	return group == 0 || group != noCollideGroupOf( table, b3StoreBodyId( b3Shape_GetBody( b ) ) );
+}
+
+// Drops the contacts between two bodies, or has Box3D look for their pairs again,
+// and leaves their other contacts alone (resetting a shape's proxy drops them all,
+// which wakes the bodies and shows as touches that ended). A joint that keeps its
+// bodies from colliding does both, when made and when that is turned off.
+void refilterPair( b3WorldId world, b3BodyId a, b3BodyId b, bool collide )
+{
+	b3FilterJointDef def = b3DefaultFilterJointDef();
+	def.base.bodyIdA = a;
+	def.base.bodyIdB = b;
+	def.base.collideConnected = false;
+	const b3JointId joint = b3CreateFilterJoint( world, &def );
+	if ( B3_IS_NULL( joint ) )
+		return;
+	if ( collide )
+		b3Joint_SetCollideConnected( joint, true );
+	b3DestroyJoint( joint, !collide ); // bodies that rested on each other fall
+}
+
+bool collectNearBody( b3ShapeId shape, void* context )
+{
+	static_cast<std::vector<BodyHandle>*>( context )->push_back( b3StoreBodyId( b3Shape_GetBody( shape ) ) );
+	return true;
+}
+
+} // namespace
+
+void Box3DWorld::setNoCollideGroups( const std::vector<std::pair<BodyHandle, int>>& bodies )
+{
+	if ( !isValid() )
+		return;
+	NoCollideTable table;
+	std::vector<BodyHandle> listed;
+	listed.reserve( bodies.size() );
+	for ( const auto& [h, group] : bodies )
+	{
+		if ( !h || group <= 0 || !b3Body_IsValid( b3LoadBodyId( h ) ) )
+			continue;
+		const size_t i = static_cast<size_t>( b3LoadBodyId( h ).index1 );
+		if ( i >= table.size() )
+			table.resize( std::max( i + 1, myImpl->noCollide.size() ) );
+		if ( table[i].body != h )
+			listed.push_back( h );
+		table[i] = { h, group };
+	}
+	// What each body had is read from the old table, which then goes.
+	table.swap( myImpl->noCollide );
+	listed.swap( myImpl->noCollideBodies );
+	b3World_SetCustomFilterCallback( myImpl->worldId, myImpl->noCollideBodies.empty() ? nullptr : &filterNoCollide,
+									 &myImpl->noCollide );
+
+	std::vector<BodyHandle> near;
+	const auto refilter = [&]( BodyHandle h ) {
+		const int before = noCollideGroupOf( table, h ), now = noCollideGroupOf( myImpl->noCollide, h );
+		const b3BodyId id = b3LoadBodyId( h );
+		// A disabled body has no pairs, and one that had no number only loses
+		// contacts: none to lose (a new body) is nothing to do.
+		if ( before == now || !b3Body_IsValid( id ) || !b3Body_IsEnabled( id ) || b3Body_GetShapeCount( id ) == 0 ||
+			 ( before == 0 && b3Body_GetContactCapacity( id ) == 0 ) )
+			return;
+		// Pairs are of the enlarged bounds Box3D keeps, made where the body was up
+		// to a margin ago.
+		const float margin = 2.0f * B3_MAX_AABB_MARGIN + B3_SPECULATIVE_DISTANCE;
+		const b3Vec3 grow = { margin, margin, margin };
+		b3AABB box = b3Body_ComputeAABB( id );
+		box.lowerBound = b3Sub( box.lowerBound, grow );
+		box.upperBound = b3Add( box.upperBound, grow );
+		near.clear();
+		b3World_OverlapAABB( myImpl->worldId, box, b3DefaultQueryFilter(), collectNearBody, &near );
+		std::sort( near.begin(), near.end() );
+		near.erase( std::unique( near.begin(), near.end() ), near.end() );
+		for ( const BodyHandle other : near )
+		{
+			const int otherBefore = noCollideGroupOf( table, other );
+			const int otherNow = noCollideGroupOf( myImpl->noCollide, other );
+			const bool apartBefore = before != 0 && before == otherBefore;
+			const bool apartNow = now != 0 && now == otherNow;
+			const b3BodyId otherId = b3LoadBodyId( other );
+			if ( other == h || apartBefore == apartNow ||
+				 ( b3Body_GetType( id ) != b3_dynamicBody && b3Body_GetType( otherId ) != b3_dynamicBody ) )
+				continue;
+			// Both changed: once, from the lower handle, unless that one is skipped above.
+			if ( otherBefore != otherNow && other < h &&
+				 ( otherBefore != 0 || b3Body_GetContactCapacity( otherId ) > 0 ) )
+				continue;
+			refilterPair( myImpl->worldId, id, otherId, apartBefore );
+		}
+	};
+	for ( const BodyHandle h : listed ) // before: those left out now
+		if ( noCollideGroupOf( myImpl->noCollide, h ) == 0 )
+			refilter( h );
+	for ( const BodyHandle h : myImpl->noCollideBodies )
+		refilter( h );
+}
+
+int Box3DWorld::noCollideGroupByHandle( BodyHandle h ) const
+{
+	return h ? noCollideGroupOf( myImpl->noCollide, h ) : 0;
+}
+
+size_t Box3DWorld::noCollideBodyCount() const
+{
+	return myImpl->noCollideBodies.size();
 }
 
 int Box3DWorld::shapeCountByHandle( BodyHandle h ) const

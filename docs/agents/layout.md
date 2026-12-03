@@ -93,6 +93,7 @@ src/                  The include root: includes are written "core/Box3DWorld.h"
     Box3DCompoundInternal.h  What those four share (namespace `compoundsync`); only they include it
     Box3DJointBreak.cpp    After the step: Glue, breaking, feedback and live frames written onto the networks
     Box3DGlueEstimate.cpp  Glue's break estimate for a step's contacts (what Bullet breaks glue on)
+    Box3DGlueFilter.cpp    No contacts between the pieces of a glue group (`applyGlueNoCollide`)
     Box3DGlueMaterial.cpp  A glue group's mass-weighted friction and bounce, as Bullet's (`applyGlueMaterials`)
     Box3DJointNetwork.h    What those two share: attribute names, network geometry and fingerprint helpers
     Box3DAffectors.*       Affector objects (Static Object DOP etc.) -> static colliders

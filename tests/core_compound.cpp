@@ -836,6 +836,90 @@ int main()
 		CHECK( glueComponents( 0, {} ).count == 0 );
 	}
 
+	// ---- group numbers that stay while the groups change ----
+	{
+		int last = 0;
+		// Two groups and a node alone.
+		const std::vector<int> first = stableGroupNumbers( { 0, 0, 0, 0, 1, 1, 2 }, std::vector<int>( 7, 0 ), last );
+		CHECK( first == std::vector<int>( { 1, 1, 1, 1, 2, 2, 0 } ) && last == 2 );
+		// The first splits 1 + 3: the larger part keeps the number, the node alone
+		// has none, and the second keeps its own though its component moved.
+		const std::vector<int> split = stableGroupNumbers( { 0, 1, 1, 1, 2, 2, 3 }, first, last );
+		CHECK( split == std::vector<int>( { 0, 1, 1, 1, 2, 2, 0 } ) && last == 2 );
+		// A split into two pairs: one keeps the number, the other gets a new one.
+		const std::vector<int> halves = stableGroupNumbers( { 0, 0, 1, 1, 2, 2, 3 }, first, last );
+		CHECK( halves == std::vector<int>( { 1, 1, 3, 3, 2, 2, 0 } ) && last == 3 );
+		// Groups that join take the number of the larger one.
+		const std::vector<int> joined = stableGroupNumbers( { 0, 0, 0, 0, 0, 0, 1 }, first, last );
+		CHECK( joined == std::vector<int>( { 1, 1, 1, 1, 1, 1, 0 } ) && last == 3 );
+	}
+
+	// ---- bodies with one no-collide number pass through each other ----
+	{
+		Box3DWorld w;
+		CHECK( w.create( ws ) );
+		const BodyHandle floor = staticBox( w, 0, -0.5, 10, 0.5 );
+		BodySettings b;
+		const auto drop = [&]( double x, double y ) {
+			const double p[3] = { x, y, 0 };
+			const BodyHandle h = w.createBody( b, p, kQid );
+			CHECK( w.createShape( h, b, cube( 0.0f ) ) );
+			return h;
+		};
+		const auto run = [&]( int steps ) {
+			for ( int i = 0; i < steps; ++i )
+				w.step( kDt );
+		};
+		const BodyHandle under = drop( 0, 0.25 ), over = drop( 0, 0.76 );
+		const BodyHandle otherUnder = drop( 3, 0.25 ), otherOver = drop( 3, 0.76 );
+		w.setNoCollideGroups( { { under, 1 }, { over, 1 }, { otherUnder, 1 }, { otherOver, 2 } } );
+		CHECK( w.noCollideBodyCount() == 4 && w.noCollideGroupByHandle( over ) == 1 );
+		run( 60 );
+		CHECK( near( bodyY( w, over ), 0.25, 0.02 ) ); // through it, onto the floor
+		CHECK( near( bodyY( w, otherOver ), 0.75, 0.02 ) );
+
+		// Changing numbers leaves the contacts with other bodies alone: no touch
+		// with the floor ends or begins.
+		const auto floorEvents = [&] {
+			std::vector<TouchEvent> events;
+			w.getTouchEvents( events, false );
+			return std::count_if( events.begin(), events.end(),
+								  [&]( const TouchEvent& t ) { return t.a == floor || t.b == floor; } );
+		};
+		const BodyHandle left = drop( -5, 0.25 ), right = drop( -5.52, 0.25 );
+		w.setNoCollideGroups(
+			{ { under, 1 }, { over, 1 }, { otherUnder, 1 }, { otherOver, 2 }, { left, 3 }, { right, 3 } } );
+		run( 20 );
+		w.setNoCollideGroups( { { under, 1 }, { over, 1 }, { otherUnder, 1 }, { otherOver, 2 } } );
+		run( 1 );
+		CHECK( floorEvents() == 0 );
+
+		// A resting contact goes when the two get the same number...
+		w.setNoCollideGroups( { { under, 1 }, { over, 1 }, { otherUnder, 1 }, { otherOver, 1 } } );
+		run( 60 );
+		CHECK( near( bodyY( w, otherOver ), 0.25, 0.02 ) );
+		// ...and one starts when they no longer have it, without anything moving
+		// them: the overlapping pair is pushed apart.
+		w.setNoCollideGroups( { { under, 1 } } );
+		CHECK( w.noCollideBodyCount() == 1 && w.noCollideGroupByHandle( over ) == 0 );
+		w.wakeByHandle( over );
+		w.wakeByHandle( under );
+		run( 120 );
+		double pa[3], pb[3];
+		float rot[4];
+		CHECK( w.getTransformByHandle( under, pa, rot ) && w.getTransformByHandle( over, pb, rot ) );
+		CHECK( std::hypot( pa[0] - pb[0], pa[1] - pb[1], pa[2] - pb[2] ) > 0.45 );
+
+		// A destroyed body's index, used again, has no number.
+		w.setNoCollideGroups( { { under, 1 } } );
+		w.destroyBody( under );
+		const BodyHandle reused = drop( 6, 2 );
+		CHECK( w.noCollideGroupByHandle( reused ) == 0 );
+		w.setNoCollideGroups( {} );
+		CHECK( w.noCollideBodyCount() == 0 );
+		CHECK( floor != 0 );
+	}
+
 	// ---- many groups: 2500 chains of 4 pieces, numbered interleaved so that a
 	// group's nodes are far apart, bonds in reverse order ----
 	{

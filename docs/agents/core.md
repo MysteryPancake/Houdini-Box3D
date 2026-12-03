@@ -69,11 +69,18 @@ per step) is fixed at creation and needs a new world. Box3D also limits the cont
 here), so 24 fps with 1 pass runs at 3 Hz whatever `contactStiffness` says (the `substeps_fps` test expects a stack to
 sink there).
 
-**Collision filtering.** Box3D's own `b3Filter`, nothing custom. `CollisionFilter` (`Box3DWorld.h`: category, mask,
-group; defaults every bit / every bit / 0, Box3D's `B3_DEFAULT_*_BITS`) lives in `BodyProps::filter`; `shapeDefFor`
-puts it on every shape (`toB3Filter`) and Box3D checks pairs inline in its broad phase. `setFilterByHandle` calls
-`b3Shape_SetFilter(..., invokeContacts = true)` on each shape, which resets the proxy (dropping contacts that no longer
-pass) and is a no-op for an unchanged filter. No custom filter callback.
+**Collision filtering.** Box3D's own `b3Filter`, and no-collide groups on top. `CollisionFilter` (`Box3DWorld.h`:
+category, mask, group; defaults every bit / every bit / 0, Box3D's `B3_DEFAULT_*_BITS`) lives in `BodyProps::filter`;
+`shapeDefFor` puts it on every shape (`toB3Filter`) and Box3D checks pairs inline in its broad phase.
+`setFilterByHandle` calls `b3Shape_SetFilter(..., invokeContacts = true)` on each shape, which resets the proxy
+(dropping contacts that no longer pass) and is a no-op for an unchanged filter.
+`setNoCollideGroups` gives bodies a number: two with the same one never collide (pieces of a glue group,
+[glue-compound.md](glue-compound.md)). It is Box3D's custom filter callback (`filterNoCollide`), which reads a table
+by body index on the worker threads and is only installed while some body has a number; every shape has
+`enableCustomFiltering`. When a body's number changes, only the pairs that differ lose their contacts or are looked
+for again (`refilterPair`, a short-lived filter joint), so its other contacts keep their impulses and touch events. A
+filter can still keep other pairs apart, and a shared `collision_groupindex` does not bring a pair back. Test:
+`core_compound`.
 
 **Shape overrides.** `createShape` / `createHullShape` take an optional `ShapeOverrides` (`Box3DWorld.h`): a piece's
 density scale and its own friction, restitution, rolling resistance, tangent velocity and filter fields, each used only

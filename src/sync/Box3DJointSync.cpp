@@ -1296,6 +1296,7 @@ void syncJoints( Box3DSharedState& st, SIM_ObjectArray& objects, Box3DJointCount
 		st.glueOrphans = 0;
 		st.networkEntriesDirty = true; // joints may have come or gone
 		st.groupsRecheck = true;	   // a piece may have gained or lost a joint
+		st.glueGroupKnown = false;	   // by node: the same bonds can list them in another order
 		st.glueNodes.clear();
 		st.glueNodeOf.clear();
 		st.glueBonds.clear();

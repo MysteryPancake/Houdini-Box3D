@@ -285,6 +285,8 @@ void Box3DWorld::destroy()
 	myImpl->held.clear();		// the shared cache keeps the hulls
 	myImpl->destroyAllMeshes(); // after the world: its shapes pointed at these
 	myImpl->shapeTags.clear();
+	myImpl->noCollide.clear();
+	myImpl->noCollideBodies.clear();
 }
 
 bool Box3DWorld::isValid() const

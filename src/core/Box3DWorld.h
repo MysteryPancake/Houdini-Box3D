@@ -979,6 +979,15 @@ public:
 	// (Box3D re-filters the shape's contacts).
 	void setFilterByHandle( BodyHandle h, const CollisionFilter& f );
 
+	// Bodies that do not collide with each other: two bodies with the same number
+	// (above 0) never do, whatever their filters allow; a filter can still keep
+	// other pairs apart. `bodies` is the whole list: a body not in it has none.
+	// Only the pairs this changes lose their contacts or are looked for again. Not
+	// during a step.
+	void setNoCollideGroups( const std::vector<std::pair<BodyHandle, int>>& bodies );
+	int noCollideGroupByHandle( BodyHandle h ) const; // 0: none
+	size_t noCollideBodyCount() const;				  // bodies with a number
+
 	// Push changed settings into the live world. workerCount is kept (it needs a
 	// new world).
 	void applyTuning( const WorldSettings& s );

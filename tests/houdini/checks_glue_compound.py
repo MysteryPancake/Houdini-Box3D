@@ -436,7 +436,77 @@ def test_glue_compound_touch():
     return [Result("glue_compound_touch", Result.PASS if ok else Result.FAIL, "; ".join(rows))]
 
 
+def test_glue_group_no_contacts():
+    """Pieces of one glue group do not touch each other, bonded or not. Box 1 on box 0 and a tall box 2 beside them, with
+    bonds from 2 to each (0 and 1 share a face and are not bonded), fall onto the ground (point 3) as one body and on
+    welds. At a Strength that never breaks, no box ever touches another. At one the landing breaks, both bonds go and
+    boxes 0 and 1 touch within a frame of that: box 1 bounces off box 0 and never sinks more than 0.1 into it."""
+    rows, ok = [], True
+    for compound in (True, False):
+        for strength in (1e12, 10.0):
+            lift = 2.0
+            pieces = [{"size": (1, 1, 1), "center": (0, 0.5 + lift, 0), "attrs": {"active": 1}},
+                      {"size": (1, 1, 1), "center": (0, 1.5 + lift, 0), "attrs": {"active": 1}},
+                      {"size": (1, 2, 1), "center": (1, 1.0 + lift, 0), "attrs": {"active": 1}},
+                      dict(GROUND, attrs={"active": 0})]
+            lines = [(i, (0.5, 0.5 + i + lift, 0), 2, (0.5, 0.5 + i + lift, 0)) for i in (0, 1)]
+            dop, names = glue_scene(tag("glue_no_contacts"), pieces, lines, strength, compound=compound, touch=True)
+
+            def sample(sim, f):
+                geo = sim.findObject("pieces").geometry()
+                touched = [(), (), ()]
+                if geo.findPointAttrib("touchids"):
+                    touched = [tuple(p.attribValue("touchids")) for p in geo.points()[:3]]
+                return touched, packed_positions(sim, "pieces"), broken_count(sim)
+
+            track = step(dop, 48, sample)
+            inside = [f for f in sorted(track) if any(i in (0, 1, 2) for ids in track[f][0] for i in ids)]
+            landed = any(3 in ids for f in track for ids in track[f][0])
+            _touched, pos, broken = track[48]
+            gap = sum((a - b) ** 2 for a, b in zip(pos[names[0]], pos[names[1]])) ** 0.5
+            mode = "one body" if compound else "welds"
+            if strength > 1e6:
+                good = landed and not inside and broken == 0 and abs(gap - 1.0) < 0.02
+                rows.append(f"{mode}, held: boxes touching each other on frames {inside}, {broken} broken, boxes 0 and 1 "
+                            f"{gap:.3f} apart (expected none, 0 and 1)")
+            else:
+                broke = next((f for f in sorted(track) if track[f][2] == 2), None)
+                met = next((f for f in sorted(track) if 1 in track[f][0][0]), None)
+                nearest = min(sum((p - q) ** 2 for p, q in zip(track[f][1][names[0]], track[f][1][names[1]])) ** 0.5
+                              for f in track)
+                good = None not in (broke, met) and broke <= met <= broke + 1 and nearest > 0.9
+                rows.append(f"{mode}, broken: both bonds gone on frame {broke}, boxes 0 and 1 touch from frame {met}, at "
+                            f"least {nearest:.3f} apart (expected at most a frame later, over 0.9)")
+            ok = ok and good
+    return [Result("glue_group_no_contacts", Result.PASS if ok else Result.FAIL, "; ".join(rows))]
+
+
+def test_glue_shared_ground():
+    """Two towers of 6 boxes glued to one static ground piece, 1.3 apart, and a ball thrown at the first. Bullet holds
+    both rigid (nothing moves). On Box3D's welds they bend, and they collide: the second top stays over 0.5 ahead of the
+    first along x (the hard hit squeezes them; towers that do not collide swap places, to -0.28)."""
+    ground = {"size": (6, 1, 2), "center": (0.5, 0.5, 0), "attrs": {"active": 0, "v": (0.0, 0.0, 0.0)}}
+    still = {"active": 1, "v": (0.0, 0.0, 0.0)}
+    pieces, lines = [ground], []
+    for t, x in enumerate((0.0, 1.3)):
+        first = 1 + 6 * t
+        pieces += [{"size": (1, 1, 1), "center": (x, 1.5 + i, 0), "attrs": dict(still)} for i in range(6)]
+        lines += [(0 if i == 0 else first + i - 1, (x, 1 + i, 0), first + i, (x, 1 + i, 0)) for i in range(6)]
+    pieces.append({"size": (2, 2, 2), "center": (-8, 6.5, 0), "attrs": {"active": 1, "v": (30.0, 0.0, 0.0)}})
+    dop, names = glue_scene(tag("glue_shared_ground"), pieces, lines, -1, compound=False, keep_velocity=True)
+    track = step(dop, 36, lambda sim, f: packed_positions(sim, "pieces"))
+    a, b = names[6], names[12]
+    ahead = min(track[f][b][0] - track[f][a][0] for f in track)
+    bent = max(track[f][a][0] for f in track)
+    ok = ahead > 0.5 and bent > 0.3
+    return [Result("glue_shared_ground", Result.PASS if ok else Result.FAIL,
+                   f"the first tower's top moved to x {bent:.2f}, the second at least {ahead:.3f} ahead (expected over "
+                   f"0.3 and over 0.5)")]
+
+
 TESTS = {
+    "glue_shared_ground": test_glue_shared_ground,
+    "glue_group_no_contacts": test_glue_group_no_contacts,
     "glue_compound_touch": test_glue_compound_touch,
     "glue_compound_guide": test_glue_compound_guide,
     "glue_compound_impacts": test_glue_compound_impacts,

@@ -64,7 +64,7 @@ Glue, Hard, Spring, Bullet Soft and Cone Twist mapped onto Box3D joints. Joint n
       `applyGlueMaterials` (`Box3DGlueMaterial.cpp`, after `syncCompounds`) gives every dynamic piece of a group and
       each compound of it that average, in both modes; a piece that leaves every group gets its own back. It runs only
       when the bonds, the compounds or the bodies changed (`bullet_glue_materials`).
-  * Glue as One Body (`gluecompound`): [glue-compound.md](glue-compound.md).
+  * Glue as One Body (`gluecompound`) and no contacts inside a glue group: [glue-compound.md](glue-compound.md).
   * Hard: all -> rigid weld with the anchors kept the rest length apart (as Bullet does; with none, 0 or below, the anchors are
     brought together: `bullet_hard_rest_zero`); position -> spherical joint (Bullet's pin: see "Position with a rest length" below), or a rigid
     distance joint at the rest length when the rest anchors coincide; rotation -> motor joint, angular spring only at 60 Hz / ratio 2 with

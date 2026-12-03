@@ -38,7 +38,9 @@ Index and rules: [CLAUDE.md](../../CLAUDE.md).
     when no bond can break) whose bounds, swept for `kGlueHoldLeadSeconds` (two frames at least), overlap another body
     (static ones, the ground, too). The pair must be closing (`Approach::relLin`: relative to the target's motion),
     and the body must not be of the target's glue group (`glueSameGroup`). The momentum is compared with
-    `compoundWeakest` or, for a held piece, `nodeWeakest`.
+    `compoundWeakest` or, for a held piece, `nodeWeakest`. `weakestBreak` is kept until a bond changes (`glueEpoch`), and
+    what a call asks of one compound for each body near it (`CompoundReading`: weakest bond, bounds, its pieces' centres)
+    is read once until pieces leave it.
   * Which pieces: `releaseNear` takes those within `Box3DCompoundMember::radius` of the body's bounds swept to where its
     centre leaves the compound (`pathThroughBounds`), grown by `kGlueHoldHaloScale` times its half size. It is the whole
     way through, because a rigid piece left behind the freed ones throws the body back. They leave with `shrink` (a move
@@ -55,8 +57,17 @@ Index and rules: [CLAUDE.md](../../CLAUDE.md).
     make them, `dropBridges` and `pruneBridges` remove them, `bridgesDirty` asks `syncCompounds` to make them again.
   * Merging back: `releaseExpiredHolds` (start of the frame) advances the clock and lets go of the pieces whose time is
     up (`GlueHolds::expire`); the compound is then one group larger than its members and is dissolved and merged whole.
-  * Contacts inside a glue group are no hits, so the weight of held pieces resting on the compound breaks nothing
-    (`glueSameGroup`, `compoundGlueHits`, `collectGlueHits`). Bonds that break (`jointsAfterStep`) are taken out of
+  * No contacts inside a glue group, with the switch on or off (`applyGlueNoCollide`, `Box3DGlueFilter.cpp`, after
+    `syncCompounds`): every dynamic body of a group, and each compound of it, gets the group's number
+    (`Box3DWorld::setNoCollideGroups`, [core.md](core.md)), as Bullet's glue cluster is one rigid body. So pieces on
+    welds and held pieces do not touch each other or the compound, bonded or not. Static and kinematic pieces have no
+    number and join nothing: Bullet holds structures glued to one ground rigid, but welds bend, and the structures
+    would pass through each other (`glue_shared_ground`). A dynamic piece collides with a static one of its group
+    unless bonded to it. `stableGroupNumbers` keeps the number with the largest part when a group splits, so the smaller
+    parts are filtered again, whichever of them came loose. It runs when the bonds or a body's type changed, or a
+    compound's body has no number. A bond that breaks takes effect from the next frame. Test `glue_group_no_contacts`.
+  * Contacts inside a glue group are no hits either (`glueSameGroup`, `compoundGlueHits`, `collectGlueHits`; this group
+    does join through static pieces). Bonds that break (`jointsAfterStep`) are taken out of
     the glue lists in place (`removeGlueBonds`: `glueRemoved` -> swapped out of `glueBonds`, the nodes' `partners` /
     `bonds` and `glueSignature`), so a frame with a few breaks costs a few bonds, not the scene. Nodes left without
     bonds stay until a quarter of them have, then the lists are rebuilt (`glueFull`, also set when a joint that is not

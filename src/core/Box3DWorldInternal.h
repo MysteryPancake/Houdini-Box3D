@@ -47,6 +47,13 @@ struct MeshTag
 	std::vector<const ShapeOverrides*> slots;
 };
 
+// A body's number in setNoCollideGroups.
+struct NoCollideEntry
+{
+	BodyHandle body = 0;
+	int group = 0;
+};
+
 struct Box3DWorld::Impl
 {
 	b3WorldId worldId = b3_nullWorldId;
@@ -143,6 +150,12 @@ struct Box3DWorld::Impl
 							 float weldTolerance, const uint8_t* slotIndices, uint64_t& key );
 	void dropUnusedMesh( uint64_t key );
 	std::unordered_map<BodyHandle, OwnedGeometry> bodyGeometry;
+
+	// setNoCollideGroups: each body's number, by body index (the handle tells a
+	// reused index from the body it was set for), which Box3D's custom filter
+	// reads from its worker threads; and the bodies with one.
+	std::vector<NoCollideEntry> noCollide;
+	std::vector<BodyHandle> noCollideBodies;
 
 	// The ShapeOverrides shapes point at through their user data (null: none),
 	// one per distinct set, by hashShapeOverrides, with a count of the shapes

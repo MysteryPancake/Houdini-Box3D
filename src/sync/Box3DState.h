@@ -278,6 +278,14 @@ struct Box3DSharedState
 	size_t glueMaterialCompounds = 0;
 	bool glueMaterialKnown = false;
 	std::vector<uint64_t> glueMaterialKeys;
+	// applyGlueNoCollide: the glue state it last ran for, how many bodies it gave
+	// a number (another count in the world: it was made again), and the last
+	// number used.
+	uint64_t glueNoCollideSignature = 0;
+	size_t glueNoCollideNodes = 0;
+	size_t glueNoCollideBodies = 0;
+	bool glueNoCollideKnown = false;
+	int glueNoCollideLast = 0;
 	// The glue groups that have their frame's break estimate (estimateGlueHits
 	// takes a group's from the first step that has one); cleared by advanceGlue.
 	std::unordered_set<int> glueEstimated;
@@ -357,12 +365,11 @@ struct Box3DSharedState
 	// (Box3DBridge) are worked out again.
 	bool bridgesDirty = false;
 	// The weakest break impulse of any bond (the Glue's Strength over
-	// kGlueHoldBreakScale; infinity: none can break), worked out again once per
-	// glueClock value that is asked for it: what a body has to be able to deliver
-	// to be looked at at all.
+	// kGlueHoldBreakScale; infinity: none can break), good while glueEpoch is the
+	// one it was worked out at: what a body has to be able to deliver to be looked
+	// at at all.
 	float glueMinBreak = 0.0f;
-	double glueMinBreakClock = -1.0;
-	uint64_t glueMinBreakSignature = 0;
+	uint64_t glueMinBreakEpoch = ~0ull;
 	// Live SideFX Spring joints last step: syncJoints looks for changed masses
 	// only while there are any.
 	size_t springEntries = 0;

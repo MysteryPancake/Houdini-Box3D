@@ -940,8 +940,12 @@ bool SIM_SolverBox3D::syncFromGeometry( SIM_Box3DWorld& worldData, SIM_ObjectArr
 		syncJoints( *st, objects, jointCounts, this );
 		releaseExpiredHolds( *st, st->stepDt );
 		syncCompounds( *st, this ); // glued groups as one body (off by default)
-		UT_PerfMonAutoSolveEvent e( this, "Pre-Solve}/{Updating Constraints}/{Applying Glue Materials" );
-		applyGlueMaterials( *st, counts.added || counts.updated || counts.rebuilt || counts.retyped || removed );
+		{
+			UT_PerfMonAutoSolveEvent e( this, "Pre-Solve}/{Updating Constraints}/{Applying Glue Materials" );
+			applyGlueMaterials( *st, counts.added || counts.updated || counts.rebuilt || counts.retyped || removed );
+		}
+		UT_PerfMonAutoSolveEvent e( this, "Pre-Solve}/{Updating Constraints}/{Filtering Glue Contacts" );
+		applyGlueNoCollide( *st, counts.retyped > 0 );
 	}
 	{
 		warnCount( objects, jointCounts.unknown,

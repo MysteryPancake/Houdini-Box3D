@@ -14,6 +14,7 @@
 #include "core/Box3DShapes.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <functional>
@@ -181,34 +182,69 @@ void releaseExpiredHolds( Box3DSharedState& st, float frameDt )
 namespace
 {
 
+// What holdCompoundsForApproach asks of a compound for each body near it, worked
+// out when first asked: all of it walks every piece, and a compound among debris
+// is asked for hundreds of bodies. Cleared when pieces leave it (releaseWithin).
+struct CompoundReading
+{
+	float weakest = 0.0f; // compoundWeakest
+	bool weakestKnown = false;
+	bool boundsKnown = false;
+	bool boundsOk = false;
+	double lo[3] = {}; // its body's world bounds
+	double hi[3] = {};
+	bool piecesKnown = false;
+	bool piecesOk = false;						// no piece is gone or edited
+	std::vector<std::array<double, 3>> centres; // the pieces' centres of mass
+};
+
+bool readBounds( const Box3DSharedState& st, const Box3DCompound& c, CompoundReading& r )
+{
+	if ( !r.boundsKnown )
+	{
+		r.boundsOk = st.world.boundsByHandle( c.body, r.lo, r.hi );
+		r.boundsKnown = true;
+	}
+	return r.boundsOk;
+}
+
+bool readPieces( Box3DSharedState& st, Box3DCompound& c, CompoundReading& r )
+{
+	if ( r.piecesKnown )
+		return r.piecesOk;
+	r.piecesKnown = true;
+	Pose cp;
+	r.piecesOk = !resolveMembers( st, c ) && bodyPose( st.world, c.body, cp );
+	if ( !r.piecesOk )
+		return false;
+	r.centres.resize( c.members.size() );
+	for ( size_t k = 0; k < c.members.size(); ++k )
+		centreOf( placed( cp, c.members[k] ), c.members[k], r.centres[k].data() );
+	return true;
+}
+
 void releasePieces( Box3DSharedState& st, Box3DCompound& c, const std::vector<int>& cid, size_t leaving, double until,
 					std::vector<b3dop::BodyMove>& moves, std::vector<int>& nodes );
 
 // Takes the pieces of `c` out of it (releasePieces) that reach the box
 // [lo, hi] grown by `halo`: a piece counts when its centre of mass is within
 // its full bounds diagonal of the box (the centre can be at a corner).
-void releaseWithin( Box3DSharedState& st, Box3DCompound& c, const double lo[3], const double hi[3], double halo,
-					double until, std::vector<b3dop::BodyMove>& moves, std::vector<int>& nodes )
+void releaseWithin( Box3DSharedState& st, Box3DCompound& c, CompoundReading& r, const double lo[3], const double hi[3],
+					double halo, double until, std::vector<b3dop::BodyMove>& moves, std::vector<int>& nodes )
 {
 	// A piece gone or edited: syncCompounds dissolves the compound.
-	if ( resolveMembers( st, c ) )
-		return;
-	Pose cp;
-	if ( !bodyPose( st.world, c.body, cp ) )
+	if ( !readPieces( st, c, r ) )
 		return;
 	std::vector<int> cid( c.members.size(), 0 ); // 0: stays, 1: leaves
 	size_t leaving = 0;
 	for ( size_t k = 0; k < c.members.size(); ++k )
 	{
-		const Box3DCompoundMember& m = c.members[k];
-		if ( !m.entry )
-			continue;
-		double com[3];
-		centreOf( placed( cp, m ), m, com );
-		const double reach = halo + 2.0 * static_cast<double>( m.radius );
+		const std::array<double, 3>& com = r.centres[k];
+		const double reach = halo + 2.0 * static_cast<double>( c.members[k].radius );
 		bool inside = true;
 		for ( int i = 0; i < 3; ++i )
-			inside = inside && com[i] >= lo[i] - reach && com[i] <= hi[i] + reach;
+			inside = inside && com[static_cast<size_t>( i )] >= lo[i] - reach &&
+					 com[static_cast<size_t>( i )] <= hi[i] + reach;
 		if ( inside )
 		{
 			cid[k] = 1;
@@ -218,6 +254,7 @@ void releaseWithin( Box3DSharedState& st, Box3DCompound& c, const double lo[3], 
 	if ( leaving == 0 )
 		return;
 	releasePieces( st, c, cid, leaving, until, moves, nodes );
+	r = CompoundReading();
 }
 
 // Takes the pieces of `c` that a body is about to plow through out of it and
@@ -231,22 +268,22 @@ void releaseWithin( Box3DSharedState& st, Box3DCompound& c, const double lo[3], 
 // that is not heading into or through the compound. If fewer than two pieces
 // would stay, all of it is taken apart. `nodes` collects the glue nodes whose
 // bonds changed sides.
-void releaseNear( Box3DSharedState& st, Box3DCompound& c, const b3dop::Box3DWorld::Approach& a, double until,
-				  std::vector<b3dop::BodyMove>& moves, std::vector<int>& nodes )
+void releaseNear( Box3DSharedState& st, Box3DCompound& c, CompoundReading& r, const b3dop::Box3DWorld::Approach& a,
+				  double until, std::vector<b3dop::BodyMove>& moves, std::vector<int>& nodes )
 {
-	double lo[3], hi[3];
-	if ( !st.world.boundsByHandle( c.body, lo, hi ) )
+	if ( !readBounds( st, c, r ) )
 		return;
 	double pathLo[3], pathHi[3];
-	if ( !b3dop::pathThroughBounds( a.moverCom, a.relLin, static_cast<double>( a.moverHalf ), lo, hi, pathLo, pathHi ) )
+	if ( !b3dop::pathThroughBounds( a.moverCom, a.relLin, static_cast<double>( a.moverHalf ), r.lo, r.hi, pathLo,
+									pathHi ) )
 		return;
 	const double halo = static_cast<double>( b3dop::kGlueHoldHaloScale ) * a.moverHalf;
 	// Nothing of the compound within reach of the path: nothing to free, and the
 	// pieces need not be looked at.
 	for ( int i = 0; i < 3; ++i )
-		if ( pathHi[i] + halo < lo[i] || pathLo[i] - halo > hi[i] )
+		if ( pathHi[i] + halo < r.lo[i] || pathLo[i] - halo > r.hi[i] )
 			return;
-	releaseWithin( st, c, pathLo, pathHi, halo, until, moves, nodes );
+	releaseWithin( st, c, r, pathLo, pathHi, halo, until, moves, nodes );
 }
 
 // Takes the pieces of `c` marked 1 in `cid` out of it and holds them until
@@ -294,18 +331,18 @@ void releasePieces( Box3DSharedState& st, Box3DCompound& c, const std::vector<in
 // take the whole hit through the pieces that touch and be stopped before its
 // bonds could break; free and welded, the pieces near the contact give way as
 // they do on welds.
-void releaseTowards( Box3DSharedState& st, Box3DCompound& c, BodyHandle target, const float lin[3], float lead,
-					 double until, std::vector<b3dop::BodyMove>& moves, std::vector<int>& nodes )
+void releaseTowards( Box3DSharedState& st, Box3DCompound& c, CompoundReading& r, BodyHandle target, const float lin[3],
+					 float lead, double until, std::vector<b3dop::BodyMove>& moves, std::vector<int>& nodes )
 {
-	double lo[3], hi[3], tlo[3], thi[3];
-	if ( !st.world.boundsByHandle( c.body, lo, hi ) || !st.world.boundsByHandle( target, tlo, thi ) )
+	double tlo[3], thi[3];
+	if ( !readBounds( st, c, r ) || !st.world.boundsByHandle( target, tlo, thi ) )
 		return;
 	double sweptLo[3], sweptHi[3];
 	for ( int i = 0; i < 3; ++i )
 	{
 		const double d = static_cast<double>( lin[i] ) * static_cast<double>( lead );
-		sweptLo[i] = lo[i] + std::min( d, 0.0 );
-		sweptHi[i] = hi[i] + std::max( d, 0.0 );
+		sweptLo[i] = r.lo[i] + std::min( d, 0.0 );
+		sweptHi[i] = r.hi[i] + std::max( d, 0.0 );
 	}
 	double overLo[3], overHi[3];
 	for ( int i = 0; i < 3; ++i )
@@ -315,7 +352,7 @@ void releaseTowards( Box3DSharedState& st, Box3DCompound& c, BodyHandle target, 
 		if ( overLo[i] > overHi[i] )
 			return;
 	}
-	releaseWithin( st, c, overLo, overHi, 0.0, until, moves, nodes );
+	releaseWithin( st, c, r, overLo, overHi, 0.0, until, moves, nodes );
 }
 
 // The impulse a bond takes to break, for deciding which pieces to free: the
@@ -355,18 +392,28 @@ float compoundWeakest( Box3DSharedState& st, Box3DCompound& c )
 
 // The weakest break impulse of any bond: a body that cannot deliver that much
 // cannot break anything anywhere. Infinity when no bond can break. Worked out
-// once per frame, or again when the bonds changed.
+// again only when a bond changed (touchGlueBonds): it walks every bond's entry.
 float weakestBreak( Box3DSharedState& st )
 {
-	if ( st.glueMinBreakClock == st.glueClock && st.glueMinBreakSignature == st.glueSignature )
+	if ( st.glueMinBreakEpoch == st.glueEpoch )
 		return st.glueMinBreak;
 	float least = std::numeric_limits<float>::infinity();
 	for ( const Box3DJointEntry* e : st.glueBonds )
 		least = std::min( least, bondBreakImpulse( *e ) );
 	st.glueMinBreak = least;
-	st.glueMinBreakClock = st.glueClock;
-	st.glueMinBreakSignature = st.glueSignature;
+	st.glueMinBreakEpoch = st.glueEpoch;
 	return least;
+}
+
+// compoundWeakest, kept in `r`.
+float readWeakest( Box3DSharedState& st, Box3DCompound& c, CompoundReading& r )
+{
+	if ( !r.weakestKnown )
+	{
+		r.weakest = compoundWeakest( st, c );
+		r.weakestKnown = true;
+	}
+	return r.weakest;
 }
 
 } // namespace
@@ -429,6 +476,7 @@ void holdCompoundsForApproach( Box3DSharedState& st, const std::vector<b3dop::Bo
 		const b3dop::Box3DWorld::Approach* by;
 	};
 	std::vector<Target> take;
+	std::unordered_map<const Box3DCompound*, CompoundReading> readings;
 	for ( const b3dop::Box3DWorld::Approach& a : approaches )
 	{
 		const auto c = byBody.find( a.target );
@@ -444,7 +492,8 @@ void holdCompoundsForApproach( Box3DSharedState& st, const std::vector<b3dop::Bo
 			continue;
 		// What it can deliver to the bonds there, from its motion relative to the
 		// structure. A kinematic body (mass 0) is not slowed by anything it hits.
-		const float breakAt = c != byBody.end() ? compoundWeakest( st, *c->second ) : nodeWeakest( st, node->second );
+		const float breakAt =
+			c != byBody.end() ? readWeakest( st, *c->second, readings[c->second] ) : nodeWeakest( st, node->second );
 		if ( !std::isfinite( breakAt ) )
 			continue; // no bond there can break
 		const double relSpeed = std::sqrt( static_cast<double>( a.relLin[0] ) * a.relLin[0] +
@@ -467,19 +516,21 @@ void holdCompoundsForApproach( Box3DSharedState& st, const std::vector<b3dop::Bo
 		const int group = st.compoundGroup[a.mover];
 		if ( group >= 0 && glueSameGroup( st, a.target, group ) )
 			continue;
-		const float breakAt = compoundWeakest( st, *m->second );
-		const double speed = std::sqrt( static_cast<double>( a.relLin[0] ) * a.relLin[0] +
-										static_cast<double>( a.relLin[1] ) * a.relLin[1] +
-										static_cast<double>( a.relLin[2] ) * a.relLin[2] );
-		if ( !std::isfinite( breakAt ) || !( static_cast<double>( a.moverMass ) * speed >= breakAt ) )
-			continue;
+		// An earlier approach may have taken all of it apart already.
 		const auto live =
 			std::find_if( st.compounds.begin(), st.compounds.end(),
 						  [&m]( const std::unique_ptr<Box3DCompound>& p ) { return p.get() == m->second; } );
 		if ( live == st.compounds.end() )
 			continue;
+		CompoundReading& reading = readings[m->second];
+		const float breakAt = readWeakest( st, *m->second, reading );
+		const double speed = std::sqrt( static_cast<double>( a.relLin[0] ) * a.relLin[0] +
+										static_cast<double>( a.relLin[1] ) * a.relLin[1] +
+										static_cast<double>( a.relLin[2] ) * a.relLin[2] );
+		if ( !std::isfinite( breakAt ) || !( static_cast<double>( a.moverMass ) * speed >= breakAt ) )
+			continue;
 		std::vector<int> moved;
-		releaseTowards( st, *m->second, a.target, a.moverLin, lead, until, moves, moved );
+		releaseTowards( st, *m->second, reading, a.target, a.moverLin, lead, until, moves, moved );
 		if ( !moved.empty() )
 			markCompoundBonds( st, &moved );
 	}
@@ -492,7 +543,7 @@ void holdCompoundsForApproach( Box3DSharedState& st, const std::vector<b3dop::Bo
 			std::find_if( st.compounds.begin(), st.compounds.end(),
 						  [&t]( const std::unique_ptr<Box3DCompound>& p ) { return p.get() == t.compound; } );
 		if ( live != st.compounds.end() )
-			releaseNear( st, *t.compound, *t.by, until, moves, nodes );
+			releaseNear( st, *t.compound, readings[t.compound], *t.by, until, moves, nodes );
 	}
 	if ( !nodes.empty() )
 		markCompoundBonds( st, &nodes );

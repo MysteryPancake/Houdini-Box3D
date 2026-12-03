@@ -22,6 +22,8 @@
 #include <cstdint>
 #include <limits>
 #include <unordered_map>
+#include <unordered_set>
+#include <utility>
 #include <vector>
 
 namespace b3dop
@@ -71,6 +73,56 @@ inline GlueComponents glueComponents( size_t nodeCount, const std::vector<GlueBo
 		}
 		out.of[i] = number[root];
 		++out.size[static_cast<size_t>( number[root] )];
+	}
+	return out;
+}
+
+// A number for each node's component that stays the same while components
+// split and join, so few nodes change theirs. `of` is GlueComponents::of,
+// `previous` each node's number before (0: none). A component takes the number
+// most of its nodes had, and a number wanted by several goes to the one with the
+// most of its nodes; the rest get new ones, counted up from `last`. A node alone
+// has 0.
+inline std::vector<int> stableGroupNumbers( const std::vector<int>& of, const std::vector<int>& previous, int& last )
+{
+	const size_t n = std::min( of.size(), previous.size() );
+	int count = 0;
+	for ( size_t i = 0; i < n; ++i )
+		count = std::max( count, of[i] + 1 );
+	std::vector<int> size( static_cast<size_t>( count ), 0 );
+	std::unordered_map<uint64_t, int> shared; // (component, number) -> nodes
+	for ( size_t i = 0; i < n; ++i )
+	{
+		if ( of[i] < 0 )
+			continue;
+		++size[static_cast<size_t>( of[i] )];
+		if ( previous[i] > 0 )
+			++shared[static_cast<uint64_t>( of[i] ) << 32 | static_cast<uint32_t>( previous[i] )];
+	}
+	std::vector<std::pair<int, uint64_t>> claims; // (-nodes, key): the largest first
+	claims.reserve( shared.size() );
+	for ( const auto& kv : shared )
+		if ( size[static_cast<size_t>( kv.first >> 32 )] > 1 )
+			claims.emplace_back( -kv.second, kv.first );
+	std::sort( claims.begin(), claims.end() );
+	std::vector<int> number( static_cast<size_t>( count ), 0 );
+	std::unordered_set<int> taken;
+	for ( const auto& claim : claims )
+	{
+		int& mine = number[static_cast<size_t>( claim.second >> 32 )];
+		const int wanted = static_cast<int>( claim.second & 0xffffffffu );
+		if ( mine == 0 && taken.insert( wanted ).second )
+			mine = wanted;
+	}
+	std::vector<int> out( of.size(), 0 );
+	for ( size_t i = 0; i < n; ++i )
+	{
+		if ( of[i] < 0 || size[static_cast<size_t>( of[i] )] < 2 )
+			continue;
+		int& mine = number[static_cast<size_t>( of[i] )];
+		if ( mine == 0 )
+			mine = ++last;
+		out[i] = mine;
 	}
 	return out;
 }

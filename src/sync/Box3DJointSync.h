@@ -98,6 +98,12 @@ bool jointLocalFramesOf( const b3dop::Box3DWorld& world, const Box3DJointEntry& 
 // bonds, the compounds or (`bodiesChanged`) the bodies changed since it last
 // ran. Box3DGlueMaterial.cpp.
 void applyGlueMaterials( Box3DSharedState& st, bool bodiesChanged );
+// The dynamic pieces of one glue group do not collide with each other, nor with
+// a compound of it, as in Bullet, where the group is one rigid body. Static and
+// kinematic pieces are left out and do not join groups. Once a frame, after
+// syncCompounds; does nothing unless the bonds, the compounds or (`retyped`) a
+// body's type changed. Box3DGlueFilter.cpp.
+void applyGlueNoCollide( Box3DSharedState& st, bool retyped );
 // The live bonds as glueAdvance / glueComponents take them, in the order of
 // `glueBonds`. `withParams` adds each bond's strength settings and impact;
 // `blankBroken` turns a broken bond into one that joins nothing.

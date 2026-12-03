@@ -26,6 +26,8 @@ unverified: [status.md](status.md), [status-areas.md](status-areas.md). Index an
   equivalent Strength is 0.10 to 0.21x Bullet's with Glue as One Body on and 0.09 to 0.21x with it off (means over
   four drop heights; a single landing scatters by about a quarter), only checked on that scene: Box3D holds
   about 10x better than Bullet at low Strength there.
+* `glue_compound_hit` fails: the ball's speed after the hit is -0.4 as one body and 1.8 on welds (x -9.3 and 18.8 on
+  frame 130), and as one body no piece is freed from the compound as the ball arrives.
 * `glue_compound_bridges` (a beam balanced on a block, a ball falling on its tip) passes only at Strength 2e5. At 1e5
   the hold frees 5 of 8 pieces on the first frame, `kGlueHoldHaloScale` times the ball's size around its path, and the
   3 left in the compound are held up by one bridge weld and creep off the block; a halo of 1 fixes that but the ball

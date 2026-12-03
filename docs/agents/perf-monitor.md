@@ -16,8 +16,8 @@ Sub-stages are written out with their whole path (opening an event inside anothe
   followers is made again, Reading Source SOPs, Writing Poses); Updating Bodies (`syncObject`: Checking
   Changes, Reading Points, Planning Shapes, Checking Unchanged Points, Applying to Box3D); Updating Colliders
   (Triangulating, Building Shapes); Removing Bodies; Updating Constraints (Reading Networks, which makes the joints,
-  Updating Glue Graph, Planning Groups, Merging Groups, Applying Glue Materials); Driving Joints (motors, re-aimed
-  joints, moving world anchors); Updating Motion Limits (the drag, wind and limit attributes).
+  Updating Glue Graph, Planning Groups, Merging Groups, Applying Glue Materials, Filtering Glue Contacts); Driving
+  Joints (motors, re-aimed joints, moving world anchors); Updating Motion Limits (the drag, wind and limit attributes).
 * Stepping Simulation: Applying Forces, Compound Motion, Glue Hits, Reading Moves, Compound Bridges, Collecting Contacts
   (the per-step contacts for Recording Impacts), Merging Moves (with Substeps above 1) and Box3D Step, the measured
   `world.step` (`stepWorld`), so Box3D's time shows apart from the plugin's own stages. Each opens once per substep.

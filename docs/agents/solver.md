@@ -28,7 +28,7 @@ worldData = findOrCreateWorldData(objects)     first object carrying "Box3DWorld
 rebuild if invalid / thread count changed / stamp mismatch -> createFreshWorld
 lock st->mutex
 stepDt = dt * timescale; world.applyTuning(currentWorldSettings())   (stepDt stays the whole frame's time)
-syncFromGeometry   per object syncObject(); syncAffectorBodies (Static Objects); remove gone bodies; syncJoints; syncCompounds; applyGlueMaterials;
+syncFromGeometry   per object syncObject(); syncAffectorBodies (Static Objects); remove gone bodies; syncJoints; syncCompounds; applyGlueMaterials; applyGlueNoCollide;
                    pruneHulls; warnings
 world.step         n = Substeps (`substeps`, at least 1; 1 when stepDt is 0). Each of the n steps: applyExternalForces (Box3D clears
                    forces every step), b3World_Step(stepDt / n, subSteps = Constraint Iterations), then its move events are merged
