@@ -341,17 +341,16 @@ def start_frame_expr(dopnet):
 
 
 def before_start(sub, dopnet, name, result, original):
-    """RBD Bullet Solver's switchif_beforestart: `original` before the Start Frame, else `result`."""
-    sw = create(sub, "switchif", name)
+    """RBD Bullet Solver's switchif_beforestart: `original` before the Start Frame, else `result`. A Switch: a Switch If
+    copies its input, every packed piece with it."""
+    sw = create(sub, "switch", name)
     sw.setInput(0, result)
     sw.setInput(1, original)
     start = start_frame_expr(dopnet)
-    if start is None or sw.parm("expr1") is None:
-        warn(f"{sw.path()}: no Start Frame or no Enable expression; the simulated result is shown always")
-        if sw.parm("expr1") is not None:
-            sw.parm("expr1").set(0)
+    if start is None:
+        warn(f"{sw.path()}: no Start Frame; the simulated result is shown always")
     else:
-        sw.parm("expr1").setExpression(f"$FF < {start}", hou.exprLanguage.Hscript)
+        sw.parm("input").setExpression(f"$FF < {start}", hou.exprLanguage.Hscript)
     return sw
 
 
@@ -433,95 +432,46 @@ def build_ground_guide(sub, dopnet, empty):
 
 
 # Transform Pieces is the largest cost of the asset's frame, almost all of it in the nodes that match the pieces to the
-# points by name. For the usual case (the only attributes to copy are `w`) a wrangle or two give the same result: each
-# finds a point's piece once, moves `P` and the normals by the piece's motion matrix and writes `w` and `v`. (A Transform
-# by Attribute with a matrix attribute per point, and a pass for `w` and `v`, took a third as long again.) Only attribute
-# bindings are written (no setpointattrib), so they run in parallel. Anything else, such as an `age` to copy, other
-# Transfer Attributes or a point or vertex attribute of a type Transform Pieces would also move (a vector, quaternion or
-# position other than `P`), keeps Transform Pieces.
-#
-# The piece is the point's `name`, else its first primitive's (Transform Pieces promotes the name that way), also for a
-# vertex: the piece of its point.
-FIND_PIECE_VEX = """\
-string name = haspointattrib(0, "name") ? point(0, "name", @ptnum)
-                                        : prim(0, "name", vertexprim(0, pointvertex(0, @ptnum)));
-int pt = findattribval(1, "point", "name", name);
-if (pt < 0)
-    return;
-"""
-MOVE_PIECES_VEX = FIND_PIECE_VEX + """\
-matrix xf = pointtransform(1, pt);
-vector w = point(1, "w", pt);
-v@P *= xf;
-v@w = w;
-v@v = cross(w, v@P - point(1, "pivot", pt) * xf) + point(1, "v", pt);
-"""
-# Normals on the points or the vertices: the simulation points have no scale here, so the motion matrix is a rotation and
-# moves N as its inverse transpose would. The length of N stays, as Transform Pieces keeps it. A vertex turns by `orient`,
-# that same rotation, which is faster than building the matrix for each. Wrangles of their own, not a bound attribute left
-# out of Attributes to Create: that list also decides what may be written, so N would be made on pieces that have none.
-MOVE_NORMALS_VEX = MOVE_PIECES_VEX + "v@N *= matrix3(xf);\n"
-MOVE_VERTEX_NORMALS_VEX = FIND_PIECE_VEX + 'v@N = qrotate(point(1, "orient", pt), v@N);\n'
-# Packed pieces: a packed primitive's rotation, scale and shear are its transform (a 3x3 intrinsic), which the point
-# wrangle would leave alone, so its own wrangle turns it too: the transform times the motion matrix's 3x3, the
-# same product Transform Pieces makes (a sheared piece tells the order apart). `setprimintrinsic` on the point's own
-# primitive does not stop it running in parallel.
-MOVE_PACKED_VEX = MOVE_PIECES_VEX + """int prims[] = pointprims(0, @ptnum);
-if (len(prims) > 0)
-{
-    matrix3 m = primintrinsic(0, "transform", prims[0]);
-    setprimintrinsic(0, "transform", prims[0], m * matrix3(xf));
-}
-"""
-# Whether the fast path does what Transform Pieces would: the pieces have a `name` (points or primitives) and no age, the
-# simulation points carry `orient`, no age and no scale (an animated piece's, which the wrangle does not apply), the
-# attributes to copy are no more than age and w, and no point attribute besides P, N, w and v, nor vertex attribute besides N, has a type
-# Transform by Attribute would move (it leaves primitive attributes alone). Then by what the primitives are: all
-# polygons (a Mesh or a volume would need more) take the wrangles; all packed (PackedGeometry or PackedFragment) and
-# without N, the packed one; else Transform Pieces. 0: Transform Pieces, 1: the wrangle, 2: the one with point normals,
-# 3: the packed one, 4: the wrangle and the one for vertex normals.
+# points by name. For the usual case (the only attribute to copy is `w`) the plugin's own SOP, box3d_move_pieces
+# (src/sop/SOP_Box3DMovePieces.cpp), gives the same result in one node, remove_deleted included. Anything else, such as
+# an `age` to copy, other Transfer Attributes or a point or vertex attribute of a type Transform Pieces would also move
+# (a vector, quaternion or position other than `P`), keeps Transform Pieces.
+
+# Whether the fast path does what Transform Pieces would: the pieces have a `name` (points or primitives) and no age,
+# the simulation points carry `orient`, no age and no scale (an animated piece's, which box3d_move_pieces does not
+# apply), the attributes to copy are no more than age and w, and no point attribute besides P, N, w and v, nor vertex
+# attribute besides N, has a type Transform by Attribute would move (it leaves primitive attributes alone). Then by
+# what the primitives are: all polygons (a Mesh or a volume would need more), or all packed (PackedGeometry or
+# PackedFragment) and without N. It looks at the pieces before remove_deleted, so that one only cooks for Transform
+# Pieces.
 FAST_TRANSFORM_EXPR = (
-    '(lambda n, g, s: (lambda ok, point_n, vertex_n, polys, packed: '
-    '((0 if point_n and vertex_n else 2 if point_n else 4 if vertex_n else 1) if polys '
-    'else (3 if packed and not point_n and not vertex_n else 0)) '
-    'if ok else 0)('
+    '(lambda n, g, s: int('
     'g is not None and s is not None '
     'and (g.findPointAttrib("name") is not None or g.findPrimAttrib("name") is not None) '
     'and g.findPointAttrib("age") is None and s.findPointAttrib("age") is None '
     'and s.findPointAttrib("scale") is None and s.findPointAttrib("orient") is not None '
     'and set(n.parm("{attribs}").eval().split()) <= {{"age", "w"}} '
     'and all(a.qualifier() not in ("Position", "Vector", "Quaternion", "Normal", "Matrix") or a.name() in moved '
-    'for attribs, moved in ((g.pointAttribs(), ("P", "N", "v", "w")), (g.vertexAttribs(), ("N",))) for a in attribs), '
-    'g is not None and g.findPointAttrib("N") is not None, '
-    'g is not None and g.findVertexAttrib("N") is not None, '
-    'g is not None and g.primCount() == g.countPrimType("Poly"), '
-    'g is not None and g.primCount() == g.countPrimType("PackedGeometry") + g.countPrimType("PackedFragment")))'
-    '(hou.pwd().parent(), hou.pwd().parent().node("{removed}").geometry(), '
+    'for attribs, moved in ((g.pointAttribs(), ("P", "N", "v", "w")), (g.vertexAttribs(), ("N",))) for a in attribs) '
+    'and (g.primCount() == g.countPrimType("Poly") '
+    'or (g.findPointAttrib("N") is None and g.findVertexAttrib("N") is None '
+    'and g.primCount() == g.countPrimType("PackedGeometry") + g.countPrimType("PackedFragment")))))'
+    '(hou.pwd().parent(), hou.pwd().parent().node("{pieces}").geometry(), '
     'hou.pwd().parent().node("{points}").geometry())')
+MOVE_PIECES = "move_pieces_geometry"
 
 
-def fast_transform(sub, removed, sim_points, xform):
-    """The Geometry output's Transform Pieces with the faster paths beside it: a Switch picking one of them (the
-    others do not cook). Returns the Switch."""
+def fast_transform(sub, pieces, sim_points, simulated, xform):
+    """The Geometry output's Transform Pieces with the faster SOP beside it: a Switch picking one of them (the other does
+    not cook). `pieces`: the named pieces, before remove_deleted. Returns the Switch."""
+    move = create(sub, "box3d_move_pieces", MOVE_PIECES)
+    for i, node in enumerate((pieces, sim_points, simulated)):
+        move.setInput(i, node)
     pick = create(sub, "switch", "switch_fast_transform")
     pick.setInput(0, xform)
-    moves = {}
-    for i, (name, source, cls, snippet, writes) in enumerate((
-            ("move_pieces_geometry", None, "point", MOVE_PIECES_VEX, "P w v"),
-            ("move_pieces_normals_geometry", None, "point", MOVE_NORMALS_VEX, "P N w v"),
-            ("move_pieces_packed_geometry", None, "point", MOVE_PACKED_VEX, "P w v"),
-            ("move_vertex_normals_geometry", "move_pieces_geometry", "vertex", MOVE_VERTEX_NORMALS_VEX, "N")), start=1):
-        move = create(sub, "attribwrangle", name)
-        move.setInput(0, moves[source] if source else removed)
-        move.setInput(1, sim_points)
-        move.parm("class").set(cls)
-        move.parm("snippet").set(snippet)
-        move.parm("vex_precision").set("64")  # Auto rounds P to float: pieces far from the origin keep their position
-        set_named(move, "exportlist", writes)  # what it may write: `w` and `v` are made if missing
-        moves[name] = move
-        pick.setInput(i, move)
+    pick.setInput(1, move)
     pick.parm("input").setExpression(
-        FAST_TRANSFORM_EXPR.format(attribs=TRANSFER_ATTRIBUTES, removed=removed.name(), points=sim_points.name()),
+        FAST_TRANSFORM_EXPR.format(attribs=TRANSFER_ATTRIBUTES, pieces=pieces.name(), points=sim_points.name()),
         hou.exprLanguage.Python)
     return pick
 
@@ -863,7 +813,8 @@ def build_network(sub):
         xform.setInput(0, removed)
         xform.setInput(1, sim_points)
         copy_attributes(xform, TRANSFER_TO[name][0])
-        moved = fast_transform(sub, removed, sim_points, xform) if name == "transform_geometry" else xform
+        moved = (fast_transform(sub, named[kind], sim_points, simulated, xform) if name == "transform_geometry"
+                 else xform)
         pieces_out.append(scale_xform(sub, f"unscale_{name[len('transform_'):]}", moved, inverse=True))
     geo_out, proxy_out = pieces_out
 

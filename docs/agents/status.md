@@ -98,6 +98,9 @@ What no script checks: Escape mid-step, the viewport, motion blur, how greyed-ou
   grounds with the default friction wedges slightly high (`ground_plane`: 0.82 against 0.71), and sits flat with a
   friction of 0.2.
 
+**Geometry output** (`SOP_Box3DMovePieces`, tests `solver_sop_fast_transform`, `solver_sop_move_pieces_kept`)
+* The viewport redrawing during playback: the node manages its own data ids, and the tests read geometry in hython only.
+
 **Box3D Configure** (`tools/assets/make_configure_sop.py`, tests `configure`, `configure_packs`)
 * The packing (`b3d_prepare.py`): Transfer Groups carrying primitive groups onto the pieces, the Assembles' path /
   fragment parameters from the asset, geometry-only and proxy-only inputs.

@@ -876,23 +876,25 @@ def test_solver_sop_proxy():
 
 
 def test_solver_sop_fast_transform():
-    """The Geometry output's faster path (one wrangle) against Transform Pieces, for unpacked pieces that fall and tumble
-    onto the ground: without normals, with point normals, with vertex normals (of length 2, which must stay), the same two
-    with the `name` on the primitives as Voronoi Fracture leaves it, and with a point or a vertex attribute of vector type,
-    which the wrangles do not move, so Transform Pieces must be taken. P, w, v and N must differ by under 1e-5 between the
-    two, and the Switch must pick path 1, 2, 4, 1, 4, 0 and 0. Then pieces that carry a shear or a scale: polygons sheared in their SOP (the wrangle
-    moves their points as Transform Pieces does: path 1, under 1e-5), and packed pieces (plain, scaled 1.5, sheared),
-    whose rotation is their packed transform: the packed wrangle (path 3) must give Transform Pieces' packed transform and
-    points to under 1e-5, turned, with the scale and shear kept (a sheared piece tells the order of the product apart),
-    and the Geometry output must be the same; packed pieces with a vector point attribute take Transform Pieces."""
+    """The Geometry output's faster path (`box3d_move_pieces`) against Transform Pieces, for unpacked pieces that fall
+    and tumble onto the ground: without normals, with point normals, with vertex normals (of length 2, which must
+    stay), with both, the first and the third again with the `name` on the primitives as Voronoi Fracture leaves it,
+    and with a point or a vertex attribute of vector type, which it does not move, so Transform Pieces must be taken.
+    P, w, v and N must differ by under 1e-5 between the two, and the Switch must pick path 1 for the first six and 0
+    for the last two. Then pieces that carry a shear or a scale: polygons sheared in their SOP (it moves their points
+    as Transform Pieces does: path 1, under 1e-5), and packed pieces (plain, scaled 1.5, sheared), whose rotation is
+    their packed transform: path 1 must give Transform Pieces' packed transform and points to under 1e-5, turned, with
+    the scale and shear kept (a sheared piece tells the order of the product apart), and the Geometry output must be
+    the same; packed pieces with a vector point attribute take Transform Pieces."""
     ground, _ = packed_boxes("sop_fast_ground", [GROUND])
     results = []
     vertex_normals = "v@N = 2 * prim_normal(0, @primnum, 0.5, 0.5);"
     for label, normals, name_class, cls, extra, want_path in (
-            ("no normals", False, "point", None, "", 1), ("normals", True, "point", None, "", 2),
-            ("vertex normals", False, "point", "vertex", vertex_normals, 4),
+            ("no normals", False, "point", None, "", 1), ("normals", True, "point", None, "", 1),
+            ("vertex normals", False, "point", "vertex", vertex_normals, 1),
+            ("point and vertex normals", True, "point", "vertex", vertex_normals, 1),
             ("primitive name", False, "primitive", None, "", 1),
-            ("primitive name, vertex normals", False, "primitive", "vertex", vertex_normals, 4),
+            ("primitive name, vertex normals", False, "primitive", "vertex", vertex_normals, 1),
             ("typed vector", False, "point", "point",
              'v@up = {0, 1, 0}; setattribtypeinfo(0, "point", "up", "vector");', 0),
             ("typed vertex vector", False, "point", "vertex",
@@ -921,8 +923,7 @@ def test_solver_sop_fast_transform():
         play(sop, 20, lambda s, f: None)
         path = sop.node("switch_fast_transform").parm("input").eval()
         reference = sop.node("transform_geometry").geometry()
-        wrangle = sop.node({2: "move_pieces_normals_geometry", 4: "move_vertex_normals_geometry"}.get(
-            want_path, "move_pieces_geometry")).geometry()
+        wrangle = sop.node("move_pieces_geometry").geometry()
         worst = {}
         for attrib in ("P", "w", "v", "N"):
             if reference.findPointAttrib(attrib) is None or wrangle.findPointAttrib(attrib) is None:
@@ -931,11 +932,11 @@ def test_solver_sop_fast_transform():
                 va = tuple(a.position()) if attrib == "P" else a.attribValue(attrib)
                 vb = tuple(b.position()) if attrib == "P" else b.attribValue(attrib)
                 worst[attrib] = max(worst.get(attrib, 0.0), max(abs(x - y) for x, y in zip(va, vb)))
-        if want_path == 4:  # N, turned from the input's
+        if cls == "vertex" and want_path == 1:  # N, turned from the input's
             pairs = [(hou.Vector3(x.attribValue("N")), hou.Vector3(y.attribValue("N")), hou.Vector3(z.attribValue("N")))
                      for a, b, c in zip(reference.prims(), wrangle.prims(), last.geometry().prims())
                      for x, y, z in zip(a.vertices(), b.vertices(), c.vertices())]
-            worst["N"] = max((x - y).length() for x, y, _ in pairs)
+            worst["N"] = max(worst.get("N", 0.0), max((x - y).length() for x, y, _ in pairs))  # the point N too, if any
             turned = max((y - z).length() for _, y, z in pairs) > 0.05 and abs(pairs[0][1].length() - 2) < 1e-4
         else:
             turned = True
@@ -950,9 +951,9 @@ def test_solver_sop_fast_transform():
     # transform, which only Transform Pieces moves).
     shear, scale = (0.4, 0.2, 0.3), 1.5
     for label, packed, extra, want_path in (("sheared polygons", False, {"shear": shear}, 1),
-                                            ("packed", True, {}, 3),
-                                            ("packed, scaled", True, {"scale": scale}, 3),
-                                            ("packed, sheared", True, {"shear": shear}, 3),
+                                            ("packed", True, {}, 1),
+                                            ("packed, scaled", True, {"scale": scale}, 1),
+                                            ("packed, sheared", True, {"shear": shear}, 1),
                                             ("packed, typed vector", True, {"vector": True}, 0)):
         tag = label.replace(", ", "_").replace(" ", "_")
         if packed:
@@ -999,11 +1000,11 @@ def test_solver_sop_fast_transform():
             turned = max(abs(a - b) for a, b in zip(ref_t, (scale if "scaled" in label else 1.0, 0, 0, 0,
                                                             scale if "scaled" in label else 1.0, 0, 0, 0,
                                                             scale if "scaled" in label else 1.0))) > 0.05
-            moved = sop.node("move_pieces_packed_geometry").geometry()
+            moved = sop.node("move_pieces_geometry").geometry()
             wrangle_t = max(abs(a - b) for a, b in zip(ref_t, moved.prims()[0].intrinsicValue("transform")))
             wrangle_p = max(abs(a - b) for a, b in zip(reference.points()[0].position(), moved.points()[0].position()))
             ok = path == want_path and diff < 1e-5 and turned and (want_path == 0 or max(wrangle_t, wrangle_p) < 1e-5)
-            text = (f"output's packed transform differs from Transform Pieces' by {diff:.1e}, the packed wrangle's by "
+            text = (f"output's packed transform differs from Transform Pieces' by {diff:.1e}, the fast path's by "
                     f"{wrangle_t:.1e} (point {wrangle_p:.1e}), the output's from the input's unturned one by {identity:.2f}")
         else:
             worst = 0.0
@@ -1016,6 +1017,138 @@ def test_solver_sop_fast_transform():
             text = f"largest difference from Transform Pieces {worst:.1e}"
         results.append(Result("solver_sop_fast_transform", Result.PASS if ok else Result.FAIL,
                               f"{label}: path {path} (expected {want_path}); {text}"))
+    return results
+
+
+def test_solver_sop_move_pieces_kept():
+    """`box3d_move_pieces` keeps its output between cooks and moves only what changed, so it must still match Transform
+    Pieces (points, P, w, v, N and packed transforms to 1e-5) at every step that could leave it stale: 24 falling pieces,
+    every fifth deleted by the solver (dead, Reap Dead Points), falling, at rest, after a jump back, forward again, with
+    frames skipped, and after the source SOP changes. Polygons named on the primitives with vertex normals, the same with
+    point normals, and packed pieces."""
+    ground, _ = packed_boxes("sop_kept_ground", [GROUND])
+    results = []
+    for label, packed, normal_type in (("polygons", False, 1), ("point normals", False, 0), ("packed", True, None)):
+        tag = label.replace(" ", "_")
+        boxes = [{"size": (0.8, 0.8, 0.8), "center": (1.5 * (i % 6), 1 + 0.3 * i, 1.5 * (i // 6)), "rotate": (20 * i, 15, 0),
+                  "attrs": {"dead": int(i % 5 == 1)}} for i in range(24)]
+        path, _ = packed_boxes(f"sop_kept_{tag}", boxes)
+        last = hou.node(path)
+        raw = last.parent()
+        if not packed:
+            for type_name, parms in (("unpack", {"transfer_attributes": "name"}),
+                                     ("normal", {"type": normal_type})):
+                node = create(raw, type_name, f"kept_{type_name}")
+                node.setInput(0, last)
+                for name, value in parms.items():
+                    set_parm(node, [name], value)
+                last = node
+        shift = create(raw, "xform", "kept_shift")
+        shift.setInput(0, last)
+        # Polygons are the render pieces of packed ones on the Proxy input, whose points have `dead`.
+        proxy_geo = new_geo(f"sop_kept_{tag}_proxy")
+        merge = create(proxy_geo, "object_merge", "pieces")
+        set_parm(merge, ["objpath1"], path)
+        proxy_shift = create(proxy_geo, "xform", "shift")
+        proxy_shift.setInput(0, merge)
+        proxy_shift.parm("tx").setExpression(f'ch("{shift.path()}/tx")')
+        display(proxy_shift)
+        display(shift)
+        sop = solver_sop(f"sop_kept_{tag}_solver", geometry=shift.path(), collision=ground,
+                         **({} if packed else {"proxy": proxy_shift.path()}))
+        set_parm(sop, ["reapdead"], 1)
+
+        def compare():
+            """The output's largest difference from Transform Pieces', None if the elements differ."""
+            a, b = sop.node("transform_geometry").geometry(), sop.node("move_pieces_geometry").geometry()
+            if (len(a.points()), len(a.prims())) != (len(b.points()), len(b.prims())) or not a.prims():
+                return None
+            worst = max(abs(x - y) for x, y in zip(a.pointFloatAttribValues("P"), b.pointFloatAttribValues("P")))
+            for attribs, values in (("pointAttribs", "pointFloatAttribValues"), ("vertexAttribs", "vertexFloatAttribValues")):
+                for name in ("N", "v", "w"):
+                    if all(any(t.name() == name for t in getattr(g, attribs)()) for g in (a, b)):
+                        worst = max([worst] + [abs(x - y) for x, y in zip(getattr(a, values)(name), getattr(b, values)(name))])
+            if packed:
+                for x, y in zip(a.prims(), b.prims()):
+                    worst = max([worst] + [abs(m - n) for m, n in zip(x.intrinsicValue("transform"), y.intrinsicValue("transform"))])
+            return worst
+
+        got = []
+        for frame in (1, 2, 3, 4, 10, 11, 60, 61, 150, 151, 20, 21, 151, 3):
+            hou.setFrame(frame)
+            sop.geometry(0)
+            got.append((frame, compare()))
+        pieces = len(sop.geometry(0).prims())
+        set_parm(shift, ["tx"], 0.7)  # the source changes: the simulation runs again from new pieces
+        for frame in (1, 5, 6):
+            hou.setFrame(frame)
+            sop.geometry(0)
+            got.append((f"moved {frame}", compare()))
+        bad = [g for g in got if g[1] is None or g[1] > 1e-5]
+        path_taken = sop.node("switch_fast_transform").parm("input").eval()
+        ok = not bad and path_taken == 1 and pieces == (19 if packed else 19 * 6)
+        worst = max((g[1] for g in got if g[1] is not None), default=-1.0)
+        results.append(Result("solver_sop_move_pieces_kept", Result.PASS if ok else Result.FAIL,
+                              f"{label}: path {path_taken}, {pieces} primitives left of {24 if packed else 24 * 6}, largest "
+                              f"difference from Transform Pieces {worst:.1e}" + (f"; PROBLEMS: {bad}" if bad else "")))
+    return results
+
+
+def test_solver_sop_move_pieces_names():
+    """Which piece `box3d_move_pieces` gives a point. Two boxes sharing points, named on the primitives, where the solver
+    deletes one (its packed piece on the Proxy input is dead): every point left falls with the other, whichever comes
+    first in the input, and matches Transform Pieces. Two separate boxes, one with an empty name (on the primitives, on
+    the points): the simulation has a piece of that name, so both fall."""
+    results = []
+    for dead in (0, 1):
+        raw = new_geo(f"sop_names_shared{dead}")
+        box = create(raw, "box", "box")
+        set_parm(box, ["size"], (2, 1, 1))
+        set_parm(box, ["t"], (0, 5, 0))
+        set_parm(box, ["type"], "polymesh")
+        set_parm(box, ["divrate"], (3, 2, 2))
+        name = create(raw, "attribwrangle", "name")
+        set_parm(name, ["class"], "primitive")
+        set_parm(name, ["snippet"], 's@name = "piece" + itoa(v@P.x > 0);')
+        name.setInput(0, box)
+        display(name)
+        proxy, _ = packed_boxes(f"sop_names_proxy{dead}", [{"size": (0.9, 1, 1), "center": (2 * i - 1, 5, 0),
+                                                            "attrs": {"dead": int(i == dead)}} for i in range(2)])
+        sop = solver_sop(f"sop_names_shared{dead}_solver", geometry=name.path(), proxy=proxy)
+        set_parm(sop, ["reapdead"], 1)
+        play(sop, 10, lambda s, f: None)
+        moved, reference = sop.node("move_pieces_geometry").geometry(), sop.node("transform_geometry").geometry()
+        low = min((p.position()[1] for p in moved.points()), default=9.0)
+        high = max((p.position()[1] for p in moved.points()), default=9.0)
+        worst = max((abs(x - y) for x, y in zip(moved.pointFloatAttribValues("P"), reference.pointFloatAttribValues("P"))),
+                    default=-1.0)
+        same = len(moved.points()) == len(reference.points()) > 0 and len(moved.prims()) < len(name.geometry().prims())
+        ok = same and 0 <= worst < 1e-5 and abs(high - low - 1.0) < 1e-3 and high < 5.4
+        results.append(Result("solver_sop_move_pieces_names", Result.PASS if ok else Result.FAIL,
+                              f"shared points, piece{dead} deleted: {len(moved.prims())} of {len(name.geometry().prims())} "
+                              f"primitives left, y {low:.3f} to {high:.3f} (expected 1 apart, below 5.4), largest "
+                              f"difference from Transform Pieces {worst:.1e}"))
+    for cls in ("primitive", "point"):
+        raw = new_geo(f"sop_names_empty_{cls}")
+        merge = create(raw, "merge", "merge")
+        for i in range(2):
+            box = create(raw, "box", f"box{i}")
+            set_parm(box, ["t"], (3 * i, 5, 0))
+            merge.setInput(i, box)
+        name = create(raw, "attribwrangle", "name")
+        set_parm(name, ["class"], cls)
+        set_parm(name, ["snippet"], 's@name = v@P.x > 1.5 ? "" : "piece0";')
+        name.setInput(0, merge)
+        display(name)
+        sop = solver_sop(f"sop_names_empty_{cls}_solver", geometry=name.path())
+        play(sop, 10, lambda s, f: None)
+        path = sop.node("switch_fast_transform").parm("input").eval()
+        tops = [max(p.position()[1] for p in sop.geometry(0).points() if (p.position()[0] > 1.5) == side)
+                for side in (False, True)]
+        ok = path == 1 and max(tops) < 5.4 and abs(tops[0] - tops[1]) < 1e-4
+        results.append(Result("solver_sop_move_pieces_names", Result.PASS if ok else Result.FAIL,
+                              f"empty {cls} name: path {path}, top of the named and the unnamed box {tops[0]:.3f} / "
+                              f"{tops[1]:.3f} (expected equal, below 5.4: fell)"))
     return results
 
 
@@ -1456,6 +1589,8 @@ TESTS = {
     "solver_sop_animated_scale": test_solver_sop_animated_scale,
     "solver_sop_animated_setting": test_solver_sop_animated_setting,
     "solver_sop_fast_transform": test_solver_sop_fast_transform,
+    "solver_sop_move_pieces_kept": test_solver_sop_move_pieces_kept,
+    "solver_sop_move_pieces_names": test_solver_sop_move_pieces_names,
     "solver_sop_impacts": test_solver_sop_impacts,
     "solver_sop_contacts": test_solver_sop_contacts,
     "solver_sop_forces": test_solver_sop_forces,

@@ -1,17 +1,23 @@
 // SIM_Box3DRegister.cpp
 //
-// initializeSIM(): Houdini registers our SIM_Data classes when it loads the
-// plugin.
+// initializeSIM() and newSopOperator(): Houdini registers our SIM_Data classes
+// and SOPs when it loads the plugin.
 
 #include "SIM_Box3DConRel.h"
 #include "SIM_Box3DData.h"
 #include "SIM_Box3DWorld.h"
 #include "SIM_SolverBox3D.h"
+#include "sop/SOP_Box3DMovePieces.h"
 
 #include <SIM/SIM_DataFactory.h>
 #include <SIM/SIM_DataHint.h>
 #include <SIM/SIM_DataUtils.h> // IMPLEMENT_DATAFACTORY
 #include <UT/UT_DSOVersion.h>  // Houdini's version-check entry points: in exactly one .cpp of the plugin, this one
+
+void newSopOperator( OP_OperatorTable* table )
+{
+	SOP_Box3DMovePieces::registerOperator( table );
+}
 
 // Declared extern "C" and exported by the HDK headers.
 void initializeSIM( void* )

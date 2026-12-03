@@ -88,6 +88,7 @@ The full file-by-file map is [docs/agents/layout.md](docs/agents/layout.md). In 
 
 * `src/core/` is Houdini-free (built as `b3dop_core`, covered by the C++ tests); `Box3DWorld` wraps one Box3D world.
 * `src/dop/` holds the `SIM_Data` classes: the solver node, Box3D Data, the constraint relationship nodes.
+* `src/sop/` holds the hidden SOP the Solver SOP asset moves its Geometry output with.
 * `src/sync/` moves Houdini data into the world each step: point and object sync, shapes, joints, compounds, forces,
   affectors, write-back. `Box3DState.h` is the shared state; `Box3DSolverInternal.h` what the solver's parts share.
 * `tools/` holds a folder per job, with the `.bat` / `.sh` helpers beside them: `assets/` (`make_*.py` build the four

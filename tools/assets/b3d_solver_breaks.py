@@ -31,6 +31,7 @@ BREAK_BEGIN, BREAK_META, BREAK_END = "break_begin", "break_metadata", "break_end
 BREAK_LIVE_IN = "break_live"  # the loop's block begin that fetches the live constraints
 BREAK_COMPILE_BEGIN, BREAK_COMPILE_LIVE, BREAK_COMPILE_END = "break_compile_begin", "break_compile_live", "break_compile_end"
 BREAK_LIVE = "live_constraints"  # the SOP Solver's Object Merge of the live constraints input, the wrangle's third input
+BREAK_MATCH, BREAK_SWITCH = "break_matches", "switch_break_matches"  # skip the loop when no entry names a constraint
 CONSTRAINT_GEOMETRY = "ConstraintGeometry"
 
 # The thresholds, in the order Bullet checks them: (key, label, default threshold, default on, scaled by World Scale,
@@ -173,6 +174,23 @@ if (!hit)
     return;
 if (chi("constraint_mode")) switchnext(pr);
 else removeprim(0, pr, 1);
+'''
+
+
+# Does any entry name a constraint there is? Run Over Detail on nothing, the constraints as the second input. A name that
+# is not a plain word may mean something else to the wrangle's Group syntax, so it counts as a match.
+MATCH_VEX = '''// Does any Break Thresholds entry name a constraint? The loop is skipped when none does.
+string names[];
+for (int i = 1; i <= chi("breaks"); i++)
+    append(names, split(chs(sprintf("%s/constraint_names%d", chs("asset"), i))));
+// The first constraint usually tells, without the search through all of them.
+int found = nprimitives(1) > 0 && find(names, prim(1, "constraint_name", 0)) >= 0;
+foreach (string name; names) {
+    if (found)
+        break;
+    found = re_find("[^a-zA-Z0-9_]", name) != "" || findattribval(1, "prim", "constraint_name", name) >= 0;
+}
+i@match = found;
 '''
 
 
@@ -375,7 +393,22 @@ def build_breaks(dopnet):
     wrangle.setInput(2, live_in)
     end.setInput(0, wrangle)
     cend.setInput(0, end)
-    outputs[0].setInput(0, cend)
+    matches = solver.createNode("attribwrangle", BREAK_MATCH)
+    matches.setInput(1, source)
+    set_named(matches, "class", 0)  # detail
+    group = matches.parmTemplateGroup()
+    group.append(hou.IntParmTemplate(BREAKS, BREAKS, 1))
+    group.append(hou.StringParmTemplate("asset", "asset", 1))
+    matches.setParmTemplateGroup(group)
+    asset = matches.relativePathTo(dopnet.parent())
+    matches.parm(BREAKS).setExpression(f'ch("{asset}/{BREAKS}")', hou.exprLanguage.Hscript)
+    matches.parm("asset").set(asset)
+    matches.parm("snippet").set(MATCH_VEX)
+    switch = solver.createNode("switch", BREAK_SWITCH)
+    switch.setInput(0, source)
+    switch.setInput(1, cend)
+    switch.parm("input").setExpression(f'detail("../{BREAK_MATCH}", "match", 0)', hou.exprLanguage.Hscript)
+    outputs[0].setInput(0, switch)
     set_named(wrangle, "class", 1)  # primitive
     rel = wrangle.relativePathTo(dopnet.parent())
     break_spare_parms(wrangle, rel, BREAK_META)
@@ -397,7 +430,7 @@ def build_breaks(dopnet):
                       f'chi("constraint_{key}attribupdate"), {rest}, pr, id)')
     vex = vex.replace("PASSES", "\n        || ".join(checks))
     wrangle.parm("snippet").set(vex)
-    for node in (cbegin, clive, begin, meta, live_in, wrangle, live, end, cend):
+    for node in (cbegin, clive, begin, meta, live_in, wrangle, live, end, cend, matches, switch):
         node.moveToGoodPosition()
 
     enable = create(dopnet, "enablesolver", BREAK_ENABLE)

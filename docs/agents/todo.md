@@ -19,6 +19,9 @@ unverified: [status.md](status.md), [status-areas.md](status-areas.md). Index an
   weld solve. Advancing Glue is 0.14 ms awake and 0.003 asleep on that wall (6280 bonds; the bond list is kept between
   frames, `glueMirror`): `glueAdvance` 0.10 (spread 0.055, decay and break test 0.05) and the copy back 0.03 are what
   is left. Spreading only from nodes with hits would shrink the spread to the base row.
+* Break Thresholds with nothing to break still cost about 4 ms a frame on the `fracture` bench scene: the SOP Solver's
+  import and rewrite ([solver-sop-constraints.md](solver-sop-constraints.md)). Testing the thresholds in the C++ solver
+  would remove it.
 * `glue_fracture_vs_bullet` (Box, Points from Volume, Voronoi Fracture's constraints named Glue, frame 24): Box3D's
   equivalent Strength is 0.10 to 0.21x Bullet's with Glue as One Body on and 0.09 to 0.21x with it off (means over
   four drop heights; a single landing scatters by about a quarter), only checked on that scene: Box3D holds

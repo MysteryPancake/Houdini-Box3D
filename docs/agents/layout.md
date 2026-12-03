@@ -52,7 +52,9 @@ src/                  The include root: includes are written "core/Box3DWorld.h"
     SIM_Box3DParms.h    Box3DParms: builds a node's parameter templates (tabs or simple folders, ranges, menus)
                         from a table
     SIM_SolverBox3D.*   The solver node: parameters, node messages and the solve loop (the parts are in sync/)
-    SIM_Box3DRegister.cpp  initializeSIM(); includes UT_DSOVersion.h (exactly once, keep it here)
+    SIM_Box3DRegister.cpp  initializeSIM() and newSopOperator(); includes UT_DSOVersion.h (exactly once, keep it here)
+  sop/                SOPs only the assets use
+    SOP_Box3DMovePieces.*  box3d_move_pieces: the Solver SOP's Geometry output
   sync/               Houdini data -> the Box3D world, used by the solver
     Box3DState.h           Box3DSharedState: the world, mirrors, scratch and flags; includes the three below
     Box3DBodyState.h       The body mirror and its map, per-object sync records, point slots and writes,

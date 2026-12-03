@@ -37,17 +37,24 @@ and forces: [solver-sop.md](solver-sop.md). Index and rules: [CLAUDE.md](../../C
   `remove_deleted`, else the Geometry's, as Bullet's input 2). Those come from the same frame as the pieces they are
   checked against, so a piece in the input on the Start Frame that leaves it later and dies leaves the output (test
   `solver_sop_left_input_bullet`). Transform Pieces is the asset's largest cost (nearly all in its name matching), so
-  the Geometry output has faster paths beside it (`fast_transform`, `switch_fast_transform`). A point wrangle
-  (`move_pieces_geometry`) finds each point's simulation point once, by the point's `name` or its first primitive's,
-  moves `P` by its motion matrix and writes `w` and `v` as Transform Pieces does. `move_pieces_normals_geometry` also
-  turns a point `N`, `move_vertex_normals_geometry` after the first turns a vertex `N` (as Voronoi Fracture leaves), and
-  `move_pieces_packed_geometry` (`MOVE_PACKED_VEX`) sets packed pieces' 3x3 transform with `setprimintrinsic`.
-  Separate wrangles, because Attributes to Create decides what may be written, and a bound `N` left out of it errors,
-  while one in it is made on pieces that have none. Only attribute bindings are written, never `setpointattrib` and the
-  like, whose queue stops a wrangle running in parallel. The Switch's Python expression (`FAST_TRANSFORM_EXPR`, whose
-  comment has the conditions; HScript cannot read an attribute's type) takes Transform Pieces for anything else.
-  Test `solver_sop_fast_transform` (differences from Transform Pieces under 1e-5). Asset frame with a fast path and with
-  Transform Pieces: 30,000 packed pieces 45 and 88 ms, a Voronoi fracture of 358,000 points 69 and 104 ms.
+  the Geometry output has a faster path beside it (`fast_transform`, `switch_fast_transform`): the plugin's hidden SOP
+  `box3d_move_pieces` (node `move_pieces_geometry`, `src/sop/SOP_Box3DMovePieces.cpp`). The Switch's Python expression
+  (`FAST_TRANSFORM_EXPR`, whose comment has the conditions; HScript cannot read an attribute's type) takes
+  `remove_deleted_geometry` and Transform Pieces for anything else. The Proxy output always does.
+* `box3d_move_pieces`: inputs the named pieces at rest, the simulation points and `simulated_render`. It deletes what
+  `REMOVE_DELETED_VEX` would, then moves each point by its piece (its `name`, else its first primitive's): `P`, `w`,
+  `v`, point and vertex `N`, and a packed piece's 3x3 transform. An empty `name` is a name here too (the simulation
+  has a piece of it), where Transform Pieces leaves those pieces at rest (test `solver_sop_move_pieces_names`).
+  * The moved geometry is kept between cooks (`myKept`) and shared into `gdp`, which Houdini hands over empty while
+    later nodes hold the last one. It is rebuilt when the pieces, the simulated pieces (detail id and meta cache count)
+    or the points' names change. Otherwise only pieces whose simulation point changed are written, always from the rest
+    input, so nothing drifts. Deleting moves offsets, so `myInPoint` and its siblings map the output's to the input's.
+    It costs the moved attributes' memory (and packed pieces are copied) until the node is unloaded (`unloadData`) or
+    deleted, also while the Switch takes Transform Pieces.
+  * It manages its own data ids: at rest none changes.
+  * Tests `solver_sop_fast_transform` and `solver_sop_move_pieces_kept` (against Transform Pieces, under 1e-5; the second
+    with deleted pieces, rest, jumps in time and a changed source).
+  * Median asset frame: 17,000 packed pieces at rest 2.1 ms, a falling Voronoi fracture of 14,000 glued pieces about 52.
 * World Scale (`WORLD_SCALE_TOGGLE` / `WORLD_SCALE`, first on the Solver tab; Bullet's usescale / Bullet World Scale):
   Transform SOPs scale every input (`world_scale_*`; the before-start outputs pass the unscaled inputs), each behind a
   Switch (`switch_<name>`) that takes it only while scaling (a Transform by 1 still copies every point);
@@ -99,6 +106,6 @@ and forces: [solver-sop.md](solver-sop.md). Index and rules: [CLAUDE.md](../../C
   `switch_show_collision_geo` (`usecollisions` && Show Geometry, `SHOW_COLLISION`, on) ->
   `switchif_beforestart_collision_geo`. `merge_guide` -> `guide_wireframe` (`gl_wireframe`) -> `GUIDE_GEO`.
 * Before the Start Frame the Geometry, Constraints and Proxy outputs are the inputs (`before_start`, RBD Bullet
-  Solver's `switchif_beforestart`). A Switch-If takes its second input while its expression is true. With no Proxy
+  Solver's `switchif_beforestart`, here a Switch: a Switch If copies the geometry). With no Proxy
   input the Proxy output is empty at every frame, as RBD Bullet Solver's (`switch_proxy_connected`, on
   `npoints` of the input; the geometry is simulated then but not repeated there).

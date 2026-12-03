@@ -1,0 +1,508 @@
+// SOP_Box3DMovePieces.cpp
+
+#include "SOP_Box3DMovePieces.h"
+
+#include <GA/GA_AIFSharedStringTuple.h>
+#include <GA/GA_Handle.h>
+#include <GA/GA_PageHandle.h>
+#include <GA/GA_PageIterator.h>
+#include <GA/GA_SplittableRange.h>
+#include <GU/GU_Detail.h>
+#include <GU/GU_PrimPacked.h>
+#include <OP/OP_AutoLockInputs.h>
+#include <OP/OP_Operator.h>
+#include <OP/OP_OperatorTable.h>
+#include <PRM/PRM_Include.h>
+#include <UT/UT_Matrix3.h>
+#include <UT/UT_Matrix4.h>
+#include <UT/UT_ParallelUtil.h>
+#include <UT/UT_Quaternion.h>
+#include <UT/UT_StringMap.h>
+#include <UT/UT_StringSet.h>
+#include <UT/UT_Vector3.h>
+#include <algorithm>
+
+namespace
+{
+
+constexpr const char* kNodeName = "box3d_move_pieces";
+
+PRM_Template theTemplates[] = { PRM_Template() };
+
+// The index of each string of a `name` attribute in a name -> value map, looked
+// up once per string and not per element. -1: not in the map. No name is the
+// name "", which a piece can have too (as VEX's findattribval).
+class NameLookup
+{
+public:
+	NameLookup( const GA_Attribute* attrib, const UT_StringMap<int>& values )
+		: myHandle( attrib )
+	{
+		const auto empty = values.find( UT_StringHolder::theEmptyString );
+		if ( empty != values.end() )
+			myUnnamed.value = empty->second;
+		const GA_AIFSharedStringTuple* strings = attrib ? attrib->getAIFSharedStringTuple() : nullptr;
+		if ( !strings || !myHandle.isValid() )
+			return;
+		for ( GA_AIFSharedStringTuple::iterator it = strings->begin( attrib ); !it.atEnd(); ++it )
+		{
+			const char* text = it.getString();
+			const exint index = static_cast<exint>( it.getHandle() );
+			if ( index < 0 || !text || !*text )
+				continue;
+			if ( static_cast<size_t>( index ) >= myValue.size() )
+				myValue.resize( static_cast<size_t>( index ) + 1, myUnnamed );
+			const auto found = values.find( UT_StringRef( text ) );
+			myValue[static_cast<size_t>( index )] = Entry{ found == values.end() ? -1 : found->second, true };
+		}
+	}
+
+	bool isValid() const
+	{
+		return myHandle.isValid();
+	}
+	bool named( GA_Offset off ) const
+	{
+		return entry( off ).named;
+	}
+	int value( GA_Offset off ) const
+	{
+		return entry( off ).value;
+	}
+	UT_StringHolder text( GA_Offset off ) const
+	{
+		return named( off ) ? UT_StringHolder( myHandle.get( off ) ) : UT_StringHolder::theEmptyString;
+	}
+
+private:
+	struct Entry
+	{
+		int value = -1;
+		bool named = false;
+	};
+
+	Entry entry( GA_Offset off ) const
+	{
+		if ( !myHandle.isValid() || off == GA_INVALID_OFFSET )
+			return myUnnamed;
+		const exint index = static_cast<exint>( myHandle.getIndex( off ) );
+		return index < 0 || static_cast<size_t>( index ) >= myValue.size() ? myUnnamed
+																		   : myValue[static_cast<size_t>( index )];
+	}
+
+	GA_ROHandleS myHandle;
+	Entry myUnnamed;
+	std::vector<Entry> myValue;
+};
+
+void collectNames( const GA_Attribute* attrib, const GA_Range& range, UT_StringSet& names )
+{
+	const GA_ROHandleS handle( attrib );
+	if ( !handle.isValid() )
+		return;
+	for ( GA_Iterator it( range ); !it.atEnd(); ++it )
+		names.insert( UT_StringHolder( handle.get( *it ) ) );
+}
+
+GA_Offset mapped( const std::vector<GA_Offset>& in, GA_Offset off )
+{
+	return in.empty() ? off : in[static_cast<size_t>( off )];
+}
+
+// The input's offset of each output element, both ranges being in the same
+// order. Left empty when the offsets are the same.
+void mapOffsets( const std::vector<GA_Offset>& kept, const GA_Range& output, GA_Size numOffsets,
+				 std::vector<GA_Offset>& in )
+{
+	in.assign( static_cast<size_t>( numOffsets ), GA_INVALID_OFFSET );
+	size_t i = 0;
+	bool same = true;
+	for ( GA_Iterator it( output ); !it.atEnd() && i < kept.size(); ++it, ++i )
+	{
+		in[static_cast<size_t>( *it )] = kept[i];
+		same = same && *it == kept[i];
+	}
+	if ( same )
+		in.clear();
+}
+
+// Whether the piece of any point in [start, end) changed.
+bool anyChanged( const std::vector<int>& pointPiece, const std::vector<char>& changed, GA_Offset start, GA_Offset end )
+{
+	for ( GA_Offset off = start; off < end; ++off )
+	{
+		const int piece = pointPiece[static_cast<size_t>( off )];
+		if ( piece >= 0 && changed[static_cast<size_t>( piece )] )
+			return true;
+	}
+	return false;
+}
+
+UT_Vector3D vec( const double v[3] )
+{
+	return UT_Vector3D( v[0], v[1], v[2] );
+}
+
+// A unit quaternion as a row-vector matrix.
+UT_Matrix3D rotation( const double q[4] )
+{
+	UT_Matrix3D m;
+	UT_QuaternionD( q[0], q[1], q[2], q[3] ).getRotationMatrix( m );
+	return m;
+}
+
+} // namespace
+
+void SOP_Box3DMovePieces::registerOperator( OP_OperatorTable* table )
+{
+	table->addOperator( new OP_Operator( kNodeName, "Box3D Move Pieces", create, theTemplates, 2, 3 ) );
+	table->addOpHidden( kNodeName );
+}
+
+OP_Node* SOP_Box3DMovePieces::create( OP_Network* net, const char* name, OP_Operator* op )
+{
+	return new SOP_Box3DMovePieces( net, name, op );
+}
+
+SOP_Box3DMovePieces::SOP_Box3DMovePieces( OP_Network* net, const char* name, OP_Operator* op )
+	: SOP_Node( net, name, op )
+{
+	// Attributes nothing moved keep their data ids, so the nodes and the viewer
+	// after this one have nothing to redo for them.
+	mySopFlags.setManagesDataIDs( true );
+}
+
+SOP_Box3DMovePieces::Source SOP_Box3DMovePieces::sourceOf( const GU_Detail* detail )
+{
+	Source s;
+	if ( detail )
+	{
+		s.id = detail->getUniqueId();
+		s.count = detail->getMetaCacheCount();
+	}
+	return s;
+}
+
+void SOP_Box3DMovePieces::readPieces( const GU_Detail& sim, std::vector<Piece>& out )
+{
+	const GA_ROHandleV3D p( sim.getP() );
+	const GA_ROHandleV3D pivot( &sim, GA_ATTRIB_POINT, "pivot" );
+	const GA_ROHandleT<UT_Vector4D> orient( &sim, GA_ATTRIB_POINT, "orient" );
+	const GA_ROHandleV3D w( &sim, GA_ATTRIB_POINT, "w" );
+	const GA_ROHandleV3D v( &sim, GA_ATTRIB_POINT, "v" );
+	const auto store = []( const GA_ROHandleV3D& h, GA_Offset off, double d[3] ) {
+		const UT_Vector3D value = h.isValid() ? h.get( off ) : UT_Vector3D( 0.0, 0.0, 0.0 );
+		for ( int i = 0; i < 3; ++i )
+			d[i] = value( i );
+	};
+	out.resize( static_cast<size_t>( sim.getNumPoints() ) );
+	UTparallelForLightItems( UT_BlockedRange<exint>( 0, static_cast<exint>( out.size() ) ),
+							 [&]( const UT_BlockedRange<exint>& r ) {
+								 for ( exint i = r.begin(); i != r.end(); ++i )
+								 {
+									 const GA_Offset off = sim.pointOffset( static_cast<GA_Index>( i ) );
+									 Piece& piece = out[static_cast<size_t>( i )];
+									 store( p, off, piece.p );
+									 store( pivot, off, piece.pivot );
+									 store( w, off, piece.w );
+									 store( v, off, piece.v );
+									 UT_Vector4D q( 0.0, 0.0, 0.0, 1.0 );
+									 if ( orient.isValid() )
+										 q = orient.get( off );
+									 const double length = q.length();
+									 if ( length > 0.0 )
+										 q /= length;
+									 else
+										 q.assign( 0.0, 0.0, 0.0, 1.0 );
+									 for ( int c = 0; c < 4; ++c )
+										 piece.q[c] = q( c );
+								 }
+							 } );
+}
+
+bool SOP_Box3DMovePieces::updateNames( const GU_Detail& sim )
+{
+	const GA_Attribute* attrib = sim.findPointAttribute( "name" );
+	const GA_ROHandleS handle( attrib );
+	const size_t count = handle.isValid() ? static_cast<size_t>( sim.getNumPoints() ) : 0;
+	const GA_DataId id = attrib ? attrib->getDataId() : GA_INVALID_DATAID;
+	if ( id != GA_INVALID_DATAID && id == myNameId && count == myNames.size() )
+		return false;
+	myNameId = id;
+	bool differ = count != myNames.size();
+	myNames.resize( count );
+	for ( size_t i = 0; i < count; ++i )
+	{
+		const UT_StringHolder& name = handle.get( sim.pointOffset( static_cast<GA_Index>( i ) ) );
+		if ( myNames[i] == name )
+			continue;
+		myNames[i] = name;
+		differ = true;
+	}
+	return differ;
+}
+
+void SOP_Box3DMovePieces::rebuild( const GU_Detail& src, const GU_Detail* simulated )
+{
+	myKept = std::make_unique<GU_Detail>();
+	myKept->replaceWith( src );
+
+	// Of several points with one name the first counts, as findattribval's.
+	UT_StringMap<int> pieceOf;
+	for ( size_t i = 0; i < myNames.size(); ++i )
+		pieceOf.emplace( myNames[i], static_cast<int>( i ) );
+	const NameLookup pointNames( src.findPointAttribute( "name" ), pieceOf );
+	const NameLookup primNames( src.findPrimitiveAttribute( "name" ), pieceOf );
+
+	// The primitives without a simulation point. With simulated pieces connected
+	// only those that were simulated go: geometry that never was stays.
+	GA_OffsetList gone;
+	UT_StringSet simulatedNames;
+	bool collected = false;
+	const bool onlySimulated = simulated && simulated->getNumPoints() > 0;
+	for ( GA_Iterator it( src.getPrimitiveRange() ); !it.atEnd(); ++it )
+	{
+		const GA_Offset prim = *it;
+		const bool byPrim = primNames.named( prim );
+		GA_Offset pt = GA_INVALID_OFFSET;
+		if ( !byPrim && src.getPrimitiveVertexCount( prim ) > 0 )
+			pt = src.vertexPoint( src.getPrimitiveVertexOffset( prim, 0 ) );
+		if ( ( byPrim ? primNames.value( prim ) : pointNames.value( pt ) ) >= 0 )
+			continue;
+		if ( onlySimulated )
+		{
+			if ( !collected )
+			{
+				collectNames( simulated->findPrimitiveAttribute( "name" ), simulated->getPrimitiveRange(),
+							  simulatedNames );
+				collectNames( simulated->findPointAttribute( "name" ), simulated->getPointRange(), simulatedNames );
+				collected = true;
+			}
+			if ( !simulatedNames.contains( byPrim ? primNames.text( prim ) : pointNames.text( pt ) ) )
+				continue;
+		}
+		gone.append( prim );
+	}
+
+	// Deleting and the defragmenting Houdini does after a cook move elements to
+	// other offsets but keep their order, so the input's are matched by order.
+	std::vector<GA_Offset> inPoints, inVertices, inPrims;
+	if ( gone.size() > 0 )
+	{
+		myKept->destroyPrimitiveOffsets( GA_Range( myKept->getPrimitiveMap(), gone ), true );
+		myKept->bumpDataIdsForAddOrRemove( true, true, true );
+	}
+	for ( GA_Iterator it( myKept->getPointRange() ); !it.atEnd(); ++it )
+		inPoints.push_back( *it );
+	for ( GA_Iterator it( myKept->getPrimitiveRange() ); !it.atEnd(); ++it )
+		inPrims.push_back( *it );
+	for ( GA_Iterator it( myKept->getVertexRange() ); !it.atEnd(); ++it )
+		inVertices.push_back( *it );
+	myKept->defragment();
+	mapOffsets( inPoints, myKept->getPointRange(), myKept->getNumPointOffsets(), myInPoint );
+	mapOffsets( inPrims, myKept->getPrimitiveRange(), myKept->getNumPrimitiveOffsets(), myInPrim );
+	mapOffsets( inVertices, myKept->getVertexRange(), myKept->getNumVertexOffsets(), myInVertex );
+
+	// The piece of a point: by its name, else by its first primitive's, of those
+	// left (the input's first may be a deleted one).
+	myPointPiece.assign( static_cast<size_t>( myKept->getNumPointOffsets() ), -1 );
+	UTparallelFor( GA_SplittableRange( myKept->getPointRange() ), [&]( const GA_SplittableRange& r ) {
+		for ( GA_Iterator it( r ); !it.atEnd(); ++it )
+		{
+			int& piece = myPointPiece[static_cast<size_t>( *it )];
+			if ( pointNames.isValid() )
+			{
+				piece = pointNames.value( mapped( myInPoint, *it ) );
+				continue;
+			}
+			const GA_Offset vertex = myKept->pointVertex( *it );
+			piece =
+				primNames.value( vertex == GA_INVALID_OFFSET ? GA_INVALID_OFFSET
+															 : mapped( myInPrim, myKept->vertexPrimitive( vertex ) ) );
+		}
+	} );
+
+	for ( const char* name : { "w", "v" } )
+		if ( !myKept->findPointAttribute( name ) )
+			if ( GA_Attribute* attrib = myKept->addFloatTuple( GA_ATTRIB_POINT, name, 3 ) )
+				attrib->setTypeInfo( GA_TYPE_VECTOR );
+}
+
+void SOP_Box3DMovePieces::movePoints( const GU_Detail& src, const std::vector<char>& changed )
+{
+	GA_Attribute* const pAttrib = myKept->getP();
+	GA_Attribute* const wAttrib = myKept->findPointAttribute( "w" );
+	GA_Attribute* const vAttrib = myKept->findPointAttribute( "v" );
+	GA_Attribute* const nAttrib = myKept->findPointAttribute( "N" );
+	const GA_ROHandleV3D inP( src.getP() );
+	const GA_ROHandleV3D inN( src.findPointAttribute( "N" ) );
+	// A task owns whole pages, so the handles may unshare them in parallel.
+	UTparallelFor( GA_SplittableRange( myKept->getPointRange() ), [&]( const GA_SplittableRange& r ) {
+		GA_RWPageHandleV3D p( pAttrib ), w( wAttrib ), v( vAttrib ), n( nAttrib );
+		const bool hasN = n.isValid() && inN.isValid();
+		int last = -1;
+		UT_Matrix3D turn;
+		UT_Vector3D origin, pivot, spin, linear;
+		for ( GA_PageIterator page = r.beginPages(); !page.atEnd(); ++page )
+		{
+			GA_Offset start, end;
+			for ( GA_Iterator it( page.begin() ); it.blockAdvance( start, end ); )
+			{
+				if ( !anyChanged( myPointPiece, changed, start, end ) )
+					continue;
+				p.setPage( start );
+				if ( w.isValid() )
+					w.setPage( start );
+				if ( v.isValid() )
+					v.setPage( start );
+				if ( hasN )
+					n.setPage( start );
+				for ( GA_Offset off = start; off < end; ++off )
+				{
+					const int index = myPointPiece[static_cast<size_t>( off )];
+					if ( index < 0 || !changed[static_cast<size_t>( index )] )
+						continue;
+					if ( index != last )
+					{
+						const Piece& piece = myPieces[static_cast<size_t>( index )];
+						last = index;
+						turn = rotation( piece.q );
+						origin = vec( piece.p );
+						pivot = vec( piece.pivot );
+						spin = vec( piece.w );
+						linear = vec( piece.v );
+					}
+					const GA_Offset in = mapped( myInPoint, off );
+					const UT_Vector3D arm = ( inP.get( in ) - pivot ) * turn;
+					p.value( off ) = arm + origin;
+					if ( w.isValid() )
+						w.value( off ) = spin;
+					if ( v.isValid() )
+						v.value( off ) = cross( spin, arm ) + linear;
+					if ( hasN )
+						n.value( off ) = inN.get( in ) * turn;
+				}
+			}
+		}
+	} );
+	for ( GA_Attribute* attrib : { pAttrib, wAttrib, vAttrib, nAttrib } )
+		if ( attrib )
+			attrib->bumpDataId();
+}
+
+void SOP_Box3DMovePieces::moveVertexNormals( const GU_Detail& src, const std::vector<char>& changed )
+{
+	GA_Attribute* const attrib = myKept->findVertexAttribute( "N" );
+	const GA_ROHandleV3D in( src.findVertexAttribute( "N" ) );
+	if ( !attrib || !in.isValid() )
+		return;
+	UTparallelFor( GA_SplittableRange( myKept->getVertexRange() ), [&]( const GA_SplittableRange& r ) {
+		GA_RWPageHandleV3D n( attrib );
+		int last = -1;
+		UT_Matrix3D turn;
+		for ( GA_PageIterator page = r.beginPages(); !page.atEnd(); ++page )
+		{
+			GA_Offset start, end;
+			for ( GA_Iterator it( page.begin() ); it.blockAdvance( start, end ); )
+			{
+				bool onPage = false;
+				for ( GA_Offset off = start; off < end; ++off )
+				{
+					const GA_Offset pt = myKept->vertexPoint( off );
+					const int index = pt == GA_INVALID_OFFSET ? -1 : myPointPiece[static_cast<size_t>( pt )];
+					if ( index < 0 || !changed[static_cast<size_t>( index )] )
+						continue;
+					if ( !onPage )
+						n.setPage( start );
+					onPage = true;
+					if ( index != last )
+						turn = rotation( myPieces[static_cast<size_t>( index )].q );
+					last = index;
+					n.value( off ) = in.get( mapped( myInVertex, off ) ) * turn;
+				}
+			}
+		}
+	} );
+	attrib->bumpDataId();
+}
+
+void SOP_Box3DMovePieces::movePacked( const GU_Detail& src, const std::vector<char>& changed )
+{
+	if ( !GU_PrimPacked::hasPackedPrimitives( *myKept ) )
+		return;
+	// Each point turns its own (first) primitive, so the tasks write different
+	// ones. The HDK leaves marking the list changed to the caller.
+	UTparallelFor( GA_SplittableRange( myKept->getPointRange() ), [&]( const GA_SplittableRange& r ) {
+		for ( GA_Iterator it( r ); !it.atEnd(); ++it )
+		{
+			const int index = myPointPiece[static_cast<size_t>( *it )];
+			if ( index < 0 || !changed[static_cast<size_t>( index )] )
+				continue;
+			const GA_Offset vertex = myKept->pointVertex( *it );
+			const GA_Offset prim = vertex == GA_INVALID_OFFSET ? GA_INVALID_OFFSET : myKept->vertexPrimitive( vertex );
+			if ( prim == GA_INVALID_OFFSET )
+				continue;
+			GA_Primitive* const out = myKept->getPrimitive( prim );
+			const GA_Primitive* const in = src.getPrimitive( mapped( myInPrim, prim ) );
+			if ( !out || !in || !GU_PrimPacked::isPackedPrimitive( *out ) || !GU_PrimPacked::isPackedPrimitive( *in ) )
+				continue;
+			UT_Matrix4D rest;
+			static_cast<const GU_PrimPacked*>( in )->getLocalTransform4( rest );
+			GU_PrimPacked* const packed = static_cast<GU_PrimPacked*>( out );
+			packed->setLocalTransform( UT_Matrix3D( rest ) * rotation( myPieces[static_cast<size_t>( index )].q ) );
+			packed->transformDirty();
+		}
+	} );
+	myKept->getPrimitiveList().bumpDataId();
+}
+
+bool SOP_Box3DMovePieces::unloadData()
+{
+	const bool unloaded = SOP_Node::unloadData();
+	if ( unloaded )
+		myKept.reset(); // the next cook rebuilds it
+	return unloaded;
+}
+
+OP_ERROR SOP_Box3DMovePieces::cookMySop( OP_Context& context )
+{
+	OP_AutoLockInputs inputs( this );
+	if ( inputs.lock( context ) >= UT_ERROR_ABORT )
+		return error();
+	const GU_Detail* const src = inputGeo( 0, context );
+	const GU_Detail* const sim = inputGeo( 1, context );
+	const GU_Detail* const simulated = nInputs() > 2 && getInput( 2 ) ? inputGeo( 2, context ) : nullptr;
+	if ( !src || !sim )
+		return error();
+
+	const Source source = sourceOf( src ), simulatedSource = sourceOf( simulated );
+	const bool namesDiffer = updateNames( *sim );
+	const bool keep = !namesDiffer && source == mySource && simulatedSource == mySimulated && myKept;
+	std::vector<Piece> last;
+	last.swap( myPieces );
+	readPieces( *sim, myPieces );
+	if ( !keep )
+	{
+		rebuild( *src, simulated );
+		mySource = source;
+		mySimulated = simulatedSource;
+	}
+
+	std::vector<char> changed( myPieces.size(), 1 );
+	bool any = !keep;
+	if ( keep && last.size() == myPieces.size() )
+		for ( size_t i = 0; i < changed.size(); ++i )
+		{
+			changed[i] = !( last[i] == myPieces[i] );
+			any = any || changed[i];
+		}
+	if ( any )
+	{
+		movePoints( *src, changed );
+		moveVertexNormals( *src, changed );
+		movePacked( *src, changed );
+	}
+	// Shares the pages and the data ids.
+	gdp->replaceWith( *myKept );
+	return error();
+}

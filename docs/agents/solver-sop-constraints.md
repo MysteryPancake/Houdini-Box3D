@@ -29,7 +29,12 @@ and rules: [CLAUDE.md](../../CLAUDE.md).
   Feedback), `break_metadata` (the `iteration`), `break_end` (Count = `breaks`), inside Block Begin / End Compile
   nodes (`break_compile_begin`, `break_compile_live`, `break_compile_end`; compiled it costs a third of what it does
   uncompiled, 1.9 against 6.5 ms a frame on the `fracture` bench scene with `breaknames=Glue`, so every constraint is
-  looked at). The primitive wrangle `break_constraints` (`BREAK_VEX`) deletes the primitives whose `impact` passes an
+  looked at). `switch_break_matches` goes around the loop while no entry names a constraint in the geometry (the
+  detail wrangle `break_matches`, `MATCH_VEX`; a name that is not a plain word may be a pattern and always runs it).
+  It reads the simulated constraints, not the input, so switched, updated and emitted names count. The SOP Solver's
+  import and rewrite remain: on the `fracture` bench scene (102,000 Glue lines) a frame is 65.7 ms skipping, 67.9
+  looping and 61.4 with Break Thresholds off. Test `solver_sop_break_names_match`.
+  The primitive wrangle `break_constraints` (`BREAK_VEX`) deletes the primitives whose `impact` passes an
   entry's threshold, or switches them to `next_constraint_name`. The entries run in order, so a constraint one
   switches to another name can be taken by a later one, as Bullet's. The entry's settings are spare parameters of the
   wrangle (`break_spare_parms`: `constraint_<name>` is the asset's `constraint_<name>#` of `iteration + 1`), read

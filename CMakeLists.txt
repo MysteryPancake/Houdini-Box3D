@@ -224,6 +224,9 @@ add_library(Box3DDOP SHARED
     src/dop/SIM_SolverBox3D.h
     src/dop/SIM_SolverBox3D.cpp
     src/dop/SIM_Box3DRegister.cpp
+    # sop/: the SOP the Box3D Solver SOP asset moves its Geometry output with
+    src/sop/SOP_Box3DMovePieces.h
+    src/sop/SOP_Box3DMovePieces.cpp
     # sync/: Houdini data -> Box3D world, the solver's parts (Box3DSolverInternal.h)
     src/sync/Box3DState.h
     src/sync/Box3DBodyState.h

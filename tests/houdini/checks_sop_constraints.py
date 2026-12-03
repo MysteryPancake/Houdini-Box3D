@@ -466,6 +466,54 @@ def test_solver_sop_break_next_settings():
                    f"(expected Spherical, 1, 0.25 and the next ones cleared)")]
 
 
+def test_solver_sop_break_names_match():
+    """Break Thresholds skip their loop when no entry names a constraint (`switch_break_matches`), and only then: on one
+    Solver SOP with a Glue line, At Frame 5 takes it when an entry names it (alone, after a name that is not there, as a
+    pattern, in the second entry), and leaves it for other or no names. Each change is made after the last run, with no
+    reset. A Weld line the first entry switches to Spherical on frame 5 is taken by the second on frame 8."""
+    def build(tag, cname, attrs):
+        pieces, names = packed_boxes(f"{tag}_pieces", [{"size": (1, 1, 1), "center": (0, 4, 0), "attrs": {"active": 0}},
+                                                       {"size": (1, 1, 1), "center": (0, 2, 0), "attrs": {"active": 1}}])
+        lines = constraint_lines(f"{tag}_network", [(names[0], (0, 3.5, 0), names[1], (0, 3.5, 0), cname, attrs)])
+        sop = solver_sop(f"{tag}_sop", geometry=pieces, constraints=lines)
+        set_parm(sop, ["breaks"], 2)
+        for i, frame in ((1, 5), (2, 8)):
+            for key in ("angle", "distance", "impact", "torque"):
+                set_parm(sop, [f"constraint_use{key}{i}"], 0)
+            set_parm(sop, [f"constraint_useatframe{i}"], 1)
+            set_parm(sop, [f"constraint_atframe{i}"], frame)
+        return sop
+
+    def gone(sop, names1, names2, looped):
+        """The first frame without the line; `looped` collects whether the loop ran on the last frame."""
+        set_parm(sop, ["constraint_names1"], names1)
+        set_parm(sop, ["constraint_names2"], names2)
+        frames = play(sop, 10, lambda s, f: len(s.geometry(1).prims()))
+        switch = next(c for c in sop.allSubChildren() if c.name() == "switch_break_matches")
+        looped.append(switch.evalParm("input"))
+        return next((f for f in sorted(frames) if not frames[f]), None)
+
+    problems, got = [], []
+    glue = build("sop_break_match", "Glue", {"strength": 1e12})
+    for names1, names2, want in (("Soft Hard", "", None), ("Hard Glue", "", 5), ("", "", None), ("Hard", "Glue", 8),
+                                 ("Hard", "Soft", None), ("Gl*", "", 5)):
+        looped = []
+        frame = gone(glue, names1, names2, looped)
+        got.append(f"'{names1}' / '{names2}': {frame}")
+        if (frame is None) != (want is None) or (want and not want <= frame <= want + 1):
+            problems.append(f"'{names1}' / '{names2}' went on frame {frame}, expected {want}")
+        if want is None and looped[0]:
+            problems.append(f"'{names1}' / '{names2}' ran the loop")
+    weld = build("sop_break_match_next", "Weld", {"next_constraint_name": "Spherical"})
+    set_parm(weld, ["constraint_mode1"], 1)
+    frame = gone(weld, "Weld", "Spherical", [])
+    got.append(f"switched: {frame}")
+    if frame is None or not 8 <= frame <= 9:
+        problems.append(f"the switched line went on frame {frame}, expected 8")
+    return [Result("solver_sop_break_names_match", Result.FAIL if problems else Result.PASS,
+                   "gone on frame " + ", ".join(got) + (f"; PROBLEMS: {'; '.join(problems)}" if problems else ""))]
+
+
 def test_solver_sop_next_constraint_type():
     """next_constraint_type reaches a SideFX-typed line. A SideFX Hard line holding a box by an anchor 1 beside its centre
     (constraint_type all: rigid) breaks at frame 5 and switches to Hard again. With next_constraint_type position it
@@ -737,6 +785,7 @@ TESTS = {
     "solver_sop_constraint_settings": test_solver_sop_constraint_settings,
     "solver_sop_constraint_guide_radius": test_solver_sop_constraint_guide_radius,
     "solver_sop_break_next_settings": test_solver_sop_break_next_settings,
+    "solver_sop_break_names_match": test_solver_sop_break_names_match,
     "solver_sop_next_constraint_type": test_solver_sop_next_constraint_type,
     "solver_sop_active_age_bullet": test_solver_sop_active_age_bullet,
     "solver_sop_aging_bullet": test_solver_sop_aging_bullet,
