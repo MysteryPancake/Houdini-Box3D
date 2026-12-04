@@ -11,8 +11,9 @@ Run from the repository root, with the plugin built:
     hython tests/houdini/bench.py pile --compare D:/bench_before
 
 Each scenario has its own results file, tests/houdini/out/bench/results/<scenario>.json: a run replaces only what it ran
-(per variant and solver) and the chart, tests/houdini/out/bench/latest.svg, is redrawn from all of them, so one
-scenario can be run again on its own. Results are saved after every run of a solver, so stopping a run keeps the rest.
+(per variant and solver) and the chart, tests/houdini/out/bench/latest.svg (copied to images/benchmark.svg for the
+README), is redrawn from all of them, so one scenario can be run again on its own. Results are saved after every run of
+a solver, so stopping a run keeps the rest.
 
 The solvers (--kinds): box3d is the Box3D Solver DOP in a DOP network, box3dsop the Box3D Solver SOP asset (the
 same geometry on its inputs, with Box3D Configure and Box3D Constraint Properties for the settings the DOP scenes put
@@ -46,6 +47,7 @@ import argparse
 import json
 import os
 import re
+import shutil
 import statistics
 import subprocess
 import sys
@@ -65,6 +67,8 @@ import bench_scenes  # noqa: E402
 
 OUT_DIR = os.path.join(HERE, "out", "bench")
 HIP_DIR = os.path.normpath(os.path.join(HERE, "..", "..", "examples", "bench"))
+# The README's chart: every latest.svg drawn is copied over it
+README_CHART = os.path.normpath(os.path.join(HERE, "..", "..", "images", "benchmark.svg"))
 KIND_LABELS = {"box3d": "Box3D Solver DOP", "box3dsop": "Box3D Solver SOP", "bullet": "RBD Bullet Solver",
                "bulletsop": "RBD Bullet Solver SOP"}
 RESULTS_DIR = os.path.join(OUT_DIR, "results")  # <scenario>.json: the latest record of each variant and solver
@@ -537,7 +541,8 @@ def main():
     if not args.no_chart:
         chart = os.path.join(OUT_DIR, "latest.svg")
         if bench_chart.write(bench_chart.load(RESULTS_DIR), chart):
-            print(f"Chart: {chart}")
+            shutil.copyfile(chart, README_CHART)
+            print(f"Chart: {chart}, copied to {README_CHART}")
         else:
             print("No chart: it needs a sweep variant that ran in both Box3D and Bullet.")
     print_comparison(records, old, args.compare or "the results replaced")

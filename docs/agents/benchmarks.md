@@ -39,8 +39,9 @@ parameters (`name:key=value,...`) and a default sweep.
 * Results go to `tests/houdini/out/bench/results/<scenario>.json` (`store`), written after every run of a solver: the
   latest record of each variant, kind and `--threads`, so a run replaces only what it ran. `sweep` in a record is
   whether its variant is in the scenario's current sweep (run without `--threads`): only those are charted, and they are
-  dropped when the sweep no longer has them. `latest.svg` is redrawn from every file. The ratio per phase to the
-  replaced results is printed after the runs; `--compare` takes a file or a folder (a copy of `results/`) instead.
+  dropped when the sweep no longer has them. `latest.svg` is redrawn from every file and copied to
+  `images/benchmark.svg` (`README_CHART`), the README's chart. The ratio per phase to the replaced results is printed
+  after the runs; `--compare` takes a file or a folder (a copy of `results/`) instead.
 * `--repeat N` keeps the median run, `--threads N` sets `HOUDINI_MAXTHREADS`, `--budget` caps a run.
 * `--hip` also saves each variant to `examples/bench/<scenario>_<key>-<value>.hip` (`--hip-only`: that and no timing),
   from one more hython child (`write_hip`): the scene built once per solver, objects named `box3d_...` / `bullet_...`

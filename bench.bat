@@ -10,7 +10,8 @@ rem   bench.bat pile --kinds box3d --repeat 3     Box3D only, median of three ru
 rem   bench.bat pile --compare D:\bench_before     against a copy of the results folder
 rem   bench.bat pile:n=5000 --hip-only            save the scene as a hip file, Box3D and Bullet side by side
 rem Results go to tests\houdini\out\bench\results\, a file per scenario: a run replaces only what it ran. The chart,
-rem tests\houdini\out\bench\latest.svg, is redrawn from all of them. Hip files go to examples\bench\.
+rem tests\houdini\out\bench\latest.svg, is redrawn from all of them and copied to images\benchmark.svg. Hip files go
+rem to examples\bench\.
 rem Build the plugin first (build.bat): the scenes load it from the dso folder.
 rem Finds Houdini the same way as build.bat.
 

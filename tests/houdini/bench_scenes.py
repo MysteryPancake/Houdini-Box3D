@@ -1116,7 +1116,8 @@ def particle_floor(tag, width, spacing, radius, drift):
           "radius (their pscale; at least half the spacing leaves no gaps), drift (their speed along x, so they move "
           "every step and carry the pile). DOP solvers only.",
           {"n": 3468, "spacing": 0.25, "radius": 0.25, "drift": 0.0, "frames": 80},
-          sweep=[{"spacing": 0.25}, {"spacing": 0.25, "drift": 0.5}, {"spacing": 0.125, "radius": 0.125}],
+          sweep=[{"n": 1728, "spacing": 0.25}, {"n": 1728, "spacing": 0.25, "drift": 0.5},
+                 {"n": 768, "spacing": 0.125, "radius": 0.125}],
           kinds=DOP_KINDS)
 def scene_particles(kind, p):
     n, frames = int(p["n"]), int(p["frames"])

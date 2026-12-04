@@ -200,7 +200,7 @@ Use `bench.bat --list` to get a list of benchmarks. By default it runs everythin
 bench.bat bench1 bench2 bench3
 ```
 
-Each benchmark keeps its own results, so you can run one again without the others. The chart is saved to `tests/houdini/out/bench/latest.svg`.
+Each benchmark keeps its own results, so you can run one again without the others. The chart is saved to `tests/houdini/out/bench/latest.svg` and `images/benchmark.svg`.
 
 Add `--hip-only` to save the benchmarks as .hip files in `examples/bench` instead, with the Box3D DOP and SOP solvers and Bullet side by side.
 
