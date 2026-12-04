@@ -698,6 +698,7 @@ const TestCase kTests[] = {
 	{ "body_basics", testBodyBasics },
 	{ "body_extent", testBodyExtent },
 	{ "hull_centroid", testHullCentroid },
+	{ "mesh_volume_centroid", testMeshVolumeCentroid },
 	{ "point_mapping", testPointMapping },
 	{ "convex_shapes", testConvexShapes },
 	{ "piece_shapes", testPieceShapes },

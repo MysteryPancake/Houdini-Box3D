@@ -20,6 +20,7 @@ void testShapeOverridePool();
 void testPrimitiveOverrides();
 void testHullCache();
 void testHullCentroid();
+void testMeshVolumeCentroid();
 void testBodyExtent();
 void testMirroredPacked();
 void testEstimatedBytes();

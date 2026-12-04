@@ -11,6 +11,7 @@ import math
 import hou
 
 from b3dtest import (
+    append_sop,
     box_sop,
     box3d_data,
     box3d_solver,
@@ -23,6 +24,7 @@ from b3dtest import (
     finish,
     GROUND,
     ground_object,
+    keep_scene,
     merge,
     multisolver,
     new_dopnet,
@@ -38,12 +40,13 @@ from b3dtest import (
     set_menu_token,
     set_parm,
     SetupError,
+    single_object_geo,
     solver_for,
     sop_solver,
     step,
     whole_object_points,
 )
-from checks_constraints import hanging_pair
+from checks_constraints import broken_count, hanging_pair
 from checks_sop_common import solver_sop
 from checks_output import impact_records
 
@@ -762,7 +765,8 @@ def test_bullet_joint_rest():
     (restToNow) and the `angle` since rest show. Both solvers pull the pieces to the 1.0 rest length
     (the 2.06 start is not held, with `all` or `position`), so the boxes touch and the turn is
     contact noise: distances within 0.1, turns within 15 degrees. With both anchors at one point
-    between the pieces the centres can be at most 2.06 apart: INFO."""
+    between the pieces (INFO), Hard's default Rest Length of 1 holds them 1 apart, so the centres end
+    past 2.06 (bullet_soft_coincident_anchors)."""
     results = []
     d = {kind: joint_run("joint_rest", kind, "hardconrel", {"constraint_type": "all"}, (0.0, 0.0, 30.0),
                          CENTRES, (0.0, 0.0, 0.0)) for kind in KINDS}
@@ -775,8 +779,8 @@ def test_bullet_joint_rest():
                          (0.0, 0.0, 30.0), SHARED, (0.0, 0.0, 0.0)) for kind in KINDS}
     results.append(Result("bullet_joint_rest", Result.INFO,
                           f"Hard, both anchors at (0.25, 3, 0), hanging piece turned 30 deg: distance after 2 s "
-                          f"Box3D {d['box3d'][0]:.3f}, Bullet {d['bullet'][0]:.3f} (at most 2.06 if the anchors "
-                          f"stay together); turned {d['box3d'][1]:.0f} / {d['bullet'][1]:.0f} deg"))
+                          f"Box3D {d['box3d'][0]:.3f}, Bullet {d['bullet'][0]:.3f} (the anchors held Rest Length 1 "
+                          f"apart); turned {d['box3d'][1]:.0f} / {d['bullet'][1]:.0f} deg"))
     return results
 
 
@@ -922,21 +926,29 @@ def test_bullet_rbd_pivot():
     return results
 
 
+CONE_TWIST_LINE = {"constraint_type": "all"}  # Bullet makes a Cone Twist joint only for rotation or all
+# Bullet keeps a Cone Twist's anchors Rest Length apart (default 1); no contact between the pair.
+CONE_TWIST_NO_REST = {"restlength": 0.0, "disablecollisions": 1}
+
+
 def test_bullet_cone_twist_goal():
-    """Which end of a SideFX Cone Twist is its goal. Both anchors at one point, the hanging piece
-    spinning about y, once not turned (the control) and once turned 45 degrees about z so the two
-    ends' frames differ: how far it turns in 2 s in Box3D and in Bullet. The plugin takes point 1
-    as the goal. INFO when Bullet's piece fell freely (centres over 10 apart: its joint did not hold,
-    so there is nothing to compare), else turns within 15 degrees."""
+    """A piece spinning on a SideFX Cone Twist, both anchors at one point: the hanging piece spinning about y, once not
+    turned and once turned 45 degrees about z, how far it turns in 2 s in Box3D and in Bullet. Which end is the goal
+    is bullet_cone_twist_goal_frames: with the frames the same at both ends these scenes cannot say. The line's
+    `constraint_type` is `all` (Bullet makes no Cone Twist joint for a line without one), Rest Length 0
+    (bullet_cone_twist_rest_length), collisions off, Max Twist 180 (the node's default 0 locks the twist: the two
+    then spin the same to about frame 24 and apart after it). INFO when Bullet's piece fell freely (centres over 10
+    apart: its joint did not hold, so there is nothing to compare), else turns within 15 degrees."""
     results = []
     for label, rotate in (("not turned", (0.0, 0.0, 0.0)), ("turned 45 deg about z", (0.0, 0.0, 45.0))):
-        d = {kind: joint_run("cone_goal", kind, "conetwistconrel", {}, rotate, SHARED, (0.0, 3.0, 0.0))
+        d = {kind: joint_run("cone_goal", kind, "conetwistconrel", CONE_TWIST_LINE, rotate, SHARED, (0.0, 3.0, 0.0),
+                             conrel_parms=dict(CONE_TWIST_NO_REST, max_twist=180.0))
              for kind in KINDS}
         held = d["bullet"][0] < 10.0
         ok = abs(d["box3d"][1] - d["bullet"][1]) < 15.0 and close(d["box3d"][0], d["bullet"][0], 0.15)
         status = Result.INFO if not held else (Result.PASS if ok else Result.FAIL)
         results.append(Result("bullet_cone_twist_goal", status,
-                              f"Cone Twist at (0.25, 3, 0), hanging piece {label} and spinning 3 rad/s about y: "
+                              f"Cone Twist at (0.25, 3, 0), Max Twist 180, hanging piece {label} and spinning 3 rad/s about y: "
                               f"Box3D distance {d['box3d'][0]:.3f}, turned {d['box3d'][1]:.0f} deg; Bullet distance "
                               f"{d['bullet'][0]:.3f}, turned {d['bullet'][1]:.0f} deg"
                               + ("" if held else " (Bullet's piece fell freely)")))
@@ -1495,23 +1507,140 @@ APART = ((0.0, 3.5, 0.0), (0.5, 2.5, 0.0))  # the fixed piece's bottom face and 
 
 
 def test_bullet_cone_twist_goal_apart():
-    """Which end of a SideFX Cone Twist is its goal, with the two anchors apart (the bottom of the fixed
-    piece and the top of the hanging one) so the joint has something to hold, which one point shared by
-    both ends did not give (bullet_cone_twist_goal). The hanging piece is not turned and then turned 45
-    degrees about z, spinning about y: distance and turn after 2 s in both solvers. INFO when Bullet's piece
-    fell freely, else distances within 0.15 and turns within 15 degrees."""
+    """A piece spinning on a SideFX Cone Twist with the two anchors apart (the bottom of the fixed piece and the top of the
+    hanging one) and Rest Length 0, so the joint has to bring the anchors together: the hanging piece not turned and then
+    turned 45 degrees about z, spinning about y, distance and turn after 2 s in both solvers. The line's
+    `constraint_type` is `all`, collisions off. INFO only: each solver closes the 1.12 gap with a large jerk (by frame
+    6 the piece has turned 47 degrees about z one way in Box3D and 117 the other way in Bullet) and they differ from the
+    first frames, with Max Twist 0 or 180, so the two cannot be compared (INFO too when Bullet's piece fell freely)."""
     results = []
     for label, rotate in (("not turned", (0.0, 0.0, 0.0)), ("turned 45 deg about z", (0.0, 0.0, 45.0))):
-        d = {kind: joint_run("cone_goal_apart", kind, "conetwistconrel", {}, rotate, APART, (0.0, 3.0, 0.0))
+        d = {kind: joint_run("cone_goal_apart", kind, "conetwistconrel", CONE_TWIST_LINE, rotate, APART, (0.0, 3.0, 0.0),
+                             conrel_parms=CONE_TWIST_NO_REST)
              for kind in KINDS}
         held = d["bullet"][0] < 10.0
-        ok = abs(d["box3d"][1] - d["bullet"][1]) < 15.0 and close(d["box3d"][0], d["bullet"][0], 0.15)
-        status = Result.INFO if not held else (Result.PASS if ok else Result.FAIL)
-        results.append(Result("bullet_cone_twist_goal_apart", status,
+        results.append(Result("bullet_cone_twist_goal_apart", Result.INFO,
                               f"Cone Twist between (0, 3.5, 0) and (0.5, 2.5, 0), hanging piece {label} and spinning "
                               f"3 rad/s about y: Box3D distance {d['box3d'][0]:.3f}, turned {d['box3d'][1]:.0f} deg; "
                               f"Bullet distance {d['bullet'][0]:.3f}, turned {d['bullet'][1]:.0f} deg"
                               + ("" if held else " (Bullet's piece fell freely)")))
+    return results
+
+
+def test_bullet_cone_twist_rest_length():
+    """A SideFX Cone Twist at its default Rest Length of 1, against RBD Bullet Solver: the hanging piece of the goal
+    tests, not turned and not spinning, with its anchors apart (APART, 1.12 apart) and at one point between the pieces
+    (SHARED). Bullet keeps the anchors the Rest Length apart, as it does a Hard joint's: distances after 2 s within 0.1.
+    Anchors at one point are INFO: Bullet opens that gap as the piece sags (not at all while a motor holds the joint),
+    and the plugin keeps such anchors together (docs/agents/joints-sidefx.md)."""
+    results = []
+    for label, anchors in (("anchors 1.12 apart", APART), ("anchors at one point", SHARED)):
+        d = {kind: joint_run(f"cone_rest_{len(results)}", kind, "conetwistconrel", CONE_TWIST_LINE, (0.0, 0.0, 0.0),
+                             anchors, (0.0, 0.0, 0.0)) for kind in KINDS}
+        ok = close(d["box3d"][0], d["bullet"][0], 0.1)
+        status = Result.INFO if anchors is SHARED else (Result.PASS if ok else Result.FAIL)
+        results.append(Result("bullet_cone_twist_rest_length", status,
+                              f"Cone Twist, Rest Length 1, {label}: centre distance after 2 s Box3D {d['box3d'][0]:.3f}, "
+                              f"Bullet {d['bullet'][0]:.3f} (start 2.06)"))
+    return results
+
+
+def turn_vector(r):
+    """The turn of a row-vector rotation matrix `r` as axis * angle (degrees), so its sign is seen."""
+    angle = rotation_angle([[1, 0, 0], [0, 1, 0], [0, 0, 1]], r)
+    axis = (r[1][2] - r[2][1], r[2][0] - r[0][2], r[0][1] - r[1][0])
+    length = math.sqrt(sum(c * c for c in axis))
+    return tuple(0.0 for _ in axis) if length < 1e-9 else tuple(c / length * angle for c in axis)
+
+
+def cone_frames_run(tag, kind, conrel_parms, anchors=SHARED, frames=48, spin=(0.0, 0.0, 0.0), world_end=None):
+    """The hanging piece of the Cone Twist goal tests (not turned at the start): how it has turned since frame 1 after
+    `frames`, as axis * angle (turn_vector)."""
+    fixed = {"active": 0, "w": (0.0, 0.0, 0.0)}
+    hang = {"active": 1, "w": tuple(spin)}
+    pieces = [{"size": (1, 1, 1), "center": CENTRES[0], "attrs": fixed},
+              {"size": (1, 1, 1), "center": CENTRES[1], "attrs": hang}]
+    def unname(path):
+        # the line's end `world_end` (0 or 1) gets no object name: an anchor fixed in the world, the hanging piece the
+        # other end (the one with a name)
+        if world_end is None:
+            return path
+
+        def clear(node):
+            set_parm(node, ["class"], "point")
+            set_parm(node, ["snippet"], 'string hang = point(0, "name", 1); '
+                                        f's@name = (@ptnum == {world_end}) ? "" : hang;')
+
+        return append_sop(path, "attribwrangle", clear)
+
+    dop, names = hanging_pair(f"{tag}_{kind}", None, line_attrs=CONE_TWIST_LINE, conrels=[("conetwistconrel", conrel_parms)],
+                              solver_kind=kind, pieces=pieces, anchors=anchors, keep_velocity=True, network_edit=unname)
+    track = step(dop, frames, lambda sim, f: (packed_transform(sim, "pieces", names[1]), packed_positions(sim, "pieces")[names[1]]))
+    return turn_vector(track[frames][0]), tuple(track[frames][1])
+
+
+def test_bullet_cone_twist_goal_frames():
+    """Which end of a SideFX Cone Twist is its goal, from the frames. The two ends differ only in the frame their axes
+    give, so one end's frame is turned and the limits (Max Twist, Max Out, Max Up) are all 0 and Allow Initial Violation
+    of Limits is off: the piece's turn relative to the other is locked to what the frames make it. The hanging piece, not
+    turned at the start, ends turned 60 degrees about x one way when the goal's frame is the one turned (goal_up_axis 60
+    degrees about the twist axis), the other way when the constrained end's is (constrained_up_axis), and not at all
+    when both are or neither is: the signed turn after 1 s in both solvers, Box3D's within 10 degrees of Bullet's. Bullet
+    takes point 0 as the constrained end and point 1 as the goal (SIM_BulletState, SIM_BulletConstraint in the HDK).
+    With Allow Initial Violation of Limits on (Houdini's default, INFO) Bullet leaves the piece where it is, which the
+    plugin does not read (docs/agents/status-areas.md)."""
+    up = (0.0, math.cos(math.radians(60.0)), math.sin(math.radians(60.0)))
+    locked = dict(CONE_TWIST_NO_REST, max_twist=0.0, max_out_rotation=0.0, max_up_rotation=0.0, computeinitialerror=0)
+    cases = [("goal frame turned", dict(locked, goal_up_axis=up), Result.PASS),
+             ("constrained frame turned", dict(locked, constrained_up_axis=up), Result.PASS),
+             ("both turned", dict(locked, goal_up_axis=up, constrained_up_axis=up), Result.PASS),
+             ("neither turned (control)", dict(locked), Result.PASS),
+             ("goal frame turned, Allow Initial Violation of Limits on", dict(locked, computeinitialerror=1, goal_up_axis=up),
+              Result.INFO)]
+    results = []
+    fmt = lambda v: "(" + ", ".join(f"{c:+.1f}" for c in v) + ")"  # noqa: E731
+    for i, (label, parms, kind_of_result) in enumerate(cases):
+        got = {kind: cone_frames_run(f"cone_frames_{i}", kind, parms) for kind in KINDS}
+        worst = max(abs(a - b) for a, b in zip(got["box3d"][0], got["bullet"][0]))
+        status = Result.INFO if kind_of_result == Result.INFO else (Result.PASS if worst < 10.0 else Result.FAIL)
+        results.append(Result("bullet_cone_twist_goal_frames", status,
+                              f"{label}: turn after 1 s (degrees about x, y, z) Box3D {fmt(got['box3d'][0])}, Bullet "
+                              f"{fmt(got['bullet'][0])}"))
+    return results
+
+
+def test_bullet_cone_twist_goal_world():
+    """Which end of a SideFX Cone Twist is its goal when one end is an anchor fixed in the world (a point with no object
+    name), the locked frames of bullet_cone_twist_goal_frames. Bullet keeps the object as its first body whichever point
+    it is on, so the constrained axes are the object's and the goal axes the world's, also when the world is point 0.
+    The hanging piece, with the world as point 1 and as point 0, goal frame turned and then constrained frame turned
+    (60 degrees about the twist axis): the signed turn after 1 s in both solvers, Box3D's within 10 degrees of Bullet's
+    in all four cases. Then Rest Length 1 with the world's anchor above the piece's, as point 0 and as point 1, the
+    piece's position after 2 s within 0.1 of Bullet's. The piece hangs without turning, so this says the gap is
+    held, not which frame the shift is fixed in (Bullet shifts its first body's anchor, the piece's; the core test in
+    tests/core_sidefx.cpp checks `offsetOnB`)."""
+    up = (0.0, math.cos(math.radians(60.0)), math.sin(math.radians(60.0)))
+    locked = dict(CONE_TWIST_NO_REST, max_twist=0.0, max_out_rotation=0.0, max_up_rotation=0.0, computeinitialerror=0)
+    results = []
+    fmt = lambda v: "(" + ", ".join(f"{c:+.1f}" for c in v) + ")"  # noqa: E731
+    for world_end in (1, 0):
+        for label, parms in (("goal frame turned", dict(locked, goal_up_axis=up)),
+                             ("constrained frame turned", dict(locked, constrained_up_axis=up))):
+            got = {kind: cone_frames_run(f"cone_world_{world_end}_{label[:4]}", kind, parms, world_end=world_end)
+                   for kind in KINDS}
+            worst = max(abs(a - b) for a, b in zip(got["box3d"][0], got["bullet"][0]))
+            results.append(Result("bullet_cone_twist_goal_world", Result.PASS if worst < 10.0 else Result.FAIL,
+                                  f"world anchor is point {world_end}, {label}: turn after 1 s (degrees about x, y, z) "
+                                  f"Box3D {fmt(got['box3d'][0])}, Bullet {fmt(got['bullet'][0])}"))
+    for world_end in (0, 1):
+        anchors = APART if world_end == 0 else (APART[1], APART[0])  # the world's anchor is the fixed piece's bottom face
+        got = {kind: cone_frames_run(f"cone_world_rest_{world_end}", kind,
+                                     {"restlength": 1.0, "disablecollisions": 1}, anchors, 48, world_end=world_end)
+               for kind in KINDS}
+        off = max(abs(a - b) for a, b in zip(got["box3d"][1], got["bullet"][1]))
+        results.append(Result("bullet_cone_twist_goal_world", Result.PASS if off < 0.1 else Result.FAIL,
+                              f"world anchor is point {world_end}, Rest Length 1: piece after 2 s at {fmt(got['box3d'][1])} "
+                              f"in Box3D, {fmt(got['bullet'][1])} in Bullet"))
     return results
 
 
@@ -2358,6 +2487,534 @@ def test_bullet_rbd_pivot_far():
     return results
 
 
+def test_bullet_rbd_pivot_concave():
+    """The RBD Object pivot (`p`, Compute Center of Mass on) of objects collided as more than one convex piece, in
+    Bullet and in Box3D: the L and the T of bullet_rbd_pivot / _far with Geometry Representation Concave, and with Convex
+    Hull and Create Convex Hull per Set of Connected Primitives (each box its own hull). Concave takes the
+    centre of volume of the polygons, a hull per connected set the volume-weighted centroid of the hulls
+    (objectCentreOfMass). Passes when Box3D's `p` is within 0.06 of Bullet's."""
+    shapes = [("L", lambda: pivot_boxes([((3.0, 1.0, 1.0), (0.0, 0.0, 0.0)), ((1.0, 2.0, 1.0), (1.0, 1.5, 0.0))])),
+              ("T", lambda: pivot_boxes([((3.0, 1.0, 1.0), (0.0, 0.0, 0.0)), ((1.0, 2.0, 1.0), (0.0, -1.5, 0.0))]))]
+    reps = [("Concave", {"bullet_georep": "concave"}),
+            ("hull per connected set", {"bullet_georep": "convexhull", "bullet_groupconnected": 1})]
+    fmt = lambda v: "n/a" if v is None else "(" + ", ".join(f"{c:.3f}" for c in v) + ")"  # noqa: E731
+    results = []
+    for label, build in shapes:
+        path = build()
+        for rep_label, parms in reps:
+            got = {}
+            for kind in KINDS:
+                tag = f"rbd_pivot_concave_{label}_{len(results)}_{kind}"
+                dop = new_dopnet(tag)
+                obj = rbd_object(dop, "obj", path)
+                for parm, value in parms.items():
+                    set_parm(obj, [parm], value)
+                ground = ground_object(dop, tag + "_ground")
+                finish(dop, solver_for(kind, dop, merge(dop, [ground, obj])))
+                got[kind] = step(dop, 3, lambda sim, f: rbd_state_pivot(sim))[3]
+            rel = {k: None if v is None else (v[0], v[1] - 3.0, v[2]) for k, v in got.items()}
+            ok = (rel["bullet"] is not None and rel["box3d"] is not None
+                  and max(abs(a - b) for a, b in zip(rel["bullet"], rel["box3d"])) < 0.06)
+            results.append(Result("bullet_rbd_pivot_concave", Result.PASS if ok else Result.FAIL,
+                                  f"{label}, {rep_label}: p relative to the object Bullet {fmt(rel['bullet'])}, Box3D "
+                                  f"{fmt(rel['box3d'])}"))
+    return results
+
+
+def open_tray(geo):
+    """A 4 x 2 x 4 box without its top, both sides of each face (checks_geometry's tray), standing on y 0."""
+    box = create(geo, "box")
+    set_parm(box, ["size"], (4, 2, 4))
+    set_parm(box, ["t"], (0, 1, 0))
+    open_top = create(geo, "attribwrangle")
+    open_top.setInput(0, box)
+    set_parm(open_top, ["class"], 1)
+    set_parm(open_top, ["snippet"], 'vector c = primuv(0, "P", @primnum, {0.5, 0.5, 0}); if (c.y > 1.9) removeprim(0, @primnum, 1);')
+    flip = create(geo, "reverse")
+    flip.setInput(0, open_top)
+    both = create(geo, "merge")
+    both.setInput(0, open_top)
+    both.setInput(1, flip)
+    return both
+
+
+def tray_ball_run(tag, kind, georep, frames=72):
+    """A dynamic RBD Object tray (open_tray) on the ground and a 0.5 radius polygon ball RBD Object dropped into it
+    from y 4, neither with Box3D Data, the tray's Geometry Representation `georep`: the ball's lowest point and the
+    tray's on the last frame."""
+    def ball(geo):
+        sph = create(geo, "sphere")
+        set_parm(sph, ["type"], 1)  # polygon
+        set_parm(sph, ["rad"], (0.5, 0.5, 0.5))
+        set_parm(sph, ["t"], (0, 4, 0))
+        return sph
+
+    dop = new_dopnet(f"{tag}_{kind}")
+    tray = rbd_object(dop, "tray", single_object_geo(f"{tag}_{kind}_tray", open_tray))
+    set_parm(tray, ["bullet_georep"], georep)
+    ball_obj = rbd_object(dop, "ball", single_object_geo(f"{tag}_{kind}_ball", ball))
+    set_parm(ball_obj, ["bullet_georep"], "sphere")
+    ground = ground_object(dop, f"{tag}_{kind}_ground")
+    solver = solver_for(kind, dop, merge(dop, [ground, tray, ball_obj]))
+    finish(dop, solver)
+    seen = []  # the node's messages on every frame: a shape note shows on the step the shape is built
+    def sample(sim, f):
+        seen.extend(node_messages(solver))
+        return (min(p[1] for p in whole_object_points(sim, "ball")), min(p[1] for p in whole_object_points(sim, "tray")))
+    low = step(dop, frames, sample)
+    return low[frames], seen
+
+
+def test_bullet_rbd_object_hull():
+    """RBD Objects with no Box3D Data collide as their convex hull (the RBD Object's default Geometry Representation)
+    or, with Concave, as their polygons: a ball dropped into a dynamic open tray standing on the ground, in Box3D and in
+    Bullet. A hull holds the ball on the rim (lowest point 2), the polygons let it reach the floor (0). The ball's and
+    the tray's lowest points after 3 s within 0.1 of Bullet's. Concave is INFO: Box3D collides triangle meshes only
+    on static bodies, so a moving one of a single piece is one hull; the solver node warns of it (checked)."""
+    results = []
+    for georep in ("convexhull", "concave"):
+        runs = {kind: tray_ball_run(f"rbd_hull_{georep}", kind, georep) for kind in KINDS}
+        got = {kind: run[0] for kind, run in runs.items()}
+        warned = any("one convex hull" in m for m in runs["box3d"][1])
+        results.append(Result("bullet_rbd_object_hull", Result.PASS if warned == (georep == "concave") else Result.FAIL,
+                              f"tray {georep}: the solver warns that a moving concave object of one piece is one hull: "
+                              f"{warned}"))
+        ok = all(close(got["box3d"][i], got["bullet"][i], 0.1) for i in range(2))
+        # Concave is a kept difference (Box3D has no moving triangle mesh): INFO, with the warning checked above.
+        status = Result.PASS if ok else (Result.INFO if georep == "concave" else Result.FAIL)
+        results.append(Result("bullet_rbd_object_hull", status,
+                              f"tray {georep}: ball's lowest point after 3 s Box3D {got['box3d'][0]:.3f}, Bullet "
+                              f"{got['bullet'][0]:.3f}; tray's Box3D {got['box3d'][1]:.3f}, Bullet {got['bullet'][1]:.3f}"))
+    return results
+
+
+RBD_HAND_SET_CASES = (
+    # label, RBD Object parameters (Auto Fit off), on a 1 m polygon box dropped from y 2
+    ("box, bullet_primS (0.5, 0.5, 0.5)", {"bullet_georep": "box", "bullet_primS": (0.5, 0.5, 0.5)}),
+    ("box, bullet_primS (0.5, 1, 0.5)", {"bullet_georep": "box", "bullet_primS": (0.5, 1.0, 0.5)}),
+    ("box, bullet_primS (1, 1, 1)", {"bullet_georep": "box", "bullet_primS": (1.0, 1.0, 1.0)}),
+    ("box, bullet_primT (0, 0.3, 0)", {"bullet_georep": "box", "bullet_primS": (0.5, 0.5, 0.5),
+                                       "bullet_primT": (0.0, 0.3, 0.0)}),
+    ("box, bullet_primT (1, 0, 0)", {"bullet_georep": "box", "bullet_primS": (0.5, 0.5, 0.5),
+                                     "bullet_primT": (1.0, 0.0, 0.0)}),
+    ("sphere, bullet_radius 0.8", {"bullet_georep": "sphere", "bullet_radius": 0.8}),
+)
+RBD_HAND_SET_ROLLS = ("sphere, bullet_radius 0.8",)  # compared in height only
+RBD_HAND_SET_KEPT = ("box, bullet_primT (1, 0, 0)",)  # Bullet drops primT's x and z (bullet_shape_position): INFO
+
+
+def rbd_object_rest(tag, kind, sop_path, parms, frames=72, lift=None):
+    """An RBD Object (no Box3D Data) from `sop_path` with its own parameters `parms`, dropped on the ground, `lift` its
+    Position parameter: the mean of its points (x, y, z) on the last frame."""
+    dop = new_dopnet(f"{tag}_{kind}")
+    obj = rbd_object(dop, "obj", sop_path)
+    if lift is not None:
+        set_parm(obj, ["t", "position"], tuple(lift))
+    for parm, value in parms.items():
+        set_parm(obj, [parm], value)
+    ground = ground_object(dop, f"{tag}_{kind}_ground", bounce=0.0)
+    set_parm(obj, ["bounce"], 0.0)
+    finish(dop, solver_for(kind, dop, merge(dop, [ground, obj])))
+    return step(dop, frames, lambda sim, f: centroid(whole_object_points(sim, "obj")))[frames]
+
+
+def test_bullet_rbd_object_hand_set():
+    """What `bullet_primS`, `bullet_primT` and `bullet_radius` mean on an RBD Object with Auto Fit off (the
+    attributes' meaning on packed pieces: bullet_shape_attributes, bullet_shape_position): a 1 m polygon box at the
+    origin, the RBD Object's Position lifting it to y 2, no bounce, in Box3D and in Bullet. Box3D takes `bullet_primS`
+    as half extents and `bullet_primT` as an offset from the pivot. The geometry is at the object's origin, because
+    Bullet puts a hand-set shape there and not on the pivot (as it does a packed piece's: bullet_shape_position); a box
+    built 2 above it sinks into the ground in Bullet. Where the box's points end after 3 s within 0.05 of Bullet's (a
+    sphere rolls: its height only). A sideways `bullet_primT` is INFO: Bullet drops its x and z, as on a packed piece,
+    which the plugin keeps as an offset."""
+    path = box_sop("rbd_hand_set_box", (0.0, 0.0, 0.0))
+    results = []
+    for i, (label, parms) in enumerate(RBD_HAND_SET_CASES):
+        got = {kind: rbd_object_rest(f"rbd_hand_set_{i}", kind, path, dict(parms, bullet_autofit=0), lift=(0, 2, 0))
+               for kind in KINDS}
+        axes = (1,) if label in RBD_HAND_SET_ROLLS else (0, 1, 2)
+        ok = max(abs(got["box3d"][k] - got["bullet"][k]) for k in axes) < 0.05
+        fmt = {kind: "(" + ", ".join(f"{c:.3f}" for c in got[kind]) + ")" for kind in KINDS}
+        status = Result.INFO if label in RBD_HAND_SET_KEPT else (Result.PASS if ok else Result.FAIL)
+        results.append(Result("bullet_rbd_object_hand_set", status,
+                              f"{label}: the box's centre after 3 s Box3D {fmt['box3d']}, Bullet {fmt['bullet']}"))
+    return results
+
+
+def turned_box_sop(name, size, rotate, center):
+    """A SOP object holding one polygon box of `size` turned by `rotate` (degrees) and moved to `center`."""
+    def build(geo):
+        box = create(geo, "box")
+        set_parm(box, ["size"], tuple(size))
+        set_parm(box, ["r"], tuple(rotate))
+        set_parm(box, ["t"], tuple(center))
+        return box
+
+    return single_object_geo(name, build)
+
+
+def test_bullet_rbd_object_autofit():
+    """Auto Fit on an RBD Object (no Box3D Data): a 1 x 2 x 0.6 polygon box turned 30 degrees about z, dropped from y
+    3 with no bounce, collided as a fitted box, sphere and capsule, in Box3D and in Bullet (the fit on packed pieces:
+    docs/agents/bodies.md, AutoFit). Its centre after 3 s within 0.05 of Bullet's in height (a sphere and capsule roll,
+    so x and z are reported only)."""
+    path = turned_box_sop("rbd_autofit_box", (1.0, 2.0, 0.6), (0.0, 0.0, 30.0), (0.0, 3.0, 0.0))
+    results = []
+    for georep in ("box", "sphere", "capsule"):
+        got = {kind: rbd_object_rest(f"rbd_autofit_{georep}", kind, path, {"bullet_georep": georep, "bullet_autofit": 1})
+               for kind in KINDS}
+        ok = close(got["box3d"][1], got["bullet"][1], 0.05)
+        fmt = {kind: "(" + ", ".join(f"{c:.3f}" for c in got[kind]) + ")" for kind in KINDS}
+        results.append(Result("bullet_rbd_object_autofit", Result.PASS if ok else Result.FAIL,
+                              f"fitted {georep}: the box's centre after 3 s Box3D {fmt['box3d']}, Bullet {fmt['bullet']}"))
+    return results
+
+
+def irregular_piece_sop(name, which):
+    """A SOP object holding one packed irregular piece at y 3, as a fractured piece is: "cone" (a 4-sided cone, apex
+    down, base radius 1, height 2) or "wedge" (a 2 x 1 x 1 box with one top edge pulled in to a ridge, turned 20 degrees
+    about x)."""
+    def build(geo):
+        if which == "cone":
+            src = create(geo, "tube")
+            set_parm(src, ["type"], 1)  # Polygon
+            set_parm(src, ["rad"], (1.0, 0.0))
+            set_parm(src, ["height"], 2.0)
+            set_parm(src, ["cols"], 4)
+            set_parm(src, ["cap"], 1)
+        else:
+            box = create(geo, "box")
+            set_parm(box, ["size"], (2.0, 1.0, 1.0))
+            src = create(geo, "attribwrangle")
+            src.setInput(0, box)
+            set_parm(src, ["snippet"], "if (@P.y > 0) @P.z = 0.25; @P = @P * qconvert(radians(set(20, 0, 0)));")
+        asm = create(geo, "assemble")
+        asm.setInput(0, src)
+        set_parm(asm, ["pack_geo", "packgeo", "pack"], 1)
+        xf = create(geo, "xform")
+        xf.setInput(0, asm)
+        set_parm(xf, ["t"], (0.0, 3.0, 0.0))
+        attrs = create(geo, "attribwrangle")
+        attrs.setInput(0, xf)
+        return attrs
+
+    return single_object_geo(name, build)
+
+
+def packed_rest(tag, kind, sop_path, vex, frames=90, pose=False):
+    """A packed piece from `sop_path` with `vex` run over its point (its shape attributes), dropped on the ground with
+    no bounce: (its point's position on the first and the last frame, the solver's messages). `pose`: also the
+    primitive's transform and `pivot` on the last frame."""
+    wr = hou.node(sop_path)
+    set_parm(wr, ["snippet"], vex)
+    dop = new_dopnet(f"{tag}_{kind}")
+    obj = packed_object(dop, "obj", sop_path, bounce=0.0)
+    ground = ground_object(dop, f"{tag}_{kind}_ground", bounce=0.0)
+    solver = solver_for(kind, dop, merge(dop, [ground, obj]))
+    finish(dop, solver)
+    def sample(sim, f):
+        pos = next(iter(packed_positions(sim, "obj").values()))
+        if not pose or f != frames:
+            return pos
+        prim = sim.findObject("obj").geometry().prims()[0]
+        return pos, prim.intrinsicValue("packedfulltransform"), prim.intrinsicValue("pivot")
+
+    track = step(dop, frames, sample)
+    messages = node_messages(solver) + [m for n in dop.children() if n.type().name() == "bulletrbdsolver"
+                                        for m in node_messages(n)]
+    if pose:
+        return track[1], track[frames][0], messages, track[frames][1], track[frames][2]
+    return track[1], track[frames], messages
+
+
+def ritter_sphere(points):
+    """Houdini's bounding sphere (Bullet's AutoFit sphere): Ritter's algorithm from the first point, the farthest point
+    (the first of equals) and the one farthest from that making the first sphere, then every point in reverse order
+    growing it. (centre, radius)."""
+    def dist(a, b):
+        return math.sqrt(sum((x - y) ** 2 for x, y in zip(a, b)))
+
+    def farthest(frm):
+        best, best_d = frm, 0.0
+        for pt in points:
+            d = dist(frm, pt)
+            if d > best_d:
+                best, best_d = pt, d
+        return best
+
+    y = farthest(points[0])
+    z = farthest(y)
+    centre = [0.5 * (a + b) for a, b in zip(y, z)]
+    radius = dist(y, z) / 2
+    for pt in reversed(points):
+        d = dist(centre, pt)
+        if d > radius:
+            grown = 0.5 * (radius + d)
+            centre = [c + (q - c) * (grown - radius) / d for c, q in zip(centre, pt)]
+            radius = grown
+    return centre, radius
+
+
+def test_bullet_autofit_irregular():
+    """Auto Fit on irregular packed pieces (the shapes a fracture makes): a packed cone and a packed wedge dropped on
+    the ground, collided as a fitted box, sphere and capsule, in Box3D and in Bullet. The piece's height after 90
+    frames within 0.05 of Bullet's (x and z reported only: the round shapes roll). A fitted sphere's centre is not the
+    piece's origin (Bullet's is Ritter's bounding sphere of the points, not about the bounds: ritter_sphere, which
+    Bullet's own `pivot` must equal), and Bullet moves the point there while Box3D's stays at the pivot, so a sphere
+    is compared by its centre's height (that point through the piece's transform). INFO when Bullet's piece never
+    moved (nothing to compare), with its solver's messages."""
+    results = []
+    for which in ("cone", "wedge"):
+        for georep in ("box", "sphere", "capsule"):
+            got = {}
+            for kind in KINDS:
+                path = irregular_piece_sop(f"autofit_{which}_{georep}_{kind}_piece", which)
+                got[kind] = packed_rest(f"autofit_{which}_{georep}", kind, path,
+                                        f's@bullet_georep = "{georep}"; i@bullet_autofit = 1;', pose=True)
+            # The points as the packed piece is made from them (the Assemble's input: the wrangle's, the Xform's and the
+            # Assemble's inputs back from the attribute wrangle at `path`).
+            src = hou.node(path).inputs()[0].inputs()[0].inputs()[0]
+            centre, radius = ritter_sphere([tuple(pt.position()) for pt in src.geometry().points()])
+
+            def height(kind):
+                if georep != "sphere":
+                    return got[kind][1][1]
+                m = got[kind][3]
+                return sum(c * m[4 * r + 1] for r, c in enumerate(centre)) + m[13]
+
+            ok = close(height("box3d"), height("bullet"), 0.05)
+            still = (got["bullet"][1] - got["bullet"][0]).length() < 1e-4
+            fmt = {kind: "(" + ", ".join(f"{c:.3f}" for c in got[kind][1]) + ")" for kind in KINDS}
+            status = Result.INFO if still else (Result.PASS if ok else Result.FAIL)
+            note = f", the sphere's centre {height('box3d'):.3f} against {height('bullet'):.3f}" if georep == "sphere" else ""
+            results.append(Result("bullet_autofit_irregular", status,
+                                  f"{which}, fitted {georep}: the piece after 90 frames Box3D {fmt['box3d']}, "
+                                  f"Bullet {fmt['bullet']}{note}"
+                                  + (f" (Bullet's piece never moved; messages {got['bullet'][2] or 'none'})"
+                                     if still else "")))
+            if georep == "sphere" and not still:
+                pivot = got["bullet"][4]
+                same = max(abs(a - b) for a, b in zip(pivot, centre)) < 2e-3
+                results.append(Result("bullet_autofit_irregular", Result.PASS if same else Result.FAIL,
+                                      f"{which}: Bullet's sphere centre (its pivot) ({pivot[0]:.3f}, {pivot[1]:.3f}, "
+                                      f"{pivot[2]:.3f}), ritter_sphere's ({centre[0]:.3f}, {centre[1]:.3f}, {centre[2]:.3f}), "
+                                      f"radius {radius:.3f}"))
+    return results
+
+
+def origin_piece_run(tag, kind, attrs, ground_top, frames, edit_vex=None):
+    """A packed 1 m box at the origin with the shape attributes `attrs`, over a static ground whose top is at
+    `ground_top` (both in one RBD Packed Object, no bounce), `edit_vex` a SOP Solver's wrangle over the points before
+    the physics: the box's height per frame. The box starts at the origin because Bullet builds a dynamic hand-set
+    piece there (bullet_shape_position)."""
+    # The ground needs every attribute the box has (packed_boxes): the box's, under FLAT_GROUND's, not deforming.
+    ground_attrs = {**attrs, **FLAT_GROUND, "bounce": 0.0}
+    if "deforming" in attrs:
+        ground_attrs["deforming"] = 0
+    ground = {"size": (20, 1, 20), "center": (0, ground_top - 0.5, 0), "attrs": ground_attrs}
+    path, names = packed_boxes(f"{tag}_{kind}_pieces", [ground, {"size": (1, 1, 1), "center": (0, 0, 0), "attrs": attrs}])
+    dop = new_dopnet(f"{tag}_{kind}")
+    obj = packed_object(dop, "pieces", path, keep_velocity=True, bounce=0.0)
+    if edit_vex is None:
+        finish(dop, solver_for(kind, dop, obj))
+    else:
+        edit = sop_solver(dop, edit_vex)
+        physics = box3d_solver(dop, None) if kind == "box3d" else create(dop, "bulletrbdsolver", "bullet_solver")
+        last = multisolver(dop, obj, [edit, physics])
+        if kind != "box3d":
+            grav = create(dop, "gravity", "gravity")
+            grav.setInput(0, last)
+            last = grav
+        finish(dop, last)
+    return step(dop, frames, lambda sim, f: packed_positions(sim, "pieces")[names[1]][1])
+
+
+def test_bullet_autofit_valid():
+    """`bullet_autofit_valid` on a packed 1 m box with a hand-set `bullet_primS` of (1, 1, 1), as an earlier fit
+    would have left it, dropped from 2 above the ground with no bounce: Auto Fit on with valid 1 and 0 (Bullet's rule:
+    1 trusts the stored values, 0 fits again), and Auto Fit off with valid 0. Its height above the ground after 90
+    frames (0.5 fitted, 1.0 hand-set) within 0.03 of Bullet's."""
+    cases = (("Auto Fit on, valid 1", 1, 1), ("Auto Fit on, valid 0", 1, 0), ("Auto Fit off, valid 0", 0, 0))
+    results = []
+    for label, autofit, valid in cases:
+        attrs = dict(shape_attrs("box", (1.0, 1.0, 1.0), 0.5, 1.0, (0, 0, 0), (0, 0, 0)), bullet_autofit=autofit,
+                     bullet_autofit_valid=valid)
+        got = {kind: origin_piece_run(f"autofit_valid_{autofit}{valid}", kind, attrs, -2.0, 90)[90] + 2.0
+               for kind in KINDS}
+        ok = close(got["box3d"], got["bullet"], 0.03)
+        results.append(Result("bullet_autofit_valid", Result.PASS if ok else Result.FAIL,
+                              f"{label}: height above the ground after 90 frames Box3D {got['box3d']:.3f}, Bullet "
+                              f"{got['bullet']:.3f} (0.5 fitted, 1.0 hand-set)"))
+    return results
+
+
+def test_bullet_deforming_hand_set():
+    """`deforming` on a hand-set shape: a packed 1 m box resting on the ground with Auto Fit off and `bullet_primS`
+    (0.5, 0.5, 0.5), whose `bullet_primS` a SOP Solver sets to (0.5, 1, 0.5) on frame 20, with `deforming` 0 and 1, in
+    Box3D and in Bullet. The box's height above the ground on frame 60 (0.5 as made, 1.0 grown) within 0.03 of
+    Bullet's in each."""
+    # Only the box has `deforming`: the ground keeps its shape.
+    grow = ('if (@Frame >= 20 && haspointattrib(0, "deforming") && i@active == 1) '
+            'setpointattrib(0, "bullet_primS", @ptnum, set(0.5, 1.0, 0.5));')
+    results = []
+    for deforming in (0, 1):
+        attrs = dict(shape_attrs("box", (0.5, 0.5, 0.5), 0.5, 1.0, (0, 0, 0), (0, 0, 0)), deforming=deforming)
+        got = {kind: origin_piece_run(f"deforming_hand_set_{deforming}", kind, attrs, -0.5, 60, grow)[60] + 0.5
+               for kind in KINDS}
+        ok = close(got["box3d"], got["bullet"], 0.03)
+        results.append(Result("bullet_deforming_hand_set", Result.PASS if ok else Result.FAIL,
+                              f"deforming {deforming}: height above the ground on frame 60 Box3D {got['box3d']:.3f}, "
+                              f"Bullet {got['bullet']:.3f} (0.5 as made, 1.0 grown)"))
+    return results
+
+
+# Each SOP's setting under test: (node type, Constraint Type token, setting's parameter, attribute it writes).
+SCALING_SOPS = {"bullet": ("rbdconstraintproperties", "soft", "soft_stiffness", "stiffness"),
+                "box3d": ("box3d_constraint_properties", "0", "weld_linear_stiffness", "linear_stiffness")}
+
+# label, line ends' names, transfer mode token (Closest 0, Min 1, Max 3, Average 2), scaling token (Scale by Attribute
+# 1, Scale by Value 2, Scale by Both 3). The clusters' lines name proxy pieces: RBD Constraint Properties resolves a
+# cluster only through the Proxy, and with a Proxy every end must name a proxy piece.
+SCALING_CASES = (
+    ("two pieces, Closest", ("p0", "p2"), "0", "1"),
+    ("two pieces, Max", ("p0", "p2"), "3", "1"),
+    ("clusters, Closest", ("A", "B"), "0", "1"),
+    ("clusters, Min", ("A", "B"), "1", "1"),
+    ("clusters, Max", ("A", "B"), "3", "1"),
+    ("clusters, Average", ("A", "B"), "2", "1"),
+    ("Scale by Value", ("p0", "p2"), "0", "2"),
+    ("Scale by Both, clusters, Max", ("A", "B"), "3", "3"),
+)
+
+
+def test_bullet_constraint_properties_scaling():
+    """Box3D Constraint Properties' scaling against RBD Constraint Properties' (SOPs only, Set mode): the Weld's Linear
+    Stiffness against Soft's Stiffness, each scaled by the pieces' point attribute `s` through Geometry Attribute Transfer
+    (Cluster Attribute `parentpiece`), by the line's own attribute (Scale by Value) and by both. Four packed pieces: p0
+    (s 1) and p1 (s 3) of cluster A, p2 (s 5) and p3 (s 9) of cluster B, `name` and `parentpiece` on their points and
+    primitives (Bullet's node reads them from primitives only); the clusters' lines name the pieces A and B of a Proxy
+    (Bullet's node resolves a cluster only through one). A line's ends sit on p0 and p3. The written value over the
+    node's, within 1e-4 of Bullet's."""
+    pieces = [{"size": (1, 1, 1), "center": (x, 0, 0), "attrs": {"s": sv, "parentpiece": cl}}
+              for x, sv, cl in ((-3.0, 1.0, "A"), (-1.5, 3.0, "A"), (1.5, 5.0, "B"), (3.0, 9.0, "B"))]
+    pieces_path, names = packed_boxes("cp_scaling_pieces", pieces)
+    # The proxy pieces the clusters' lines name, each standing for the Geometry pieces of its cluster.
+    proxy_path, _ = packed_boxes("cp_scaling_proxy", [
+        {"size": (2.5, 1, 1), "center": (-2.25, 0, 0), "attrs": {"name": "A", "parentpiece": "A"}},
+        {"size": (2.5, 1, 1), "center": (2.25, 0, 0), "attrs": {"name": "B", "parentpiece": "B"}}])
+    rename = {"p0": names[0], "p2": names[2]}
+    results = []
+    for i, (label, ends, transfer, scaling) in enumerate(SCALING_CASES):
+        a, b = (rename.get(e, e) for e in ends)
+        net_path = constraint_lines(f"cp_scaling_net_{i}", [(a, (-3.0, 0.0, 0.0), b, (3.0, 0.0, 0.0), "Line",
+                                                             {"stiffness": 2.0, "linear_stiffness": 2.0})])
+        ratio = {}
+        for kind, (type_name, ctype, setting, attrib) in SCALING_SOPS.items():
+            geo = new_geo(f"cp_scaling_{i}_{kind}")
+            inputs = []
+            for k, path in enumerate((pieces_path, net_path, proxy_path) if "A" in ends else (pieces_path, net_path)):
+                om = create(geo, "object_merge")
+                set_parm(om, ["objpath1"], hou.node(path).parent().path())
+                inputs.append(om)
+                if k == 1:
+                    continue
+                # RBD Constraint Properties reads a piece's `name` and cluster attribute from its primitive only.
+                prim_name = create(geo, "attribpromote")
+                prim_name.setInput(0, om)
+                set_parm(prim_name, ["inname"], "name parentpiece")
+                set_menu_token(prim_name, ["inclass"], "point")
+                set_menu_token(prim_name, ["outclass"], "primitive")
+                set_parm(prim_name, ["deletein"], 0)
+                inputs[k] = prim_name
+            cp = create(geo, type_name)
+            for k, node in enumerate(inputs):
+                cp.setInput(k, node)
+            set_menu_token(cp, ["action"], cp.parm("action").menuItems()[1])  # Set
+            set_menu_token(cp, ["constrainttype"], ctype)
+            set_menu_token(cp, [setting + "scaling"], scaling)
+            set_parm(cp, [setting + "attribute"], "s" if scaling != "2" else attrib)
+            set_parm(cp, ["clusterattrib"], "parentpiece")
+            set_menu_token(cp, ["transfermode"], transfer)
+            display(cp)
+            out = cp.geometry(1)  # the Constraint Geometry output
+            prims = out.prims()
+            value = prims[0].attribValue(attrib) if prims and out.findPrimAttrib(attrib) else None
+            ratio[kind] = None if value is None else value / cp.parm(setting).eval()
+        ok = ratio["bullet"] is not None and ratio["box3d"] is not None and abs(ratio["bullet"] - ratio["box3d"]) < 1e-4
+        fmt = {k: "n/a" if v is None else f"{v:.4f}" for k, v in ratio.items()}
+        results.append(Result("bullet_constraint_properties_scaling", Result.PASS if ok else Result.FAIL,
+                              f"{label}: value over the node's Box3D {fmt['box3d']}, Bullet {fmt['bullet']}"))
+    return results
+
+
+def corner_cube_run(kind, strength, load=None, frames=36):
+    """A 3 x 3 x 3 block of 1 m boxes glued to their neighbours (54 bonds), turned so a corner points down, its centre
+    at y 4.5 over the ground, at Glue Strength `strength`, `load` the Box3D Solver's Glue Inertial Load: the bonds
+    broken on the last frame."""
+    turn = hou.hmath.buildRotate((45.0, 0.0, 35.264))
+    centre = hou.Vector3(0.0, 4.5, 0.0)
+    place = lambda v: hou.Vector3(v) * turn + centre  # noqa: E731
+    cells = [(x, y, z) for x in (-1, 0, 1) for y in (-1, 0, 1) for z in (-1, 0, 1)]
+    pieces = [{"size": (1, 1, 1), "center": tuple(place(c)), "rotate": (45.0, 0.0, 35.264), "attrs": {"active": 1}}
+              for c in cells]
+    pieces.append(dict(GROUND, attrs={"active": 0}))
+    tag = f"glue_corner_{kind}_{int(strength)}_{'d' if load is None else int(load * 10)}"
+    path, names = packed_boxes(tag + "_pieces", pieces)
+    index = {c: i for i, c in enumerate(cells)}
+    lines = []
+    for c, i in index.items():
+        for axis in range(3):
+            n = list(c)
+            n[axis] += 1
+            j = index.get(tuple(n))
+            if j is not None:
+                mid = tuple(place([(a + b) / 2.0 for a, b in zip(c, n)]))
+                lines.append((names[i], mid, names[j], mid, "Glue"))
+    dop = new_dopnet(tag)
+    obj = packed_object(dop, "pieces", path)
+    glue = create(dop, "glueconrel", "glue")
+    set_parm(glue, ["strength"], strength)
+    net = create(dop, "constraintnetwork", "constraint_network")
+    net.setInput(0, obj)
+    set_parm(net, ["soppath", "constraintsoppath", "geosoppath"], constraint_lines(tag + "_network", lines))
+    net.setInput(1, glue)
+    solver = solver_for(kind, dop, net)
+    if load is not None:
+        set_parm(solver, ["gluecompoundload"], load)
+    finish(dop, solver)
+    broken = step(dop, frames, lambda sim, f: broken_count(sim) if f == frames else None)[frames]
+    keep_scene()
+    for node in [n for n in hou.node("/obj").children() if n.name().startswith(tag)]:
+        node.destroy()
+    return broken
+
+
+def test_bullet_glue_inertial_load():
+    """Glue Inertial Load against Bullet's glue on a block landing on a corner (docs/agents/glue-compound.md): a 3 x 3
+    x 3 glued block dropped corner first, at Strengths from 1e3 to 1e6, the bonds broken after 1.5 s in Bullet and in
+    Box3D with Glue Inertial Load 0 and 1. Bullet breaks glue on an impulse estimate at every contact of the glued body,
+    and Glue Inertial Load adds each piece's own slowing, so the corner hit reaches bonds away from the corner. Passes
+    when, at the highest Strength that Bullet's block breaks at, Box3D with load 1 breaks too, and at a Strength 10 times
+    that one, Box3D with load 1 breaks no more than Bullet's (which then breaks none or few)."""
+    strengths = (1e3, 1e4, 1e5, 1e6)
+    rows = {kind: {} for kind in ("bullet", "load 0", "load 1")}
+    for strength in strengths:
+        rows["bullet"][strength] = corner_cube_run("bullet", strength)
+        rows["load 0"][strength] = corner_cube_run("box3d", strength, load=0.0)
+        rows["load 1"][strength] = corner_cube_run("box3d", strength, load=1.0)
+    broke = [st for st in strengths if (rows["bullet"][st] or 0) > 0]
+    text = "; ".join(f"Strength {st:g}: Bullet {rows['bullet'][st]}, load 0 {rows['load 0'][st]}, load 1 "
+                     f"{rows['load 1'][st]}" for st in strengths)
+    if not broke:
+        return [Result("bullet_glue_inertial_load", Result.INFO, text + " (Bullet's block breaks at none)")]
+    top = max(broke)
+    above = top * 10.0
+    ok = (rows["load 1"][top] or 0) > 0 and (above not in rows["bullet"]
+                                             or (rows["load 1"][above] or 0) <= max(rows["bullet"][above] or 0, 2))
+    return [Result("bullet_glue_inertial_load", Result.PASS if ok else Result.FAIL,
+                   text + f" (bonds broken of 54; Bullet's highest breaking Strength {top:g})")]
+
+
 # ---------------------------------------------------------------------------
 # computecom
 # ---------------------------------------------------------------------------
@@ -2704,24 +3361,42 @@ def test_bullet_glue_materials():
                    + " (expected within 0.05 of Bullet: each slab back on its own friction)")]
 
 
-def cone_twist_motor_run(tag, kind, line, frames, gravity=False, anchor=(1.0, 2.0, 0.0)):
-    """A 1 m box turning about `anchor` on a SideFX Cone Twist (constraint_type all, limits 120 degrees, collisions
-    off) to a fixed box, its motor set by the line's attributes `line` (a 4-tuple is a quaternion): the box's turn
-    since frame 1 as a quaternion (x, y, z, w with w >= 0), per frame in `frames`."""
+def cone_twist_motor_run(tag, kind, line, frames, gravity=False, anchor=(1.0, 2.0, 0.0), limits=(120.0, 120.0, 120.0),
+                         mirror=(), conrel_parms=None, world_end=None):
+    """A 1 m box turning about `anchor` on a SideFX Cone Twist (constraint_type all, collisions off, `limits` the Max
+    Twist, Max Out and Max Up in degrees) to a fixed box, its motor set by the line's attributes `line` (a 4-tuple is a
+    quaternion); `mirror` the pieces (0 the fixed one, 1 the turning one) whose packed transform is mirrored in x;
+    `world_end` 0: the line's first point has no object name (an anchor fixed in the world) and the fixed piece takes
+    no part: the box's turn since frame 1 as a quaternion (x, y, z, w with w >= 0), per frame in `frames`."""
     dop = new_dopnet(f"{tag}_{kind}")
     pieces = [{"size": (1, 1, 1), "center": (0, 2, 0), "attrs": {"active": 0}},
               {"size": (1, 1, 1), "center": (1, 2, 0), "attrs": {"active": 1}}]
     path, names = packed_boxes(f"{tag}_{kind}_pieces", pieces)
+    if mirror:
+        # `name` is a point attribute: read it through the primitive's point.
+        tests = " || ".join(f'nm == "{names[i]}"' for i in mirror)
+
+        def flip(node):
+            set_parm(node, ["class"], "primitive")
+            set_parm(node, ["snippet"], 'string nm = point(0, "name", primpoint(0, @primnum, 0)); '
+                                        f"if ({tests}) setprimintrinsic(0, \"transform\", @primnum, "
+                                        "set(-1, 0, 0, 0, 1, 0, 0, 0, 1) * matrix3(primintrinsic(0, \"transform\", @primnum)));")
+
+        path = append_sop(path, "attribwrangle", flip)
+        flipped = sorted(pr.points()[0].attribValue("name") for pr in hou.node(path).geometry().prims()
+                         if hou.Matrix3(pr.intrinsicValue("transform")).determinant() < 0.0)
+        if flipped != sorted(names[i] for i in mirror):
+            raise SetupError(f"{path}: mirrored pieces {flipped}, expected {[names[i] for i in mirror]}")
     obj = packed_object(dop, "pieces", path)
     conetwist = create(dop, "conetwistconrel", "conetwist")
-    for parm, value in (("max_twist", 120.0), ("max_out_rotation", 120.0), ("max_up_rotation", 120.0),
-                        ("disablecollisions", 1)):
+    for parm, value in (("max_twist", limits[0]), ("max_out_rotation", limits[1]), ("max_up_rotation", limits[2]),
+                        ("disablecollisions", 1)) + tuple((conrel_parms or {}).items()):
         set_parm(conetwist, [parm], value)
     geo = new_geo(f"{tag}_{kind}_network")
     wr = create(geo, "attribwrangle", "network")
     set_parm(wr, ["class"], 0)
     code = ["int a = addpoint(0, set(%r, %r, %r)); int b = addpoint(0, set(%r, %r, %r));" % (anchor + anchor),
-            f'addpointattrib(0, "name", ""); setpointattrib(0, "name", a, "{names[0]}"); '
+            f'addpointattrib(0, "name", ""); setpointattrib(0, "name", a, "{"" if world_end == 0 else names[0]}"); '
             f'setpointattrib(0, "name", b, "{names[1]}");',
             'int pr = addprim(0, "polyline", a, b);',
             'addprimattrib(0, "constraint_name", ""); setprimattrib(0, "constraint_name", pr, "ConeTwist");',
@@ -2809,6 +3484,88 @@ def test_bullet_cone_twist_motor():
             problems.append(f"Max Impulse {impulse}: Box3D swung {swung['box3d']:.1f} deg, Bullet {swung['bullet']:.1f}")
     return [Result("bullet_cone_twist_motor", Result.FAIL if problems else Result.PASS,
                    "; ".join(rows) + (f"; PROBLEMS: {'; '.join(problems)}" if problems else ""))]
+
+
+def cone_turn(deg, axis):
+    """A turn of `deg` degrees about `axis` (a unit 3-tuple) as an (x, y, z, w) quaternion."""
+    h = math.radians(deg) / 2.0
+    return tuple(math.sin(h) * a for a in axis) + (math.cos(h),)
+
+
+def quat_degrees(q):
+    """How far a unit hou.Quaternion turns, in degrees."""
+    return math.degrees(2.0 * math.acos(min(1.0, abs(q[3]))))
+
+
+def test_bullet_cone_twist_motor_clamp():
+    """A SideFX Cone Twist motor whose fixed target lies past the joint's limits, against RBD Bullet Solver: Bullet's
+    help says the target is clamped to them (the twist to Max Twist, a swing to the Max Out / Max Up ellipse), as the
+    plugin does (docs/agents/cone-twist-motor.md). A box turning about its centre, no gravity, Correction Time 0.8, to
+    60 degrees about the twist axis with Max Twist 30, about the up axis with Max Up 30, and about (0, 1, 1) with Max
+    Out 20 and Max Up 40 (the ellipse). Turns within 2 degrees of Bullet's on frames 3, 9 and 24."""
+    base = {"motor_enabled": 1, "motor_hastargetprev": 1, "motor_maximpulse": 1e6, "motor_cfm": 0.0, "motor_erp": 4.0}
+    diag = (0.0, math.sqrt(0.5), math.sqrt(0.5))
+    cases = [("twist 60, Max Twist 30", (1.0, 0.0, 0.0), (30.0, 120.0, 120.0)),
+             ("up 60, Max Up 30", (0.0, 0.0, 1.0), (120.0, 120.0, 30.0)),
+             ("swing 60 about (0, 1, 1), Max Out 20, Max Up 40", diag, (120.0, 20.0, 40.0))]
+    frames = (3, 9, 24)
+    results = []
+    for i, (label, axis, limits) in enumerate(cases):
+        target = cone_turn(60.0, axis)
+        line = dict(base, motor_target=target, motor_targetprev=target)
+        runs = {kind: cone_twist_motor_run(f"ct_clamp_{i}", kind, line, frames, limits=limits) for kind in KINDS}
+        worst = max(quat_degrees(runs["box3d"][f] * runs["bullet"][f].conjugate()) for f in frames)
+        results.append(Result("bullet_cone_twist_motor_clamp", Result.PASS if worst < 2.0 else Result.FAIL,
+                              f"{label}: within {worst:.2f} deg of Bullet's; turned by frame 24 Box3D "
+                              f"{quat_degrees(runs['box3d'][24]):.1f}, Bullet {quat_degrees(runs['bullet'][24]):.1f} deg"))
+    return results
+
+
+def test_bullet_cone_twist_motor_world():
+    """A SideFX Cone Twist's motor with the world as the line's first point (an anchor with no object name), against RBD
+    Bullet Solver: Bullet keeps the body as its first one, so the plugin swaps the ends and inverts the motor's target
+    (docs/agents/cone-twist-motor.md). A box turning about its centre, no gravity, limits 120 degrees, Correction Time
+    0.8, to 30 degrees about the up axis and about the twist axis, with the turning piece also mirrored (its packed
+    transform mirrored in x). Turns within 2 degrees of Bullet's on frames 3, 9 and 24."""
+    base = {"motor_enabled": 1, "motor_hastargetprev": 1, "motor_maximpulse": 1e6, "motor_cfm": 0.0, "motor_erp": 4.0}
+    frames = (3, 9, 24)
+    results = []
+    for axis_label, axis, mirror in (("up", (0.0, 0.0, 1.0), ()), ("twist", (1.0, 0.0, 0.0), ()),
+                                     ("up, turning piece mirrored", (0.0, 0.0, 1.0), (1,)),
+                                     ("twist, turning piece mirrored", (1.0, 0.0, 0.0), (1,))):
+        target = cone_turn(30.0, axis)
+        line = dict(base, motor_target=target, motor_targetprev=target)
+        runs = {kind: cone_twist_motor_run(f"ct_world_{len(results)}", kind, line, frames, mirror=mirror, world_end=0)
+                for kind in KINDS}
+        worst = max(quat_degrees(runs["box3d"][f] * runs["bullet"][f].conjugate()) for f in frames)
+        fmt = {kind: "(" + ", ".join(f"{c:+.3f}" for c in runs[kind][24]) + ")" for kind in KINDS}
+        results.append(Result("bullet_cone_twist_motor_world", Result.PASS if worst < 2.0 else Result.FAIL,
+                              f"world as point 0, 30 deg about {axis_label}: within {worst:.2f} deg of Bullet's; turn on "
+                              f"frame 24 Box3D {fmt['box3d']}, Bullet {fmt['bullet']}"))
+    return results
+
+
+def test_bullet_cone_twist_motor_mirror():
+    """A SideFX Cone Twist motor on a joint mirrored at one end only (that piece's packed transform mirrored in x), against
+    RBD Bullet Solver: the plugin turns a mirrored end's frame half a turn about its y axis (motorMirroredA / B), measured
+    only with both ends mirrored (PinnedRagdolls' left arm). A box turning about its centre, no gravity, limits 120
+    degrees, Correction Time 0.8, to 30 degrees about the up axis and about the twist axis, with the turning piece
+    mirrored and then the fixed one. Turns within 2 degrees of Bullet's on frames 3, 9 and 24."""
+    base = {"motor_enabled": 1, "motor_hastargetprev": 1, "motor_maximpulse": 1e6, "motor_cfm": 0.0, "motor_erp": 4.0}
+    frames = (3, 9, 24)
+    results = []
+    for end, mirror in (("turning piece mirrored", (1,)), ("fixed piece mirrored", (0,))):
+        for axis_label, axis in (("up", (0.0, 0.0, 1.0)), ("twist", (1.0, 0.0, 0.0))):
+            target = cone_turn(30.0, axis)
+            line = dict(base, motor_target=target, motor_targetprev=target)
+            tag = f"ct_mirror_{mirror[0]}_{axis_label}"
+            runs = {kind: cone_twist_motor_run(tag, kind, line, frames, mirror=mirror) for kind in KINDS}
+            worst = max(quat_degrees(runs["box3d"][f] * runs["bullet"][f].conjugate()) for f in frames)
+            fmt = {kind: "(" + ", ".join(f"{c:+.3f}" for c in runs[kind][24]) + ")" for kind in KINDS}
+            results.append(Result("bullet_cone_twist_motor_mirror", Result.PASS if worst < 2.0 else Result.FAIL,
+                                  f"{end}, 30 deg about {axis_label}: within {worst:.2f} deg of Bullet's; turn on frame 24 "
+                                  f"Box3D {fmt['box3d']}, Bullet {fmt['bullet']}"))
+    return results
 
 
 # ---------------------------------------------------------------------------
@@ -2938,6 +3695,7 @@ TESTS = {
     "bullet_computecom": test_bullet_computecom,
     "bullet_computecom_cases": test_bullet_computecom_cases,
     "bullet_glue_materials": test_bullet_glue_materials,
+    "bullet_glue_inertial_load": test_bullet_glue_inertial_load,
     "bullet_force_sampling": test_bullet_force_sampling,
     "bullet_plane_piece": test_bullet_plane_piece,
     "bullet_rest_rescan": test_bullet_rest_rescan,
@@ -2949,10 +3707,21 @@ TESTS = {
     "bullet_soft_spring_hz": test_soft_spring_hz,
     "bullet_soft_coincident_anchors": test_soft_coincident_anchors,
     "bullet_cone_twist_goal_apart": test_bullet_cone_twist_goal_apart,
+    "bullet_cone_twist_rest_length": test_bullet_cone_twist_rest_length,
+    "bullet_cone_twist_goal_frames": test_bullet_cone_twist_goal_frames,
+    "bullet_cone_twist_goal_world": test_bullet_cone_twist_goal_world,
     "bullet_primr_through": test_bullet_primr_through,
     "bullet_primt_primr": test_bullet_primt_primr,
     "bullet_impact_fresh": test_bullet_impact_fresh,
     "bullet_rbd_pivot_far": test_bullet_rbd_pivot_far,
+    "bullet_rbd_pivot_concave": test_bullet_rbd_pivot_concave,
+    "bullet_constraint_properties_scaling": test_bullet_constraint_properties_scaling,
+    "bullet_rbd_object_hull": test_bullet_rbd_object_hull,
+    "bullet_rbd_object_hand_set": test_bullet_rbd_object_hand_set,
+    "bullet_rbd_object_autofit": test_bullet_rbd_object_autofit,
+    "bullet_autofit_irregular": test_bullet_autofit_irregular,
+    "bullet_autofit_valid": test_bullet_autofit_valid,
+    "bullet_deforming_hand_set": test_bullet_deforming_hand_set,
     "bullet_rest_convention": test_bullet_rest_convention,
     "bullet_shape_attributes": test_bullet_shape_attributes,
     "bullet_shape_position": test_bullet_shape_position,
@@ -2978,6 +3747,9 @@ TESTS = {
     "bullet_rbd_pivot": test_bullet_rbd_pivot,
     "bullet_cone_twist_goal": test_bullet_cone_twist_goal,
     "bullet_cone_twist_motor": test_bullet_cone_twist_motor,
+    "bullet_cone_twist_motor_clamp": test_bullet_cone_twist_motor_clamp,
+    "bullet_cone_twist_motor_mirror": test_bullet_cone_twist_motor_mirror,
+    "bullet_cone_twist_motor_world": test_bullet_cone_twist_motor_world,
     "bullet_impact_normal": test_bullet_impact_normal,
     "bullet_kinematic_push": test_bullet_kinematic_push,
     "bullet_kinematic_object_push": test_bullet_kinematic_object_push,

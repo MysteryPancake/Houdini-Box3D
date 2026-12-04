@@ -264,8 +264,22 @@ SideFXJoint mapSideFX( SideFXType t, const SideFXSettings& s, ConstraintMode mod
 			const float tw = j.settings.enableTwistLimit ? std::max( 0.0f, twist ) * kDegToRad : 0.0f;
 			j.settings.lowerTwistAngle = -tw;
 			j.settings.upperTwistAngle = tw;
-			twistFrame( s.constrainedTwistAxis, s.constrainedUpAxis, j.rotA );
-			twistFrame( s.goalTwistAxis, s.goalUpAxis, j.rotB );
+			// Frame A is Bullet's first body's (the constrained end) unless the ends are swapped.
+			twistFrame( c.swapEnds ? s.goalTwistAxis : s.constrainedTwistAxis,
+						c.swapEnds ? s.goalUpAxis : s.constrainedUpAxis, j.rotA );
+			twistFrame( c.swapEnds ? s.constrainedTwistAxis : s.goalTwistAxis,
+						c.swapEnds ? s.constrainedUpAxis : s.goalUpAxis, j.rotB );
+			// Bullet keeps anchors that start apart the Rest Length apart, as a Hard
+			// position joint's (`bullet_cone_twist_rest_length`). Anchors at one point
+			// stay together: Bullet's gap there opens only as the piece sags, and not
+			// at all while a motor holds the joint, where re-aiming would jump to it.
+			if ( s.restLength > kSideFXMinRestLength && apart )
+			{
+				j.separation = s.restLength;
+				// Bullet shifts its first body's anchor.
+				j.offsetOnA = !c.swapEnds;
+				j.offsetOnB = c.swapEnds;
+			}
 			break;
 		}
 	}
@@ -303,12 +317,14 @@ void sideFXFrameOffsets( const SideFXJoint& j, const JointFrame& anchorA, const 
 	}
 	if ( j.reaim && dist <= kSideFXAimMinDistance )
 		return; // no direction yet: the frames stay on the anchors
-	const float half = static_cast<float>( j.offsetOnA ? sep : 0.5 * sep );
+	const float half = static_cast<float>( j.offsetOnA || j.offsetOnB ? sep : 0.5 * sep );
 	float qa[4], qb[4];
 	fromB3( b3Conjugate( toB3( anchorA.rot ) ), qa );
 	fromB3( b3Conjugate( toB3( anchorB.rot ) ), qb );
-	const float wa[3] = { u[0] * half, u[1] * half, u[2] * half };
-	const float wb[3] = { j.offsetOnA ? 0.0f : -wa[0], j.offsetOnA ? 0.0f : -wa[1], j.offsetOnA ? 0.0f : -wa[2] };
+	// A moves toward B by `half`, B toward A by `half`, or all of it on the one named.
+	const float sa = j.offsetOnB ? 0.0f : half, sb = j.offsetOnA ? 0.0f : half;
+	const float wa[3] = { u[0] * sa, u[1] * sa, u[2] * sa };
+	const float wb[3] = { -u[0] * sb, -u[1] * sb, -u[2] * sb };
 	float la[3], lb[3];
 	rotateVec( qa, wa, la );
 	rotateVec( qb, wb, lb );
@@ -438,7 +454,7 @@ void clampConeTwistTarget( const SideFXSettings& s, float q[4] )
 
 } // namespace
 
-ConeTwistMotor coneTwistMotor( const SideFXSettings& s, bool mirroredA, bool mirroredB )
+ConeTwistMotor coneTwistMotor( const SideFXSettings& s, bool mirroredA, bool mirroredB, bool swapEnds )
 {
 	ConeTwistMotor m;
 	m.on = s.motorEnabled != 0;
@@ -464,6 +480,10 @@ ConeTwistMotor coneTwistMotor( const SideFXSettings& s, bool mirroredA, bool mir
 			quatMul( halfY, q, q );
 		if ( mirroredB )
 			quatMul( q, halfY, q );
+		// Bullet's target is its second body's frame in its first body's; with the ends swapped
+		// the joint's frame B is Bullet's first.
+		if ( swapEnds )
+			quatConj( q, q );
 	}
 	m.maxImpulse = std::isfinite( s.motorMaxImpulse ) ? std::max( 0.0f, s.motorMaxImpulse ) : 0.0f;
 	m.normalize = s.motorNormalizeMaxImpulse != 0;

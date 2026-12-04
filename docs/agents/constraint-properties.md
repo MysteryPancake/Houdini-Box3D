@@ -68,15 +68,18 @@ through. No Bullet settings.
   "not set" one is ignored), Scale by Attribute by the named primitive attribute of the line, else the point attribute
   of the Geometry (else Proxy) pieces its two points' `name`s stand for, averaged over the ends. The Geometry
   Attribute Transfer folder (`clusterattrib`, default `parentpiece`; `transfermode`: Closest 0, Min 1, Max 3, Average
-  2, as Bullet's tokens) picks the pieces: those whose Cluster Attribute equals the name, else the one named so. With
+  2, as Bullet's tokens, read with `chs`: `chi` gives the menu index) picks the pieces: those whose Cluster Attribute
+  equals the name, else the one named so, which stands for its whole cluster in Min, Max and Average (Bullet's node
+  reduces the Geometry by cluster first). With
   a Proxy, as Bullet's `get_name_and_attrib`, an end that names a proxy piece which is no Geometry piece stands for the
   Geometry pieces its own Cluster Attribute value names (`anchorvalue`), else for the proxy piece; a Geometry piece
   of that name is used as before. Closest is the nearest to the anchor's surface (one `xyzdist` over the primitives of those pieces, as Bullet's, so a
   packed piece is measured by its geometry; a piece with no primitive by its point; a packed primitive gives its
   point's value, any other is interpolated with `primuv`), the others combine them. An end whose piece is
   not found is left out of the average, and with none found the setting is written unscaled. RBD Constraint Properties
-  writes nothing when either end has no piece (a world anchor too); kept different so a line pinned to the world still
-  scales by its one piece. Set also writes a scaled setting whatever its value. `RANDOMIZABLE` (the Weld's
+  writes nothing when either end has no piece (a world anchor too), finds pieces by a primitive `name` and cluster
+  attribute only, and with a Proxy needs every end to name a proxy piece (`bullet_constraint_properties_scaling`); kept
+  different so a line pinned to the world still scales by its one piece. Set also writes a scaled setting whatever its value. `RANDOMIZABLE` (the Weld's
   Linear and Angular Stiffness: RBD Constraint Properties has them on Glue's Strength only, and Glue is not on this
   node) also have `<name>randomize` (a joined checkbox) and `<name>variance` (default 0.8): after the scaling the value
   is times `fit01(rand(constraint number, seed), max(0, 1 - variance), 1 + variance)` when it is not negative, the

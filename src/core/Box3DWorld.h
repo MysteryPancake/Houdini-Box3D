@@ -1143,10 +1143,10 @@ public:
 	static bool findFit( uint64_t key, ShapeSpec& out );
 	static void storeFit( uint64_t key, const ShapeSpec& spec );
 	// The centroid of the convex hull of the points (the centre of its volume,
-	// as Bullet's RBD Object takes its pivot), in the points' own space. False
-	// for fewer than 4 points, non-finite or flat input. Thread-safe, nothing
-	// cached.
-	static bool hullCentroid( const float* xyz, int count, double out[3] );
+	// as Bullet's RBD Object takes its pivot), in the points' own space, and
+	// with `volume` its volume. False for fewer than 4 points, non-finite or
+	// flat input. Thread-safe, nothing cached.
+	static bool hullCentroid( const float* xyz, int count, double out[3], double* volume = nullptr );
 
 	// A rough size of this world in memory, in bytes: Box3D's bodies, shapes,
 	// contacts and joints at measured average sizes, plus the hulls, meshes and

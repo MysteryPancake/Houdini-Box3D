@@ -76,7 +76,8 @@ equal to what its body was built with.
 **AutoFit** (`fitShapeOriented`, also for whole objects): the smallest box among the body axes and, from a throwaway
 hull, each face normal paired with each of its edges. A turned frame must beat the body axes by `kTurnedFitGain`;
 `canonicalFrame` picks the equivalent frame closest to them. In that frame (`fitShapeInFrame`, Box3DShapes.h), as
-measured against Bullet (`autofit_bullet`): box = the bounds; sphere = centred on them, through the farthest point;
+measured against Bullet (`autofit_bullet`): box = the bounds; sphere = `ritterSphere` of the points, whatever the frame (Houdini's bounding sphere, as Bullet's
+AutoFit takes it: not the smallest, and off the bounds' centre on an irregular piece; `bullet_autofit_irregular`);
 capsule = along the axis nearest body Y, radius through the farthest point from it, caps ending at the bounds. Fits
 are cached process-wide by point content and shape type (`FitLibrary`, Box3DWorldHulls.h), so instances of one piece fit
 once. A packed instance of a source with a summary is looked up first by `packedFitKey` (the summary's group hash,

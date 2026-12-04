@@ -129,22 +129,29 @@ def collect(dopnet):
 SCALE_VEX = """\
 // The value of `attr` on the piece(s) anchor `name` stands for in geometry `input`: -1e38 if there is no such piece.
 // mode: 0 the piece nearest `P` (to its surface, as RBD Constraint Properties does: a packed primitive is measured
-// by its geometry, a piece with no primitive by its point), 1 Min, 2 Average, 3 Max.
+// by its geometry, a piece with no primitive by its point), 1 Min, 2 Average, 3 Max. For those three a piece named
+// itself stands for every piece of its cluster, as RBD Constraint Properties reduces the Geometry by cluster first.
 float piecesvalue(int input; string attr; string cluster; string name; vector P; int mode)
 {
     float missing = -1e38;
     if (!haspointattrib(input, attr)) return missing;
     string key = "name";
+    string match = name;  // (VEX arguments are references: `name` stays the caller's)
     if (cluster != "" && haspointattrib(input, cluster) && findattribvalcount(input, "point", cluster, name) > 0)
         key = cluster;
+    else if (mode != 0 && cluster != "" && haspointattrib(input, cluster) && haspointattrib(input, "name")) {
+        int own = findattribval(input, "point", "name", name);
+        string group = own >= 0 ? point(input, cluster, own) : "";
+        if (group != "") { key = cluster; match = group; }
+    }
     if (!haspointattrib(input, key)) return missing;
-    int n = findattribvalcount(input, "point", key, name);
+    int n = findattribvalcount(input, "point", key, match);
     float result = missing;
     float total = 0;
     string prims = "";
     float nearest = 1e30;  // squared distance to the nearest piece that has no primitive
     for (int i = 0; i < n; i++) {
-        int pt = findattribval(input, "point", key, name, i);
+        int pt = findattribval(input, "point", key, match, i);
         float v = point(input, attr, pt);
         total += v;
         if (mode == 0) {
@@ -610,7 +617,8 @@ def wrangle_vex(rows):
         'int usenext = chi("../usenextconstraint") && (setmode || chi("../dousenextconstraint"));',
         'int nexttype = chi("../next_constrainttype");',
         'string clusterattr = chs("../clusterattrib");',
-        'int transfermode = chi("../transfermode");',
+        # The menu's token (Bullet's numbers: Max 3, Average 2), not chi()'s index, which has them the other way.
+        'int transfermode = atoi(chs("../transfermode"));',
         "",
     ]
     # The frame of both anchors, from Anchor Rotation (degrees): a point attribute on the anchors.

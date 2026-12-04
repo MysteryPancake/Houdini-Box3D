@@ -10,9 +10,7 @@ What no script checks: Escape mid-step, the viewport, motion blur, how greyed-ou
 
 ## Unverified
 
-* Cone Twist motor targets clamped to the limits ([cone-twist-motor.md](cone-twist-motor.md)): the clamp is stock
-  `btConeTwistConstraint`'s, not measured against RBD Bullet Solver. A joint mirrored at one end only (the half turn on
-  that end alone) is not measured: PinnedRagdolls has none. Bullet's swing motor toward 60 degrees under 120 degree
+* Cone Twist motor ([cone-twist-motor.md](cone-twist-motor.md)): Bullet's swing motor toward 60 degrees under 120 degree
   limits stalls at 4 to 6 degrees after three frames (Max Impulse 0.05, no gravity) where Box3D's carries on: why is
   not known.
 
@@ -40,12 +38,12 @@ What no script checks: Escape mid-step, the viewport, motion blur, how greyed-ou
 * Constraint Properties Use VEXpressions (`run_vexpressions`): not checked are the snippet menu
   (`vexpressionmenu.buildSnippetMenu` with our own key lists nothing unless snippets are saved under it) and the type
   folders' layout.
-* Constraint Properties scaling and Geometry Attribute Transfer (`SCALE_VEX`). Not checked against RBD Constraint
-  Properties: Bullet has no `next_<setting>` attributes, only `next_constraint_name` and `next_constraint_type`: the
-  next type's settings are the type's own folder, under the plain names and with its scaling, where ours writes
-  separate `next_<setting>` attributes with no scaling (the Box3D solver reads those). Known difference: Bullet
-  scales one integer, Glue's `propagationiterations`; ours has no integer scaling (Bullet scales no toggles or
-  vectors). Randomize and Variance are on the Weld's two stiffnesses only, where Bullet has them on Glue Strength.
+* Constraint Properties against RBD Constraint Properties: Bullet has no `next_<setting>` attributes, only
+  `next_constraint_name` and `next_constraint_type`: the next type's settings are the type's own folder, under the
+  plain names and with its scaling, where ours writes separate `next_<setting>` attributes with no scaling (the Box3D
+  solver reads those). Bullet scales one integer, Glue's `propagationiterations`; ours has no integer scaling (Bullet
+  scales no toggles or vectors). Randomize and Variance are on the Weld's two stiffnesses only, where Bullet has them
+  on Glue Strength.
 * The group / attribute menus beside the fields (`MENU_SOURCE` in `b3d_hda.py`, lists covered by `asset_menus`). Not
   checked: a multi-name field toggling picks in and out (a click), the menus on the Solver SOP's nested nodes, and the
   node's output (Inspector Attributes).
@@ -73,9 +71,6 @@ What no script checks: Escape mid-step, the viewport, motion blur, how greyed-ou
 * The Threads default (`performanceCoreCount`) on macOS (`hw.perflevel0`) and ARM Linux (`cpu_capacity`).
 
 **Houdini behaviour**
-* Glue Inertial Load (`gluecompoundload`, `pieceLoad`): the maths is checked in `core_compound` and
-  `glue_compound_load` shows the load reaching the bonds of a column landing on its end. Not checked: that a cube
-  dropped on a corner collapses, nor how its break values compare with Bullet's impacts.
 * Escape mid-step: the step is discarded and re-cooked, earlier frames stay cached, the re-cook rebuilds once.
 * Data ids surviving the DOP copy between timesteps (the sync skip; debug log `scan skipped`); our own writes not
   looking like edits (debug log `full scan, changed:`).

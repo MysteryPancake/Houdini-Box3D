@@ -46,7 +46,8 @@ Solver's lines in PinnedRagdolls:
   kind's options and keeps `b3dop::coneTwistMotor` in `Box3DJointExtra::motor`: the targets clamped
   (`kConeTwistClampMinSpan`) and turned into the spherical joint's frame B relative to frame A (`twistFrame`'s axes,
   inverted: Bullet's turns the other way), then half a turn about y on each mirrored end (`motorMirroredA` / `B`, from
-  `AnchorBody::mirrored` when the network is read).
+  `AnchorBody::mirrored` when the network is read). With the world as point 0 (`motorSwapped`: Bullet's
+  first body is the other end) the targets are inverted again.
 * `driveJointMotors` (before the steps, after `reaimJoints`): from the joint's relative rotation now,
   `coneTwistMotorVelocity` runs Bullet's substeps (`kSideFXMotorSubsteps`, its default) over the frame and gives the
   velocity that lands where they do; Target Current Pose (or no Correction Time) is velocity 0.

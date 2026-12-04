@@ -105,7 +105,7 @@ HullId Box3DWorld::createHullWithKey( HullId key, const float* xyz, int pointCou
 	return key;
 }
 
-bool Box3DWorld::hullCentroid( const float* xyz, int count, double out[3] )
+bool Box3DWorld::hullCentroid( const float* xyz, int count, double out[3], double* volume )
 {
 	std::vector<b3Vec3> pts;
 	if ( !xyz || count < 4 || !loadPoints( xyz, count, pts ) )
@@ -122,6 +122,8 @@ bool Box3DWorld::hullCentroid( const float* xyz, int count, double out[3] )
 	out[0] = static_cast<double>( md.center.x );
 	out[1] = static_cast<double>( md.center.y );
 	out[2] = static_cast<double>( md.center.z );
+	if ( volume )
+		*volume = static_cast<double>( md.mass ); // density 1
 	return true;
 }
 

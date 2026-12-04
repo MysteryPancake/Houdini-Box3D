@@ -229,12 +229,39 @@ void testConvexShapes()
 	CHECK( fitShapeToPoints( ShapeType::Box, off.data(), 4, fit ) );
 	CHECK( fit.type == ShapeType::Box && std::fabs( fit.center[0] - 3 ) < 1e-6f &&
 		   std::fabs( fit.halfExtents[2] - 3 ) < 1e-6f );
-	// Sphere: encloses every point (each is sqrt(11) from the centre 3 1 3).
-	CHECK( fitShapeToPoints( ShapeType::Sphere, off.data(), 4, fit ) &&
-		   std::fabs( fit.radius - std::sqrt( 11.0f ) ) < 1e-5f );
+	// Sphere: ritterSphere, which holds every point and is not the bounds' sphere
+	// (centre 3 1 3, radius sqrt(11)).
+	CHECK( fitShapeToPoints( ShapeType::Sphere, off.data(), 4, fit ) );
+	for ( int i = 0; i < 4; ++i )
+	{
+		const float dx = off[3 * i] - fit.center[0], dy = off[3 * i + 1] - fit.center[1],
+					dz = off[3 * i + 2] - fit.center[2];
+		CHECK( std::sqrt( dx * dx + dy * dy + dz * dz ) <= fit.radius * ( 1.0f + 1e-5f ) );
+	}
+	CHECK( std::fabs( fit.radius - 3.452f ) < 1e-3f );
 	const std::vector<float> flat = { 0, 0, 0, 1, 0, 0, 0, 0, 1, 1, 0, 1 };
 	CHECK( fitShapeToPoints( ShapeType::Box, flat.data(), 4, fit ) && fit.halfExtents[1] > 0.0f ); // clamped
 	CHECK( !fitShapeToPoints( ShapeType::Box, off.data(), 0, fit ) );
+
+	// A cone apex down (a ring of four at y 1, the apex at y -1; four copies of
+	// it, as a Tube with a closed end has) and a skewed box: the spheres Bullet's
+	// AutoFit gives them (bullet_autofit_irregular), which are not about the bounds.
+	{
+		const std::vector<float> cone = { 1, 1,	 0, 0, 1,  -1, -1, 1,  0, 0, 1,	 1,
+										  0, -1, 0, 0, -1, 0,  0,  -1, 0, 0, -1, 0 };
+		double c[3], r;
+		CHECK( ritterSphere( cone.data(), 8, c, r ) );
+		CHECK( std::fabs( c[0] - 0.276 ) < 1e-3 && std::fabs( c[1] - 0.225 ) < 1e-3 &&
+			   std::fabs( c[2] - 0.113 ) < 1e-3 && std::fabs( r - 1.497 ) < 1e-3 );
+		const std::vector<float> skewed = { -0.7375f, -0.2824375f, -0.75f, 1.2625f,	 0.1375626f, -0.72f,
+											0.7375f,  -0.2824375f, 0.81f,  -1.2625f, 0.1375626f, 0.84f,
+											-1.2625f, 1.1375625f,  -0.63f, 0.7375f,	 0.7175625f, -0.6f,
+											1.2625f,  1.1375625f,  0.93f,  -0.7375f, 0.7175625f, 0.96f };
+		CHECK( ritterSphere( skewed.data(), 8, c, r ) );
+		CHECK( std::fabs( c[0] - 0.1194 ) < 1e-3 && std::fabs( c[1] - 0.4942 ) < 1e-3 &&
+			   std::fabs( c[2] - 0.0225 ) < 1e-3 && std::fabs( r - 1.6581 ) < 1e-3 );
+		CHECK( !ritterSphere( cone.data(), 0, c, r ) );
+	}
 
 	// Capsule: along Y through the bounds' centre (3 1 3), radius through the
 	// points (each sqrt(10) from the axis), ending where the bounds end: the 2
@@ -803,6 +830,15 @@ void testHullCentroid()
 			   std::fabs( c[2] ) < 1e-4 );
 	}
 	{
+		// The hull's volume, with the centroid: the L's hull is 7 (area) times the depth 1.
+		std::vector<float> v;
+		box( v, 0, 0, 0, 3, 1, 1 );
+		box( v, 1, 1.5f, 0, 1, 2, 1 );
+		double vol = 0.0;
+		CHECK( Box3DWorld::hullCentroid( v.data(), 16, c, &vol ) );
+		CHECK( std::fabs( vol - 7.0 ) < 1e-3 );
+	}
+	{
 		// Refused: too few points, flat input, non-finite input.
 		const float few[] = { 0, 0, 0, 1, 0, 0, 0, 1, 0 };
 		CHECK( !Box3DWorld::hullCentroid( few, 3, c ) );
@@ -812,6 +848,83 @@ void testHullCentroid()
 		box( v, 0, 0, 0, 1, 1, 1 );
 		v[4] = std::nanf( "" );
 		CHECK( !Box3DWorld::hullCentroid( v.data(), 8, c ) );
+	}
+}
+
+// The volume centroid of a closed mesh (a Concave RBD Object's pivot).
+void testMeshVolumeCentroid()
+{
+	// A box as 12 triangles, outward facing when `outward`, appended to xyz / tris.
+	auto box = []( std::vector<double>& xyz, std::vector<int32_t>& tris, double cx, double cy, double cz, double sx,
+				   double sy, double sz, bool outward ) {
+		const int32_t base = static_cast<int32_t>( xyz.size() / 3 );
+		for ( int i = 0; i < 8; ++i )
+		{
+			xyz.push_back( cx + ( ( i & 1 ) ? 0.5 : -0.5 ) * sx );
+			xyz.push_back( cy + ( ( i & 2 ) ? 0.5 : -0.5 ) * sy );
+			xyz.push_back( cz + ( ( i & 4 ) ? 0.5 : -0.5 ) * sz );
+		}
+		// Quads of the cube, counter-clockwise seen from outside.
+		const int q[6][4] = { { 0, 4, 6, 2 }, { 1, 3, 7, 5 }, { 0, 1, 5, 4 },
+							  { 2, 6, 7, 3 }, { 0, 2, 3, 1 }, { 4, 5, 7, 6 } };
+		for ( const auto& f : q )
+		{
+			const int32_t a = base + f[0], b = base + f[1], c2 = base + f[2], d = base + f[3];
+			if ( outward )
+			{
+				tris.insert( tris.end(), { a, b, c2, a, c2, d } );
+			}
+			else
+			{
+				tris.insert( tris.end(), { a, c2, b, a, d, c2 } );
+			}
+		}
+	};
+	double c[3], vol = 0.0;
+	{
+		// Two boxes of an L (3 x 1 x 1 and 1 x 2 x 1): the centroid is volume weighted, (0.4, 0.6), not the
+		// hull's (0.238, 0.762).
+		std::vector<double> xyz;
+		std::vector<int32_t> tris;
+		box( xyz, tris, 0, 0, 0, 3, 1, 1, true );
+		box( xyz, tris, 1, 1.5, 0, 1, 2, 1, true );
+		CHECK( b3dop::meshVolumeCentroid( xyz.data(), xyz.size() / 3, tris.data(), tris.size() / 3, c, &vol ) );
+		CHECK( std::fabs( vol - 5.0 ) < 1e-9 );
+		CHECK( std::fabs( c[0] - 0.4 ) < 1e-9 && std::fabs( c[1] - 0.6 ) < 1e-9 && std::fabs( c[2] ) < 1e-9 );
+		// Inside out: the same centre and volume.
+		std::vector<double> xyz2;
+		std::vector<int32_t> tris2;
+		box( xyz2, tris2, 0, 0, 0, 3, 1, 1, false );
+		box( xyz2, tris2, 1, 1.5, 0, 1, 2, 1, false );
+		CHECK( b3dop::meshVolumeCentroid( xyz2.data(), xyz2.size() / 3, tris2.data(), tris2.size() / 3, c, &vol ) );
+		CHECK( std::fabs( vol - 5.0 ) < 1e-9 && std::fabs( c[0] - 0.4 ) < 1e-9 && std::fabs( c[1] - 0.6 ) < 1e-9 );
+	}
+	{
+		// Far from the origin: the centre moves with the mesh and keeps its precision.
+		std::vector<double> xyz;
+		std::vector<int32_t> tris;
+		box( xyz, tris, 1e6, 2, -3, 1, 2, 3, true );
+		CHECK( b3dop::meshVolumeCentroid( xyz.data(), xyz.size() / 3, tris.data(), tris.size() / 3, c, &vol ) );
+		CHECK( std::fabs( c[0] - 1e6 ) < 1e-6 && std::fabs( c[1] - 2 ) < 1e-9 && std::fabs( c[2] + 3 ) < 1e-9 &&
+			   std::fabs( vol - 6.0 ) < 1e-6 );
+	}
+	{
+		// Refused: a box and its inside-out copy (the sides cancel), no triangles, an index out of range,
+		// non-finite input.
+		std::vector<double> xyz;
+		std::vector<int32_t> tris;
+		box( xyz, tris, 0, 0, 0, 1, 1, 1, true );
+		box( xyz, tris, 0, 0, 0, 1, 1, 1, false );
+		CHECK( !b3dop::meshVolumeCentroid( xyz.data(), xyz.size() / 3, tris.data(), tris.size() / 3, c ) );
+		std::vector<double> one;
+		std::vector<int32_t> t1;
+		box( one, t1, 0, 0, 0, 1, 1, 1, true );
+		CHECK( !b3dop::meshVolumeCentroid( one.data(), one.size() / 3, t1.data(), 0, c ) );
+		t1[5] = 99;
+		CHECK( !b3dop::meshVolumeCentroid( one.data(), one.size() / 3, t1.data(), t1.size() / 3, c ) );
+		t1[5] = 0;
+		one[4] = std::nan( "" );
+		CHECK( !b3dop::meshVolumeCentroid( one.data(), one.size() / 3, t1.data(), t1.size() / 3, c ) );
 	}
 }
 

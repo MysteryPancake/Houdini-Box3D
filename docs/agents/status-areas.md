@@ -14,8 +14,6 @@ What is still to do: [todo.md](todo.md). Index and rules: [CLAUDE.md](../../CLAU
   way is not compared.
 * Solve on Creation Frame on the SOP's collider (`solver_sop_solve_first_frame_bullet`): a box on a collider lifted
   0.5 a frame ends at 1.1 to 2.3 in Box3D (it clips into the collider: fork list) and at 1.0 in Bullet.
-* With both anchors at one point (`bullet_joint_rest`, INFO) the centres end 2.55 and 2.59 apart, past the 2.06
-  possible.
 * Hand-set shapes: `bullet_primS`, `bullet_primR` (XYZ Euler degrees), `bullet_radius` and `bullet_length` match
   (`bullet_shape_attributes`, `bullet_primr_order`). Kept differences (`bullet_shape_position`, `bullet_shape_probe`):
   Bullet drops a dynamic hand-set piece's x and z (to 0 plus `bullet_primT`'s), takes the height from `bullet_primT`'s
@@ -23,24 +21,34 @@ What is still to do: [todo.md](todo.md). Index and rules: [CLAUDE.md](../../CLAU
   `bullet_primT` as an offset (copying Bullet would move every hand-set piece to the world origin). Bullet's dynamic
   box rests lower by the shape's vertical half extent as first turned. Not understood: with `bullet_primR` 30 0 60 the
   piece fell through the ground in Bullet (`bullet_primr_through`: other angles end 0.14 to 0.47 below it, Box3D
-  always at 0.10). A tilted box's top is a corner the plate test stops on roughly, so that case is not compared. Not
-  compared: `deforming`, `bullet_autofit_valid`, AutoFit on whole objects and fractured pieces.
+  always at 0.10). A tilted box's top is a corner the plate test stops on roughly, so that case is not compared.
+  `bullet_autofit_valid`, `deforming` and AutoFit on RBD Objects match (`bullet_autofit_valid`,
+  `bullet_deforming_hand_set`, `bullet_rbd_object_autofit`). On irregular pieces (`bullet_autofit_irregular`) a fitted
+  sphere differs (todo.md), and Bullet's wedge never moves with a fitted box or capsule (INFO, no message).
 * Impacts: a box landing and resting for 3 s has Box3D records on 13 frames (at most 8 on one), Bullet's on 49 (at
   most 40) because Bullet keeps writing contacts at rest (`bullet_impact_fresh`). Whether a fresh `SIM_Impacts` each
   step suits Houdini's impact tools is open.
 * Whole RBD Object pivot (`wholeObjectPose`, tests `hull_centroid`, `bullet_rbd_pivot`, `bullet_rbd_pivot_far`):
   Bullet's `p` is 0.03 off the hull centroid Box3D gives for boxes (an L: (0.205, 0.795) against (0.238, 0.762); the
-  same moved 5 in x, and for a T), unexplained. A concave object with Hull per Piece is not checked against Bullet.
-* Which end is Cone Twist's goal (taken as point 1; `bullet_cone_twist_goal`, `bullet_cone_twist_goal_apart`):
-  Bullet's piece fell freely in both, so it cannot say.
+  same moved 5 in x, and for a T), unexplained.
+* Cone Twist's ends: Bullet's goal is point 1 and its constrained end point 0, and the plugin turns a piece the same
+  way (`bullet_cone_twist_goal_frames`: limits 0, Allow Initial Violation off, one end's frame turned). Kept
+  differences:
+  * A world anchor on point 0 with Max Out Rotation different from Max Up Rotation: Bullet's ellipse is in the body's
+    frame, the joint's is in the world's (`swapEnds`, [joints-sidefx.md](joints-sidefx.md)). Measured against
+    Bullet with the world as point 0: locked cone and twist (all limits 0) with either end's frame turned, and a motor
+    target of 30 degrees about the up and twist axes, also on a mirrored piece. A non-zero twist range or circular cone limit is not measured.
+  * Allow Initial Violation of Limits (`computeinitialerror`, Houdini's default is on) is not read: Bullet leaves a piece
+    that starts outside its limits where it is and lets it move back in, where ours pulls it to the limit at once.
+  * A spinning piece (`bullet_cone_twist_goal`): matches with Max Twist 180 and anchors at one point. With the default
+    Max Twist 0 it matches to frame 24 and then differs. With the anchors apart and Rest Length 0
+    (`bullet_cone_twist_goal_apart`, INFO) each solver closes the gap with a jerk and they differ from the first frames,
+    cause not found.
 * Unpacked geometry (`unpacked_geometry_bullet`, `unpacked_geometry_match`): kept differences, as the HDK's
   `SIM_BulletState` shows. Bullet reads only packed primitives and warns ("does not contain any primitive types
   supported by the solver") only when the geometry has none, so an object of polygons only, or of loose points only,
   gets the message in both, and loose polygons or points beside a packed piece get no message and are ignored. Ours
   warns about the loose polygons and simulates the loose points.
-
-**Whole objects**
-* An RBD Object without Box3D Data colliding as its convex hull; `bullet_primT` / `bullet_primS` meaning there.
 
 **Box3D Solver SOP** (`tools/assets/make_solver_sop.py`, `tests/houdini/checks_sop.py`)
 * Collision Type Animated / Deforming: whether the Packed Object's Overwrite Attributes from SOP (SOP Geometry's Set

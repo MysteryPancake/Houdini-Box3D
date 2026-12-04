@@ -20,8 +20,8 @@ its state in the object's `Position` data instead of point attributes.
 * Object space = the geometry through its own transform (`SIM_Geometry::getTransform`; scale / shear baked into the
   shape points). Shapes (`buildWholeObjectShapes`) from Box3D Data's Default Shape / Create Convex Hull per Set of
   Connected Primitives: box / sphere / capsule fitted to all points (`fitShapeOriented`, as for points; see
-  bodies.md), convex one hull (or per connected set), concave one hull per primitive `name` (or per connected set),
-  or, on a static body, one triangle mesh of the polygons (winding flipped as for packed pieces; none: hulls); unkeyed
+  bodies.md), convex one hull (or per connected set), concave one hull per primitive `name` (or per connected set; a moving one of a single piece
+  gets `kSingleConcavePieceNote`), or, on a static body, one triangle mesh of the polygons (winding flipped as for packed pieces; none: hulls); unkeyed
   hulls (by content); `none` or no points: shapeless static. The shape signature (`wholeObjectShapeSig`: geometry
   identity, P / primitive list data ids, counts, own transform, pivot, shape settings, whether the body is static)
   changing rebuilds the shapes on the same body. A body becoming static is retyped before the rebuild (a mesh needs
@@ -39,9 +39,11 @@ its state in the object's `Position` data instead of point attributes.
     applies. `computeinertialtensor` off keeps the computed inertia (the RBD Bullet Solver reads neither the toggle nor the type,
     so its inertia does not change with them; the solver's Bounding Box Inertia gives the shapes Bullet's box inertia,
     [body-features.md](body-features.md); `rbd_object_inertia_bullet`). The node has no tensor parameter. Glue options
-    are not read. `computecom` on (the default): the pivot is the centroid of the convex hull of the geometry's
-    object-space points (`objectCentreOfMass`, `Box3DWorld::hullCentroid`; the bounding box centre if no hull can be
-    made), because Houdini's solvers fill `p` in themselves and it is (0, 0, 0) until then (the body would otherwise
+    are not read. `computecom` on (the default): the pivot is the geometry's centre of mass (`objectCentreOfMass`),
+    as Bullet takes it: with Concave the centre of volume of its polygons taken as a closed mesh (`meshVolumeCentroid`;
+    a polygon-less or open mesh falls through); with a hull per connected set the hulls' centroids weighted by their
+    volumes (`Box3DWorld::hullCentroid`'s volume out-parameter); otherwise the centroid of the convex hull of all the
+    object-space points. Each falls back to the next, the last to the bounding box centre, because Houdini's solvers fill `p` in themselves and it is (0, 0, 0) until then (the body would otherwise
     spin about the world origin, away from the shape; `bullet_rbd_box_settle`, `bullet_rbd_pivot`). Recomputed only
     when the geometry or its transform changes (`Box3DBodyMirror::pivotKey`). `computecom` off: `p`, read through
     `getPivot`.

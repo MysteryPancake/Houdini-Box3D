@@ -642,7 +642,7 @@ def test_baseline():
     record = {"houdini": hou.applicationVersionString(), "frame": 48, "pieces": got}
     if os.environ.get(UPDATE_ENV) or not os.path.exists(BASELINE):
         first = not os.path.exists(BASELINE)
-        with open(BASELINE, "w") as f:
+        with open(BASELINE, "w", newline="\n") as f:
             json.dump(record, f, indent=1, sort_keys=True)
         return [Result("baseline", Result.INFO, f"baseline {'recorded' if first else 'updated'}: {len(got)} pieces "
                                                 f"(Houdini {record['houdini']}), in {os.path.basename(BASELINE)}")]

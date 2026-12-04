@@ -948,6 +948,10 @@ template <class ToBody> bool spherePiece( const NamedPiece& np, const ToBody& to
 
 const char* const kUnknownPieceShapeNote = "a piece's bullet_georep is not box, sphere, capsule, cylinder or "
 										   "convexhull; used a hull";
+// A moving concave object of one piece: Box3D collides triangle meshes only on
+// static bodies, so its hull is convex where Bullet collides the polygons.
+const char* const kSingleConcavePieceNote = "a moving concave object with one piece (no `name` attribute splitting it) "
+											"collides as one convex hull; name its convex pieces";
 const char* const kMergedPieceSettingsNote =
 	"pieces inside the packed geometry have their own friction, bounce, rolling resistance, tangent velocity or "
 	"collision filter, which a single convex hull does not use; use concave or Hull per Connected Set";
@@ -1377,6 +1381,8 @@ BuiltShapes buildWholeShapes( b3dop::Box3DWorld& world, const GU_Detail* gdp, co
 	{
 		for ( const NamedPiece* np : all )
 			addHull( { np }, true );
+		if ( type == ShapeType::Concave && all.size() == 1 && !connected && !staticMesh && !out.note )
+			out.note = kSingleConcavePieceNote;
 	}
 	else if ( type == ShapeType::Convex )
 	{

@@ -63,8 +63,15 @@ unverified: [status.md](status.md), [status-areas.md](status-areas.md). Index an
 * Objects solved by another solver: only RBD Bullet Solver's are tried (`other_solver`: packed ones are ignored as
   colliders, polygon ones push Box3D bodies one way). Vellum, FLIP and the rest are not.
 * Height fields: holes from a mask layer, height fields on points.
-* RBD Objects: `densityscale` changes the mass but not the centre of mass, which stays the centroid of
-  the geometry's hull (`objectCentreOfMass`, Bullet's rule; `piece_shapes_object_density`).
+* RBD Objects: `densityscale` changes the mass but not the centre of mass, which stays the geometry's
+  centre of mass (`objectCentreOfMass`, Bullet's rule; `piece_shapes_object_density`).
+* A dynamic RBD Object with Geometry Representation Concave and no `name` is one hull: Bullet collides it as its
+  polygons, so a ball dropped into an open tray reaches the floor there and rests on the rim here
+  (`bullet_rbd_object_hull`). Box3D collides meshes only on static bodies, so the node warns instead
+  (`kSingleConcavePieceNote`); a decomposition into convex pieces would be needed.
+* Bullet writes a packed piece's `P` at its shape's centre (its `pivot` intrinsic moves there: a fitted sphere's
+  centre, a hull's centre of mass); the Box3D Solver keeps `P` at the pivot, so `P` differs for a piece whose shape is
+  off-centre, though the bodies move alike (`bullet_autofit_irregular` compares a sphere's centre height instead).
 * Agent ragdolls ([agent-ragdolls.md](agent-ragdolls.md): bodies, joints and their motors, the per-transform arrays and the
   agent's pose are built; the PinnedRagdolls ragdolls hang from their pinned hand as Bullet's do). Not done, in order:
   1. The gap to Bullet (PinnedRagdolls; the Box3D Solver's Gravity at 0, as the example has a Gravity DOP, which
@@ -99,9 +106,8 @@ unverified: [status.md](status.md), [status-areas.md](status-areas.md). Index an
   `constraint_type` is `position` for Hard, Soft and Spring (`sidefx_hard_untyped`).
 * SideFX constraint data not mapped: Soft plasticity, Cone Twist's cones wider than 90 degrees, softness, translation
   ranges and its motor's soft-constraint and position targets ([cone-twist-motor.md](cone-twist-motor.md)), Hard's
-  angular motors. Bullet makes no Cone Twist joint for a line whose `constraint_type` is
-  missing or `position` (only `rotation` and `all`); the plugin makes one for any, and `bullet_cone_twist_goal` /
-  `_apart` build their lines without it, so Bullet's piece falls freely there.
+  angular motors. Bullet makes no Cone Twist joint for a line whose `constraint_type` is missing or `position` (only
+  `rotation` and `all`); the plugin makes one for any.
 * Slider Constraint Relationship (`sliderconrel`, Bullet's `btSliderConstraint`: a slide range along the first anchor's x and
   a rotation limit about it, nothing else free) is not read. A slide range of 0 is a revolute joint and a rotation limit
   of 0 a prismatic one; both free (a cylinder) has no Box3D joint. Nothing in Houdini creates one but the node itself.

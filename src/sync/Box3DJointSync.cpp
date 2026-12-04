@@ -329,7 +329,8 @@ struct JointSpec
 	float reaimRest = 0.0f;					   // its shift's length
 	b3dop::SideFXBody bodyA, bodyB;			   // the masses it was converted with
 	bool motor = false;						   // SideFX Cone Twist with motor_enabled: driven every step
-	bool mirroredA = false, mirroredB = false; // its ends on mirrored rig transforms
+	bool mirroredA = false, mirroredB = false; // its ends on mirrored rig transforms (Bullet's order)
+	bool swapEnds = false;					   // a Cone Twist's ends swapped (SideFXContext::swapEnds)
 };
 
 // The lines of a network read at a time, how many are worth several threads, and
@@ -597,18 +598,22 @@ private:
 			applySideFXOverrides( mySfReaders, kind.sideFXType, off, sf );
 			// Cone Twist's axes are in each anchor's own space: on a mirrored rig
 			// transform its z is negated before the anchor's rotation (constrained
-			// axes on point 0, goal axes on point 1).
-			if ( ab.mirrored )
+			// axes on point 0, goal axes on point 1). With the world as point 0 and a
+			// body as point 1 Bullet keeps the body as its first one, so the body has
+			// the constrained axes and the world the goal axes (`swapEnds`).
+			const bool swapEnds = kind.sideFXType == b3dop::SideFXType::ConeTwist && !a && b;
+			if ( swapEnds ? bb.mirrored : ab.mirrored )
 			{
 				sf.constrainedTwistAxis[2] = -sf.constrainedTwistAxis[2];
 				sf.constrainedUpAxis[2] = -sf.constrainedUpAxis[2];
 			}
-			if ( bb.mirrored )
+			if ( swapEnds ? ab.mirrored : bb.mirrored )
 			{
 				sf.goalTwistAxis[2] = -sf.goalTwistAxis[2];
 				sf.goalUpAxis[2] = -sf.goalUpAxis[2];
 			}
 			b3dop::SideFXContext ctx;
+			ctx.swapEnds = swapEnds;
 			ctx.a = sideFXBody( myWorld, a );
 			ctx.b = sideFXBody( myWorld, b );
 			// From the authored anchors (at rest), so the choice does not change as
@@ -643,8 +648,10 @@ private:
 			}
 			j.motor = kind.sideFXType == b3dop::SideFXType::ConeTwist && sf.motorEnabled != 0 &&
 					  m.type == b3dop::JointType::Spherical;
-			j.mirroredA = ab.mirrored;
-			j.mirroredB = bb.mirrored;
+			// The motor's targets are Bullet's: its first body is the constrained end.
+			j.swapEnds = swapEnds;
+			j.mirroredA = swapEnds ? bb.mirrored : ab.mirrored;
+			j.mirroredB = swapEnds ? ab.mirrored : bb.mirrored;
 			if ( kind.sideFXType == b3dop::SideFXType::Glue )
 			{
 				j.glue = true;
@@ -1037,6 +1044,7 @@ private:
 			Box3DJointExtra& x = e.ensureExtra();
 			x.motorMirroredA = j.mirroredA;
 			x.motorMirroredB = j.mirroredB;
+			x.motorSwapped = j.swapEnds;
 			myNet.motorEntries.push_back( &e );
 		}
 		else if ( e.extra && e.extra->motorDriven )
@@ -1081,7 +1089,7 @@ void readJointMotors( Box3DJointNetwork& net, const GU_Detail* gdp )
 		b3dop::SideFXSettings sf = it->second.sideFXSettings;
 		applySideFXOverrides( readers, it->second.sideFXType, e->prim, sf );
 		Box3DJointExtra& x = e->ensureExtra();
-		x.motor = b3dop::coneTwistMotor( sf, x.motorMirroredA, x.motorMirroredB );
+		x.motor = b3dop::coneTwistMotor( sf, x.motorMirroredA, x.motorMirroredB, x.motorSwapped );
 	}
 }
 

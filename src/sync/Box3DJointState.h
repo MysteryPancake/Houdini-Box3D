@@ -70,6 +70,8 @@ struct Box3DJointExtra
 	bool motorDriven = false;
 	// Its ends on mirrored rig transforms (AnchorBody::mirrored), for its targets.
 	bool motorMirroredA = false, motorMirroredB = false;
+	// Its ends swapped (SideFXContext::swapEnds): the targets are inverted.
+	bool motorSwapped = false;
 };
 
 // One joint made from a primitive of a constraint network (Box3DJointSync.cpp).

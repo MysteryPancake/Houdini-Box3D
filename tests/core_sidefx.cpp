@@ -209,6 +209,15 @@ int main()
 		CHECK( j.type == JointType::Spherical && !j.settings.enableConeLimit );
 		CHECK( j.settings.enableTwistLimit && j.settings.lowerTwistAngle == 0.0f &&
 			   j.settings.upperTwistAngle == 0.0f );
+		// Rest Length (Bullet's, as a Hard position joint's): anchor A's frame shifted when the anchors start
+		// apart; anchors at one point stay together.
+		CHECK( j.separation == 1.0f && j.offsetOnA && !j.reaim );
+		SideFXContext together = ctx;
+		together.anchorDistance = 0.0f;
+		CHECK( mapSideFX( SideFXType::ConeTwist, s, ConstraintMode::All, together ).separation < 0.0f );
+		s.restLength = 0.0f;
+		CHECK( mapSideFX( SideFXType::ConeTwist, s, ConstraintMode::All, ctx ).separation < 0.0f );
+		s.restLength = 1.0f;
 		s.maxUpRotation = 40.0f;
 		s.maxOutRotation = 25.0f;
 		s.maxTwist = 180.0f;
@@ -243,6 +252,48 @@ int main()
 		j = mapSideFX( SideFXType::ConeTwist, s, ConstraintMode::All, ctx );
 		quatRotate( j.rotB, zAxis, tz );
 		CHECK( near( tz[1], -1, 1e-5 ) && std::isfinite( j.rotB[3] ) );
+
+		// The world as point 0 and a body as point 1 (swapEnds): Bullet's first body is the body,
+		// so frame A (the world) has the goal axes, frame B the constrained ones, and the Rest
+		// Length shift is on B.
+		SideFXSettings sw = SideFXSettings();
+		sw.goalTwistAxis[0] = 0;
+		sw.goalTwistAxis[1] = 1;
+		sw.goalTwistAxis[2] = 0;
+		sw.goalUpAxis[0] = 0;
+		sw.goalUpAxis[1] = 0;
+		sw.goalUpAxis[2] = 1;
+		SideFXContext swapped = ctx;
+		swapped.swapEnds = true;
+		SideFXJoint plain = mapSideFX( SideFXType::ConeTwist, sw, ConstraintMode::All, ctx );
+		j = mapSideFX( SideFXType::ConeTwist, sw, ConstraintMode::All, swapped );
+		CHECK( near( j.rotB[0], plain.rotA[0], 1e-6 ) && near( j.rotB[3], plain.rotA[3], 1e-6 ) );
+		CHECK( near( j.rotA[0], plain.rotB[0], 1e-6 ) && near( j.rotA[3], plain.rotB[3], 1e-6 ) );
+		CHECK( plain.offsetOnA && !plain.offsetOnB && !j.offsetOnA && j.offsetOnB && j.separation == plain.separation );
+		// ... and anchor B moves toward A by all of the Rest Length.
+		JointFrame fa, fb, adjA, adjB;
+		fb.pos[0] = 2.0;
+		sideFXFrameOffsets( j, fa, fb, adjA, adjB );
+		CHECK( near( adjA.pos[0], 0.0, 1e-6 ) && near( adjB.pos[0], -1.0, 1e-6 ) );
+		// The motor's target is the other way round: Bullet's turn inverted, in every component, for both targets.
+		SideFXSettings mv = SideFXSettings();
+		mv.motorEnabled = 1;
+		mv.motorHasTargetPrev = 1;
+		const float turn[4] = { 0.1f, 0.2f, 0.3f, std::sqrt( 1.0f - 0.14f ) };
+		const float prevTurn[4] = { -0.3f, 0.1f, 0.2f, std::sqrt( 1.0f - 0.14f ) };
+		for ( int k = 0; k < 4; ++k )
+		{
+			mv.motorTarget[k] = turn[k];
+			mv.motorTargetPrev[k] = prevTurn[k];
+		}
+		const ConeTwistMotor direct = coneTwistMotor( mv ), flipped = coneTwistMotor( mv, false, false, true );
+		for ( int k = 0; k < 3; ++k )
+			CHECK( near( flipped.target[k], -direct.target[k], 1e-6 ) &&
+				   near( flipped.targetPrev[k], -direct.targetPrev[k], 1e-6 ) );
+		CHECK( near( flipped.target[3], direct.target[3], 1e-6 ) &&
+			   near( flipped.targetPrev[3], direct.targetPrev[3], 1e-6 ) );
+		CHECK( std::fabs( direct.target[0] ) > 0.05 && std::fabs( direct.target[1] ) > 0.05 &&
+			   std::fabs( direct.target[2] ) > 0.05 );
 	}
 
 	// ---- frame offsets ----

@@ -325,17 +325,86 @@ void boundsCentre( const GU_Detail* gdp, const double m[16], double centre[3] )
 		centre[i] = 0.5 * ( lo[i] + hi[i] );
 }
 
-// The centroid of the convex hull of the geometry's points in object space
-// (the centre of mass of a uniform solid, as Bullet takes it); the bounding box
-// centre when no hull can be made (flat or fewer than four points).
-void objectCentreOfMass( const GU_Detail* gdp, const double m[16], double centre[3] )
+// The centroid (and volume) of the convex hull of xyz triples; false when no
+// hull can be made (flat or fewer than four points). Built about the first
+// point, so far geometry keeps its precision in float.
+bool pointsHullCentroid( const std::vector<double>& pts, double centre[3], double* volume )
 {
-	const std::vector<double> all = objectPoints( gdp, m );
-	std::vector<float> pts;
-	pts.reserve( all.size() );
-	for ( const double d : all )
-		pts.push_back( static_cast<float>( d ) );
-	if ( !b3dop::Box3DWorld::hullCentroid( pts.data(), static_cast<int>( pts.size() / 3 ), centre ) )
+	if ( pts.size() < 12 )
+		return false;
+	std::vector<float> rel;
+	rel.reserve( pts.size() );
+	for ( size_t k = 0; k < pts.size(); ++k )
+		rel.push_back( static_cast<float>( pts[k] - pts[k % 3] ) );
+	if ( !b3dop::Box3DWorld::hullCentroid( rel.data(), static_cast<int>( pts.size() / 3 ), centre, volume ) )
+		return false;
+	for ( size_t k = 0; k < 3; ++k )
+		centre[k] += pts[k];
+	return true;
+}
+
+// The centre of volume of the geometry's polygons in object space, taken as a
+// closed mesh; false when they enclose none (open, flat or no polygons).
+bool meshCentreOfMass( const GU_Detail* gdp, const double m[16], double centre[3] )
+{
+	std::vector<float> xyz;
+	std::vector<int32_t> tris;
+	double origin[3];
+	box3dTriangulate( gdp, gdp->getPrimitiveRange(), false, false, xyz, tris, origin );
+	if ( tris.empty() )
+		return false;
+	std::vector<double> obj( xyz.size() );
+	for ( size_t k = 0; k + 2 < xyz.size(); k += 3 )
+	{
+		const double p[3] = { static_cast<double>( xyz[k] ) + origin[0], static_cast<double>( xyz[k + 1] ) + origin[1],
+							  static_cast<double>( xyz[k + 2] ) + origin[2] };
+		b3dop::xformPoint( m, p, &obj[k] );
+	}
+	return b3dop::meshVolumeCentroid( obj.data(), obj.size() / 3, tris.data(), tris.size() / 3, centre );
+}
+
+// The centre of mass of a uniform solid of the geometry, as Bullet takes an RBD
+// Object's pivot: a Concave shape's is the centre of volume of its polygons;
+// with one hull per connected set, the sets' hulls' centroids weighted by their
+// volumes; else the centroid of the convex hull of all the points. Each falls
+// back to the next when it has nothing to measure, and the last to the
+// bounding box centre.
+void objectCentreOfMass( const GU_Detail* gdp, const double m[16], b3dop::ShapeType type, bool hullPerConnected,
+						 double centre[3] )
+{
+	if ( type == b3dop::ShapeType::Concave && meshCentreOfMass( gdp, m, centre ) )
+		return;
+	if ( hullPerConnected && b3dop::isHullGeometryType( type ) )
+	{
+		PieceGroup sets;
+		collectConnectedPieces( gdp, gdp->getPrimitiveRange(), sets );
+		double total = 0.0, sum[3] = { 0, 0, 0 };
+		for ( const NamedPiece& np : sets.pieces )
+		{
+			std::vector<double> pts;
+			for ( size_t k = 0; 3 * k + 2 < np.xyz.size(); ++k )
+			{
+				double p[3], o[3];
+				np.point( k, p );
+				b3dop::xformPoint( m, p, o );
+				pts.insert( pts.end(), o, o + 3 );
+			}
+			double c[3], volume = 0.0;
+			if ( pointsHullCentroid( pts, c, &volume ) && volume > 0.0 )
+			{
+				total += volume;
+				for ( size_t k = 0; k < 3; ++k )
+					sum[k] += volume * c[k];
+			}
+		}
+		if ( total > 0.0 )
+		{
+			for ( size_t k = 0; k < 3; ++k )
+				centre[k] = sum[k] / total;
+			return;
+		}
+	}
+	if ( !pointsHullCentroid( objectPoints( gdp, m ), centre, nullptr ) )
 		boundsCentre( gdp, m, centre );
 }
 
@@ -343,14 +412,15 @@ void objectCentreOfMass( const GU_Detail* gdp, const double m[16], double centre
 // where its geometry is, about the centre of its bounding box (an existing body
 // keeps its pivot). `pivotKey` is set when the pivot was computed from the
 // geometry (see below), so the next sync can reuse it.
-void wholeObjectPose( const SIM_Object& obj, const GU_Detail* gdp, const double m[16], const Box3DBodyMirror* entry,
-					  double pivot[3], Box3DBodyPose& cur, uint64_t& pivotKey )
+void wholeObjectPose( const SIM_Object& obj, const GU_Detail* gdp, const double m[16], b3dop::ShapeType shape,
+					  bool hullPerConnected, const Box3DBodyMirror* entry, double pivot[3], Box3DBodyPose& cur,
+					  uint64_t& pivotKey )
 {
 	pivotKey = 0;
 	// RBD State with Compute Center of Mass on: Houdini's solvers fill its pivot
 	// `p` in themselves and it is (0, 0, 0) until then, so the pivot is the
-	// centre of the geometry's convex hull instead. It only changes with the
-	// geometry, so the last one is reused until then.
+	// geometry's centre of mass instead (objectCentreOfMass). It only changes with
+	// the geometry and the shape settings, so the last one is reused until then.
 	fpreal64 computeCom = 0.0;
 	const SIM_Data* state = obj.getConstNamedSubData( SIM_POSITION_DATANAME );
 	if ( state && box3dDataOption( *state, "computecom", computeCom ) && computeCom != 0.0 )
@@ -358,12 +428,13 @@ void wholeObjectPose( const SIM_Object& obj, const GU_Detail* gdp, const double 
 		uint64_t key = geometryIdentity( gdp );
 		for ( int i = 0; i < 16; ++i )
 			key = b3dop::mixDouble( key, m[i] );
+		key = b3dop::mixHash( key, static_cast<uint64_t>( shape ) * 2 + ( hullPerConnected ? 1 : 0 ) );
 		pivotKey = key ? key : 1;
 		double centre[3];
 		if ( entry && entry->pivotKey == pivotKey )
 			std::copy( entry->pivot, entry->pivot + 3, centre );
 		else
-			objectCentreOfMass( gdp, m, centre );
+			objectCentreOfMass( gdp, m, shape, hullPerConnected, centre );
 		if ( readWholePose( obj, pivot, cur, centre ) )
 			return;
 	}
@@ -517,7 +588,7 @@ void updateWholeObjectBody( Box3DBodyMirror& entry, const WholeObjectScan& s )
 
 void geometryCentreOfMass( const GU_Detail* gdp, const double m[16], double centre[3] )
 {
-	objectCentreOfMass( gdp, m, centre );
+	objectCentreOfMass( gdp, m, b3dop::ShapeType::Convex, false, centre );
 }
 
 // Sync an object that is one body (isWholeObject): its geometry gives the
@@ -560,7 +631,8 @@ void syncWholeObject( Box3DSharedState& st, const SIM_Object& obj, const SIM_Geo
 	double pivot[3] = { 0, 0, 0 };
 	Box3DBodyPose cur;
 	uint64_t pivotKey = 0;
-	wholeObjectPose( obj, gdp, m, entry, pivot, cur, pivotKey );
+	wholeObjectPose( obj, gdp, m, setup.node.defaultShape, setup.node.hullPerConnectedSet, entry, pivot, cur,
+					 pivotKey );
 
 	PointAttrs none( gdp ); // build attributes left unbound: Box3D Data values only
 	b3dop::BodyProps p = readDynamicProps( setup.node, none, static_cast<GA_Offset>( 0 ) );

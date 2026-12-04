@@ -88,11 +88,20 @@ Glue, Hard, Spring, Bullet Soft and Cone Twist mapped onto Box3D joints. Joint n
   * Cone Twist: spherical joint with an elliptical cone (the fork's `coneAngleY`; `ellipticalCone` in
     `JointSettings` when the two differ). Bullet twists about x, Box3D about z, so each frame is turned so z = the twist
     axis and x = the up axis (constrained axes on point 0, goal axes on point 1). Max Up Rotation is the turn about the
-    up axis, so it limits the swing toward y (`coneAngleY`) and Max Out Rotation the swing toward x (`coneAngle`); the
+    up axis, so it limits the swing toward y (`coneAngleY`) and Max Out Rotation the swing toward x (`coneAngle`). Bullet's
+    first body is point 0's (the constrained end) and its second point 1's (the goal), as here
+    (`bullet_cone_twist_goal_frames`). With the world as point 0 and a body as point 1 Bullet keeps the body as its
+    first one, so the body has the constrained axes and the world the goal axes: `SideFXContext::swapEnds`, set in
+    `specFor`, gives frame A (the world) the goal axes, moves the Rest Length shift onto frame B (`offsetOnB`) and
+    inverts the motor's target (`bullet_cone_twist_goal_world`, `bullet_cone_twist_motor_world`). Houdini's default
+    Max Twist is 0, a locked twist. The
     agent ragdolls' elbows (Max Up 52.5, Max Out 0) bend toward the out axis in Bullet as this has them. Each is clamped
     to Box3D's 90 degree maximum; 180 or more is no limit on that side (90), and the cone is off when both are
-    (Houdini's default). Twist limit +-Max Twist (180 or more: none). Softness, the soft-constraint options,
-    translation ranges and rest length are ignored. Its motor: [cone-twist-motor.md](cone-twist-motor.md). Bullet makes no joint for a Cone Twist line whose
+    (Houdini's default). Twist limit +-Max Twist (180 or more: none). Rest Length: anchors that start apart are kept
+    that far apart, anchor A's frame shifted as a Hard position joint's (`offsetOnA`, `bullet_cone_twist_rest_length`);
+    anchors at one point stay together, where Bullet's gap opens as the piece sags and not while a motor holds the
+    joint (re-aiming would jump to it at once). Softness, the soft-constraint options and translation ranges are
+    ignored. Its motor: [cone-twist-motor.md](cone-twist-motor.md). Bullet makes no joint for a Cone Twist line whose
     `constraint_type` is missing or `position`; the plugin makes one for any.
   * Hard / Spring / Soft / Cone Twist: Collide Connected = !disablecollisions.
 * **Frame offsets**: a SideFX joint's frames need not sit on its anchors. `sideFXFrameOffsets` gives each anchor an

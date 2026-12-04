@@ -232,6 +232,56 @@ inline float shapeVolume( const ShapeSpec& s )
 	}
 }
 
+// The volume and the centre of volume of a closed triangle mesh (the divergence
+// theorem: tetrahedra to the first vertex), as Bullet's RBD Object takes the
+// pivot of a Concave shape. The centre does not depend on the winding, the
+// volume's sign does. False for no triangles, an index out of range,
+// non-finite input, or a mesh that encloses (almost) nothing: flat, or open
+// with its sides cancelling.
+inline bool meshVolumeCentroid( const double* xyz, size_t vertexCount, const int32_t* tris, size_t triCount,
+								double out[3], double* volume = nullptr )
+{
+	if ( !xyz || !tris || triCount == 0 || vertexCount == 0 )
+		return false;
+	const double* o = xyz; // the reference point: a mesh far from the origin keeps its precision
+	double signedVolume = 0.0, absVolume = 0.0, sum[3] = { 0, 0, 0 };
+	for ( size_t t = 0; t < triCount; ++t )
+	{
+		const double* v[3];
+		for ( size_t k = 0; k < 3; ++k )
+		{
+			const int32_t i = tris[3 * t + k];
+			if ( i < 0 || static_cast<size_t>( i ) >= vertexCount )
+				return false;
+			v[k] = xyz + 3 * static_cast<size_t>( i );
+		}
+		double a[3], b[3], c[3];
+		for ( size_t k = 0; k < 3; ++k )
+		{
+			a[k] = v[0][k] - o[k];
+			b[k] = v[1][k] - o[k];
+			c[k] = v[2][k] - o[k];
+		}
+		const double tet = ( a[0] * ( b[1] * c[2] - b[2] * c[1] ) - a[1] * ( b[0] * c[2] - b[2] * c[0] ) +
+							 a[2] * ( b[0] * c[1] - b[1] * c[0] ) ) /
+						   6.0;
+		signedVolume += tet;
+		absVolume += std::fabs( tet );
+		for ( size_t k = 0; k < 3; ++k )
+			sum[k] += tet * ( a[k] + b[k] + c[k] ) * 0.25;
+	}
+	if ( !std::isfinite( signedVolume ) || !( std::fabs( signedVolume ) > 1e-12 ) ||
+		 !( std::fabs( signedVolume ) > 1e-3 * absVolume ) )
+		return false;
+	for ( size_t k = 0; k < 3; ++k )
+		out[k] = o[k] + sum[k] / signedVolume;
+	if ( !std::isfinite( out[0] ) || !std::isfinite( out[1] ) || !std::isfinite( out[2] ) )
+		return false;
+	if ( volume )
+		*volume = std::fabs( signedVolume );
+	return true;
+}
+
 // Object id in the high 32 bits, the point's `id` (else its number) in the
 // low 32.
 inline uint64_t makeBodyKey( int objectId, int64_t pointId )
@@ -484,11 +534,75 @@ inline const float ( &identityFrame() )[3][3]
 	return kIdentity;
 }
 
+// Houdini's bounding sphere of a point set, as Bullet's AutoFit sphere takes it
+// (test bullet_autofit_irregular, which a cone and a skewed box match): Ritter's
+// algorithm from the first point. The point farthest from it (the first of
+// equals), then the point farthest from that one, make the first sphere's
+// diameter; then every point in reverse order grows the sphere to take it in
+// (the new sphere just holds the old one and the point). It is not the
+// smallest sphere, and its centre is off the bounds' centre on an irregular
+// shape. False for no points or a non-finite one.
+inline bool ritterSphere( const float* xyz, int count, double centre[3], double& radius )
+{
+	if ( count <= 0 )
+		return false;
+	for ( int i = 0; i < 3 * count; ++i )
+		if ( !std::isfinite( xyz[i] ) )
+			return false;
+	auto dist2 = [&]( const double* c, int i ) {
+		double d2 = 0.0;
+		for ( int k = 0; k < 3; ++k )
+		{
+			const double d = static_cast<double>( xyz[3 * i + k] ) - c[k];
+			d2 += d * d;
+		}
+		return d2;
+	};
+	auto farthestFrom = [&]( int from ) {
+		const double c[3] = { static_cast<double>( xyz[3 * from] ), static_cast<double>( xyz[3 * from + 1] ),
+							  static_cast<double>( xyz[3 * from + 2] ) };
+		int best = from;
+		double bestD2 = 0.0;
+		for ( int i = 0; i < count; ++i )
+		{
+			const double d2 = dist2( c, i );
+			if ( d2 > bestD2 )
+			{
+				bestD2 = d2;
+				best = i;
+			}
+		}
+		return best;
+	};
+	const int y = farthestFrom( 0 );
+	const int z = farthestFrom( y );
+	double r2 = 0.0;
+	for ( int k = 0; k < 3; ++k )
+	{
+		centre[k] = 0.5 * ( static_cast<double>( xyz[3 * y + k] ) + static_cast<double>( xyz[3 * z + k] ) );
+		const double d = static_cast<double>( xyz[3 * y + k] ) - centre[k];
+		r2 += d * d;
+	}
+	radius = std::sqrt( r2 );
+	for ( int i = count - 1; i >= 0; --i )
+	{
+		const double d = std::sqrt( dist2( centre, i ) );
+		if ( d <= radius )
+			continue;
+		const double grown = 0.5 * ( radius + d );
+		const double t = ( grown - radius ) / d;
+		for ( int k = 0; k < 3; ++k )
+			centre[k] += ( static_cast<double>( xyz[3 * i + k] ) - centre[k] ) * t;
+		radius = grown;
+	}
+	return true;
+}
+
 // A box / sphere / capsule fitted to the points along `axes` (three
 // orthonormal, right-handed rows in body space), as Bullet's AutoFit does
 // (measured against it, test autofit_bullet). Box: the points' bounds along
-// the axes, turned with them. Sphere: centred on those bounds, just enclosing
-// every point. Capsule: along the second axis (the one closest to the body's
+// the axes, turned with them. Sphere: ritterSphere of the points (the bounds
+// and the axes do not matter). Capsule: along the second axis (the one closest to the body's
 // Y after canonicalFrame), centred on the bounds, radius just enclosing every
 // point around that axis, ending where the bounds end along it (measured:
 // Bullet's capsule on a standing 0.4 x 1.2 x 0.4 piece tops out at 0.6).
@@ -538,15 +652,15 @@ inline bool fitShapeInFrame( ShapeType type, const float* xyz, int count, const 
 
 	if ( type == ShapeType::Sphere )
 	{
-		double r2 = 0.0;
-		for ( int i = 0; i < count; ++i )
-		{
-			double along, dist2;
-			relative( i, along, dist2 );
-			r2 = std::max( r2, dist2 + along * along );
-		}
+		// Not about the bounds: ritterSphere, whatever the frame (a sphere has no
+		// axes).
+		double c[3], r;
+		if ( !ritterSphere( xyz, count, c, r ) )
+			return false;
+		for ( int j = 0; j < 3; ++j )
+			out.center[j] = static_cast<float>( c[j] );
 		out.type = ShapeType::Sphere;
-		out.radius = clampExtent( static_cast<float>( std::sqrt( r2 ) ) );
+		out.radius = clampExtent( static_cast<float>( r ) );
 	}
 	else if ( type == ShapeType::Capsule || type == ShapeType::Cylinder )
 	{

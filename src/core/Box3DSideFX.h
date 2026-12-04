@@ -93,7 +93,7 @@ struct SideFXSettings
 	float impulseHalfLife = 0.1f;  // glue: seconds for the impulse to halve
 	float propagateRate = 1.0f;	   // glue: 0..1, how impulses spread over bonds
 	int propagationIterations = 1; // glue: rounds of spreading; < 0 the global
-	float restLength = 1.0f;	   // hard, spring, soft
+	float restLength = 1.0f;	   // hard, spring, soft, cone twist
 	int disableCollisions = 0;	   // hard, spring, soft, cone twist
 	float damping = 0.1f;		   // spring: absolute (force per speed)
 
@@ -220,7 +220,7 @@ inline const std::vector<SideFXParam>& sideFXParams()
 		f( "impulse_halflife", G, &S::impulseHalfLife ),
 		f( "propagate_rate", G, &S::propagateRate ),
 		i( "propagationiterations", G, &S::propagationIterations ),
-		f( "restlength", H | Sp | So, &S::restLength ),
+		f( "restlength", H | Sp | So | C, &S::restLength ),
 		i( "disablecollisions", H | Sp | So | C, &S::disableCollisions ),
 		f( "damping", Sp, &S::damping ),
 		f( "stiffness", So, &S::stiffness ),
@@ -296,6 +296,10 @@ struct SideFXContext
 	// anchors at rest, so with the anchors on top of each other it has no
 	// direction to shift along and takes the current one (a radial constraint).
 	float anchorDistance = -1.0f;
+	// Cone Twist with the world as point 0 and a body as point 1: Bullet keeps the body as its
+	// first one, so the body has the constrained axes and the world the goal axes. The joint
+	// keeps the world as body A and gives it the goal axes.
+	bool swapEnds = false;
 };
 
 // Rest anchors closer than this have no direction (SideFXContext).
@@ -326,6 +330,8 @@ struct SideFXJoint
 	// position-only joint needs this: the other piece may turn about its anchor,
 	// and the pin has to stay where it is in A.
 	bool offsetOnA = false;
+	// The same on frame B (a Cone Twist's body when its ends are swapped, SideFXContext::swapEnds).
+	bool offsetOnB = false;
 	// Position-only, with the rest anchors on top of each other: Bullet has no
 	// direction to shift anchor A along, so it takes the current one, every
 	// frame. The shift (offsetOnA) is then made from the anchors as they are
@@ -371,9 +377,11 @@ struct ConeTwistMotor
 	bool normalize = true;
 };
 
-// mirroredA / mirroredB: that end is on a mirrored rig transform (its axes' z
-// negated, as specFor does).
-ConeTwistMotor coneTwistMotor( const SideFXSettings& s, bool mirroredA = false, bool mirroredB = false );
+// mirroredA / mirroredB: that end (Bullet's first and second body) is on a mirrored
+// rig transform (its axes' z negated, as specFor does). swapEnds: the joint's frame
+// A is Bullet's second body's (SideFXContext::swapEnds).
+ConeTwistMotor coneTwistMotor( const SideFXSettings& s, bool mirroredA = false, bool mirroredB = false,
+							   bool swapEnds = false );
 // The motor's velocity over a step of `dt` (joint frame A, rad/s) with the
 // joint's frame B relative to frame A at `relQ` now.
 void coneTwistMotorVelocity( const ConeTwistMotor& m, const float relQ[4], float dt, float out[3] );
