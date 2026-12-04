@@ -600,7 +600,7 @@ SIM_Solver::SIM_Result SIM_SolverBox3D::solveObjectsSubclass( SIM_Engine& engine
 		}
 		{
 			UT_PerfMonAutoSolveEvent e( this, "Stepping Simulation}/{Glue Hits" );
-			collectGlueHits( *st );
+			collectGlueHits( *st, this );
 		}
 		collectTouches( *st );
 		{
@@ -648,7 +648,7 @@ SIM_Solver::SIM_Result SIM_SolverBox3D::solveObjectsSubclass( SIM_Engine& engine
 					st->world.updateHitEvents( i > 0 );
 				{
 					UT_PerfMonAutoSolveEvent e( this, "Stepping Simulation}/{Glue Hits" );
-					collectGlueHits( *st );
+					collectGlueHits( *st, this );
 				}
 				collectTouches( *st ); // every step's events: Box3D clears them
 				{

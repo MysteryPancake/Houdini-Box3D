@@ -37,7 +37,7 @@ Glue, Hard, Spring, Bullet Soft and Cone Twist mapped onto Box3D joints. Joint n
     step's impulse events in one pass (`glueHitsFromEvents`, on while there are glued bodies), read as one record per
     body pair (`getContactImpulseSums`) with both bodies' node and group looked up once per pair;
     `contactImpulseByHandle` agrees with them for awake bodies in `core_compound`, a compound's pieces from
-    `contactImpulsesByShape`, and a decayed `impact` under `kGlueImpactFloor` is 0, so a quiet frame is idle. Every
+    `contactImpulsesByShapeKey`, and a decayed `impact` under `kGlueImpactFloor` is 0, so a quiet frame is idle. Every
     contact counts, a resting body's weight included, as in Bullet (a deliberate match: only the contacts inside a
     glue group are left out). A hanging piece has no contacts and holds at any Strength (`sidefx_glue`); a landing is
     a hit (`glue_impact`). `impact` matches Bullet's own (peak within ~20%, the same decay: `glue_impact_trace`).

@@ -15,6 +15,7 @@
 
 #include <GA/GA_Types.h>
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <unordered_map>
@@ -717,6 +718,18 @@ struct Box3DAffectorBody
 	bool movable = false;
 	bool kinematic = false;
 	bool driven = false; // given a target last step (velocity to clear)
+	// A mesh whose points changed once (a Deforming collider): its points as
+	// built, relative to meshOrigin in point order, and what a later change of P
+	// alone is checked against (followRigidMove). Empty for a mesh that never
+	// changed.
+	std::vector<float> builtPoints;
+	size_t builtAnchors[3] = { 0, 0, 0 }; // pickRigidAnchors of builtPoints
+	double builtSize = 0.0;				  // the first two anchors' distance
+	uint64_t builtTopology = 0;			  // the geometry's identity without P
+	// How the points moved since the build (row-vector, object space), put before
+	// the object's transform while `meshMoved`.
+	double meshMove[16] = { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 };
+	bool meshMoved = false;
 	// Height fields: the heights' hash, and the geometry identity it was taken
 	// from (the heights are read again only when that changes).
 	uint64_t heightSource = 0;

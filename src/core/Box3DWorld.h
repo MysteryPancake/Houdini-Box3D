@@ -46,6 +46,15 @@ constexpr size_t kMaxCompoundOutlineChildren = 5000;
 // invalid.
 using BodyHandle = uint64_t;
 
+// A body's place in its world's body array, from its handle (Box3D's
+// b3StoreBodyId keeps the place + 1 in the top 32 bits): dense from 0 and
+// reused once the body is destroyed, so a per-body flag fits in a plain array.
+// -1 for 0.
+inline int64_t bodySlot( BodyHandle h )
+{
+	return static_cast<int64_t>( h >> 32 ) - 1;
+}
+
 // A joint, valid until it, either of its bodies, or the world is destroyed. 0
 // is invalid.
 using JointHandle = uint64_t;
@@ -265,6 +274,14 @@ struct TouchingBody
 struct ContactImpulseSum
 {
 	BodyHandle a = 0, b = 0;
+	float impulse = 0.0f; // N*s, > 0
+};
+
+// The normal impulse the last step's points of one contact carried, by the
+// body's shape they were on (contactImpulsesByShapeKey).
+struct ShapeImpulse
+{
+	uint64_t shape = 0;	  // the key shapeKeysByHandle gives the shape
 	float impulse = 0.0f; // N*s, > 0
 };
 
@@ -881,6 +898,13 @@ public:
 	// asked about the other body of each contact: true leaves that contact out.
 	int contactImpulsesByShape( BodyHandle h, std::vector<float>& out,
 								const std::function<bool( BodyHandle )>* ignore = nullptr ) const;
+
+	// The same impulses for the shapes that have them only: one entry per
+	// contact that pushed (a shape with several contacts has several). It reads
+	// the body's contacts and never lists its shapes, so a compound of thousands
+	// of shapes that touches little costs little. Returns the count.
+	int contactImpulsesByShapeKey( BodyHandle h, std::vector<ShapeImpulse>& out,
+								   const std::function<bool( BodyHandle )>* ignore = nullptr ) const;
 
 	// The body's shapes in the order they were created (the order of
 	// contactImpulsesByShape), each as the key a ContactImpulse names it by.

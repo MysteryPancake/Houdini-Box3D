@@ -832,8 +832,9 @@ def scene_objects(kind, p):
 
 @scenario("static", "A pile of N boxes dropped onto a Static Object made of SOP geometry (a noisy grid, res x res): "
           "motion none (still), move (the object's transform moves each frame) or deform (the geometry itself "
-          "changes each frame, Animate Geometry on). Box3D reads the whole collider again when it changes. In the "
-          "Solver SOP the grid is the Collision input, Collide As Static Object: Collision Type Static for none and "
+          "changes each frame, Animate Geometry on). Box3D builds the collider again when its shape changes (a rigid "
+          "move is followed). In the Solver SOP the grid is the Collision input, Collide As Static Object: Collision "
+          "Type Static for none and "
           "Deforming for the others (a Transform SOP moves it for move).",
           {"n": 8000, "res": 200, "motion": "none", "frames": 120},
           sweep=[{"motion": "none", "n": 3468, "frames": 80}, {"motion": "move", "n": 3468, "frames": 80},

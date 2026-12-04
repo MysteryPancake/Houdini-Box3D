@@ -8,6 +8,7 @@
 #include "core/Box3DMath.h"
 
 #include <cmath>
+#include <cstddef>
 
 namespace b3dop
 {
@@ -107,6 +108,124 @@ inline bool decomposeScaledRigid( const double m[16], double pos[3], float quat[
 		scale[r] = static_cast<float>( len );
 	}
 	return decomposeRigid( n, pos, quat, tol );
+}
+
+// Row-vector product: p * a * b == p * out (`a` first). `out` may not be `a` or
+// `b`.
+inline void mulMatrix4( const double a[16], const double b[16], double out[16] )
+{
+	for ( int r = 0; r < 4; ++r )
+		for ( int c = 0; c < 4; ++c )
+		{
+			double s = 0.0;
+			for ( int k = 0; k < 4; ++k )
+				s += a[4 * r + k] * b[4 * k + c];
+			out[4 * r + c] = s;
+		}
+}
+
+// Three of the `n` points `xyz` that span them: the first, the one farthest
+// from it, and the one farthest from the line through those two (indices into
+// the points). False if they all lie on one line, which no rotation can be read
+// from.
+inline bool pickRigidAnchors( const float* xyz, size_t n, size_t out[3] )
+{
+	if ( n < 3 )
+		return false;
+	auto at = [&]( size_t i, double p[3] ) {
+		for ( size_t k = 0; k < 3; ++k )
+			p[k] = static_cast<double>( xyz[3 * i + k] );
+	};
+	double p0[3], p1[3], p[3], d[3];
+	at( 0, p0 );
+	size_t far = 0;
+	double best = 0.0;
+	for ( size_t i = 1; i < n; ++i )
+	{
+		at( i, p );
+		for ( int k = 0; k < 3; ++k )
+			d[k] = p[k] - p0[k];
+		const double l = dot3( d, d );
+		if ( l > best )
+		{
+			best = l;
+			far = i;
+		}
+	}
+	if ( !( best > 0.0 ) || !std::isfinite( best ) )
+		return false;
+	at( far, p1 );
+	double axis[3];
+	for ( int k = 0; k < 3; ++k )
+		axis[k] = p1[k] - p0[k];
+	size_t side = 0;
+	double bestArea = 0.0;
+	for ( size_t i = 1; i < n; ++i )
+	{
+		at( i, p );
+		for ( int k = 0; k < 3; ++k )
+			d[k] = p[k] - p0[k];
+		double c[3];
+		cross3( axis, d, c );
+		const double a = dot3( c, c );
+		if ( a > bestArea )
+		{
+			bestArea = a;
+			side = i;
+		}
+	}
+	// The third point's distance from the line, against the line's length: a
+	// sliver gives no rotation about the line worth trusting.
+	if ( !( bestArea > 1e-12 * best * best ) || !std::isfinite( bestArea ) )
+		return false;
+	out[0] = 0;
+	out[1] = far;
+	out[2] = side;
+	return true;
+}
+
+// The rotation + translation (row-vector) that takes the three points `from`
+// (x, y, z each) to the three points `to`, read from the orthonormal frames
+// they span. Exact only when `to` is a rigid move of `from`: a caller checks
+// the other points against it. False if either triple lies on a line.
+inline bool rigidFromThreePoints( const double from[9], const double to[9], double out[16] )
+{
+	auto frame = []( const double* p, double e[3][3] ) {
+		double u[3], v[3];
+		for ( int k = 0; k < 3; ++k )
+		{
+			u[k] = p[3 + k] - p[k];
+			v[k] = p[6 + k] - p[k];
+		}
+		const double lu = length3( u );
+		if ( !( lu > 0.0 ) || !std::isfinite( lu ) )
+			return false;
+		for ( int k = 0; k < 3; ++k )
+			e[0][k] = u[k] / lu;
+		const double along = dot3( v, e[0] );
+		for ( int k = 0; k < 3; ++k )
+			v[k] -= along * e[0][k];
+		const double lv = length3( v );
+		if ( !( lv > 1e-9 * lu ) || !std::isfinite( lv ) )
+			return false;
+		for ( int k = 0; k < 3; ++k )
+			e[1][k] = v[k] / lv;
+		cross3( e[0], e[1], e[2] );
+		return true;
+	};
+	double ef[3][3], et[3][3];
+	if ( !frame( from, ef ) || !frame( to, et ) )
+		return false;
+	// A vector's coordinates in the `from` frame, put back along the `to`
+	// frame's axes: R = Ffrom^T * Fto, the frames' axes as rows.
+	for ( int i = 0; i < 3; ++i )
+		for ( int j = 0; j < 3; ++j )
+			out[4 * i + j] = ef[0][i] * et[0][j] + ef[1][i] * et[1][j] + ef[2][i] * et[2][j];
+	out[3] = out[7] = out[11] = 0.0;
+	out[15] = 1.0;
+	for ( int j = 0; j < 3; ++j )
+		out[12 + j] = to[j] - ( from[0] * out[j] + from[1] * out[4 + j] + from[2] * out[8 + j] );
+	return true;
 }
 
 } // namespace b3dop

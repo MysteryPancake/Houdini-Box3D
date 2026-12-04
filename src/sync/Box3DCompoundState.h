@@ -14,6 +14,7 @@
 
 #include <GA/GA_Types.h>
 #include <cstdint>
+#include <utility>
 #include <vector>
 
 // The point attribute of a glued piece: its compound (Write Compound IDs).
@@ -36,30 +37,39 @@ struct Box3DCompoundMember
 	int shapeCount = 0;			   // the compound's, in creation order
 	b3dop::BodyProps props;		   // as merged
 	uint64_t shapeSig = 0;		   // as merged
+	// Its glue node (Box3DSharedState::glueNodes), -1: none. Set by
+	// refreshGlueSlots.
+	int glueNode = -1;
 };
 
 // A glued group run as one Box3D body (core/Box3DCompound.h).
 struct Box3DCompound
 {
 	b3dop::BodyHandle body = 0;
+	// Unique among the compounds the solver ever made (Box3DSharedState::
+	// compoundSerial): what a bond's kept anchors were read for
+	// (Box3DJointExtra::compoundSerial). A member's lp / lq and the body's origin
+	// never change while the compound lasts (shrink only drops members).
+	uint64_t serial = 0;
 	std::vector<Box3DCompoundMember> members;
-	// The impulse on each of its shapes in the last Box3D step read for the glue
-	// (contactImpulsesByShape), the collectGlueHits call it belongs to, and
-	// whether the body was awake and dynamic then (a sleeping one has no hits).
-	std::vector<float> shapeImpulse;
+	// The impulse of each contact on its shapes in the last Box3D step read for
+	// the glue (contactImpulsesByShapeKey, addCompoundGlueHits).
+	std::vector<b3dop::ShapeImpulse> shapeHits;
+	// Each shape of its body (its key) and the member it is a copy of, sorted by
+	// key, and the body's shape count it was made for (-1: none). Made when a
+	// contact first needs it, again when the count changes or a key is missing.
+	std::vector<std::pair<uint64_t, int>> shapeMembers;
+	int shapeMembersCount = -1;
 	// Where its body is after the last step, read once before the live frames
 	// are written (refreshLivePoses).
 	b3dop::BodyPose livePose;
 	bool livePoseOk = false;
-	uint64_t hitsTick = 0;
-	bool hitsActive = false;
 	// For the inertial load (glueCompoundLoad): its motion before and after the
 	// last Box3D step, and its pose after it, read once per step
-	// (loadTick: the collectGlueHits call they belong to).
+	// (addCompoundGlueHits).
 	b3dop::MergedBody stepPre, stepPost;
 	bool stepPreOk = false;
 	b3dop::BodyPose postPose;
-	uint64_t loadTick = 0;
 	// Drag and speed limits (refreshCompoundMotion): its pieces' combined, as
 	// Bullet's glue cluster takes them, and whether there are any. pieceForce /
 	// pieceTorque: the forces its pieces put on it in this Box3D step (about its
@@ -68,4 +78,18 @@ struct Box3DCompound
 	bool hasMotion = false;
 	float pieceForce[3] = { 0, 0, 0 };
 	float pieceTorque[3] = { 0, 0, 0 };
+};
+
+// What one b3dop::bodySlot is to the glue (Box3DSharedState::glueSlots,
+// refreshGlueSlots): the body it was filled for, its glue node and, for a
+// parked piece, its compound and index in the compound's members. `shared`:
+// two bodies of the slot were listed (a gone body's handle kept beside a new
+// one), so a lookup goes to the hash maps instead.
+struct Box3DGlueSlot
+{
+	b3dop::BodyHandle body = 0;
+	Box3DCompound* compound = nullptr;
+	int member = -1;
+	int node = -1;
+	bool shared = false;
 };

@@ -10,6 +10,7 @@
 #include "Box3DJointSync.h"
 #include "core/Box3DCompound.h"
 #include "core/Box3DDebug.h"
+#include "core/Box3DMath.h"
 #include "dop/SIM_Box3DWorld.h"
 
 #include <GA/GA_AIFStringTuple.h>
@@ -174,14 +175,23 @@ void refreshGlueGroups( Box3DSharedState& st )
 	st.glueGroupKnown = true;
 }
 
-void collectGlueHits( Box3DSharedState& st )
+void collectGlueHits( Box3DSharedState& st, const SIM_Solver* solver )
 {
 	b3dop::Box3DWorld& world = st.world;
-	++st.hitsTick;
-	refreshGlueGroups( st );
-	st.compoundGroup.clear();
-	for ( const auto& c : st.compounds )
-		st.compoundGroup[c->body] = compoundGlueGroup( st, *c );
+	thread_local std::vector<int> compoundGroups;
+	{
+		UT_PerfMonAutoSolveEvent perf( solver, "Stepping Simulation}/{Glue Hits}/{Preparing" );
+		refreshGlueGroups( st );
+		refreshGlueSlots( st );
+		compoundGroups.resize( st.compounds.size() );
+		st.compoundGroup.clear();
+		for ( size_t k = 0; k < st.compounds.size(); ++k )
+		{
+			const Box3DCompound& c = *st.compounds[k];
+			compoundGroups[k] = compoundGlueGroup( st, c );
+			st.compoundGroup[c.body] = compoundGroups[k];
+		}
+	}
 	// A contact with a piece of its own group (or with the body of a compound of
 	// it) is not a hit: pieces of one glued structure press on each other with its
 	// weight. Dynamic pieces do not collide (applyGlueNoCollide), but they do with
@@ -200,22 +210,21 @@ void collectGlueHits( Box3DSharedState& st )
 	const bool fromEvents = st.glueHitsFromEvents;
 	if ( fromEvents )
 	{
+		UT_PerfMonAutoSolveEvent perf( solver, "Stepping Simulation}/{Glue Hits}/{Contact Events" );
 		world.getContactImpulseSums( events );
 		eventHits.assign( st.glueNodes.size(), 0.0f );
 		for ( const b3dop::ContactImpulseSum& e : events )
 		{
-			const auto na = st.glueNodeOf.find( e.a );
-			const auto nb = st.glueNodeOf.find( e.b );
-			const bool aNode = na != st.glueNodeOf.end();
-			const bool bNode = nb != st.glueNodeOf.end();
-			if ( !aNode && !bNode )
+			const int na = glueNodeIndex( st, e.a );
+			const int nb = glueNodeIndex( st, e.b );
+			if ( na < 0 && nb < 0 )
 				continue;
-			if ( aNode && bNode )
+			if ( na >= 0 && nb >= 0 )
 			{
 				// Two glued bodies: no hit between glued neighbours (their partner
 				// lists are alike both ways) or between bodies of one group.
-				const size_t ia = static_cast<size_t>( na->second );
-				const size_t ib = static_cast<size_t>( nb->second );
+				const size_t ia = static_cast<size_t>( na );
+				const size_t ib = static_cast<size_t>( nb );
 				const std::vector<b3dop::BodyHandle>& partners = st.glueNodes[ia].partners;
 				if ( std::find( partners.begin(), partners.end(), e.b ) != partners.end() ||
 					 st.glueGroup[ia] == st.glueGroup[ib] )
@@ -226,39 +235,47 @@ void collectGlueHits( Box3DSharedState& st )
 			}
 			// One glued body, and what it touches (not a glued body, but maybe the
 			// body of a compound of its group).
-			const size_t i = static_cast<size_t>( ( aNode ? na : nb )->second );
-			if ( glueIgnoresContact( st, aNode ? e.b : e.a, st.glueGroup[i] ) )
+			const size_t i = static_cast<size_t>( na >= 0 ? na : nb );
+			if ( glueIgnoresContact( st, na >= 0 ? e.b : e.a, st.glueGroup[i] ) )
 				continue;
 			eventHits[i] += e.impulse;
 		}
 	}
-	for ( size_t i = 0; i < st.glueNodes.size(); ++i )
+	// A piece of a compound takes the hits on its shapes of the compound, walked
+	// compound by compound: a sleeping one is passed over whole.
 	{
-		Box3DGlueNode& n = st.glueNodes[i];
-		// A piece of a compound takes the hits on its shapes of the compound.
-		float pieceHits = 0.0f;
-		if ( compoundGlueHits( st, n.body, pieceHits ) )
+		UT_PerfMonAutoSolveEvent perf( solver, "Stepping Simulation}/{Glue Hits}/{Compound Pieces" );
+		for ( size_t k = 0; k < st.compounds.size(); ++k )
+			addCompoundGlueHits( st, *st.compounds[k], compoundGroups[k] );
+	}
+	{
+		UT_PerfMonAutoSolveEvent perf( solver, "Stepping Simulation}/{Glue Hits}/{Loose Pieces" );
+		for ( const int node : st.looseGlueNodes )
 		{
-			n.hits += pieceHits;
-			continue;
+			const size_t i = static_cast<size_t>( node );
+			Box3DGlueNode& n = st.glueNodes[i];
+			if ( fromEvents && !( eventHits[i] > 0.0f ) )
+				continue;
+			// Hits land on moving bodies; a sleeping one has none this step.
+			if ( world.typeByHandle( n.body ) != b3dop::BodySettings::Type::Dynamic ||
+				 !world.isAwakeByHandle( n.body ) )
+				continue;
+			if ( fromEvents )
+			{
+				n.hits += eventHits[i];
+				continue;
+			}
+			group = st.glueGroup[i];
+			// A glued neighbour is not a hit (the pair never collides anyway).
+			n.hits += world.contactImpulseByHandle( n.body, n.partners.data(), n.partners.size(),
+													weightPossible ? &sameGroup : nullptr );
 		}
-		if ( fromEvents && !( eventHits[i] > 0.0f ) )
-			continue;
-		// Hits land on moving bodies; a sleeping one has none this step.
-		if ( world.typeByHandle( n.body ) != b3dop::BodySettings::Type::Dynamic || !world.isAwakeByHandle( n.body ) )
-			continue;
-		if ( fromEvents )
-		{
-			n.hits += eventHits[i];
-			continue;
-		}
-		group = st.glueGroup[i];
-		// A glued neighbour is not a hit (the pair never collides anyway).
-		n.hits += world.contactImpulseByHandle( n.body, n.partners.data(), n.partners.size(),
-												weightPossible ? &sameGroup : nullptr );
 	}
 	if ( fromEvents )
+	{
+		UT_PerfMonAutoSolveEvent perf( solver, "Stepping Simulation}/{Glue Hits}/{Estimating" );
 		estimateGlueHits( st );
+	}
 }
 
 std::vector<b3dop::GlueBond> glueBondList( const Box3DSharedState& st, bool withParams, bool blankBroken )
@@ -611,10 +628,92 @@ float angleSinceRest( const b3dop::Box3DWorld& world, const Box3DJointEntry& e, 
 	return angleSinceRest( e, now[0], now[1] );
 }
 
-// A body that can still move: awake (a static body never is; not the world).
-bool bodyMoves( const b3dop::Box3DWorld& world, b3dop::BodyHandle h )
+// Flags the bodies awake after this frame's steps in st.movedBodies, by
+// b3dop::bodySlot: those with a move event that did not fall asleep (Box3D
+// sends one for every awake body, kinematic ones too), and the parked pieces of
+// a compound whose body is. Once per frame, so the quiet check reads a flag per
+// joint end instead of asking Box3D. A body woken after the steps (by a joint
+// breaking) has not moved, so what its joints wrote still holds. Also brings
+// st.glueSlots up to date, which compoundAnchors reads.
+void markMovedBodies( Box3DSharedState& st )
 {
-	return h && world.isAwakeByHandle( h );
+	refreshGlueSlots( st );
+	std::vector<uint8_t>& moved = st.movedBodies;
+	// glueSlots reaches every piece's slot.
+	int64_t top = static_cast<int64_t>( st.glueSlots.size() ) - 1;
+	for ( const b3dop::BodyMove& mv : st.moves )
+		top = std::max( top, b3dop::bodySlot( mv.handle ) );
+	moved.assign( static_cast<size_t>( top + 1 ), 0 );
+	for ( const b3dop::BodyMove& mv : st.moves )
+		if ( !mv.fellAsleep && mv.handle )
+			moved[static_cast<size_t>( b3dop::bodySlot( mv.handle ) )] = 1;
+	for ( const auto& c : st.compounds )
+	{
+		const int64_t s = b3dop::bodySlot( c->body );
+		if ( s < 0 || s >= static_cast<int64_t>( moved.size() ) || !moved[static_cast<size_t>( s )] )
+			continue;
+		for ( const Box3DCompoundMember& m : c->members )
+			if ( m.body )
+				moved[static_cast<size_t>( b3dop::bodySlot( m.body ) )] = 1;
+	}
+}
+
+// A body that moved this frame (markMovedBodies; a static body never does, nor
+// the world).
+bool bodyMoved( const std::vector<uint8_t>& moved, b3dop::BodyHandle h )
+{
+	const int64_t s = b3dop::bodySlot( h );
+	return s >= 0 && s < static_cast<int64_t>( moved.size() ) && moved[static_cast<size_t>( s )];
+}
+
+// `f`, in the space of a body at `pose`, in world space.
+b3dop::JointFrame placedFrame( const b3dop::BodyPose& pose, const b3dop::JointFrame& f )
+{
+	b3dop::JointFrame out;
+	double r[3];
+	b3dop::quatRotate( pose.q, f.pos, r );
+	for ( int k = 0; k < 3; ++k )
+		out.pos[k] = pose.p[k] + r[k];
+	b3dop::quatMul( pose.q, f.rot, out.rot );
+	b3dop::sanitizeQuat( out.rot );
+	return out;
+}
+
+// The anchors of a bond inside a compound, which joins two parked bodies that
+// are not kept where their pieces are: from the compound's pose. Its anchors
+// sit still in the compound body's space while the compound and the joint last
+// (the pieces' placement, the local frames and the SideFX offsets), so they are
+// read in that space once and kept on the bond (Box3DJointExtra::compoundA /
+// compoundB), and each frame places them, one transform per anchor. A re-aimed
+// joint's frame A changes every frame: read each time. False if the bond's two
+// pieces are not in one compound with a known pose, or it has no joint.
+bool compoundAnchors( const b3dop::Box3DWorld& world, const Box3DSharedState& st, Box3DJointEntry& e,
+					  b3dop::JointFrame& a, b3dop::JointFrame& b )
+{
+	int memberA = -1, memberB = -1;
+	const Box3DCompound* ca = compoundOfPiece( st, e.bodyA, memberA );
+	const Box3DCompound* cb = compoundOfPiece( st, e.bodyB, memberB );
+	if ( !ca || ca != cb || !ca->livePoseOk || !e.extra || !e.handle )
+		return false;
+	const Box3DCompound& c = *ca;
+	Box3DJointExtra& x = *e.extra;
+	if ( x.compoundSerial != c.serial || x.compoundJoint != e.handle || e.reaim )
+	{
+		const Box3DCompoundMember& ma = c.members[static_cast<size_t>( memberA )];
+		const Box3DCompoundMember& mb = c.members[static_cast<size_t>( memberB )];
+		const double pa[3] = { ma.lp[0], ma.lp[1], ma.lp[2] };
+		const double pb[3] = { mb.lp[0], mb.lp[1], mb.lp[2] };
+		b3dop::JointFrame fa, fb;
+		if ( !world.jointWorldFramesAt( e.handle, pa, ma.lq, pb, mb.lq, fa, fb ) )
+			return false;
+		x.compoundA = anchorFrameOf( fa, e.adjA );
+		x.compoundB = anchorFrameOf( fb, e.adjB );
+		x.compoundSerial = c.serial;
+		x.compoundJoint = e.handle;
+	}
+	a = placedFrame( c.livePose, x.compoundA );
+	b = placedFrame( c.livePose, x.compoundB );
+	return true;
 }
 
 // What markQuietJoints found among a network's joints this step.
@@ -630,9 +729,9 @@ struct JointsToWrite
 // joints that broke and had their last values written: their frames and
 // feedback cannot have changed, so this step does not write them. Also sums up
 // what the others will write.
-JointsToWrite markQuietJoints( const b3dop::Box3DWorld& world, const Box3DSharedState& st,
-							   const std::vector<Box3DJointEntry*>& entries )
+JointsToWrite markQuietJoints( const Box3DSharedState& st, const std::vector<Box3DJointEntry*>& entries )
 {
+	const std::vector<uint8_t>& moved = st.movedBodies;
 	std::atomic<size_t> active{ 0 };
 	std::atomic<uint32_t> types{ 0 };
 	std::atomic<bool> made{ false }, impact{ false };
@@ -645,19 +744,13 @@ JointsToWrite markQuietJoints( const b3dop::Box3DWorld& world, const Box3DShared
 		for ( size_t i = begin; i < end; ++i )
 		{
 			Box3DJointEntry* e = entries[i];
-			// A bond inside a compound joins parked bodies (never awake) that move
-			// with their compound: it is at rest when the compound's body is.
-			bool compoundAwake = false;
-			if ( e->inCompound )
-			{
-				const auto c = st.compoundOf.find( e->bodyA );
-				compoundAwake = c == st.compoundOf.end() || world.isAwakeByHandle( c->second.first->body );
-			}
-			// A world end that follows its animated anchor is a kinematic body of
-			// its own (Box3DJointExtra::anchorBody), not the entry's 0.
-			const bool anchorMoves = e->extra && bodyMoves( world, e->extra->anchorBody );
-			const bool asleep = e->handle && !compoundAwake && !anchorMoves && !bodyMoves( world, e->bodyA ) &&
-								!bodyMoves( world, e->bodyB );
+			// A bond inside a compound joins parked bodies, flagged with their
+			// compound's body. A world end that follows its animated anchor is a
+			// kinematic body of its own (Box3DJointExtra::anchorBody), not the
+			// entry's 0.
+			const bool anchorMoves = e->extra && bodyMoved( moved, e->extra->anchorBody );
+			const bool asleep =
+				e->handle && !anchorMoves && !bodyMoved( moved, e->bodyA ) && !bodyMoved( moved, e->bodyB );
 			const bool impactPending = e->glue && e->extra && e->extra->glueImpact != e->impactWritten;
 			const bool madePending = e->writeLocal || e->madeRestLength >= 0.0f;
 			// (a Glue's impact decays each step until it reaches zero)
@@ -810,21 +903,24 @@ void writeJointResults( const b3dop::Box3DWorld& world, const Box3DSharedState& 
 		GA_Offset pts[2];
 		if ( framesOk && primOk.twoPoints( primOff, pts ) )
 		{
-			// A bond inside a compound joins two parked bodies, which are not kept
-			// where their pieces are: the frames come from the compound's pose.
-			b3dop::BodyPose poseA, poseB;
-			bool found;
-			if ( e->inCompound && compoundJointPoses( st, *e, poseA, poseB ) )
-				found = world.jointWorldFramesAt( e->handle, poseA.p, poseA.q, poseB.p, poseB.q, js.a, js.b );
-			else
+			b3dop::JointFrame anchorA, anchorB;
+			bool found = e->inCompound && compoundAnchors( world, st, *e, anchorA, anchorB );
+			if ( !found )
+			{
 				found = haveState = world.jointState( e->handle, e->type, !compoundGlue, js );
+				// The anchors, not the frames (SideFX data may offset the frames from
+				// them).
+				if ( found )
+				{
+					anchorA = anchorFrameOf( js.a, e->adjA );
+					anchorB = anchorFrameOf( js.b, e->adjB );
+				}
+			}
 			bool write = true;
 			if ( found )
 			{
-				// The anchors, not the frames (SideFX data may offset the frames from
-				// them).
-				e->wroteA = asStored( anchorFrameOf( js.a, e->adjA ), p64 );
-				e->wroteB = asStored( anchorFrameOf( js.b, e->adjB ), p64 );
+				e->wroteA = asStored( anchorA, p64 );
+				e->wroteB = asStored( anchorB, p64 );
 				e->wrote = true;
 			}
 			else if ( !e->switchFrames )
@@ -1073,6 +1169,12 @@ int jointsAfterStep( Box3DSharedState& st, SIM_ObjectArray& objects, const SIM_S
 	EntriesByNetwork brokeIn; // network -> joints that broke
 	int broke = breakJoints( st, brokeIn );
 	refreshLivePoses( st );
+	if ( !st.jointNetworks.empty() )
+	{
+		UT_PerfMonAutoSolveEvent perf(
+			solver, "Post-Solve}/{Updating Constraint States}/{Writing Joints}/{Checking Quiet Joints" );
+		markMovedBodies( st );
+	}
 	std::vector<ThresholdHit> hits;
 
 	// ---- write-back: broken group / next_constraint_name, live frames, feedback
@@ -1106,7 +1208,7 @@ int jointsAfterStep( Box3DSharedState& st, SIM_ObjectArray& objects, const SIM_S
 		{
 			UT_PerfMonAutoSolveEvent perf(
 				solver, "Post-Solve}/{Updating Constraint States}/{Writing Joints}/{Checking Quiet Joints" );
-			todo = markQuietJoints( world, st, entries );
+			todo = markQuietJoints( st, entries );
 		}
 		const bool needWrite = anyBroken || st.constraintAgeDt > 0.0f || todo.active > 0;
 		if ( !needWrite && !testAll )

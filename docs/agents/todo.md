@@ -5,18 +5,20 @@ unverified: [status.md](status.md), [status-areas.md](status-areas.md). Index an
 
 * Glue's frame cost on a 3200 brick wall (`bench.py wall:w=80,h=40`, Glue as One Body on; 5.5 ms, welds 10 to 13): of
   Updating Constraint States' 1.1 to 1.4 ms, Advancing Glue was 0.2 (below); Writing Joints is
-  [joint-live-frames.md](joint-live-frames.md)'s "Cost". Glue Hits is 0.4 to 0.5 as a compound and 1.5 on welds, from
-  two `collectGlueHits` calls a frame
-  (Substeps 2). As a compound each call is 0.2 to 0.25 ms: the prelude and the impulse events cost nothing, 0.04 to
-  0.07 is `contactImpulsesByShape` of the one compound, and 0.15 is the loop over 3200 pieces (about 50 ns each: the
-  `compoundOf` lookup is 0.05 of it, the rest cache misses on the member and compound structs). Keeping each glue
-  node's compound and member index (rebuilt when `compoundOf` changes: five places in `Box3DCompoundSync.cpp`) and
-  looping over compounds (`Box3DCompoundPieces.cpp`) would remove most of that, about 0.25 ms of the 5.5 a frame. On
+  [joint-live-frames.md](joint-live-frames.md)'s "Cost". Glue Hits as a compound (two `collectGlueHits` calls a
+  frame, Substeps 2) on `wall:w=210,h=105,compound=1` (22050 pieces, 2026-12-04) is 0.2 ms a frame at rest and 0.8
+  during the hit, against a 3.4 to 4.5 ms Box3D step; 0.7 of the hit's is its Estimating sub-stage
+  (`estimateGlueHits`, Bullet's break estimate), not profiled further. On
   welds `Glue Hits` is 0.65 a frame (it was 1.5 with a record per contact point: 12500 points a call to convert and
   look up twice each) from the per-pair records of `getContactImpulseSums`, `Box3D Step` is 4 to 5 and the rest is the
   weld solve. Advancing Glue is 0.14 ms awake and 0.003 asleep on that wall (6280 bonds; the bond list is kept between
   frames, `glueMirror`): `glueAdvance` 0.10 (spread 0.055, decay and break test 0.05) and the copy back 0.03 are what
   is left. Spreading only from nodes with hits would shrink the spread to the base row.
+* Writing Joints on a fracture with Glue as One Body (`bench.py fracture:sep=0.0415,compound=1`, 13984 pieces, every
+  bond inside one moving compound, 2026-12-04): Checking Quiet Joints 1.6 ms and Live Frames and Feedback 2.9 ms a frame,
+  against an 11 ms Box3D step; time Checking Quiet Joints again. Most of the quiet check is the first touch of each
+  entry, a map node of its own; a software prefetch a few joints ahead gained 0.17 ms there and nothing in
+  `writeJointResults`.
 * `glue_fracture_vs_bullet` (Box, Points from Volume, Voronoi Fracture's constraints named Glue, frame 24) fails with
   Glue as One Body on: Box3D's equivalent Strength is 0.04 to 0.06x Bullet's, against 0.15 to 0.24x with it off (one
   landing, which scatters by about a quarter). A compound takes the landing as one rigid body, through the pieces that

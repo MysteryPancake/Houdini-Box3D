@@ -375,12 +375,18 @@ b3dop::BodySettings affectorBodySettings( const SIM_Object& obj )
 	return body;
 }
 
+// A mesh signature with `in`'s material on top.
+uint64_t withMaterial( uint64_t meshSig, const AffectorInput& in )
+{
+	const float mat[2] = { in.body.props.friction, in.body.props.restitution };
+	return b3dop::mixHash( meshSig, b3dop::hashFloats( mat, 2 ) );
+}
+
 // `sig`, and `meshSig` from what the geometry gives: the material on top.
 void setSignature( AffectorInput& in, uint64_t meshSig )
 {
-	const float mat[2] = { in.body.props.friction, in.body.props.restitution };
 	in.meshSig = meshSig;
-	in.sig = b3dop::mixHash( meshSig, b3dop::hashFloats( mat, 2 ) );
+	in.sig = withMaterial( meshSig, in );
 }
 
 // What the shape depends on: the points and polygons, the material, and (when
@@ -548,6 +554,127 @@ void updateAffector( Box3DSharedState& st, Box3DAffectorBody& ab, const Affector
 		++counts.moved;
 }
 
+// ---- rigid moves of the points: a Deforming collider moved by a Transform SOP
+// ----
+// The geometry's identity without P: the primitives, the vertices' points and
+// the counts. Equal before and after, a change of P alone is left.
+uint64_t meshTopology( const GU_Detail* gdp )
+{
+	using b3dop::mixHash;
+	uint64_t h = mixHash( b3dop::kHashSeed, 7 );
+	h = mixHash( h,
+				 gdp->getNumPrimitives() > 0 ? static_cast<uint64_t>( gdp->getPrimitiveList().getDataId() ) : ~0ull );
+	h = mixHash( h, static_cast<uint64_t>( gdp->getTopology().getDataId() ) );
+	h = mixHash( h, static_cast<uint64_t>( gdp->getNumPoints() ) );
+	h = mixHash( h, static_cast<uint64_t>( gdp->getNumVertices() ) );
+	return mixHash( h, static_cast<uint64_t>( gdp->getNumPrimitives() ) );
+}
+
+// The points of a mesh just built because its points changed, relative to its
+// origin: a later change that only moves them rigidly is followed instead of
+// built again (followRigidMove). Nothing is kept if they lie on a line.
+void captureBuiltPoints( Box3DAffectorBody& ab, const GU_Detail* gdp )
+{
+	ab.builtPoints.clear();
+	ab.builtTopology = 0;
+	ab.builtPoints.reserve( static_cast<size_t>( gdp->getNumPoints() ) * 3 );
+	for ( GA_Iterator it( gdp->getPointRange() ); !it.atEnd(); ++it )
+	{
+		const UT_Vector3D p = gdp->getPos3D( *it );
+		for ( int k = 0; k < 3; ++k )
+			ab.builtPoints.push_back( static_cast<float>( p[k] - ab.meshOrigin[k] ) );
+	}
+	if ( !b3dop::pickRigidAnchors( ab.builtPoints.data(), ab.builtPoints.size() / 3, ab.builtAnchors ) )
+	{
+		ab.builtPoints.clear();
+		ab.builtPoints.shrink_to_fit();
+		return;
+	}
+	const float* a = &ab.builtPoints[3 * ab.builtAnchors[0]];
+	const float* b = &ab.builtPoints[3 * ab.builtAnchors[1]];
+	const double d[3] = { static_cast<double>( b[0] - a[0] ), static_cast<double>( b[1] - a[1] ),
+						  static_cast<double>( b[2] - a[2] ) };
+	ab.builtSize = b3dop::length3( d );
+	ab.builtTopology = meshTopology( gdp );
+}
+
+// The points' move since the build, put before the object's transform: `in`
+// takes the combined matrix and its pose and scale. False if that is not a
+// pose and a scale (a scaled object turned by the move shears); `in` is then
+// left as it was.
+bool applyMeshMove( const Box3DAffectorBody& ab, AffectorInput& in )
+{
+	if ( !ab.meshMoved )
+		return true;
+	double m[16], pos[3];
+	float rot[4], scale[3];
+	b3dop::mulMatrix4( ab.meshMove, in.m, m );
+	if ( !b3dop::decomposeScaledRigid( m, pos, rot, scale ) )
+		return false;
+	b3dop::copy3( in.pos, pos );
+	b3dop::copy4( in.rot, rot );
+	b3dop::copy3( in.scale, scale );
+	std::copy( m, m + 16, in.m );
+	return true;
+}
+
+// A mesh whose points only moved rigidly since it was built (the same
+// primitives, every point where one rotation and translation of the built
+// points puts it): the body follows them as it follows a moved object
+// transform, driven so it pushes what it touches, instead of a new mesh being
+// built. The move is kept for the steps after (`meshMove`). False: build again.
+bool followRigidMove( Box3DSharedState& st, Box3DAffectorBody& ab, const GU_Detail* gdp, const AffectorInput& in,
+					  Box3DAffectorCounts& counts )
+{
+	if ( !ab.handle || !ab.poseKnown || !ab.movable || !in.rigid || ab.builtPoints.empty() ||
+		 withMaterial( ab.meshSignature, in ) != ab.signature ||
+		 static_cast<size_t>( gdp->getNumPoints() ) * 3 != ab.builtPoints.size() ||
+		 meshTopology( gdp ) != ab.builtTopology )
+		return false;
+	auto built = [&]( size_t i, double p[3] ) {
+		for ( size_t k = 0; k < 3; ++k )
+			p[k] = static_cast<double>( ab.builtPoints[3 * i + k] ) + ab.meshOrigin[k];
+	};
+	double from[9], to[9];
+	for ( size_t a = 0; a < 3; ++a )
+	{
+		built( ab.builtAnchors[a], from + 3 * a );
+		const UT_Vector3D p = gdp->getPos3D( gdp->pointOffset( static_cast<GA_Index>( ab.builtAnchors[a] ) ) );
+		for ( int k = 0; k < 3; ++k )
+			to[3 * a + static_cast<size_t>( k )] = p[k];
+	}
+	double move[16];
+	if ( !b3dop::rigidFromThreePoints( from, to, move ) )
+		return false;
+	// The built points are floats: a still mesh reads back within float
+	// rounding of its size, and a mesh that differs by less than this is not
+	// worth a new tree.
+	const double tol = 1e-5 * ab.builtSize + 1e-6;
+	size_t i = 0;
+	for ( GA_Iterator it( gdp->getPointRange() ); !it.atEnd(); ++it, ++i )
+	{
+		double p[3], q[3];
+		built( i, p );
+		b3dop::xformPoint( move, p, q );
+		const UT_Vector3D now = gdp->getPos3D( *it );
+		const double d[3] = { q[0] - now[0], q[1] - now[1], q[2] - now[2] };
+		if ( !( b3dop::dot3( d, d ) <= tol * tol ) )
+			return false;
+	}
+	AffectorInput moved = in;
+	double m[16];
+	b3dop::mulMatrix4( move, in.m, m );
+	if ( !b3dop::decomposeScaledRigid( m, moved.pos, moved.rot, moved.scale ) )
+		return false;
+	std::copy( m, m + 16, moved.m );
+	std::copy( move, move + 16, ab.meshMove );
+	ab.meshMoved = true;
+	ab.signature = in.sig;
+	ab.meshSignature = in.meshSig;
+	updateAffector( st, ab, moved, counts );
+	return true;
+}
+
 // ---- build
 // ----------------------------------------------------------------------------------
 // Shear or mirroring cannot be a body transform plus mesh scale: bake the
@@ -616,6 +743,8 @@ void buildAffector( Box3DSharedState& st, Box3DAffectorBody& ab, int objectId, c
 	ab.poseKnown = true;
 	ab.meshOrigin[0] = ab.meshOrigin[1] = ab.meshOrigin[2] = 0.0;
 	ab.movable = ab.kinematic = ab.driven = false;
+	ab.meshMoved = false;
+	ab.builtPoints.clear(); // (captureBuiltPoints keeps them again for a changing mesh)
 	const b3dop::BodySettings& body = in.body;
 	// Records the body just built and what it was given.
 	auto built = [&]( b3dop::BodyHandle h, const double pos[3], const float rot[4], const float scale[3] ) {
@@ -841,11 +970,13 @@ void syncAffectorBodies( Box3DSharedState& st, SIM_ObjectArray& objects, Box3DAf
 		else
 			setAffectorSignature( gdp, in );
 
-		if ( ab.poseKnown && ab.signature == in.sig )
+		if ( ab.poseKnown && ab.signature == in.sig && applyMeshMove( ab, in ) )
 		{
 			updateAffector( st, ab, in, counts );
 			continue;
 		}
+		if ( !in.volume && followRigidMove( st, ab, gdp, in, counts ) )
+			continue;
 		if ( in.volume && !heightsRead && !readHeights( in.volume, in.frame, heights ) )
 		{
 			destroyAffector( st, ab );
@@ -864,12 +995,15 @@ void syncAffectorBodies( Box3DSharedState& st, SIM_ObjectArray& objects, Box3DAf
 		}
 		UT_PerfMonAutoSolveEvent perf( solver, "Pre-Solve}/{Updating Colliders}/{Building Shapes" );
 		// Geometry that replaces another is taken to keep changing (a deforming collider); a new material is not that.
-		st.world.setMeshesChange( ab.handle != 0 && ab.poseKnown && ab.meshSignature != in.meshSig );
+		const bool changing = ab.handle != 0 && ab.poseKnown && ab.meshSignature != in.meshSig;
+		st.world.setMeshesChange( changing );
 		const bool isNew = !ab.poseKnown && in.rigid && !in.heightField;
 		const AffectorInput target = in;
 		const bool earlier = isNew && usePreviousPose( *obj, in );
 		buildAffector( st, ab, obj->getObjectId(), in, mesh, baked, heights, counts );
 		st.world.setMeshesChange( false );
+		if ( changing && ab.handle && ab.movable && !in.volume )
+			captureBuiltPoints( ab, gdp );
 		if ( earlier && ab.handle )
 			updateAffector( st, ab, target, counts );
 	}

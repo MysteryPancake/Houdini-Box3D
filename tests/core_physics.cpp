@@ -280,6 +280,15 @@ void testMoveEvents()
 	const double np[3] = { 5, 0.5, 0 };
 	CHECK( ew.setTransformByHandle( ew.bodyHandle( 2 ), np, q0 ) );
 	CHECK( ew.getMoveEvents( all ) == 0 );
+
+	// bodySlot: distinct and dense for live bodies, a destroyed body's slot
+	// reused (the joint write-back keeps a flag per slot)
+	CHECK( b3dop::bodySlot( 0 ) == -1 );
+	const int64_t s1 = b3dop::bodySlot( ew.bodyHandle( 1 ) ), s2 = b3dop::bodySlot( ew.bodyHandle( 2 ) );
+	CHECK( s1 >= 0 && s2 >= 0 && s1 != s2 && s1 < 2 && s2 < 2 );
+	ew.removeBody( 2 );
+	CHECK( ew.addBody( 3, b3dop::BodySettings(), bp, q0 ) );
+	CHECK( b3dop::bodySlot( ew.bodyHandle( 3 ) ) == s2 );
 	std::printf( "move-event checks done\n" );
 }
 

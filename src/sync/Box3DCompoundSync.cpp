@@ -354,6 +354,7 @@ void dissolve( Box3DSharedState& st, Box3DCompound& c )
 	b3dop::MergedBody mb;
 	bool awake = false;
 	const bool have = bodyPose( w, c.body, cp ) && bodyMotion( w, c.body, mb, awake );
+	++st.compoundsVersion;
 	for ( Box3DCompoundMember& m : c.members )
 	{
 		st.compoundOf.erase( m.body );
@@ -418,6 +419,7 @@ void dissolveAll( Box3DSharedState& st )
 	}
 	st.compounds.clear();
 	st.compoundOf.clear();
+	++st.compoundsVersion;
 }
 
 } // namespace
@@ -439,6 +441,7 @@ bool shrink( Box3DSharedState& st, Box3DCompound& c, const std::vector<int>& cid
 	if ( !bodyPose( w, c.body, cp ) || !bodyMotion( w, c.body, was, awake ) )
 		return false;
 
+	++st.compoundsVersion;
 	std::vector<Box3DCompoundMember> kept;
 	std::vector<std::pair<int, int>> doomed;
 	kept.reserve( c.members.size() );
@@ -464,6 +467,8 @@ bool shrink( Box3DSharedState& st, Box3DCompound& c, const std::vector<int>& cid
 		st.compoundOf[kept[k].body] = { &c, static_cast<int>( k ) };
 	}
 	c.members = std::move( kept );
+	c.shapeMembers.clear();
+	c.shapeMembersCount = -1;
 	w.applyMassFromShapes( c.body );
 
 	// The pieces that stay move as a rigid body with the old motion: its
@@ -562,6 +567,7 @@ std::unique_ptr<Box3DCompound> buildCompound( Box3DSharedState& st, const std::v
 
 	auto c = std::make_unique<Box3DCompound>();
 	c->body = body;
+	c->serial = ++st.compoundSerial;
 	float conj[4];
 	b3dop::quatConj( lead.q, conj );
 	// Read and bake the pieces first, on many threads: moving each hull is most
@@ -609,6 +615,7 @@ void parkPieces( Box3DSharedState& st, std::unique_ptr<Box3DCompound> c )
 	b3dop::Box3DWorld& w = st.world;
 	Box3DCompound* raw = c.get();
 	installPoseRefresher( st );
+	++st.compoundsVersion;
 	for ( size_t i = 0; i < raw->members.size(); ++i )
 	{
 		Box3DCompoundMember& m = raw->members[i];

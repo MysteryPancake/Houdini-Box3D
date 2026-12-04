@@ -274,6 +274,8 @@ struct Box3DSharedState
 	// node indices, parallel to glueBonds.
 	std::vector<Box3DGlueNode> glueNodes;
 	std::unordered_map<b3dop::BodyHandle, int> glueNodeOf;
+	// Bumped each time the graph is rebuilt (glueNodes changes), for glueSlots.
+	uint64_t glueNodesVersion = 0;
 	// The glue group (the pieces joined by bonds) of each node, which
 	// collectGlueHits keeps contacts inside from counting as hits. Worked out
 	// again when the bond list or the node count changed (a bond broken in the
@@ -337,6 +339,23 @@ struct Box3DSharedState
 	}
 	std::vector<void*> glueBroken;
 	bool glueDirty = true;
+	// The bodies awake after this frame's steps, a flag per b3dop::bodySlot
+	// (markMovedBodies): the joint write-back's quiet check reads it in place of
+	// asking Box3D per joint.
+	std::vector<uint8_t> movedBodies;
+	// What each body is to the glue, by b3dop::bodySlot (refreshGlueSlots): its
+	// glue node, and a parked piece's compound and member. Glue Hits and the
+	// joint write-back read it in place of glueNodeOf / compoundOf lookups. Made
+	// again when compoundsVersion or glueNodesVersion differ from the versions it
+	// was made for, so it is kept between frames.
+	std::vector<Box3DGlueSlot> glueSlots;
+	// The glue nodes that are not pieces of a compound, in order (made with
+	// glueSlots): collectGlueHits walks these and the compounds.
+	std::vector<int> looseGlueNodes;
+	uint64_t glueSlotsCompounds = ~static_cast<uint64_t>( 0 );
+	uint64_t glueSlotsNodes = ~static_cast<uint64_t>( 0 );
+	// The last Box3DCompound::serial given out.
+	uint64_t compoundSerial = 0;
 	// The joint entries of each network (key: network key) for jointsAfterStep,
 	// rebuilt only after syncJoints changed the joints.
 	std::unordered_map<uint64_t, std::vector<Box3DJointEntry*>> networkEntries;
@@ -355,11 +374,13 @@ struct Box3DSharedState
 	// The pieces whose point shows a `compound_id` (keys into `mirror`).
 	std::vector<uint64_t> compoundIdKeys;
 	// Glued compounds: scales the load slowing the whole body puts on each
-	// piece's bonds (0: off). See compoundGlueHits.
+	// piece's bonds (0: off). See addCompoundGlueHits.
 	float glueCompoundLoad = 0.0f;
 	std::vector<std::unique_ptr<Box3DCompound>> compounds;
 	std::unordered_map<b3dop::BodyHandle, std::pair<Box3DCompound*, int>> compoundOf;
-	uint64_t hitsTick = 0;									// bumped by every collectGlueHits
+	// Bumped whenever compoundOf changes (dissolve, shrink, parkPieces), for
+	// glueSlots.
+	uint64_t compoundsVersion = 0;
 	uint64_t groupsSignature = ~static_cast<uint64_t>( 0 ); // of the Glue graph, as grouped
 	uint64_t groupsBodyVersion = ~static_cast<uint64_t>( 0 );
 	bool groupsRecheck = true;
@@ -445,7 +466,8 @@ struct Box3DSharedState
 		for ( const auto& kv : slots )
 			n += kv.second.capacity() * sizeof( Box3DPointSlot );
 		return n + writeItems.capacity() * sizeof( Box3DWriteItem ) + moves.capacity() * sizeof( b3dop::BodyMove ) +
-			   stepEvents.capacity() * sizeof( b3dop::BodyMove ) +
+			   stepEvents.capacity() * sizeof( b3dop::BodyMove ) + movedBodies.capacity() +
+			   glueSlots.capacity() * sizeof( Box3DGlueSlot ) + looseGlueNodes.capacity() * sizeof( int ) +
 			   impulseEvents.capacity() * sizeof( b3dop::ContactImpulse ) +
 			   impactGroups.capacity() * sizeof( Box3DImpactGroup ) +
 			   touchEvents.capacity() * sizeof( b3dop::TouchEvent ) + mapBytes( touchStates ) +

@@ -91,6 +91,10 @@ relationship's whole group each time, which cost 60 ms a step for 2000 RBD Objec
   and 10 m/s as Bullet does), `rbd_object_active`.
   A new mesh is built at its pose before the step (`usePreviousPose`), as `current_P` is, and driven from there (test
   `moving_collider_rebuild`).
+* Points moved rigidly (`followRigidMove`; a Transform SOP under Use Deforming Geometry): a mesh built again for a new
+  P keeps its points (`captureBuiltPoints`); a later change of P alone (same `meshTopology`) that every point fits
+  (`rigidFromThreePoints`) goes before the object's transform (`meshMove`) and the body is driven as above. Test
+  `animated_static`.
 * A failed build keeps handle 0 until the signature changes (one warning per step).
 * Core: `createMeshShape` (static or kinematic bodies) / `createHeightFieldShape` (static only). Box3D keeps pointers
   to the mesh and height-field data, so `Impl::bodyGeometry` owns them until the body, its shapes or the world go.

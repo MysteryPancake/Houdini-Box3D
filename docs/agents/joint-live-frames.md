@@ -44,6 +44,24 @@ after-step write-back: [joint-networks.md](joint-networks.md). Index and rules: 
     the write and an unchanged network still skips. Writing happens every step except for a network whose joints are all
     quiet (`markQuietJoints`: bodies at rest and already written, or broken joints with their last values written); with
     nothing broken and no Enable Aging it is left alone (no write lock, new data ids or fingerprint).
+  * Whether a body moved is a flag per `b3dop::bodySlot` in `Box3DSharedState::movedBodies`, set once a frame by
+    `markMovedBodies` from the move events (`st.moves`, not fallen asleep) and, for each compound whose body moved, on
+    its parked pieces (a compound at rest is passed over whole). So the per-joint check asks Box3D nothing and a bond
+    inside a compound needs no `compoundOf` lookup. A body woken after the steps (a joint breaking) has no flag; it
+    has not moved, so its joints' values hold.
+  * A bond inside a compound joins two parked bodies, which are not kept where their pieces are. Its anchors do not
+    move in the compound body's space while the compound and the joint last (members keep `lp` / `lq`, `shrink` keeps
+    the body's origin), so `compoundAnchors` reads them there once (`jointWorldFramesAt` at the members' placement,
+    less the SideFX offset) into `Box3DJointExtra::compoundA` / `compoundB` and places them with the compound's
+    `livePose` each frame. The bond's compound comes from `compoundOfPiece` (`Box3DSharedState::glueSlots`, brought up
+    to date by `markMovedBodies`; see [glue-compound.md](glue-compound.md)), never a pointer kept on the bond: the
+    kept anchors hold while the compound's
+    `Box3DCompound::serial` and the joint handle match what they were read for, so a dissolved compound, one made
+    in its place or a remade joint is never trusted, whatever `markCompoundBonds` did. A re-aimed joint reads them
+    every frame.
+  * Both passes are bound by memory, not by Box3D: every entry is a node of `Box3DSharedState::joints`, so each joint
+    is a cache miss. `Box3DJointEntry` keeps the fields the per-step passes read for every joint first (and
+    `Box3DJointExtra` its `glueImpact` and `anchorBody`), so the quiet check touches a line or two of each.
   * Cost: `markQuietJoints` also sums up what the others will write (`JointsToWrite`: how many, which types' readings,
     an `impact`, a joint with local frames or a rest length to save). Every attribute is then made serially and the
     joints written in one parallel pass (`writeJointResults`, above `kMinParallelJoints`): each reads its frames,

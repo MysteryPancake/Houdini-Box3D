@@ -1304,6 +1304,7 @@ void syncJoints( Box3DSharedState& st, SIM_ObjectArray& objects, Box3DJointCount
 		st.glueGroupKnown = false;	   // by node: the same bonds can list them in another order
 		st.glueNodes.clear();
 		st.glueNodeOf.clear();
+		++st.glueNodesVersion;
 		st.glueBonds.clear();
 		st.glueBondNodes.clear();
 		auto nodeOf = [&st]( b3dop::BodyHandle h ) {

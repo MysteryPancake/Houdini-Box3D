@@ -6,7 +6,9 @@
 #include "TestUtil.h"
 #include "core/Box3DAffectorMath.h"
 
+#include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 
@@ -125,6 +127,48 @@ int main()
 		CHECK( !decomposeScaledRigid( mirror, pos, quat, sc ) );
 		double flat[16] = { 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 };
 		CHECK( !decomposeScaledRigid( flat, pos, quat, sc ) );
+	}
+
+	// ---- rigidFromThreePoints / pickRigidAnchors: a rotated and moved point
+	// cloud's move is read back from three of its points; a line gives none
+	// ----
+	{
+		// About z by 0.6, then about x by -0.4, then moved: row-vector rows.
+		const double c = std::cos( 0.6 ), sn = std::sin( 0.6 ), c2 = std::cos( -0.4 ), s2 = std::sin( -0.4 );
+		const double rz[16] = { c, sn, 0, 0, -sn, c, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 };
+		const double rx[16] = { 1, 0, 0, 0, 0, c2, s2, 0, 0, -s2, c2, 0, 5, -2, 7, 1 };
+		double m[16];
+		mulMatrix4( rz, rx, m );
+		const float cloud[] = { 0, 0, 0, 1, 0, 0, 4, 0.5f, 0, 2, 3, 0, 1, 1, 1 };
+		size_t anchors[3] = {};
+		CHECK( pickRigidAnchors( cloud, 5, anchors ) );
+		CHECK( anchors[0] == 0 && anchors[1] == 2 && anchors[2] == 3 );
+		double from[9], to[9];
+		for ( int a = 0; a < 3; ++a )
+		{
+			for ( int k = 0; k < 3; ++k )
+				from[3 * a + k] = static_cast<double>( cloud[3 * anchors[a] + static_cast<size_t>( k )] );
+			xformPoint( m, from + 3 * a, to + 3 * a );
+		}
+		double fit[16];
+		CHECK( rigidFromThreePoints( from, to, fit ) );
+		double worst = 0.0;
+		for ( int i = 0; i < 16; ++i )
+			worst = std::max( worst, std::fabs( fit[i] - m[i] ) );
+		CHECK( worst < 1e-12 );
+		// Every point, not only the three, lands where the move puts it.
+		for ( size_t i = 0; i < 5; ++i )
+		{
+			const double pt[3] = { cloud[3 * i], cloud[3 * i + 1], cloud[3 * i + 2] };
+			double a[3], b[3];
+			xformPoint( m, pt, a );
+			xformPoint( fit, pt, b );
+			CHECK( std::fabs( a[0] - b[0] ) + std::fabs( a[1] - b[1] ) + std::fabs( a[2] - b[2] ) < 1e-12 );
+		}
+		const float line[] = { 0, 0, 0, 1, 1, 1, 2, 2, 2, 3, 3, 3 };
+		CHECK( !pickRigidAnchors( line, 4, anchors ) );
+		const double onLine[9] = { 0, 0, 0, 1, 0, 0, 2, 0, 0 };
+		CHECK( !rigidFromThreePoints( onLine, to, fit ) );
 	}
 
 	// ---- decomposeRigid: row-vector matrices round-trip a rotation +

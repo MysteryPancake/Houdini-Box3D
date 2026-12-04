@@ -18,7 +18,6 @@
 struct Box3DBodyMirror;
 struct Box3DCompound;
 class SIM_Solver;
-struct Box3DJointEntry;
 struct Box3DSharedState;
 
 // Merges the groups that qualify and dissolves the ones that changed (a bond
@@ -38,14 +37,10 @@ void queueCompoundIds( Box3DSharedState& st );
 // glueAng). The parked bodies are not set to where the pieces are: they are
 // lazy (Box3DWorld::setLazyPose) and put there when something reads one.
 void expandCompoundMoves( Box3DSharedState& st );
-// Reads each compound's body pose into `livePose`, for compoundJointPoses.
+// Reads each compound's body pose into `livePose`, where the joint write-back
+// places the anchors of the bonds inside it: the parked bodies' own transforms
+// are not kept current.
 void refreshLivePoses( Box3DSharedState& st );
-// Where the two pieces of a bond inside one compound are (the pose of the body
-// parked for each), from the compound's `livePose`: false if the bond is not
-// between two pieces of one compound. The parked bodies' own transforms are not
-// kept current, so this is how their frames are found without making them so.
-bool compoundJointPoses( const Box3DSharedState& st, const Box3DJointEntry& e, b3dop::BodyPose& poseA,
-						 b3dop::BodyPose& poseB );
 
 // The glue group (st.glueGroup: the pieces joined by bonds) of a compound's
 // pieces, -1 if none of them is a glue node.
@@ -71,9 +66,26 @@ bool glueIgnoresContact( const Box3DSharedState& st, b3dop::BodyHandle other, in
 // which the load of its pieces is worked out from (`pieceLoad`).
 void recordCompoundMotion( Box3DSharedState& st );
 
-// The glue's hits on a piece of a compound: the impulse on its shapes in the
-// last Box3D step. False if `body` is not a piece of a compound.
-bool compoundGlueHits( Box3DSharedState& st, b3dop::BodyHandle body, float& hits );
+// Makes st.glueSlots, st.looseGlueNodes and each member's glueNode again if
+// the compounds (compoundsVersion) or the glue graph (glueNodesVersion) changed
+// since they were made.
+void refreshGlueSlots( Box3DSharedState& st );
+
+// A body's glue node (index into st.glueNodes), -1 if none. Reads st.glueSlots,
+// which must be current (refreshGlueSlots).
+int glueNodeIndex( const Box3DSharedState& st, b3dop::BodyHandle h );
+
+// A parked piece's compound and its index in the compound's members, null (and
+// `member` -1) for any other body. Reads st.glueSlots, as glueNodeIndex.
+Box3DCompound* compoundOfPiece( const Box3DSharedState& st, b3dop::BodyHandle h, int& member );
+
+// After each Box3D step: the glue's hits on a compound's pieces, added to
+// their glue nodes' `hits`. A piece takes the impulse of the contacts on its
+// shapes, and with Glue Inertial Load at least its load (pieceLoad). Nothing if
+// the compound sleeps or is not dynamic (hits land on moving bodies), so a
+// sleeping compound costs one check. `group`: its glue group
+// (compoundGlueGroup), whose contacts are weight, not hits.
+void addCompoundGlueHits( Box3DSharedState& st, Box3DCompound& c, int group );
 
 // What a force evaluation reads of a piece of a compound (awake, mass, its
 // centre, its velocity from the compound). False if the entry is not one.

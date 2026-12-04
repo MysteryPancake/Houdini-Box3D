@@ -16,9 +16,17 @@ Index and rules: [CLAUDE.md](../../CLAUDE.md).
   `pieceVelocity` kept on the entry as `glueLin` / `glueAng`), so the write-back is the usual one. The parked bodies
   are lazy (`setLazyPose`, see core.md): their transforms are not set each step, and whatever reads one through the
   world API (`installPoseRefresher`: compound pose * the piece's offset) or enables it finds it where its piece is. A
-  bond inside a compound writes its live frames from the compound's pose (`compoundJointPoses`, `jointWorldFramesAt`)
-  and never reads the parked bodies. `collectGlueHits` reads a piece's hits from `contactImpulsesByShape` of its
-  compound. With `gluecompoundload` above 0 a piece's hits are at least `gluecompoundload * pieceLoad`
+  bond inside a compound writes its live frames from the compound's pose and never reads the parked bodies: its
+  anchors are kept in the compound's space (`compoundAnchors`, see [joint-live-frames.md](joint-live-frames.md)).
+  `collectGlueHits` walks the compounds (`addCompoundGlueHits`): a sleeping one is passed over whole, an awake one
+  reads only its contacts (`contactImpulsesByShapeKey`, never its list of shapes) and finds each touched shape's
+  member in `shapeMembers` (shape key -> member, sorted, made when first needed and again when the body's shape count
+  changes or a key is missing; `shrink` clears it). The glue nodes outside compounds (`looseGlueNodes`) follow. A
+  body's glue node, compound and member are read from `Box3DSharedState::glueSlots` (per `b3dop::bodySlot`;
+  `glueNodeIndex`, `compoundOfPiece`), kept between frames and made again by `refreshGlueSlots` only when
+  `compoundsVersion` (bumped wherever `compoundOf` changes) or `glueNodesVersion` (the glue graph rebuilt) moved; a
+  slot two handles claim falls back to the hash maps. With `gluecompoundload` above 0 every piece is visited, and its
+  hits are at least `gluecompoundload * pieceLoad`
   (`core/Box3DCompound.h`): mass times the change of the piece's velocity over the step, from the compound's motion
   before it (`stepPre`, taken by `recordCompoundMotion`) and after, so a body stopped at one point loads the pieces
   away from it too (rotation), and a steady load such as weight loads nothing. The break test is the same. Bonds break
@@ -38,7 +46,7 @@ Index and rules: [CLAUDE.md](../../CLAUDE.md).
     unless bonded to it. `stableGroupNumbers` keeps the number with the largest part when a group splits, so the smaller
     parts are filtered again, whichever of them came loose. It runs when the bonds or a body's type changed, or a
     compound's body has no number. A bond that breaks takes effect from the next frame. Test `glue_group_no_contacts`.
-  * Contacts inside a glue group are no hits either (`glueSameGroup`, `compoundGlueHits`, `collectGlueHits`; this group
+  * Contacts inside a glue group are no hits either (`glueSameGroup`, `addCompoundGlueHits`, `collectGlueHits`; this group
     does join through static pieces). Bonds that break (`jointsAfterStep`) are taken out of
     the glue lists in place (`removeGlueBonds`: `glueRemoved` -> swapped out of `glueBonds`, the nodes' `partners` /
     `bonds` and `glueSignature`), so a frame with a few breaks costs a few bonds, not the scene. Nodes left without

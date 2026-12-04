@@ -48,7 +48,8 @@ speculative ones too (`ManifoldPointInfo`: separation, impulse 0 when it did not
 (the fork's impulse events, on with `enableContactImpulseEvents`); `getContactImpulseSums` gives them as one
 `ContactImpulseSum` per body pair (the points of a contact are adjacent, so runs of the same two bodies are added).
 `contactImpulsesByShape` sums the same impulses per shape in creation order (Box3D lists a body's shapes newest first,
-so it reverses them); a compound's pieces are its shapes, copied with `copyShapesByHandle`
+so it reverses them), and `contactImpulsesByShapeKey` the same for the touched shapes alone, by shape key, without
+listing the body's shapes; a compound's pieces are its shapes, copied with `copyShapesByHandle`
 (`bakeShapesByHandle` moves their hulls ahead, and may run on several threads). They share a
 `thread_local` shape-id scratch and are called serially. Box3D accepts all of them on a disabled body (proxies are
 only touched when they exist).

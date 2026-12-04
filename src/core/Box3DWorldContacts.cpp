@@ -156,6 +156,39 @@ int Box3DWorld::contactImpulsesByShape( BodyHandle h, std::vector<float>& out,
 	return got;
 }
 
+int Box3DWorld::contactImpulsesByShapeKey( BodyHandle h, std::vector<ShapeImpulse>& out,
+										   const std::function<bool( BodyHandle )>* ignore ) const
+{
+	out.clear();
+	if ( !h )
+		return 0;
+	const b3BodyId id = b3LoadBodyId( h );
+	thread_local std::vector<b3ContactData> data;
+	const int n = fetchContacts( id, data );
+	for ( int i = 0; i < n; ++i )
+	{
+		const b3ContactData& cd = data[static_cast<size_t>( i )];
+		const bool aIsMine = sameBody( b3Shape_GetBody( cd.shapeIdA ), id );
+		float total = 0.0f;
+		for ( int m = 0; m < cd.manifoldCount; ++m )
+		{
+			const b3Manifold& man = cd.manifolds[m];
+			for ( int k = 0; k < man.pointCount; ++k )
+				if ( man.points[k].totalNormalImpulse > 0.0f )
+					total += man.points[k].totalNormalImpulse;
+		}
+		if ( !( total > 0.0f ) )
+			continue;
+		if ( ignore && ( *ignore )( b3StoreBodyId( b3Shape_GetBody( aIsMine ? cd.shapeIdB : cd.shapeIdA ) ) ) )
+			continue;
+		ShapeImpulse s;
+		s.shape = b3StoreShapeId( aIsMine ? cd.shapeIdA : cd.shapeIdB );
+		s.impulse = total;
+		out.push_back( s );
+	}
+	return static_cast<int>( out.size() );
+}
+
 int Box3DWorld::shapeKeysByHandle( BodyHandle h, std::vector<uint64_t>& out ) const
 {
 	out.clear();

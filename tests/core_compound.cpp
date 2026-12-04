@@ -300,6 +300,16 @@ int main()
 		}
 		CHECK( keys.size() == 4 );
 		CHECK( touched == 0 ); // the nearest piece, as the impulses by shape say
+		// contactImpulsesByShapeKey: the same impulses, for the touched shapes
+		// alone, by key.
+		std::vector<b3dop::ShapeImpulse> byKey;
+		w.contactImpulsesByShapeKey( compound, byKey );
+		std::vector<float> fromKeys( keys.size(), 0.0f );
+		for ( const b3dop::ShapeImpulse& si : byKey )
+			for ( size_t k = 0; k < keys.size(); ++k )
+				if ( keys[k] == si.shape )
+					fromKeys[k] += si.impulse;
+		CHECK( !byKey.empty() && fromKeys == impulses );
 		CHECK( hit && impulses.size() == 4 );
 		if ( hit && impulses.size() == 4 )
 		{
@@ -431,6 +441,13 @@ int main()
 		CHECK( all.size() == 1 && groundOnly.size() == 1 && none.size() == 1 );
 		CHECK( all[0] > 0.0f && groundOnly[0] > 0.0f && groundOnly[0] < all[0] );
 		CHECK( none[0] == 0.0f );
+		std::vector<b3dop::ShapeImpulse> keyed, keyedNone;
+		w.contactImpulsesByShapeKey( lower, keyed, &notUpper );
+		w.contactImpulsesByShapeKey( lower, keyedNone, &everything );
+		float keyedSum = 0.0f;
+		for ( const b3dop::ShapeImpulse& si : keyed )
+			keyedSum += si.impulse;
+		CHECK( keyedNone.empty() && keyedSum == groundOnly[0] );
 	}
 
 	// ---- copying the shapes of two bodies onto a third (a compound) ----
