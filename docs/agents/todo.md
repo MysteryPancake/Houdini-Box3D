@@ -8,7 +8,10 @@ unverified: [status.md](status.md), [status-areas.md](status-areas.md). Index an
   [joint-live-frames.md](joint-live-frames.md)'s "Cost". Glue Hits as a compound (two `collectGlueHits` calls a
   frame, Substeps 2) on `wall:w=210,h=105,compound=1` (22050 pieces, 2026-12-04) is 0.2 ms a frame at rest and 0.8
   during the hit, against a 3.4 to 4.5 ms Box3D step; 0.7 of the hit's is its Estimating sub-stage
-  (`estimateGlueHits`, Bullet's break estimate), not profiled further. On
+  (`estimateGlueHits`, Bullet's break estimate), not profiled further. Without Glue as One Body, a hit on a
+  wall of welds was Estimating 2.6 ms and Applying Glue Materials 1.4 ms (the merge of the whole group's pieces
+  and a pass over every node's body). On `wall:w=210,h=105,compound=0` (2026-12-05) they are 1.7 and 0.2 ms a
+  frame in the debris phase, 0.14 and 0 while the wall is hit. On
   welds `Glue Hits` is 0.65 a frame (it was 1.5 with a record per contact point: 12500 points a call to convert and
   look up twice each) from the per-pair records of `getContactImpulseSums`, `Box3D Step` is 4 to 5 and the rest is the
   weld solve. Advancing Glue on that wall (6280 bonds; the bond list is kept between frames, `glueMirror`, and the
@@ -97,8 +100,11 @@ unverified: [status.md](status.md), [status-areas.md](status-areas.md). Index an
      (0.09 for a uniform scale of 1.6). How Bullet fits a capsule to a sheared matrix is not known. Custom shapes:
      Bullet samples their volume (a tetrahedron's mass 0.71 to 0.98 of the density times its volume as it grows, a
      cone's 1.03 to 1.08, its centre 0.5 units off the centroid), so ours, exact, are only near.
-  Cost (`bench.py agents`, 324 agents, 8748 bodies, 2026-12-04): 40 ms a frame against Bullet's 117, of which the
-  Box3D Step is 8 and the Crowd Solver 12; frame 2, which builds the world, takes 1.4 s. Larger crowds are untimed.
+  Cost (`bench.py agents`, 324 agents of 15 bodies, 2026-12-05): 31.5 ms a frame once landed against Bullet's 117, of
+  which the Crowd Solver is 11 and the Box3D Solver node 14.2: Box3D Step 7.7, Updating Constraints 1.6 (Reading
+  Networks), Applying Forces 1.4, Writing Back / Agents 2.0 (0.95 of it Houdini's own transform calls on the calling
+  thread, 0.55 the array writes), Driving Joints 0.45, Updating Bodies 0.44. Frame 2, which builds the world, takes 1.4
+  s. Larger crowds are untimed.
   Tests so far are `agent_*`; the rest go in `checks_agent.py`.
 * Point affectors (particles) in a rebuilt world start at their new places, without the step's velocity; mesh colliders
   start at their earlier pose (`usePreviousPose`).

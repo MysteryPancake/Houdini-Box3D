@@ -294,6 +294,16 @@ struct Box3DSharedState
 	size_t glueMaterialCompounds = 0;
 	bool glueMaterialKnown = false;
 	std::vector<uint64_t> glueMaterialKeys;
+	// What the full pass read of each node's body and gave it (parallel to
+	// glueNodes), good for the nodes it was made for (glueNodesVersion): while no
+	// body changed, a bond that broke only moves the averages, and the pass works
+	// from this without asking Box3D for anything.
+	std::vector<Box3DGlueMaterialPiece> glueMaterialPieces;
+	uint64_t glueMaterialPiecesVersion = ~0ull;
+	// estimateGlueHits: whether a bond can still break, for the bonds as of
+	// glueEpoch.
+	uint64_t glueCanBreakEpoch = ~0ull;
+	bool glueCanBreak = false;
 	// applyGlueNoCollide: the glue state it last ran for, how many bodies it gave
 	// a number (another count in the world: it was made again), and the last
 	// number used.

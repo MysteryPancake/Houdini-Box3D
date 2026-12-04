@@ -52,8 +52,10 @@ Solver's lines in PinnedRagdolls:
   `coneTwistMotorVelocity` runs Bullet's substeps (`kSideFXMotorSubsteps`, its default) over the frame and gives the
   velocity that lands where they do; Target Current Pose (or no Correction Time) is velocity 0.
   `coneTwistMotorTorque` is Max Impulse per Bullet substep, times the bodies' effective inertia about the joint with
-  Ignore Mass (`sideFXBodyAbout`). `Box3DWorld::setSphericalMotor` sets the three; a motor turning faster than
-  `kMotorWakeSpeed` wakes the joint's bodies. A line whose motor goes off (`motorDriven`) has it turned off.
+  Ignore Mass (`sideFXBodyAbout`, read only for a motor that has a Max Impulse and normalises it).
+  `Box3DWorld::setSphericalMotor` sets the three; a motor turning faster than `kMotorWakeSpeed` wakes the joint's
+  bodies. A line whose motor goes off (`motorDriven`) has it turned off. The motors of all networks are driven on the
+  thread pool from `kMinParallelMotors` (`minParallelMotors`); the waking is a pass after, as it is not thread safe.
 * Not read: `motor_cfm`, the soft-constraint options (Enable Soft Constraint's target stiffness and damping), the
   position target (`motor_targetp`).
 

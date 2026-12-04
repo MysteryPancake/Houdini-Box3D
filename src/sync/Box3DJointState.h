@@ -317,6 +317,17 @@ struct Box3DGlueNode
 	std::vector<Box3DJointEntry*> bonds;	 // the live bonds it is in
 };
 
+// What applyGlueMaterials read of one glued piece, and the material it gave
+// it. A piece counts in its group's average (mass > 0) when it is dynamic and
+// has mass.
+struct Box3DGlueMaterialPiece
+{
+	double mass = 0.0;
+	float friction = 0.0f, restitution = 0.0f; // its own
+	bool given = false;
+	float givenFriction = 0.0f, givenRestitution = 0.0f;
+};
+
 // The constraint data a `constraint_name` refers to (a Box3D constraint
 // relationship node, or SideFX constraint data mapped onto a Box3D joint per
 // primitive), as last used.

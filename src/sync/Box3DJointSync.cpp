@@ -8,6 +8,7 @@
 #include "Box3DHoudiniUtil.h"
 #include "Box3DJointNetwork.h"
 #include "Box3DJointSyncInternal.h"
+#include "Box3DSolverInternal.h"
 #include "core/Box3DDebug.h"
 #include "dop/SIM_Box3DConRel.h"
 #include "dop/SIM_Box3DWorld.h"
@@ -1482,41 +1483,66 @@ bool jointLocalFramesOf( const b3dop::Box3DWorld& world, const Box3DJointEntry& 
 
 void driveJointMotors( Box3DSharedState& st )
 {
-	b3dop::Box3DWorld& w = st.world;
+	// Every network's motors in one list, driven on the thread pool: a motor reads
+	// its own joint and two bodies and sets its own joint. What wakes a body is not
+	// thread safe, so it is left to a pass after.
+	thread_local std::vector<Box3DJointEntry*> entryStore;
+	thread_local std::vector<char> wakeStore;
+	std::vector<Box3DJointEntry*>& entries = entryStore;
+	std::vector<char>& wakes = wakeStore;
+	entries.clear();
 	for ( auto& kv : st.jointNetworks )
-		for ( Box3DJointEntry* e : kv.second.motorEntries )
+		entries.insert( entries.end(), kv.second.motorEntries.begin(), kv.second.motorEntries.end() );
+	if ( entries.empty() )
+		return;
+	wakes.assign( entries.size(), 0 );
+	b3dop::Box3DWorld& w = st.world;
+	const float dt = st.stepDt;
+	Box3DJointEntry* const* const list = entries.data();
+	char* const wake = wakes.data();
+	const auto drive = [&w, dt, list, wake]( size_t i ) {
+		Box3DJointEntry* e = list[i];
+		if ( e->broken || !e->extra || e->type != b3dop::JointType::Spherical || !w.isJointValid( e->handle ) )
+			return;
+		Box3DJointExtra& x = *e->extra;
+		b3dop::JointFrame fa, fb;
+		if ( !x.motor.on || !w.jointWorldFrames( e->handle, fa, fb ) )
 		{
-			if ( e->broken || !e->extra || e->type != b3dop::JointType::Spherical || !w.isJointValid( e->handle ) )
-				continue;
-			Box3DJointExtra& x = *e->extra;
-			b3dop::JointFrame fa, fb;
-			if ( !x.motor.on || !w.jointWorldFrames( e->handle, fa, fb ) )
+			if ( x.motorDriven )
 			{
-				if ( x.motorDriven )
-				{
-					const float zero[3] = { 0.0f, 0.0f, 0.0f };
-					w.setSphericalMotor( e->handle, false, zero, 0.0f );
-					x.motorDriven = false;
-				}
-				continue;
+				const float zero[3] = { 0.0f, 0.0f, 0.0f };
+				w.setSphericalMotor( e->handle, false, zero, 0.0f );
+				x.motorDriven = false;
 			}
-			// Frame B relative to frame A now: what the motor turns.
-			float inv[4], rel[4];
-			b3dop::quatConj( fa.rot, inv );
-			b3dop::quatMul( inv, fb.rot, rel );
-			b3dop::sanitizeQuat( rel );
-			float v[3];
-			b3dop::coneTwistMotorVelocity( x.motor, rel, st.stepDt, v );
-			const float torque = b3dop::coneTwistMotorTorque( x.motor, sideFXBodyAbout( w, e->bodyA, fa.pos ),
-															  sideFXBodyAbout( w, e->bodyB, fb.pos ), st.stepDt );
-			x.motorDriven = w.setSphericalMotor( e->handle, true, v, torque );
-			// A motor that turns the joint wakes its bodies; one that only holds (or
-			// has arrived) lets them sleep.
-			if ( v[0] * v[0] + v[1] * v[1] + v[2] * v[2] > kMotorWakeSpeed * kMotorWakeSpeed )
-				for ( const b3dop::BodyHandle h : { e->bodyA, e->bodyB } )
-					if ( h )
-						w.wakeByHandle( h );
+			return;
 		}
+		// Frame B relative to frame A now: what the motor turns.
+		float inv[4], rel[4];
+		b3dop::quatConj( fa.rot, inv );
+		b3dop::quatMul( inv, fb.rot, rel );
+		b3dop::sanitizeQuat( rel );
+		float v[3];
+		b3dop::coneTwistMotorVelocity( x.motor, rel, dt, v );
+		// The bodies matter only to a motor whose strength follows their inertia.
+		b3dop::SideFXBody bodyA, bodyB;
+		if ( x.motor.normalize && x.motor.maxImpulse > 0.0f )
+		{
+			bodyA = sideFXBodyAbout( w, e->bodyA, fa.pos );
+			bodyB = sideFXBodyAbout( w, e->bodyB, fb.pos );
+		}
+		const float torque = b3dop::coneTwistMotorTorque( x.motor, bodyA, bodyB, dt );
+		x.motorDriven = w.setSphericalMotor( e->handle, true, v, torque );
+		// A motor that turns the joint wakes its bodies; one that only holds (or
+		// has arrived) lets them sleep.
+		if ( v[0] * v[0] + v[1] * v[1] + v[2] * v[2] > kMotorWakeSpeed * kMotorWakeSpeed )
+			wake[i] = 1;
+	};
+	box3dParallelFor( entries.size(), drive, box3dsolver::minParallelMotors(), 64 );
+	for ( size_t i = 0; i < entries.size(); ++i )
+		if ( wakes[i] )
+			for ( const b3dop::BodyHandle h : { entries[i]->bodyA, entries[i]->bodyB } )
+				if ( h )
+					w.wakeByHandle( h );
 }
 
 void reaimJoints( Box3DSharedState& st )

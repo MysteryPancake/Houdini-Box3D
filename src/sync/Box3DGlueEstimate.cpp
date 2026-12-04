@@ -12,6 +12,7 @@
 #include "core/Box3DGlueEstimate.h"
 
 #include "Box3DCompoundInternal.h"
+#include "Box3DHoudiniUtil.h"
 #include "Box3DJointSync.h"
 #include "core/Box3DMath.h"
 
@@ -25,6 +26,9 @@ namespace
 {
 
 using b3dop::BodyHandle;
+
+// A glue group is read on the pool from this many pieces.
+constexpr size_t kMinParallelPieces = 256;
 
 // What one side of a contact point is.
 struct Side
@@ -68,8 +72,11 @@ private:
 	// kinematic piece, a piece that is not finite) has none.
 	std::unordered_map<int, b3dop::GlueBody> myGroups;
 	std::unordered_map<int, bool> myGroupBad;
-	// The glue nodes of each group, made on the first group body asked for.
-	std::unordered_map<int, std::vector<size_t>> myGroupNodes;
+	// The glue nodes of each group (the nodes of group g are myGroupFlat from
+	// myGroupStart[g] to myGroupStart[g + 1]), made on the first group body asked
+	// for.
+	std::vector<size_t> myGroupStart;
+	std::vector<size_t> myGroupFlat;
 	bool myGroupNodesMade = false;
 	std::unordered_map<BodyHandle, b3dop::GlueBody> myBodies;
 	// Dynamic bodies that have no usable rigid body (not a glued piece).
@@ -173,19 +180,46 @@ const b3dop::GlueBody* Estimator::groupBody( int group )
 	if ( !myGroupNodesMade )
 	{
 		myGroupNodesMade = true;
-		for ( size_t i = 0; i < myState.glueNodes.size(); ++i )
-			myGroupNodes[myState.glueGroup[i]].push_back( i );
+		// A counting sort of the nodes by group (the numbers run from 0).
+		int groups = 0;
+		for ( const int g : myState.glueGroup )
+			groups = std::max( groups, g + 1 );
+		myGroupStart.assign( static_cast<size_t>( groups ) + 1, 0 );
+		for ( const int g : myState.glueGroup )
+			if ( g >= 0 )
+				++myGroupStart[static_cast<size_t>( g ) + 1];
+		for ( size_t g = 0; g < static_cast<size_t>( groups ); ++g )
+			myGroupStart[g + 1] += myGroupStart[g];
+		myGroupFlat.resize( myGroupStart.back() );
+		std::vector<size_t> next( myGroupStart.begin(), myGroupStart.end() - 1 );
+		for ( size_t i = 0; i < myState.glueGroup.size(); ++i )
+			if ( myState.glueGroup[i] >= 0 )
+				myGroupFlat[next[static_cast<size_t>( myState.glueGroup[i] )]++] = i;
 	}
-	std::vector<b3dop::RigidPiece> pieces;
-	for ( const size_t i : myGroupNodes[group] )
-	{
-		const BodyHandle h = myState.glueNodes[i].body;
-		const Box3DBodyMirror* e = static_cast<const Box3DBodyMirror*>( myState.world.bodyUserDataByHandle( h ) );
-		b3dop::RigidPiece p;
-		if ( !e || e->type != b3dop::BodySettings::Type::Dynamic || !rigidPiece( h, p ) )
-			return nullptr;
-		pieces.push_back( p );
-	}
+	if ( group < 0 || static_cast<size_t>( group ) + 1 >= myGroupStart.size() )
+		return nullptr;
+	const size_t first = myGroupStart[static_cast<size_t>( group )];
+	const size_t count = myGroupStart[static_cast<size_t>( group ) + 1] - first;
+	// A big group's pieces are read on the pool: each reads its body's pose and
+	// mass into its own slot. The scratch vectors are bound here, not named in the
+	// lambda (a thread_local there would be a worker's own).
+	thread_local std::vector<b3dop::RigidPiece> piecesStore;
+	thread_local std::vector<char> goodStore;
+	std::vector<b3dop::RigidPiece>& pieces = piecesStore;
+	std::vector<char>& good = goodStore;
+	pieces.resize( count );
+	good.assign( count, 0 );
+	const size_t* const nodes = myGroupFlat.data() + first;
+	box3dParallelFor(
+		count,
+		[&]( size_t k ) {
+			const BodyHandle h = myState.glueNodes[nodes[k]].body;
+			const Box3DBodyMirror* e = static_cast<const Box3DBodyMirror*>( myState.world.bodyUserDataByHandle( h ) );
+			good[k] = e && e->type == b3dop::BodySettings::Type::Dynamic && rigidPiece( h, pieces[k] );
+		},
+		kMinParallelPieces, 64 );
+	if ( !std::all_of( good.begin(), good.end(), []( char ok ) { return ok != 0; } ) )
+		return nullptr;
 	const b3dop::MergedBody mb = b3dop::mergePieces( pieces );
 	if ( pieces.empty() || !mb.ok )
 		return nullptr;
@@ -308,19 +342,26 @@ void estimateGlueHits( Box3DSharedState& st )
 {
 	if ( st.glueNodes.empty() || st.glueGroup.size() != st.glueNodes.size() )
 		return;
-	// No bond that can still break (all broken, or none with a finite Strength):
-	// the estimate would be read by nothing.
-	const bool canBreak = std::any_of( st.glueBonds.begin(), st.glueBonds.end(), []( const Box3DJointEntry* e ) {
-		const float s = e->extra->glueParams.strength;
-		return !e->broken && s >= 0.0f && std::isfinite( s );
-	} );
-	if ( !canBreak )
-		return;
 	// Nothing came together fast this step (a body at rest): nothing to estimate.
 	thread_local std::vector<b3dop::HitContact> hits;
 	if ( st.world.getHitContacts( hits ) == 0 )
 		return;
+	// No bond that can still break (all broken, or none with a finite Strength):
+	// the estimate would be read by nothing. Worked out again when the bonds
+	// changed (glueEpoch), not every step.
+	if ( st.glueCanBreakEpoch != st.glueEpoch )
+	{
+		st.glueCanBreakEpoch = st.glueEpoch;
+		st.glueCanBreak = std::any_of( st.glueBonds.begin(), st.glueBonds.end(), []( const Box3DJointEntry* e ) {
+			const float s = e->extra->glueParams.strength;
+			return !e->broken && s >= 0.0f && std::isfinite( s );
+		} );
+	}
+	if ( !st.glueCanBreak )
+		return;
+	// Only the contacts of the hits' shape pairs are read: the rest of a wall's
+	// thousands of contact points are never estimated.
 	thread_local std::vector<b3dop::ContactImpulse> events;
-	st.world.getContactImpulseEvents( events );
+	st.world.getContactImpulseEventsFor( hits, events );
 	Estimator( st ).run( events, hits );
 }

@@ -855,6 +855,12 @@ public:
 	// contact). `out` is cleared first. Valid until the next step.
 	int getContactImpulseEvents( std::vector<ContactImpulse>& out ) const;
 
+	// Only the records of those points whose two shapes are a pair of `hits`
+	// (getHitContacts), in the same order: what a caller that reads nothing else
+	// needs, without converting the thousands of points of a resting structure.
+	// `out` is cleared first.
+	int getContactImpulseEventsFor( const std::vector<HitContact>& hits, std::vector<ContactImpulse>& out ) const;
+
 	// The pairs of shapes that began touching in the last step, then those that
 	// stopped (a destroyed shape or a contact Box3D destroyed between steps
 	// included). Box3D clears them every step, so `append` adds to `out` (the

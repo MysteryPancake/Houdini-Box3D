@@ -40,7 +40,9 @@ Glue, Hard, Spring, Bullet Soft and Cone Twist mapped onto Box3D joints. Joint n
       together faster than Box3D's hit threshold, the slower ones being a body at rest, left to their real impulse)
       plus the step's gravity; e is the two restitutions multiplied; d is the group's impulse denominator at the point
       (`GlueBody`, from `mergePieces` of the pieces' poses and mass data, so a compound and welds are the same) plus the
-      other body's. A contact is looked up by its shape pair (an exact key: a hashed one collided). A compound's
+      other body's. A contact is looked up by its shape pair (an exact key: a hashed one collided), and only the impulse
+      points of the hits' pairs are read (`getContactImpulseEventsFor`), not the thousands of a resting wall. A group's
+      body is merged from its pieces once a call, their poses read on the pool for a big group. A compound's
       body has no entry, so its shapes' owners come from `shapeKeysByHandle` and the members' shape ranges; a contact
       with a dynamic body that is neither a piece nor has an entry is left to its real impulse. A group takes its
       estimate from the first step of the frame that has one (`glueEstimated`), as Bullet makes one from the speeds the
@@ -55,7 +57,9 @@ Glue, Hard, Spring, Bullet Soft and Cone Twist mapped onto Box3D joints. Joint n
     * Material: Bullet runs a glue group as one body with the pieces' friction and bounce weighted by their mass, so
       `applyGlueMaterials` (`Box3DGlueMaterial.cpp`, after `syncCompounds`) gives every dynamic piece of a group and
       each compound of it that average, in both modes; a piece that leaves every group gets its own back. It runs only
-      when the bonds, the compounds or the bodies changed (`bullet_glue_materials`).
+      when the bonds, the compounds or the bodies changed (`bullet_glue_materials`). A frame where only bonds broke
+      (no compound, no body changed) works from what the last full pass read of each piece (`glueMaterialPieces`) and
+      sets only the materials whose average moved, so it asks Box3D for nothing else.
   * Glue as One Body (`gluecompound`) and no contacts inside a glue group: [glue-compound.md](glue-compound.md).
   * Hard: all -> rigid weld with the anchors kept the rest length apart (as Bullet does; with none, 0 or below, the anchors are
     brought together: `bullet_hard_rest_zero`); position -> spherical joint (Bullet's pin: see "Position with a rest length" below), or a rigid

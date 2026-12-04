@@ -36,7 +36,52 @@ void applyGlueMaterials( Box3DSharedState& st, bool bodiesChanged )
 	for ( const int g : st.glueGroup )
 		groups = std::max( groups, g + 1 );
 	std::vector<Sum> sums( static_cast<size_t>( groups ) );
+	auto average = [&sums]( int g, float& friction, float& restitution ) {
+		if ( g < 0 || static_cast<size_t>( g ) >= sums.size() )
+			return false;
+		const Sum& s = sums[static_cast<size_t>( g )];
+		if ( !( s.mass > 0.0 ) )
+			return false;
+		friction = static_cast<float>( s.friction / s.mass );
+		restitution = static_cast<float>( s.restitution / s.mass );
+		return true;
+	};
+
+	// Only bonds broke (no body changed since the pieces were read, and no
+	// compound holds any): the pieces are as they were and only the groups'
+	// averages move, so nothing is asked of Box3D but the materials that change.
+	std::vector<Box3DGlueMaterialPiece>& pieces = st.glueMaterialPieces;
+	if ( !bodiesChanged && st.compounds.empty() && st.glueMaterialPiecesVersion == st.glueNodesVersion &&
+		 pieces.size() == st.glueNodes.size() && st.glueGroup.size() == st.glueNodes.size() )
+	{
+		for ( size_t i = 0; i < pieces.size(); ++i )
+		{
+			const Box3DGlueMaterialPiece& p = pieces[i];
+			if ( !( p.mass > 0.0 ) )
+				continue;
+			Sum& s = sums[static_cast<size_t>( st.glueGroup[i] )];
+			s.mass += p.mass;
+			s.friction += p.mass * p.friction;
+			s.restitution += p.mass * p.restitution;
+		}
+		float friction = 0.0f, restitution = 0.0f;
+		for ( size_t i = 0; i < pieces.size(); ++i )
+		{
+			Box3DGlueMaterialPiece& p = pieces[i];
+			if ( !( p.mass > 0.0 ) || !average( st.glueGroup[i], friction, restitution ) )
+				continue;
+			if ( p.given && p.givenFriction == friction && p.givenRestitution == restitution )
+				continue;
+			w.setMaterialByHandle( st.glueNodes[i].body, friction, restitution );
+			p.given = true;
+			p.givenFriction = friction;
+			p.givenRestitution = restitution;
+		}
+		return;
+	}
+
 	std::vector<Box3DBodyMirror*> entries( st.glueNodes.size(), nullptr );
+	pieces.assign( st.glueNodes.size(), Box3DGlueMaterialPiece() );
 	for ( size_t i = 0; i < st.glueNodes.size(); ++i )
 	{
 		const b3dop::BodyHandle h = st.glueNodes[i].body;
@@ -49,21 +94,17 @@ void applyGlueMaterials( Box3DSharedState& st, bool bodiesChanged )
 		if ( !( m > 0.0 ) )
 			continue;
 		entries[i] = e;
+		pieces[i].mass = m;
+		pieces[i].friction = e->props.friction;
+		pieces[i].restitution = e->props.restitution;
 		Sum& s = sums[static_cast<size_t>( g )];
 		s.mass += m;
 		s.friction += m * e->props.friction;
 		s.restitution += m * e->props.restitution;
 	}
-	auto average = [&sums]( int g, float& friction, float& restitution ) {
-		if ( g < 0 || static_cast<size_t>( g ) >= sums.size() )
-			return false;
-		const Sum& s = sums[static_cast<size_t>( g )];
-		if ( !( s.mass > 0.0 ) )
-			return false;
-		friction = static_cast<float>( s.friction / s.mass );
-		restitution = static_cast<float>( s.restitution / s.mass );
-		return true;
-	};
+	// The pieces are good for the cached pass only without compounds (their
+	// bodies are given the average too, by the loop below).
+	st.glueMaterialPiecesVersion = st.compounds.empty() ? st.glueNodesVersion : ~0ull;
 
 	std::vector<uint64_t> keys;
 	keys.reserve( st.glueNodes.size() );
@@ -74,6 +115,9 @@ void applyGlueMaterials( Box3DSharedState& st, bool bodiesChanged )
 		if ( !e || !average( st.glueGroup[i], friction, restitution ) )
 			continue;
 		w.setMaterialByHandle( e->handle, friction, restitution );
+		pieces[i].given = true;
+		pieces[i].givenFriction = friction;
+		pieces[i].givenRestitution = restitution;
 		keys.push_back( b3dop::makeBodyKey( e->objectId, e->pointId ) );
 	}
 	for ( const auto& c : st.compounds )

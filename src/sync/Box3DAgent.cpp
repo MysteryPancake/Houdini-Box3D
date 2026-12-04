@@ -4,7 +4,8 @@
 // agent's collision layer, as the RBD Bullet Solver makes them (docs/agents/
 // todo.md, "Agent ragdolls"). An agent point is a ragdoll when its
 // `active_agent` array has elements; the point itself gets no body (a ragdoll
-// agent is not a piece). Bodies only: nothing is written back to the agent yet.
+// agent is not a piece). Also writes the per-transform arrays and the agent's pose back
+// (writeAgentArrays).
 #include "Box3DSolverInternal.h"
 
 #include <GA/GA_PrimitiveTypes.h>
@@ -17,8 +18,8 @@
 #include <UT/UT_Matrix3.h>
 #include <UT/UT_Matrix4.h>
 #include <UT/UT_Quaternion.h>
-#include <functional>
-#include <unordered_set>
+#include <algorithm>
+#include <array>
 #include <vector>
 
 namespace box3dsolver
@@ -362,23 +363,131 @@ bool isRagdollAgent( const PackedInfo& pk, const GA_ROHandleIA& active, GA_Offse
 	return values.entries() > 0;
 }
 
+namespace
+{
+
+// The first collision layer and the shape library the agent's shapes come from.
+// The rest keeps them (Box3DAgentRest::layerHold), so their addresses, which tell
+// whether they changed, cannot be reused by others while they are cached. False:
+// it has none.
+bool shapeSources( const GU_Agent& agent, GU_AgentLayerConstPtr& layer, GU_AgentShapeLibConstPtr& lib )
+{
+	const UT_Array<GU_AgentLayerConstPtr>& layers = agent.getCollisionLayers();
+	if ( layers.entries() == 0 || !layers( 0 ) )
+		return false;
+	const GU_AgentShapeLibConstPtr& shapeLib = agent.definition().shapeLibrary();
+	if ( !shapeLib )
+		return false;
+	layer = layers( 0 );
+	lib = shapeLib;
+	return true;
+}
+
+// The names an agent holds in the object's agentByName, agentRest and
+// agentWithoutBody, taken out again: an entry only if it is still the agent's
+// own (a second agent of the same name may hold it).
+void releaseAgentNames( Box3DObjectSync& os, Box3DAgentRest& rest )
+{
+	for ( size_t t = 0; t < rest.names.size(); ++t )
+	{
+		const std::string& name = rest.names[t];
+		const auto anchor = os.agentRest.find( name );
+		if ( anchor != os.agentRest.end() && anchor->second.rest == &rest )
+			os.agentRest.erase( anchor );
+		if ( t >= rest.registered.size() || !rest.registered[t] )
+			continue;
+		if ( rest.owners[t] )
+		{
+			const auto byName = os.agentByName.find( name );
+			if ( byName != os.agentByName.end() && byName->second == rest.owners[t] )
+				os.agentByName.erase( byName );
+		}
+		else
+			os.agentWithoutBody.erase( name );
+	}
+	rest.names.clear();
+	rest.registered.clear();
+	rest.owners.clear();
+	rest.namesOf.clear();
+	rest.nameStamp = 0;
+}
+
+// Brings the names the agent holds up to date with the bodies its transforms
+// map to now (`owners`: per transform the body of its own or of its closest
+// ancestor's that has one, else null). The names are made once, and a step in
+// which no transform changed hands touches no map.
+void updateAgentNames( Box3DObjectSync& os, Box3DAgentRest& rest, const GU_AgentRig& rig, const std::string& agentName,
+					   const std::vector<Box3DBodyMirror*>& owners, uint64_t stamp )
+{
+	const size_t n = owners.size();
+	if ( rest.names.size() != n || rest.namesOf != agentName )
+	{
+		releaseAgentNames( os, rest );
+		rest.namesOf = agentName;
+		rest.names.resize( n );
+		rest.registered.assign( n, 0 );
+		rest.owners.assign( n, nullptr );
+		for ( size_t t = 0; t < n; ++t )
+		{
+			rest.names[t] = agentName + "/" + std::string( rig.transformName( static_cast<exint>( t ) ).c_str() );
+			os.agentRest[rest.names[t]] = { &rest, t };
+		}
+	}
+	for ( size_t t = 0; t < n; ++t )
+	{
+		if ( rest.registered[t] && rest.owners[t] == owners[t] )
+			continue;
+		const std::string& name = rest.names[t];
+		if ( rest.registered[t] )
+		{
+			if ( rest.owners[t] )
+			{
+				const auto byName = os.agentByName.find( name );
+				if ( byName != os.agentByName.end() && byName->second == rest.owners[t] )
+					os.agentByName.erase( byName );
+			}
+			else
+				os.agentWithoutBody.erase( name );
+		}
+		if ( owners[t] )
+		{
+			// A name another agent holds stays that agent's (the first wins): this one
+			// is tried again next scan, as the other may let go of it.
+			const auto held = os.agentByName.emplace( name, owners[t] );
+			if ( !held.second && held.first->second != owners[t] )
+			{
+				rest.registered[t] = 0;
+				continue;
+			}
+		}
+		else
+			os.agentWithoutBody.insert( name );
+		rest.owners[t] = owners[t];
+		rest.registered[t] = 1;
+	}
+	rest.nameStamp = stamp;
+}
+
+} // namespace
+
 void syncAgentBodies( Box3DSharedState& st, Box3DObjectSync& os, int objectId, const GU_Detail* gdp,
 					  const std::vector<Box3DPointSlot>& slots, const PointAttrs& a, const b3dop::BodySettings& node,
 					  SyncCounts& c )
 {
 	const GA_ROHandleIA active( gdp->findIntArray( GA_ATTRIB_POINT, "active_agent" ) );
 	b3dop::Box3DWorld& world = st.world;
-	os.agents.clear();
-	os.agentByName.clear();
-	os.agentRest.clear();
-	os.agentWithoutBody.clear();
+	// The records are reused from one scan to the next (their arrays keep their
+	// capacity); the maps of names (agentByName, agentRest, agentWithoutBody) are
+	// kept too, and updated per agent when a transform's body changes.
+	size_t recordCount = 0;
 	os.agentsNotRagdoll.clear();
 	os.agentsLeftRagdoll.clear();
 	os.agentsGone.clear();
 	const GA_ROHandleFA massArrays( gdp->findFloatArray( GA_ATTRIB_POINT, "mass_agent" ) );
-	std::unordered_set<int64_t> seen;
 	const GA_ROHandleS primName( gdp, GA_ATTRIB_PRIMITIVE, "name" );
 	const GA_ROHandleS pointName( gdp, GA_ATTRIB_POINT, "name" );
+	UT_Int32Array flags;
+	std::vector<Box3DBodyMirror*> owners;
 	for ( const Box3DPointSlot& s : slots )
 	{
 		if ( !s.agent )
@@ -416,7 +525,9 @@ void syncAgentBodies( Box3DSharedState& st, Box3DObjectSync& os, int objectId, c
 		if ( !agent )
 			continue;
 		// Still in the crowd, whether or not its bodies can be made this scan.
-		seen.insert( s.bid );
+		auto restIt = os.agentRestWorld.find( s.bid );
+		if ( restIt != os.agentRestWorld.end() )
+			restIt->second.seenStamp = st.syncStamp;
 		// What constraints call the agent: its primitive's `name`, else its
 		// point's.
 		std::string agentName;
@@ -424,14 +535,40 @@ void syncAgentBodies( Box3DSharedState& st, Box3DObjectSync& os, int objectId, c
 			agentName = primName.get( static_cast<GA_Offset>( s.primOff ) );
 		if ( agentName.empty() && pointName.isValid() )
 			agentName = pointName.get( s.off );
-		UT_Int32Array flags;
 		active.get( s.off, flags );
 
+		// The transforms with a shape: kept with the agent's rest while its collision
+		// layer and shape library are the ones they were read from. The shapes
+		// themselves (their geometry) are only read to make bodies and the rest.
+		GU_AgentLayerConstPtr layer;
+		GU_AgentShapeLibConstPtr lib;
 		std::vector<TransformShape> shapes;
-		if ( !collectShapes( *agent, shapes ) )
+		bool haveShapes = false;
+		const auto readShapes = [&]() {
+			if ( !haveShapes )
+				haveShapes = collectShapes( *agent, shapes );
+			return haveShapes;
+		};
+		if ( !shapeSources( *agent, layer, lib ) )
 		{
 			++c.agentNoShapes;
 			continue;
+		}
+		const std::vector<int>* shapeTransforms = nullptr;
+		std::vector<int> collectedTransforms;
+		if ( restIt != os.agentRestWorld.end() && restIt->second.layerHold == layer && restIt->second.libHold == lib &&
+			 !restIt->second.shapeTransforms.empty() )
+			shapeTransforms = &restIt->second.shapeTransforms;
+		else
+		{
+			if ( !readShapes() )
+			{
+				++c.agentNoShapes;
+				continue;
+			}
+			for ( const TransformShape& shape : shapes )
+				collectedTransforms.push_back( shape.transform );
+			shapeTransforms = &collectedTransforms;
 		}
 		// The agent's transforms in the object's space: each one's world transform
 		// in the agent times the agent's own (row vectors).
@@ -441,46 +578,70 @@ void syncAgentBodies( Box3DSharedState& st, Box3DObjectSync& os, int objectId, c
 			++c.agentFailed;
 			continue;
 		}
-		double full[16];
-		fetchFull4( *prim, full );
 		const size_t n = static_cast<size_t>( xforms->size() );
-		std::vector<std::array<double, 16>> now( n );
-		for ( size_t t = 0; t < n; ++t )
-		{
-			double local[16];
-			const UT_Matrix4F& m = ( *xforms )( static_cast<exint>( t ) );
-			for ( int r = 0; r < 4; ++r )
-				for ( int k = 0; k < 4; ++k )
-					local[r * 4 + k] = m( r, k );
-			mul4( local, full, now[t].data() );
-		}
+		std::vector<std::array<double, 16>> now;
+		bool haveNow = false;
+		const auto ensureNow = [&]() {
+			if ( haveNow )
+				return;
+			haveNow = true;
+			now.resize( n );
+			double full[16];
+			fetchFull4( *prim, full );
+			for ( size_t t = 0; t < n; ++t )
+			{
+				double local[16];
+				const UT_Matrix4F& m = ( *xforms )( static_cast<exint>( t ) );
+				for ( int r = 0; r < 4; ++r )
+					for ( int k = 0; k < 4; ++k )
+						local[r * 4 + k] = m( r, k );
+				mul4( local, full, now[t].data() );
+			}
+		};
 		const GU_AgentRig& rig = *agent->getRig();
-		auto restIt = os.agentRestWorld.find( s.bid );
 		bool restored = false; // the rest came from the arrays: so do velocities
 		if ( restIt == os.agentRestWorld.end() )
 		{
+			if ( !readShapes() )
+			{
+				++c.agentNoShapes;
+				continue;
+			}
+			ensureNow();
 			Box3DAgentRest made;
 			made.name = agentName;
 			restored = restOfAgent( gdp, s.off, rig, now, shapes, made );
 			made.frames.resize( n );
 			for ( size_t t = 0; t < n; ++t )
 				made.frames[t] = frameOf( made.world[t].data() );
+			made.parents.resize( n );
+			for ( size_t t = 0; t < n; ++t )
+				made.parents[t] = static_cast<int>( rig.parentIndex( static_cast<exint>( t ) ) );
 			restIt = os.agentRestWorld.emplace( s.bid, std::move( made ) ).first;
+			restIt->second.seenStamp = st.syncStamp;
 		}
-		const Box3DAgentRest& rest = restIt->second;
+		Box3DAgentRest& rest = restIt->second;
+		if ( rest.layerHold != layer || rest.libHold != lib )
+		{
+			rest.layerHold = layer;
+			rest.libHold = lib;
+			rest.shapeTransforms = *shapeTransforms;
+			shapeTransforms = &rest.shapeTransforms;
+		}
 
-		Box3DAgentRecord record;
+		if ( recordCount == os.agents.size() )
+			os.agents.emplace_back();
+		Box3DAgentRecord& record = os.agents[recordCount++];
 		record.pointOff = static_cast<int64_t>( s.off );
 		record.primOff = s.primOff;
 		record.agentId = s.bid;
 		record.bodies.assign( n, nullptr );
-		b3dop::BodyProps props = readDynamicProps( node, a, s.off );
-		props.computeCom = false;
-		props.computeMass = true;
+		// What a new body is made with: read once for the agent, and only if one is.
+		b3dop::BodyProps props;
+		bool haveProps = false;
 
-		for ( const TransformShape& shape : shapes )
+		for ( const int t : *shapeTransforms )
 		{
-			const int t = shape.transform;
 			if ( static_cast<size_t>( t ) >= n || rest.world.size() != n )
 				continue;
 			// An `active_agent` 0 transform follows the animation: a kinematic body,
@@ -494,12 +655,28 @@ void syncAgentBodies( Box3DSharedState& st, Box3DObjectSync& os, int objectId, c
 				// Made where the transform is now; its rest (pivot, rotation) is the
 				// rig's at rest, which the arrays and the pose measure from.
 				const size_t ti = static_cast<size_t>( t );
+				const TransformShape* shape = nullptr;
+				if ( readShapes() )
+					for ( const TransformShape& candidate : shapes )
+						if ( candidate.transform == t )
+						{
+							shape = &candidate;
+							break;
+						}
+				ensureNow();
 				BodyPlan plan;
-				if ( !rest.hasPivot[ti] || !planBody( world, shape, now[ti].data(), rest.pivots[ti].data(), plan ) ||
-					 ti >= rest.hasPivot.size() || !rest.hasPivot[ti] )
+				if ( !shape || ti >= rest.hasPivot.size() || !rest.hasPivot[ti] ||
+					 !planBody( world, *shape, now[ti].data(), rest.pivots[ti].data(), plan ) )
 				{
 					++c.agentFailed;
 					continue;
+				}
+				if ( !haveProps )
+				{
+					props = readDynamicProps( node, a, s.off );
+					props.computeCom = false;
+					props.computeMass = true;
+					haveProps = true;
 				}
 				// Mass: the density times the shape's own volume, spread over the hull
 				// that stands for it.
@@ -572,7 +749,10 @@ void syncAgentBodies( Box3DSharedState& st, Box3DObjectSync& os, int objectId, c
 				const size_t ti = static_cast<size_t>( t );
 				if ( entry->type == b3dop::BodySettings::Type::Kinematic && ti < rest.hasPivot.size() &&
 					 rest.hasPivot[ti] )
+				{
+					ensureNow();
 					followAnimation( world, rest.pivots[ti].data(), now[ti].data(), st.stepDt, retyped, *entry );
+				}
 			}
 			entry->pointOff = -1;
 			entry->pointId = agentBodyId( s.bid, t );
@@ -586,58 +766,62 @@ void syncAgentBodies( Box3DSharedState& st, Box3DObjectSync& os, int objectId, c
 			os.bodies.push_back( entry );
 			record.bodies[static_cast<size_t>( t )] = entry;
 		}
-		if ( !agentName.empty() )
+		if ( !agentName.empty() && rest.parents.size() == n && rest.frames.size() == n )
 		{
 			// Each transform's anchor frame, and the body a constraint naming it
 			// joins: its own, else (a transform with no shape) the closest
 			// ancestor's that has one (the anchor still sits at its own authored
 			// position).
-			for ( size_t t = 0; t < n && t < rest.frames.size(); ++t )
+			owners.assign( n, nullptr );
+			for ( size_t t = 0; t < n; ++t )
 			{
-				const std::string name =
-					agentName + "/" + std::string( rig.transformName( static_cast<exint>( t ) ).c_str() );
-				os.agentRest[name] = { &rest, t };
-				exint at = static_cast<exint>( t );
+				int at = static_cast<int>( t );
 				while ( at >= 0 && !record.bodies[static_cast<size_t>( at )] )
-					at = rig.parentIndex( at );
+					at = rest.parents[static_cast<size_t>( at )];
 				if ( at >= 0 )
-					os.agentByName.emplace( name, record.bodies[static_cast<size_t>( at )] );
-				else
-					os.agentWithoutBody.insert( name );
+					owners[t] = record.bodies[static_cast<size_t>( at )];
 			}
+			updateAgentNames( os, rest, rig, agentName, owners, st.syncStamp );
 		}
-		os.agents.push_back( std::move( record ) );
 	}
+	os.agents.resize( recordCount );
 	// An agent that is no longer a ragdoll (or gone) starts again from its pose
-	// if it comes back; one whose point went is noted as gone.
-	for ( const auto& kv : os.agentRestWorld )
-		if ( !seen.count( kv.first ) && !kv.second.name.empty() && !os.agentsNotRagdoll.count( kv.second.name ) )
-			os.agentsGone.insert( kv.second.name );
+	// if it comes back; one whose point went is noted as gone. One that was not
+	// updated this scan (no collision shapes, say) holds no names.
 	for ( auto it = os.agentRestWorld.begin(); it != os.agentRestWorld.end(); )
-		it = seen.count( it->first ) ? std::next( it ) : os.agentRestWorld.erase( it );
-}
-
-// One array of the agent point: `values` for every transform, `per` floats
-// each.
-// The attribute written (the caller bumps its data id), or null.
-GA_Attribute* setArray( GU_Detail* gdp, GA_Offset off, const char* name, const std::vector<float>& values )
-{
-	GA_Attribute* attr = gdp->findFloatArray( GA_ATTRIB_POINT, name );
-	if ( !attr )
-		attr = gdp->addFloatArray( GA_ATTRIB_POINT, name, 1 );
-	if ( !attr )
-		return nullptr;
-	GA_RWHandleFA h( attr );
-	UT_Fpreal32Array array;
-	array.setSize( static_cast<exint>( values.size() ) );
-	for ( size_t i = 0; i < values.size(); ++i )
-		array( static_cast<exint>( i ) ) = values[i];
-	h.set( off, array );
-	return attr;
+	{
+		Box3DAgentRest& rest = it->second;
+		if ( rest.seenStamp != st.syncStamp )
+		{
+			if ( !rest.name.empty() && !os.agentsNotRagdoll.count( rest.name ) )
+				os.agentsGone.insert( rest.name );
+			releaseAgentNames( os, rest );
+			it = os.agentRestWorld.erase( it );
+			continue;
+		}
+		if ( rest.nameStamp != st.syncStamp )
+			releaseAgentNames( os, rest );
+		++it;
+	}
 }
 
 namespace
 {
+
+// The agent point's array attribute of this name, made if the geometry has none
+// (one float per element).
+GA_Attribute* arrayAttribute( GU_Detail* gdp, const char* name )
+{
+	GA_Attribute* attr = gdp->findFloatArray( GA_ATTRIB_POINT, name );
+	return attr ? attr : gdp->addFloatArray( GA_ATTRIB_POINT, name, 1 );
+}
+
+// An array of `count` zeros, in storage kept from one agent to the next.
+void zeroedArray( UT_Fpreal32Array& array, size_t count )
+{
+	array.setSize( static_cast<exint>( count ) );
+	std::fill( array.data(), array.data() + count, 0.0f );
+}
 
 UT_Matrix4D matrixOf( const std::array<double, 16>& a )
 {
@@ -657,6 +841,15 @@ UT_Matrix3D rotationPart( const UT_Matrix4D& m )
 	return r;
 }
 
+UT_Matrix4D toDouble( const UT_Matrix4F& m )
+{
+	UT_Matrix4D d;
+	for ( int i = 0; i < 4; ++i )
+		for ( int j = 0; j < 4; ++j )
+			d( i, j ) = m( i, j );
+	return d;
+}
+
 // The agent's pose from its bodies' motion since they were made. A body's
 // transform moves rigidly with it: its origin to the body's centre plus its
 // rest offset turned by the rotation since, its axes turned by it. The root
@@ -664,42 +857,81 @@ UT_Matrix3D rotationPart( const UT_Matrix4D& m )
 // P / orient, as the agent's own space follows it; every other body's transform
 // is placed in that space, and a transform without a body keeps its local
 // transform under its parent. Bullet does the same (checked against it).
-// What it wrote, for the caller to bump the data ids of: kPosedPoint (P and
-// `orient`), kPosedAgent (the agent primitive's transforms).
+//
+// It is done in three parts: `prepareAgentPose` reads what Houdini holds (on the
+// calling thread: it hardens the agent and builds its transforms),
+// `poseAgent` is plain arithmetic over those and the bodies (the agents' own
+// threads), `applyAgentPose` writes the result. What it wrote, for the caller
+// to bump the data ids of: kPosedPoint (P and `orient`), kPosedAgent (the agent
+// primitive's transforms).
 enum : unsigned
 {
 	kPosedPoint = 1,
 	kPosedAgent = 2
 };
 
-unsigned writeAgentPose( GU_Detail* gdp, const Box3DObjectSync& os, const Box3DAgentRecord& r )
+struct AgentPoseJob
+{
+	const Box3DAgentRecord* record = nullptr;
+	const Box3DAgentRest* rest = nullptr;
+	GU_Agent* agent = nullptr;
+	GU_Agent::Matrix4ArrayConstPtr localPtr, worldPtr; // the local ones only if a transform has no body
+	double full[16] = {};							   // the agent primitive's own transform
+	bool follow = true;								   // the point's bullet_updateagentxform is not 0
+	// poseAgent's result.
+	bool root = false;		 // a root body was found
+	bool wrotePoint = false; // `point` and `heading` are the agent point's P / orient
+	bool worldsSet = false;	 // `worlds` are the agent's new transforms
+	UT_Vector3D point;
+	UT_QuaternionD heading;
+	GU_Agent::Matrix4Array worlds;
+};
+
+bool simulated( const Box3DBodyMirror* e )
+{
+	// Only simulated bodies pose their transforms: a static one (its
+	// `active_agent` 0) leaves the animation's.
+	return e && e->handle && e->dynamic();
+}
+
+bool prepareAgentPose( GU_Detail* gdp, const Box3DObjectSync& os, const Box3DAgentRecord& r, const GA_ROHandleI& follow,
+					   AgentPoseJob& job )
 {
 	const auto restIt = os.agentRestWorld.find( r.agentId );
 	if ( restIt == os.agentRestWorld.end() )
-		return 0;
+		return false;
 	GA_Primitive* gp = gdp->getPrimitive( static_cast<GA_Offset>( r.primOff ) );
 	if ( !gp || !GU_PrimPacked::isPackedPrimitive( *gp ) )
-		return 0;
+		return false;
 	GU_PrimPacked* prim = static_cast<GU_PrimPacked*>( gp );
 	GU_Agent* agent = dynamic_cast<GU_Agent*>( prim->hardenImplementation() );
 	if ( !agent )
-		return 0;
+		return false;
 	const size_t n = static_cast<size_t>( agent->transformCount() );
-	const std::vector<std::array<double, 16>>& rest = restIt->second.world;
-	if ( n != r.bodies.size() || n != rest.size() )
-		return 0;
-	GU_Agent::Matrix4ArrayConstPtr localPtr, worldPtr;
-	if ( !agent->computeLocalTransforms( localPtr ) || !agent->computeWorldTransforms( worldPtr ) || !localPtr ||
-		 !worldPtr )
-		return 0;
-	const GU_AgentRig& rig = *agent->getRig();
-	const auto toD = []( const UT_Matrix4F& m ) {
-		UT_Matrix4D d;
-		for ( int i = 0; i < 4; ++i )
-			for ( int j = 0; j < 4; ++j )
-				d( i, j ) = m( i, j );
-		return d;
-	};
+	const Box3DAgentRest& rest = restIt->second;
+	if ( n != r.bodies.size() || n != rest.world.size() || n != rest.parents.size() )
+		return false;
+	// With every transform on a simulated body, none keeps a local transform.
+	bool needLocal = false;
+	for ( size_t i = 0; i < n && !needLocal; ++i )
+		needLocal = !simulated( r.bodies[i] );
+	if ( ( needLocal && ( !agent->computeLocalTransforms( job.localPtr ) || !job.localPtr ) ) ||
+		 !agent->computeWorldTransforms( job.worldPtr ) || !job.worldPtr )
+		return false;
+	fetchFull4( *prim, job.full );
+	job.follow = !( follow.isValid() && follow.get( static_cast<GA_Offset>( r.pointOff ) ) == 0 );
+	job.record = &r;
+	job.rest = &rest;
+	job.agent = agent;
+	return true;
+}
+
+void poseAgent( AgentPoseJob& job )
+{
+	const Box3DAgentRecord& r = *job.record;
+	const std::vector<std::array<double, 16>>& rest = job.rest->world;
+	const std::vector<int>& parents = job.rest->parents;
+	const size_t n = r.bodies.size();
 
 	// Each body's transform now, in the simulation's space.
 	std::vector<UT_Matrix4D> now( n );
@@ -707,9 +939,7 @@ unsigned writeAgentPose( GU_Detail* gdp, const Box3DObjectSync& os, const Box3DA
 	for ( size_t i = 0; i < n; ++i )
 	{
 		const Box3DBodyMirror* e = r.bodies[i];
-		// Only simulated bodies pose their transforms: a static one (its
-		// `active_agent` 0) leaves the animation's.
-		if ( !e || !e->handle || !e->dynamic() )
+		if ( !simulated( e ) )
 			continue;
 		float q[4];
 		box3dAbsoluteToRest( e->restRot, e->rot, q );
@@ -732,19 +962,20 @@ unsigned writeAgentPose( GU_Detail* gdp, const Box3DObjectSync& os, const Box3DA
 		hasBody[i] = 1;
 	}
 	// The root body: none of its ancestors has a simulated one.
-	exint root = -1;
+	int root = -1;
 	for ( size_t i = 0; i < n && root < 0; ++i )
 	{
 		if ( !hasBody[i] )
 			continue;
 		bool top = true;
-		for ( exint a = rig.parentIndex( static_cast<exint>( i ) ); a >= 0; a = rig.parentIndex( a ) )
+		for ( int a = parents[i]; a >= 0; a = parents[static_cast<size_t>( a )] )
 			top = top && !hasBody[static_cast<size_t>( a )];
 		if ( top )
-			root = static_cast<exint>( i );
+			root = static_cast<int>( i );
 	}
 	if ( root < 0 )
-		return 0;
+		return;
+	job.root = true;
 
 	// The agent's own transform: when the root body is the rig's topmost (nothing
 	// above it has a body, simulated or not), the one that puts the root's
@@ -752,27 +983,25 @@ unsigned writeAgentPose( GU_Detail* gdp, const Box3DObjectSync& os, const Box3DA
 	// is not simulated the agent keeps the transform the crowd gave it, and so it
 	// does when the Crowd Solver's bullet_updateagentxform is 0 (1 for a whole
 	// ragdoll, 0 for a partial one), as RBD Bullet Solver reads it.
-	bool topmost = true;
-	for ( exint a = rig.parentIndex( root ); a >= 0; a = rig.parentIndex( a ) )
-		topmost = topmost && !r.bodies[static_cast<size_t>( a )];
-	const GA_ROHandleI follow( gdp, GA_ATTRIB_POINT, "bullet_updateagentxform" );
-	if ( follow.isValid() && follow.get( static_cast<GA_Offset>( r.pointOff ) ) == 0 )
-		topmost = false;
+	bool topmost = job.follow;
+	for ( int a = parents[static_cast<size_t>( root )]; a >= 0 && topmost; a = parents[static_cast<size_t>( a )] )
+		topmost = !r.bodies[static_cast<size_t>( a )];
 	UT_Matrix4D agentXform;
 	if ( topmost )
 	{
-		UT_Matrix4D rootWorld = toD( ( *worldPtr )( root ) ), rootInv;
+		UT_Matrix4D rootWorld = toDouble( ( *job.worldPtr )( root ) ), rootInv;
 		if ( rootWorld.invert( rootInv ) != 0 )
-			return 0;
+		{
+			job.root = false;
+			return;
+		}
 		agentXform = rootInv * now[static_cast<size_t>( root )];
 	}
 	else
 	{
-		double full[16];
-		fetchFull4( *prim, full );
 		for ( int a = 0; a < 4; ++a )
 			for ( int b = 0; b < 4; ++b )
-				agentXform( a, b ) = full[a * 4 + b];
+				agentXform( a, b ) = job.full[a * 4 + b];
 	}
 	UT_Matrix3D rot = rotationPart( agentXform );
 	for ( int i = 0; i < 3; ++i )
@@ -782,27 +1011,20 @@ unsigned writeAgentPose( GU_Detail* gdp, const Box3DObjectSync& os, const Box3DA
 		for ( int j = 0; j < 3; ++j )
 			rot( i, j ) = row( j );
 	}
-	UT_QuaternionD heading;
-	heading.updateFromRotationMatrix( rot );
-	const GA_Offset off = static_cast<GA_Offset>( r.pointOff );
-	unsigned wrote = 0;
+	job.heading.updateFromRotationMatrix( rot );
 	if ( topmost )
 	{
-		gdp->setPos3( off, UT_Vector3D( agentXform( 3, 0 ), agentXform( 3, 1 ), agentXform( 3, 2 ) ) );
-		wrote |= kPosedPoint;
+		job.wrotePoint = true;
+		job.point = UT_Vector3D( agentXform( 3, 0 ), agentXform( 3, 1 ), agentXform( 3, 2 ) );
 	}
-	GA_RWHandleQ orient( gdp, GA_ATTRIB_POINT, "orient" );
-	if ( topmost && orient.isValid() )
-		orient.set( off, UT_QuaternionF( static_cast<float>( heading.x() ), static_cast<float>( heading.y() ),
-										 static_cast<float>( heading.z() ), static_cast<float>( heading.w() ) ) );
 	UT_Matrix4D agentInv;
 	if ( agentXform.invert( agentInv ) != 0 )
-		return wrote;
+		return;
 
 	// The transforms in the agent's space, parents first.
 	std::vector<UT_Matrix4D> target( n );
 	std::vector<char> done( n, 0 );
-	std::function<void( size_t )> place = [&]( size_t i ) {
+	const auto place = [&]( const auto& self, size_t i ) -> void {
 		if ( done[i] )
 			return;
 		done[i] = 1;
@@ -811,34 +1033,58 @@ unsigned writeAgentPose( GU_Detail* gdp, const Box3DObjectSync& os, const Box3DA
 			target[i] = now[i] * agentInv;
 			return;
 		}
-		const exint p = rig.parentIndex( static_cast<exint>( i ) );
+		const int p = parents[i];
 		if ( p < 0 )
 		{
-			target[i] = toD( ( *worldPtr )( static_cast<exint>( i ) ) );
+			target[i] = toDouble( ( *job.worldPtr )( static_cast<exint>( i ) ) );
 			return;
 		}
-		place( static_cast<size_t>( p ) );
-		target[i] = toD( ( *localPtr )( static_cast<exint>( i ) ) ) * target[static_cast<size_t>( p )];
+		self( self, static_cast<size_t>( p ) );
+		target[i] = toDouble( ( *job.localPtr )( static_cast<exint>( i ) ) ) * target[static_cast<size_t>( p )];
 	};
-	GU_Agent::Matrix4Array worlds;
-	worlds.setSize( static_cast<exint>( n ) );
+	job.worlds.setSize( static_cast<exint>( n ) );
 	for ( size_t i = 0; i < n; ++i )
 	{
-		place( i );
+		place( place, i );
 		UT_Matrix4F f;
 		for ( int a = 0; a < 4; ++a )
 			for ( int b = 0; b < 4; ++b )
 				f( a, b ) = static_cast<float>( target[i]( a, b ) );
-		worlds( static_cast<exint>( i ) ) = f;
+		job.worlds( static_cast<exint>( i ) ) = f;
 	}
-	agent->setWorldTransforms( worlds );
-	return wrote | kPosedAgent;
+	job.worldsSet = true;
+}
+
+unsigned applyAgentPose( GU_Detail* gdp, AgentPoseJob& job, GA_RWHandleQ& orient )
+{
+	if ( !job.root )
+		return 0;
+	unsigned wrote = 0;
+	const GA_Offset off = static_cast<GA_Offset>( job.record->pointOff );
+	if ( job.wrotePoint )
+	{
+		gdp->setPos3( off, job.point );
+		wrote |= kPosedPoint;
+		if ( orient.isValid() )
+			orient.set(
+				off, UT_QuaternionF( static_cast<float>( job.heading.x() ), static_cast<float>( job.heading.y() ),
+									 static_cast<float>( job.heading.z() ), static_cast<float>( job.heading.w() ) ) );
+	}
+	if ( job.worldsSet )
+	{
+		job.agent->setWorldTransforms( job.worlds );
+		wrote |= kPosedAgent;
+	}
+	return wrote;
 }
 
 } // namespace
 
 void writeAgentArrays( Box3DSharedState& st, SIM_ObjectArray& objects )
 {
+	// Kept from one step to the next: the arrays' storage.
+	UT_Fpreal32Array pivot, trans, orient, vel, ang, mass;
+	std::vector<AgentPoseJob> jobs;
 	for ( auto& kv : st.objectSync )
 	{
 		Box3DObjectSync& os = kv.second;
@@ -854,13 +1100,27 @@ void writeAgentArrays( Box3DSharedState& st, SIM_ObjectArray& objects )
 		GU_Detail* gdp = &lock.getGdp();
 		// What was written, so its data ids are bumped once (anything caching the
 		// geometry by them, the viewport or a DOP Import, sees the new pose).
-		std::vector<GA_Attribute*> arrays;
-		unsigned posed = 0;
+		GA_Attribute* const attrs[6] = { arrayAttribute( gdp, "pivot_agent" ),	arrayAttribute( gdp, "trans_agent" ),
+										 arrayAttribute( gdp, "orient_agent" ), arrayAttribute( gdp, "v_agent" ),
+										 arrayAttribute( gdp, "w_agent" ),		arrayAttribute( gdp, "mass_agent" ) };
+		GA_RWHandleFA pivotH( attrs[0] ), transH( attrs[1] ), orientH( attrs[2] ), velH( attrs[3] ), angH( attrs[4] ),
+			massH( attrs[5] );
+		if ( !pivotH.isValid() || !transH.isValid() || !orientH.isValid() || !velH.isValid() || !angH.isValid() ||
+			 !massH.isValid() )
+			continue;
+		const GA_ROHandleI follow( gdp, GA_ATTRIB_POINT, "bullet_updateagentxform" );
+		GA_RWHandleQ orientQ( gdp, GA_ATTRIB_POINT, "orient" );
+		jobs.clear();
+		jobs.reserve( os.agents.size() );
 		for ( const Box3DAgentRecord& r : os.agents )
 		{
 			const size_t n = r.bodies.size();
-			std::vector<float> pivot( 3 * n, 0.0f ), trans( 3 * n, 0.0f ), orient( 4 * n, 0.0f ), vel( 3 * n, 0.0f ),
-				ang( 3 * n, 0.0f ), mass( n, 0.0f );
+			zeroedArray( pivot, 3 * n );
+			zeroedArray( trans, 3 * n );
+			zeroedArray( orient, 4 * n );
+			zeroedArray( vel, 3 * n );
+			zeroedArray( ang, 3 * n );
+			zeroedArray( mass, n );
 			for ( size_t i = 0; i < n; ++i )
 			{
 				const Box3DBodyMirror* e = r.bodies[i];
@@ -868,27 +1128,35 @@ void writeAgentArrays( Box3DSharedState& st, SIM_ObjectArray& objects )
 					continue;
 				for ( size_t k = 0; k < 3; ++k )
 				{
-					pivot[3 * i + k] = static_cast<float>( e->pivot[k] );
-					trans[3 * i + k] = static_cast<float>( e->pos[k] - e->pivot[k] );
-					vel[3 * i + k] = e->lin[k];
-					ang[3 * i + k] = e->ang[k];
+					pivot( static_cast<exint>( 3 * i + k ) ) = static_cast<float>( e->pivot[k] );
+					trans( static_cast<exint>( 3 * i + k ) ) = static_cast<float>( e->pos[k] - e->pivot[k] );
+					vel( static_cast<exint>( 3 * i + k ) ) = e->lin[k];
+					ang( static_cast<exint>( 3 * i + k ) ) = e->ang[k];
 				}
 				float q[4];
 				box3dAbsoluteToRest( e->restRot, e->rot, q );
-				std::copy( q, q + 4, orient.begin() + static_cast<long>( 4 * i ) );
-				mass[i] = effectiveMass( e->props, e->volume );
+				for ( size_t k = 0; k < 4; ++k )
+					orient( static_cast<exint>( 4 * i + k ) ) = q[k];
+				mass( static_cast<exint>( i ) ) = effectiveMass( e->props, e->volume );
 			}
 			const GA_Offset off = static_cast<GA_Offset>( r.pointOff );
-			for ( GA_Attribute* a :
-				  { setArray( gdp, off, "pivot_agent", pivot ), setArray( gdp, off, "trans_agent", trans ),
-					setArray( gdp, off, "orient_agent", orient ), setArray( gdp, off, "v_agent", vel ),
-					setArray( gdp, off, "w_agent", ang ), setArray( gdp, off, "mass_agent", mass ) } )
-				if ( a && std::find( arrays.begin(), arrays.end(), a ) == arrays.end() )
-					arrays.push_back( a );
-			posed |= writeAgentPose( gdp, os, r );
+			pivotH.set( off, pivot );
+			transH.set( off, trans );
+			orientH.set( off, orient );
+			velH.set( off, vel );
+			angH.set( off, ang );
+			massH.set( off, mass );
+			AgentPoseJob job;
+			if ( prepareAgentPose( gdp, os, r, follow, job ) )
+				jobs.push_back( std::move( job ) );
 		}
-		for ( GA_Attribute* a : arrays )
-			a->bumpDataId();
+		box3dParallelFor( jobs.size(), [&jobs]( size_t i ) { poseAgent( jobs[i] ); }, minParallelAgents() );
+		unsigned posed = 0;
+		for ( AgentPoseJob& job : jobs )
+			posed |= applyAgentPose( gdp, job, orientQ );
+		for ( GA_Attribute* a : attrs )
+			if ( a )
+				a->bumpDataId();
 		if ( posed & kPosedPoint )
 		{
 			gdp->getP()->bumpDataId();

@@ -90,8 +90,14 @@ is updated: [bodies.md](bodies.md). Index and rules: [CLAUDE.md](../../CLAUDE.md
   the impact; no Feedback data). `collectImpacts` decides each event's records (up to four: each awake side, itself
   and the other body) in a parallel pass, with the merge key and the earlier step's hit it joins (Substeps), then
   appends them in event order serially, so the records do not depend on the threads. `addPointImpact` is most of the
-  cost, so a frame's time grows with the manifold points in contact. A glued piece run in a compound gets its records
-  too ([glue-compound.md](glue-compound.md)).
+  cost, so a frame's time grows with the manifold points in contact: it appends to sixteen arrays and the arrays
+  start empty each step, so about half of its 113 ns a record (3,468-box pile) is the arrays growing. An object with
+  `kImpactChunkRecords` records or more per task is written in parallel (`writeImpactRecords`): the first range goes
+  into its `SIM_Impacts`, the others into throwaway sub-data of it, at most `kImpactMaxChunks` ranges, and the
+  sub-data are merged in with `mergeImpacts` (a bulk copy, but each merge regrows the destination, which is why more
+  ranges stop paying: 79 ns a record with 2 ranges, 55 with 4, 52 with 8). The merge is in range order, so the records
+  are the serial ones (test `impacts_threads`). A glued piece run in a compound gets its records too
+  ([glue-compound.md](glue-compound.md)).
 * **Touch data** (Add Touch Data): per-point touch attributes from Box3D's begin / end touch events, in [touch-data.md](touch-data.md).
 * **Dead** (`dead`): never stamped, so the body goes. With Reap Dead Points the point is queued as a `Box3DDeletion`;
   `deleteDeadPoints` resolves all queued points before deleting any, then bumps data ids and forces a scan. A packed

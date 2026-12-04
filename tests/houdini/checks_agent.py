@@ -668,7 +668,7 @@ def test_agent_shapes_bullet():
     return [Result("agent_shapes_bullet", Result.PASS if ok else Result.FAIL, "; ".join(rows))]
 
 
-def test_agent_pose_box3d():
+def agent_pose_run(name):
     """PinnedRagdolls with the Box3D Solver, frames 12 and 36: the agents' own pose follows their bodies. Every body's
     transform in the posed agent (its joint origin, through the agent's transform) is where the arrays say its body has
     taken it: the rest origin turned about the body's creation centre by `orient_agent`, moved by `trans_agent` (the
@@ -711,8 +711,31 @@ def test_agent_pose_box3d():
             problems.append(f"frame {frame}: the pose differs from the arrays by {worst:.4f}")
         if not 0.05 < moved < 6.0:
             problems.append(f"frame {frame}: the agent's point is {moved:.2f} from its start")
-    return [Result("agent_pose_box3d", Result.FAIL if problems else Result.PASS,
+    return [Result(name, Result.FAIL if problems else Result.PASS,
                    "; ".join(rows) + (f"; PROBLEMS: {'; '.join(problems)}" if problems else ""))]
+
+
+def test_agent_pose_box3d():
+    """agent_pose_run, as the solver's thresholds have it."""
+    return agent_pose_run("agent_pose_box3d")
+
+
+def test_agent_pose_parallel():
+    """agent_pose_run with the agents posed on the thread pool (BOX3DDOP_MIN_PARALLEL_AGENTS 1; a debug build reads
+    it): the pose is where the arrays say, as when the five agents are posed in turn."""
+    return agent_pose_run("agent_pose_parallel")
+
+
+test_agent_pose_parallel.env = {"BOX3DDOP_MIN_PARALLEL_AGENTS": "1"}
+
+
+def test_agent_joints_parallel():
+    """agent_joints_bullet with the Cone Twist motors driven on the thread pool (BOX3DDOP_MIN_PARALLEL_MOTORS 1, and
+    the agents posed there too; a debug build reads them): the same limits against Bullet."""
+    return [Result("agent_joints_parallel", r.status, r.message) for r in test_agent_joints_bullet()]
+
+
+test_agent_joints_parallel.env = {"BOX3DDOP_MIN_PARALLEL_MOTORS": "1", "BOX3DDOP_MIN_PARALLEL_AGENTS": "1"}
 
 
 TESTS = {
@@ -720,6 +743,8 @@ TESTS = {
     "agent_bodies_partial": test_agent_bodies_partial,
     "agent_joints_bullet": test_agent_joints_bullet,
     "agent_pose_box3d": test_agent_pose_box3d,
+    "agent_pose_parallel": test_agent_pose_parallel,
+    "agent_joints_parallel": test_agent_joints_parallel,
     "agent_rebuild": test_agent_rebuild,
     "agent_anchor_local": test_agent_anchor_local,
     "agent_anchor_no_body": test_agent_anchor_no_body,

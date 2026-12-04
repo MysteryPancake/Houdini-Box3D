@@ -14,6 +14,8 @@
 #include "sync/Box3DAttribNames.h"
 
 #include <GA/GA_Types.h>
+#include <GU/GU_AgentLayer.h>
+#include <GU/GU_AgentShapeLib.h>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -580,6 +582,24 @@ struct Box3DAgentRest
 	std::vector<std::array<double, 3>> pivots;
 	std::vector<char> hasPivot;
 	std::string name; // what constraints call the agent
+	// Kept between scans so that a step in which nothing changed does no per-transform
+	// work (Box3DAgent.cpp, syncAgentBodies): each transform's parent, the transforms
+	// that have a shape in the collision layer the agent had when they were read
+	// (`layerHold`, `libHold`: the layer and the shape library, held so their addresses
+	// are not reused), and the
+	// names this agent holds in Box3DObjectSync::agentByName / agentRest /
+	// agentWithoutBody ("<agent name>/<rig transform>", `registered` per transform,
+	// `owners` the body each maps to, null for agentWithoutBody).
+	std::vector<int> parents;
+	std::vector<int> shapeTransforms;
+	GU_AgentLayerConstPtr layerHold;
+	GU_AgentShapeLibConstPtr libHold;
+	std::string namesOf; // the agent name `names` were made for
+	std::vector<std::string> names;
+	std::vector<char> registered;
+	std::vector<Box3DBodyMirror*> owners;
+	uint64_t seenStamp = 0; // the scan that last found the agent a ragdoll
+	uint64_t nameStamp = 0; // the scan that last updated its names
 };
 
 // A constraint anchor's rig transform: its agent's rest and its index there.
@@ -617,14 +637,17 @@ struct Box3DObjectSync
 	uint64_t wholeMarks = 0;
 	uint64_t positionMark = 0;
 	// "<agent name>/<rig transform name>" -> its body (an anchor's name, as
-	// Bullet's constraints name an agent's transform).
+	// Bullet's constraints name an agent's transform). Kept between scans: an
+	// agent's names are updated when a transform's body changes
+	// (Box3DAgentRest::names).
 	std::unordered_map<std::string, Box3DBodyMirror*> agentByName;
 	// "<agent name>/<rig transform name>" -> that transform at rest, where a
-	// constraint's anchor on it is (rebuilt each scan).
+	// constraint's anchor on it is (kept between scans).
 	std::unordered_map<std::string, Box3DAgentAnchor> agentRest;
-	// Such names of transforms with no body on or above them, and the names of
-	// the object's agents that are not ragdolls: a constraint naming one makes
-	// no joint, as in Bullet (rebuilt each scan). Of those agents, the ones that
+	// Such names of transforms with no body on or above them (kept between
+	// scans), and the names of the object's agents that are not ragdolls: a
+	// constraint naming one makes no joint, as in Bullet (the second is rebuilt
+	// each scan). Of those agents, the ones that
 	// left the ragdoll state (their arrays still list bodies): their constraints
 	// are dropped without a warning, as is expected there.
 	std::unordered_set<std::string> agentWithoutBody;

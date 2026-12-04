@@ -174,6 +174,22 @@ inline bool solve3( const double m[9], const double v[3], double out[3] )
 	return true;
 }
 
+// The rotation matrix (row-major, the columns the rotated axes) of the unit
+// quaternion q, as quatRotate turns the axes.
+inline void quatToMatrix( const float q[4], double out[9] )
+{
+	const double x = q[0], y = q[1], z = q[2], w = q[3];
+	out[0] = 1.0 - 2.0 * ( y * y + z * z );
+	out[1] = 2.0 * ( x * y - w * z );
+	out[2] = 2.0 * ( x * z + w * y );
+	out[3] = 2.0 * ( x * y + w * z );
+	out[4] = 1.0 - 2.0 * ( x * x + z * z );
+	out[5] = 2.0 * ( y * z - w * x );
+	out[6] = 2.0 * ( x * z - w * y );
+	out[7] = 2.0 * ( y * z + w * x );
+	out[8] = 1.0 - 2.0 * ( x * x + y * y );
+}
+
 } // namespace compound_detail
 
 // Merge `pieces` into one body. The centre of mass, mass and inertia follow
@@ -211,21 +227,23 @@ inline MergedBody mergePieces( const std::vector<RigidPiece>& pieces )
 	for ( const RigidPiece& q : pieces )
 	{
 		// The piece's inertia in world axes: R M R^T, M the tensor in its own axes
-		// and the columns of R its axes.
+		// and the columns of R its axes (rot[r][k] = axis k's component r).
 		const double local[9] = { q.inertia[0],	   q.inertiaOff[0], q.inertiaOff[1], q.inertiaOff[0], q.inertia[1],
 								  q.inertiaOff[2], q.inertiaOff[1], q.inertiaOff[2], q.inertia[2] };
-		double axes[3][3]; // axes[k] = the piece's k-th axis in world space
-		for ( int k = 0; k < 3; ++k )
-		{
-			const double e[3] = { k == 0 ? 1.0 : 0.0, k == 1 ? 1.0 : 0.0, k == 2 ? 1.0 : 0.0 };
-			quatRotate( q.rot, e, axes[k] );
-		}
-		double iw[9] = { 0, 0, 0, 0, 0, 0, 0, 0, 0 };
-		for ( int k = 0; k < 3; ++k )
+		double rot[9];
+		quatToMatrix( q.rot, rot );
+		// Two 3x3 products (R M, then its product with R^T) instead of the four
+		// nested sums over the axes: this runs once per piece of a glue group, per
+		// break estimate.
+		double rm[9];
+		for ( int r = 0; r < 3; ++r )
 			for ( int l = 0; l < 3; ++l )
-				for ( int r = 0; r < 3; ++r )
-					for ( int s = 0; s < 3; ++s )
-						iw[3 * r + s] += local[3 * k + l] * axes[k][r] * axes[l][s];
+				rm[3 * r + l] = rot[3 * r] * local[l] + rot[3 * r + 1] * local[3 + l] + rot[3 * r + 2] * local[6 + l];
+		double iw[9];
+		for ( int r = 0; r < 3; ++r )
+			for ( int s = 0; s < 3; ++s )
+				iw[3 * r + s] =
+					rm[3 * r] * rot[3 * s] + rm[3 * r + 1] * rot[3 * s + 1] + rm[3 * r + 2] * rot[3 * s + 2];
 		const double r[3] = { q.pos[0] - c[0], q.pos[1] - c[1], q.pos[2] - c[2] };
 		const double rr = dot3( r, r );
 		for ( int a = 0; a < 3; ++a )

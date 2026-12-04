@@ -8,7 +8,9 @@
 #include <GA/GA_SplittableRange.h>
 #include <algorithm>
 #include <array>
+#include <string>
 #include <unordered_map>
+#include <utility>
 
 namespace box3dsolver
 {
@@ -274,6 +276,75 @@ void impactAddHits( Box3DSharedState& st, const std::vector<b3dop::ContactImpuls
 	}
 }
 
+// An object's records are written in parallel from kImpactChunkRecords per task,
+// to at most kImpactMaxChunks tasks (past that the merge costs what the fill
+// saves: measured on a 3,468-box pile, 2 tasks took 79 ns a record, 4 55 and 8 52,
+// against 113 serial).
+constexpr size_t kImpactChunkRecords = 4096;
+constexpr size_t kImpactMaxChunks = 4;
+
+// The hits [begin, end) as records of `target`.
+void addImpactRecords( SIM_Impacts& target, const Box3DImpactHit* begin, const Box3DImpactHit* end,
+					   const SIM_Time& now )
+{
+	for ( const Box3DImpactHit* h = begin; h != end; ++h )
+	{
+		// cp.normal points from the body it was read from into the other one.
+		const b3dop::ContactPoint& cp = h->cp;
+		const float sgn = h->fromOther ? 1.0f : -1.0f;
+		target.addPointImpact( box3dVec3F( cp.pos ),
+							   UT_Vector3( sgn * cp.normal[0], sgn * cp.normal[1], sgn * cp.normal[2] ), cp.impulse,
+							   static_cast<int>( h->self->pointIndex ), h->other ? h->other->objectId : -1,
+							   h->other ? static_cast<int>( h->other->pointIndex ) : -1, -1, 0.0, 0.0, 0.0, now, 0 );
+	}
+}
+
+// All of one object's records in `imp`. SIM_Impacts grows its sixteen arrays one
+// record at a time, which is most of the time, so a big object's records are
+// split into ranges, the first filled into `imp` itself and the others into
+// SIM_Impacts of their own (throwaway sub-data of `imp`), all at the same time.
+// The others are then merged into `imp` in order (a bulk copy), which gives the
+// records the serial order whatever the worker count.
+void writeImpactRecords( SIM_Impacts& imp, const std::vector<Box3DImpactHit>& hits, const SIM_Time& now, int workers )
+{
+	const size_t n = hits.size();
+	const size_t chunks =
+		std::min( { static_cast<size_t>( std::max( workers, 1 ) ), n / kImpactChunkRecords, kImpactMaxChunks } );
+	if ( chunks < 2 )
+	{
+		addImpactRecords( imp, hits.data(), hits.data() + n, now );
+		return;
+	}
+	// The sub-data is made and removed here, not in the tasks, which only fill.
+	std::vector<SIM_Impacts*> parts( chunks, nullptr );
+	std::vector<std::string> names( chunks );
+	parts[0] = &imp;
+	for ( size_t c = 1; c < chunks; ++c )
+	{
+		names[c] = "b3dchunk" + std::to_string( c );
+		parts[c] = SIM_DATA_CREATE( imp, names[c].c_str(), SIM_Impacts, 0 );
+	}
+	const auto range = [&]( size_t c ) {
+		return std::make_pair( hits.data() + n * c / chunks, hits.data() + n * ( c + 1 ) / chunks );
+	};
+	box3dParallelFor(
+		chunks,
+		[&]( size_t c ) {
+			if ( parts[c] )
+				addImpactRecords( *parts[c], range( c ).first, range( c ).second, now );
+		},
+		2, 1 );
+	for ( size_t c = 1; c < chunks; ++c )
+	{
+		if ( parts[c] )
+			imp.mergeImpacts( *parts[c] );
+		else // no sub-data to fill: its range goes straight in, in order
+			addImpactRecords( imp, range( c ).first, range( c ).second, now );
+	}
+	for ( size_t c = 1; c < chunks; ++c )
+		imp.removeNamedSubData( names[c].c_str() );
+}
+
 } // namespace
 
 void collectImpacts( Box3DSharedState& st, bool append )
@@ -299,7 +370,6 @@ void collectImpacts( Box3DSharedState& st, bool append )
 
 void recordImpacts( Box3DSharedState& st, SIM_ObjectArray& objects, const SIM_Time& now, const SIM_Solver* solver )
 {
-	using Hit = Box3DImpactHit;
 	// One step: the contacts of this step's move events. Substeps: the loop
 	// collected them after every step.
 	if ( !st.impactsCollected )
@@ -317,16 +387,7 @@ void recordImpacts( Box3DSharedState& st, SIM_ObjectArray& objects, const SIM_Ti
 		if ( !imp )
 			continue;
 		wrote.push_back( grp.objectId );
-		for ( const Hit& h : grp.hits )
-		{
-			// cp.normal points from the body it was read from into the other one.
-			const b3dop::ContactPoint& cp = h.cp;
-			const float sgn = h.fromOther ? 1.0f : -1.0f;
-			imp->addPointImpact( box3dVec3F( cp.pos ),
-								 UT_Vector3( sgn * cp.normal[0], sgn * cp.normal[1], sgn * cp.normal[2] ), cp.impulse,
-								 static_cast<int>( h.self->pointIndex ), h.other ? h.other->objectId : -1,
-								 h.other ? static_cast<int>( h.other->pointIndex ) : -1, -1, 0.0, 0.0, 0.0, now, 0 );
-		}
+		writeImpactRecords( *imp, grp.hits, now, st.world.settings().workerCount );
 	}
 	// Had Impacts last step, none now (or the option is off).
 	std::sort( wrote.begin(), wrote.end() );

@@ -118,12 +118,15 @@ constexpr size_t kMinParallelReadPacked = 512; // sync read, geometry has primit
 constexpr size_t kMinParallelWrite = 256;	   // write-back
 // Bodies of one object before its Force DOPs are evaluated in parallel.
 constexpr size_t kMinParallelForces = 256;
+// Agents posed (Box3DAgent.cpp) and Cone Twist motors driven (driveJointMotors) on the pool.
+constexpr size_t kMinParallelAgents = 32;
+constexpr size_t kMinParallelMotors = 256;
 
 // The thresholds in use. In BOX3DDOP_DEBUG builds an environment variable
 // overrides each one (a decimal count, read once per process), so a benchmark
 // can sweep them without rebuilding:
 //   BOX3DDOP_MIN_PARALLEL_POINTS / _READ_PLAIN / _READ_PACKED / _WRITE /
-//   _FORCES
+//   _FORCES / _AGENTS / _MOTORS
 // Release builds always use the constants above.
 inline size_t tunedMinParallel( const char* envName, size_t fallback )
 {
@@ -163,6 +166,18 @@ inline size_t minParallelWrite()
 inline size_t minParallelForces()
 {
 	static const size_t v = tunedMinParallel( "BOX3DDOP_MIN_PARALLEL_FORCES", kMinParallelForces );
+	return v;
+}
+
+inline size_t minParallelAgents()
+{
+	static const size_t v = tunedMinParallel( "BOX3DDOP_MIN_PARALLEL_AGENTS", kMinParallelAgents );
+	return v;
+}
+
+inline size_t minParallelMotors()
+{
+	static const size_t v = tunedMinParallel( "BOX3DDOP_MIN_PARALLEL_MOTORS", kMinParallelMotors );
 	return v;
 }
 

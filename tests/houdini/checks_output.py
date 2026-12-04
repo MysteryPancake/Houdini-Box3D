@@ -162,6 +162,55 @@ def test_impacts_substeps():
                              for s, m in results) + " (expected at most 6 records, sums within 40%)")]
 
 
+def test_impacts_threads():
+    """Add Impact Data on a pile of 2,592 boxes, with 1 worker and with 4: a frame with thousands of records (enough
+    that 4 workers each fill a part of them) gives the same records in the same order, however many workers wrote
+    them. Compares the count, the point and other-object numbers in order, and each record's position, normal and
+    impulse (1e-3, the two runs are two simulations)."""
+    from bench_scenes import lattice_geo
+
+    path, _ = lattice_geo("impacts_threads_pieces", 18, 8, 18)
+    frames = 50
+    runs = {}
+    for workers in (1, 4):
+        dop = new_dopnet(f"impacts_threads_{workers}")
+        pieces = box3d_data(dop, packed_object(dop, "pieces", path, bounce=0.0), "data", addimpact=1)
+        solver = box3d_solver(dop, merge(dop, [ground_object(dop, f"impacts_threads_ground_{workers}", bounce=0.0), pieces]))
+        set_parm(solver, ["autothreads"], 0)
+        set_parm(solver, ["threads"], workers)
+        set_parm(solver, ["enablesleep"], 0)  # a sleeping pile records nothing
+        finish(dop, solver)
+        runs[workers] = step(dop, frames, lambda sim, f: impact_records(sim, "pieces") if f == frames else None)[frames]
+    one, four = runs[1], runs[4]
+    if len(four) < 4 * 4096:
+        raise SetupError(f"only {len(four)} records on frame {frames}: too few for 4 workers to share")
+    if not one:
+        return [Result("impacts_threads", Result.FAIL, "no records with 1 worker")]
+    fields = list(one[0])
+    names = {n.lower(): n for n in fields}
+    ints = [names[k] for k in ("ptnum", "otherobjid", "otherobjptnum") if k in names]
+    floats = [n for n in fields if n not in ints and "time" not in n.lower()]
+    def parts(v):
+        try:
+            return tuple(v)
+        except TypeError:
+            return (v,)
+
+    misordered = 0
+    worst = 0.0
+    for a, b in zip(one, four):
+        if any(a[n] != b[n] for n in ints):
+            misordered += 1
+            continue
+        for n in floats:
+            worst = max(worst, max(abs(x - y) for x, y in zip(parts(a[n]), parts(b[n]))))
+    ok = len(one) == len(four) and not misordered and worst <= 1e-3
+    return [Result("impacts_threads", Result.PASS if ok else Result.FAIL,
+                   f"frame {frames}: {len(one)} records with 1 worker, {len(four)} with 4; {misordered} records in a "
+                   f"different order, the largest field difference {worst:.2e} (expected the same count and order, "
+                   "at most 1e-3)")]
+
+
 def touch_data(sim, obj_name, names):
     """{piece name: {touchcount, touchids, touchbegan, touchended}} of the object's points on this frame."""
     return {n: point_attributes(sim, obj_name, n, ["touchcount", "touchids", "touchbegan", "touchended"])
@@ -608,6 +657,7 @@ TESTS = {
     "velocity_edit": test_velocity_edit,
     "impacts": test_impacts,
     "impacts_substeps": test_impacts_substeps,
+    "impacts_threads": test_impacts_threads,
     "touch_data": test_touch_data,
     "touch_data_ended": test_touch_data_ended,
     "mass_written": test_mass_written,

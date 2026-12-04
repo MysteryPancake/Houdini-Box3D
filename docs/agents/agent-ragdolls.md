@@ -23,13 +23,19 @@ rules: [CLAUDE.md](../../CLAUDE.md).
   centres are found once per agent, with its rest. Its rest (`pivot`, `restRot`, what the arrays and the pose measure
   from) is the rig's at rest: `Box3DAgentRest`, made once per agent by `restOfAgent` from the pose when its
   first bodies are made, or, when the point's arrays describe the pose it has now (a reloaded or rebuilt simulation),
-  by moving each transform back by its body's motion since rest (the inverse of `writeAgentPose`); the bodies then also
+  by moving each transform back by its body's motion since rest (the inverse of `poseAgent`); the bodies then also
   start at `v_agent` / `w_agent`. An agent that stops being a ragdoll loses its rest. Its `BodyProps` are the agent
   point's (`readDynamicProps`),
   with the mass the density times the shape's own volume (the primitives' `calcVolume` summed, so a closed polygon
   mesh's faces add up to its volume, times M's determinant; the hull's when that is not within `kMinVolumeOfHull` to
   `kMaxVolumeOfHull` of it, as for faces that close no volume or wind both ways; for the layer's capsule, a Tube with a
   `tubeCapt` attribute, times `kAgentMassScale`, which is what Bullet's `mass_agent` comes to) spread over the hull.
+* A scan in which nothing changed does no per-transform work. `Box3DAgentRest` keeps the rig's parents, the transforms
+  with a shape (read again only when the first collision layer or the shape library is another, by address: the
+  rest holds both as `layerHold`, `libHold`, so no other can take an address) and the names the agent holds in the
+  object's maps. The transforms' world matrices, the shapes'
+  geometry and the point's body properties are read only when a body is made or followed (a kinematic one), and the
+  agents' records (`Box3DObjectSync::agents`) keep their storage from one scan to the next.
 * Bodies are mirror entries with `agentBody` set, no point (`pointOff` -1) and the id `kAgentIdBase + point id *
   kAgentTransforms + transform` in the object's key space. Each scan stamps them, so they go when their agent does, and
   retypes a body when its `active_agent` element flips. A 0 is a transform that follows the animation: a kinematic
@@ -44,10 +50,13 @@ rules: [CLAUDE.md](../../CLAUDE.md).
   rest: `box3dAbsoluteToRest`), `v_agent`, `w_agent` and `mass_agent`. Move events of agent bodies
   (animated, kinematic ones too) update the mirror's pose there (`collectMovedBodies`, `kAgent`).
 * Joints: a constraint network names its anchors `<agent name>/<rig transform>` (the agent primitive's `name`, else
-  its point's; `anchor_type` agent) and the solver finds them in `Box3DObjectSync::agentByName`, which
-  `syncAgentBodies` rebuilds every scan: a transform with a body maps to it, one without to the body of its closest
-  ancestor transform that has one (the Agent Constraint Network's Cone Twist lines join a body to its parent
-  transform, which may have none). `Anchors::resolve` looks there first for a name with a slash. A transform with no
+  its point's; `anchor_type` agent) and the solver finds them in `Box3DObjectSync::agentByName`: a transform with a body
+  maps to it, one without to the body of its closest ancestor transform that has one (the Agent Constraint Network's
+  Cone Twist lines join a body to its parent transform, which may have none). `syncAgentBodies` keeps that map, `agentRest`
+  and `agentWithoutBody` between scans and changes an agent's names (`Box3DAgentRest::names`, made once) only for a
+  transform whose body changed; an agent it did not update in a scan, or that is gone, gives its names back
+  (`releaseAgentNames`). Of two agents with one name the first to register keeps it, and the other tries again
+  each scan. `Anchors::resolve` looks there first for a name with a slash. A transform with no
   body on or above it (the rig's root and what hangs from it beside the first body) is in
   `Box3DObjectSync::agentWithoutBody`: a constraint naming it, or any transform of an agent that is not a ragdoll,
   makes no joint (`agentAnchors`, warned once), as Bullet makes none. An agent that left the ragdoll state (its
@@ -70,7 +79,10 @@ rules: [CLAUDE.md](../../CLAUDE.md).
   then maps as for any anchors ([joints-sidefx.md](joints-sidefx.md)), and a Pin
   from a transform to a Static Object is an ordinary Hard line. The two ends of a joint are bodies of one ragdoll, so
   their collisions follow the data's Disable Collisions.
-* The pose (`writeAgentPose`, after the arrays, in the same write lock): a body's transform moves rigidly with it, so a
+* The pose (after the arrays, in the same write lock, in three parts: `prepareAgentPose` hardens the agent and reads
+  its Houdini transforms, the local ones only for an agent with a transform that has no simulated body; `poseAgent` is
+  the arithmetic, on the thread pool from `kMinParallelAgents` agents (`minParallelAgents`); `applyAgentPose` writes the point and the
+  agent's transforms): a body's transform moves rigidly with it, so a
   simulated body's transform is its rest world matrix (`Box3DAgentRest::world`, in
   `Box3DObjectSync::agentRestWorld`) with its origin put where the body's centre plus the rest offset turned by `orient_agent` lands and its axes
   turned by it. The root body (no simulated ancestor) gives the agent point's `P` / `orient` when nothing above it has
@@ -115,6 +127,8 @@ bodies on frame 30 near a straight run's, Warm Starting off in both), `agent_anc
 anchors' `P` changes nothing, moving their `local_P` moves the bodies as in Bullet), `agent_anchor_no_body` (a Pin to the rig's root
 makes no joint, with the warning) and `agent_not_ragdoll` (an agent out of the ragdoll state gets no body, and a Pin to it makes no joint) and
 `agent_partial_bullet` (PartialRagdolls: the animated bodies on Bullet's, and the parts turned ragdoll near Bullet's),
+`agent_pose_parallel` and `agent_joints_parallel` (those two with `BOX3DDOP_MIN_PARALLEL_AGENTS` and `_MOTORS` at 1,
+so the agents are posed and the motors driven on the thread pool; a debug build only reads them),
 `agent_update_xform` (`bullet_updateagentxform` 0 keeps the agents' points) and `agent_leave_ragdoll` (agents leaving
 the ragdoll state: all animated, their bodies follow the animation; no longer ragdolls, their bodies go and their
 arrays stay as last written, as Bullet's) and `agent_crowd_changes` (an agent leaving the crowd leaves the others as
