@@ -33,9 +33,10 @@ and rules: [CLAUDE.md](../../CLAUDE.md).
   primitive wrangle that writes `__primid`, the last SOP before the DOP network's constraints input) has
   `ENTRIES_VEX` appended (`add_break_entries`): its first primitive writes the entries as the kBreakEntries detail
   attribute, one dictionary each, with World Scale (Distance and Impact), Relative to Start Frame and Emit (no
-  Update from Input while emitting) applied; while Break Thresholds are off it removes one the input brings. The solver finds that SOP through
-  the Constraint Network DOP's SOP import and cooks it at the step's time, so an animated entry applies when it
-  changes, and Update from Input reads the attribute from it. Names match as patterns, as the `@constraint_name=`
+  Update from Input while emitting) applied; while Break Thresholds are off it removes one the input brings. The
+  solver finds that SOP through the SOP Path of the node that made the network (`constraint_geometry`,
+  `networkSourceGeometry`) and cooks it at the step's time, so an animated entry applies when it changes, and Update
+  from Input reads the attribute from it. Names match as patterns, as the `@constraint_name=`
   group Bullet's wrangle uses. Enable Attribute Update from SOPs runs after the solver, so a threshold scaled by an
   attribute it copies breaks a frame after Bullet's (`solver_sop_constraint_updates_bullet`). Variance draws from a
   hash of `__primid` (`breakVarianceFactor`), not VEX `rand`, so which constraints break differs from Bullet's. Tests
@@ -48,5 +49,5 @@ and rules: [CLAUDE.md](../../CLAUDE.md).
   `constraint_attribgroup`) runs a SOP Solver DOP (`constraint_updates`) over the ConstraintGeometry behind an Enable
   Solver DOP, after the Box3D Solver: an Attribute Copy SOP copies the listed attributes from `live_constraints` (an Object
   Merge of the DOP network's constraints input) matched by `__primid`, onto the Group's constraints. Overwrite with
-  SOP (`constraint_reloadfromsops`, Advanced > Constraints) drives the Constraint Network's Reload from SOPs (read the
-  whole input again every step) and greys the update out. Test `solver_sop_constraint_updates_bullet`.
+  SOP (`constraint_reloadfromsops`, Advanced > Constraints) drives `constraint_geometry`'s Default Operation (Set
+  Always: read the whole input again every step) and greys the update out. Test `solver_sop_constraint_updates_bullet`.

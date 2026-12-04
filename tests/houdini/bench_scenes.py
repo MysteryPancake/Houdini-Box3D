@@ -684,27 +684,28 @@ def build_wall(kind, p):
     frames = int(p["frames"])
     phases = ([("rest", 2, 15), ("stand", 16, 15 + wait), ("hit", 16 + wait, 40 + wait),
                ("debris", 41 + wait, frames)] if wait else [("rest", 2, 15), ("hit", 16, 40), ("debris", 41, frames)])
-    if sop:  # the ball joins the bricks on the Geometry input, Box3D Configure gives it its velocity; the ground collides
-        ball_path, ball_names = packed_boxes("wall_ball", [{"size": (2, 2, 2), "center": ball_center,
-                                                            "attrs": {"active": 1}}])
-        pieces = new_geo("wall_pieces")
-        joined = create(pieces, "merge", "bricks_and_ball")
-        for i, source in enumerate((copy.path(), ball_path)):
-            node = create(pieces, "object_merge", f"source{i}")
-            set_parm(node, ["objpath1"], source)
-            joined.setInput(i, node)
-        display(joined)
+    # The ball joins the bricks in one object in every kind, as the Solver SOP has a single pieces object: written
+    # back alone, the ball still makes the cache copy the whole wall's geometry. In the SOP Box3D Configure gives it
+    # its velocity.
+    ball_attrs = {"active": 1} if sop else {"active": 1, "v": (0.0, 0.0, -30.0)}
+    ball_path, ball_names = packed_boxes("wall_ball", [{"size": (2, 2, 2), "center": ball_center,
+                                                        "attrs": ball_attrs}])
+    pieces = new_geo("wall_pieces")
+    joined = create(pieces, "merge", "bricks_and_ball")
+    for i, source in enumerate((copy.path(), ball_path)):
+        node = create(pieces, "object_merge", f"source{i}")
+        set_parm(node, ["objpath1"], source)
+        joined.setInput(i, node)
+    display(joined)
+    if sop:  # the ground collides
         return sop_scene("wall", p, frames, phases, geometry=joined.path(), constraints=net.path(),
                          collision=ground_for("wall_ground", w, w),
                          configure={0: [{"group": f"@name={ball_names[0]}", "settings": {"v": (0.0, 0.0, -30.0)}}]},
                          settings={"collisiontype": 0, "glue_strength": float(p["strength"])})
-    bricks = packed_object(dop, "bricks", copy.path())
-    ball_path, _ = packed_boxes("wall_ball", [
-        {"size": (2, 2, 2), "center": ball_center, "attrs": {"active": 1, "v": (0.0, 0.0, -30.0)}}])
-    ball = packed_object(dop, "ball", ball_path, keep_velocity=True)
+    bricks = packed_object(dop, "bricks", joined.path(), keep_velocity=True)
     ground = packed_object(dop, "ground", ground_for("wall_ground", w, w))
     cnet = create(dop, "constraintnetwork", "constraint_network")
-    cnet.setInput(0, merge(dop, [bricks, ball, ground]))
+    cnet.setInput(0, merge(dop, [bricks, ground]))
     set_parm(cnet, ["soppath", "constraintsoppath", "geosoppath"], net.path())
     cnet.setInput(1, glue)
     last, _ = make_solver(kind, dop, cnet, p)

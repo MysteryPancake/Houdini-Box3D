@@ -25,9 +25,9 @@ Inside:
       -> dopnet (SOP-level DOP network); IN_collision -> prepare_collision (pack mode) -> collision_rest
       (rest from a Time Shift to the start frame) -> dopnet input 2
       dopnet: pieces (Box3D Packed Object, Geometry Source: First Context Geometry)
-              -> constraintnetwork (Geometry Source: Second Context Geometry, Attach Internal Constraints
-                 to Object, only when input 1 has points; every Box3D and SideFX constraint
-                 relationship merged into it)
+              -> constraint_geometry (SOP Geometry DOP, the pieces' ConstraintGeometry from the Second
+                 Context Geometry, only when input 1 has points; every Box3D and SideFX constraint
+                 relationship merged into it as its data)
               collision (Box3D Packed Object, convex hulls, Geometry Source: Third Context Geometry, only when Use External
                          Collisions is on and input 3 has points; Collision Type Animated / Deforming: Kinematic and re-imported every step, else Static)
                          merged in after the constraint network

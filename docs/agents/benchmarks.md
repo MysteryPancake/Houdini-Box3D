@@ -52,6 +52,9 @@ parameters (`name:key=value,...`) and a default sweep.
   Solver SOP (`box3dsop`) or the RBD Bullet Solver SOP (`bulletsop`, not in its default kinds) (`sep`: smaller is more
   pieces). A SOP's frame time includes its Break Thresholds (`breaks 0` leaves them out), and with `updates 1` its
   Enable Attribute Update from SOPs (a SOP Solver over the whole network each step).
+* `wall`'s ball is one of the bricks' pieces in every kind, as the Solver SOP has a single pieces object: with the
+  simulation cache on, writing back the awake ball alone copies the whole wall's geometry (Copying Geometry), which a
+  ball of its own would not.
 * `breaking` is the fracture scene with a Glue Strength the landing breaks. Equal Strengths do not break equally in the
   two solvers ([todo.md](todo.md)), so the sweep has a Strength that breaks part of it and one that breaks every line.
 * `concave` is a pile of jacks (three unconnected bars, a hull each). `heightfield`'s Static Object needs Mode Height

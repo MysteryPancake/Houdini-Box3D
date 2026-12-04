@@ -58,9 +58,13 @@ inputs (Geometry, Constraints, Proxy, Collision) and four outputs (Geometry, Con
   The collider's Material settings (`GROUND_MATERIAL`) link to both Box3D Data nodes; Shape and
   Contacts are disabled for a Static Object. Static Object keeps its default Collision Detection (a height field and a
   mesh both arrive as affectors, [static-colliders.md](static-colliders.md)). Test `solver_sop_collision_static`.
-* The Constraint Network DOP uses Second Context Geometry and Attach Internal Constraints to Object, with Reload from
-  SOPs off (as RBD Bullet Solver; its default expression reloads while the input changes over time, which would make
-  every attribute follow the input), so the network is the pieces object's `ConstraintGeometry`. Only the pieces go
+* The constraints are the pieces object's `ConstraintGeometry`, as a Constraint Network DOP with Attach Internal
+  Constraints to Object (RBD Bullet Solver's) makes it, but from a SOP Geometry DOP of our own (`constraint_geometry`,
+  Data Name `ConstraintGeometry`, SOP Path the second context geometry, Set Initial unless Overwrite with SOP): the
+  Constraint Network's attached mode is that node plus a Modify Data that sets `enablematchbyattrib` /
+  `matchbyattrib` (which Box3D does not read) on the geometry every step, and so copies the whole network each step
+  under the simulation cache (about 0.7 ms on 7500 joints). The relationships are attached to it as its data, where
+  the solver looks for them (`networkKinds`). Only the pieces go
   through it, the collision object is merged after (a line naming a collision piece still holds: Box3D makes its joint
   and reads it for Break Thresholds, where the RBD Bullet Solver ignores such a line and gives it no feedback, a kept
   difference; `solver_sop_constraints_collision_bullet`): a second object would get its own copy and make every joint twice.

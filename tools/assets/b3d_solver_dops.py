@@ -125,24 +125,20 @@ def build_dops(dopnet):
     rel_merge = create(dopnet, "merge", "relationships")
     for i, r in enumerate(rels):
         rel_merge.setInput(i, r)
-    network = create(dopnet, "constraintnetwork", "constraintnetwork")
+    # What a Constraint Network DOP does with Attach Internal Constraints to Object, without its Modify Data, which
+    # sets two options we never read on the ConstraintGeometry every step and so copies the whole network each step
+    # under the simulation cache: a SOP Geometry DOP named ConstraintGeometry, the relationships attached as its data.
+    network = create(dopnet, "sopgeo", "constraint_geometry")
     network.setInput(0, pieces)
     network.setInput(1, rel_merge)
-    set_menu(network, "geosource", CONTEXT_GEOMETRY[DOP_CONSTRAINTS])
-    set_named(network, "attachinternalconstraints", 1)
-    # Reload from SOPs is Overwrite with SOP, off by default, as RBD Bullet Solver's (the node's own default is an
-    # expression that reloads while the input changes over time): the constraints are read once, so an attribute that
-    # changes on the input afterwards only reaches the simulation through Update from Input or Enable Attribute
-    # Update from SOPs.
-    reload = network.parm("reloadfromsops")
-    if reload is None:
-        warn(f"{network.path()} has no Reload from SOPs: the constraints may be read again every step")
-    else:
-        reload.deleteAllKeyframes()
-        # Never while emitting (as RBD Bullet Solver's): reading the input again drops the emitted constraints. The
-        # asset greys the toggle out then, but one already on would still apply.
-        rel = reload.node().relativePathTo(dopnet.parent())
-        reload.setExpression(f'ch("{rel}/{CONSTRAINT_RELOAD}") && !ch("{rel}/{EMIT}")', hou.exprLanguage.Hscript)
+    set_named(network, "dataname", "ConstraintGeometry")
+    setp(network, "soppath", expr=f'dopcontextgeo(".", {DOP_CONSTRAINTS})')
+    # Reload from SOPs is Overwrite with SOP (Set Always), off by default (Set Initial), as RBD Bullet Solver's: the
+    # constraints are read once, so an attribute that changes on the input afterwards only reaches the simulation
+    # through Update from Input or Enable Attribute Update from SOPs. Never while emitting (as RBD Bullet Solver's):
+    # reading the input again drops the emitted constraints. The asset greys the toggle out then, but one already on
+    # would still apply.
+    setp(network, "defaultparmop", expr=f'ch("../../{CONSTRAINT_RELOAD}") && !ch("../../{EMIT}")')
     constrained = create(dopnet, "switch", "use_constraints")
     constrained.setInput(0, pieces)
     constrained.setInput(1, network)

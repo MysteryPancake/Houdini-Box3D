@@ -65,7 +65,7 @@ DOP_LAYOUT = [
       {"color": PREPARE}),
      ("Relationships", RELATIONSHIP_NAMES, {"grid": 5, "color": EXTRA})],
     [("Constraints", ["no_relationship"] + [f"switch_use_{n}" for n in RELATIONSHIP_NAMES]
-                     + ["relationships", "constraintnetwork", "use_constraints", "pieces_and_collision",
+                     + ["relationships", "constraint_geometry", "use_constraints", "pieces_and_collision",
                         "use_collision"], {"color": PREPARE}),
      ("Ground", ["ground_none", "groundplane", "ground_heightfield", "switch_ground", "ground_data"],
       {"color": GROUND}),

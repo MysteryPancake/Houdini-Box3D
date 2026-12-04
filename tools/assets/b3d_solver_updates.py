@@ -1,9 +1,9 @@
 """Box3D Solver SOP: Enable Attribute Update from SOPs and Overwrite with SOP, as RBD Bullet Solver's.
 
-The Constraint Network reads the Constraints input once. Enable Attribute Update from SOPs (Constraints tab, Override
+The pieces' ConstraintGeometry reads the Constraints input once. Enable Attribute Update from SOPs (Constraints tab, Override
 Attributes) then copies the listed attributes from the live input onto the simulation's constraints every step, matched
 by `__primid` (which `store_primid` writes), for the constraints in Group. Overwrite with SOP (Advanced, Constraints)
-makes the Constraint Network read the whole input again every step instead.
+makes it read the whole input again every step instead.
 
 Built as RBD Bullet Solver builds it: a SOP Solver DOP over the ConstraintGeometry with an Attribute Copy SOP, behind an
 Enable Solver DOP, in the Multiple Solver before the break step.
