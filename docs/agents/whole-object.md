@@ -52,7 +52,7 @@ its state in the object's `Position` data instead of point attributes.
   * `SolverParms` (`ActiveValue`, Create Active Object): off makes the body static (`rbdObjectSetup`), as `active = 0`
     does on a point. Read every step, so toggling retypes the body. In practice Houdini does not give the solver an
     object with it off (a Static Object does not reach `syncWholeObject` either): it is an affector, a static collider
-    that follows its Position as a kinematic body ([forces-affectors.md](forces-affectors.md)).
+    that follows its Position as a kinematic body ([static-colliders.md](static-colliders.md)).
   * `PhysicalParms` (`SIM_PhysicalParms`): `friction`, `bounce`. `dynamicfriction`, `bounceforward`, `temperature`
     have no Box3D equivalent.
   * `Geometry/BulletData` (`SIM_BulletData`): `bullet_georep` (unknown names, and plane: the default shape),

@@ -60,15 +60,6 @@ struct TriMesh
 	std::vector<int32_t> tris;
 };
 
-void buildMesh( const GU_Detail* gdp, TriMesh& out )
-{
-	out.xyz.clear();
-	out.tris.clear();
-	// Houdini polygons wind clockwise seen from their front; Box3D wants
-	// counter-clockwise front faces, and its meshes are one-sided.
-	box3dTriangulate( gdp, gdp->getPrimitiveRange(), false, true, out.xyz, out.tris, out.origin );
-}
-
 // ---- height fields
 // --------------------------------------------------------------------
 // Houdini's height fields are 2D float volumes: one voxel thick along one index
@@ -570,6 +561,32 @@ uint64_t meshTopology( const GU_Detail* gdp )
 	return mixHash( h, static_cast<uint64_t>( gdp->getNumPrimitives() ) );
 }
 
+// The object's polygons as triangles. A mesh whose points changed (`changing`)
+// keeps its triangulation (Box3DAffectorBody::triangulation), and while the
+// polygons stay the same (meshTopology) the next change reads only the new P.
+void triangulate( const GU_Detail* gdp, Box3DAffectorBody& ab, bool changing, TriMesh& out )
+{
+	const uint64_t topology = changing ? meshTopology( gdp ) : 0;
+	if ( changing && !ab.triangulationPoints.empty() && ab.triangulationTopology == topology &&
+		 box3dGatherPoints( gdp, ab.triangulationPoints, out.xyz, out.origin ) )
+	{
+		out.tris = ab.triangulation;
+		return;
+	}
+	std::vector<int32_t>().swap( ab.triangulation );
+	std::vector<GA_Offset>().swap( ab.triangulationPoints );
+	out.xyz.clear();
+	out.tris.clear();
+	// Houdini polygons wind clockwise seen from their front; Box3D wants
+	// counter-clockwise front faces, and its meshes are one-sided.
+	box3dTriangulate( gdp, gdp->getPrimitiveRange(), false, true, out.xyz, out.tris, out.origin, nullptr,
+					  changing ? &ab.triangulationPoints : nullptr );
+	if ( !changing )
+		return;
+	ab.triangulation = out.tris;
+	ab.triangulationTopology = topology;
+}
+
 // The points of a mesh just built because its points changed, relative to its
 // origin: a later change that only moves them rigidly is followed instead of
 // built again (followRigidMove). Nothing is kept if they lie on a line.
@@ -984,18 +1001,18 @@ void syncAffectorBodies( Box3DSharedState& st, SIM_ObjectArray& objects, Box3DAf
 			++counts.failed;
 			continue;
 		}
+		// Geometry that replaces another is taken to keep changing (a deforming collider); a new material is not that.
+		const bool changing = ab.handle != 0 && ab.poseKnown && ab.meshSignature != in.meshSig;
 		mesh.xyz.clear();
 		mesh.tris.clear();
 		{
 			UT_PerfMonAutoSolveEvent perf( solver, "Pre-Solve}/{Updating Colliders}/{Triangulating" );
 			if ( !in.volume )
-				buildMesh( gdp, mesh );
+				triangulate( gdp, ab, changing, mesh );
 			else if ( !in.heightField )
 				buildHeightMesh( in.volume, in.frame, heights, mesh );
 		}
 		UT_PerfMonAutoSolveEvent perf( solver, "Pre-Solve}/{Updating Colliders}/{Building Shapes" );
-		// Geometry that replaces another is taken to keep changing (a deforming collider); a new material is not that.
-		const bool changing = ab.handle != 0 && ab.poseKnown && ab.meshSignature != in.meshSig;
 		st.world.setMeshesChange( changing );
 		const bool isNew = !ab.poseKnown && in.rigid && !in.heightField;
 		const AffectorInput target = in;

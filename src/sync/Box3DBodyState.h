@@ -735,6 +735,14 @@ struct Box3DAffectorBody
 	// the object's transform while `meshMoved`.
 	double meshMove[16] = { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 };
 	bool meshMoved = false;
+	// A mesh built again because its points changed: its triangles and the point
+	// of each vertex, and the meshTopology they were made for. While that holds,
+	// a new P is read from these points instead of triangulating again. Empty for
+	// a mesh that never changed; kept by one that stopped changing until it is
+	// built again for something else.
+	std::vector<int32_t> triangulation;
+	std::vector<GA_Offset> triangulationPoints;
+	uint64_t triangulationTopology = 0;
 	// Height fields: the heights' hash, and the geometry identity it was taken
 	// from (the heights are read again only when that changes).
 	uint64_t heightSource = 0;

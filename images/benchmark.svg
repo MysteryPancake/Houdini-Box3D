@@ -78,20 +78,20 @@
 <text class="mu" x="1062.3" y="693">0.093 s</text>
 <rect class="box" x="110" y="699" width="71.1" height="14" rx="4"/>
 <text class="mu" x="187.1" y="710">0.0070 s</text>
-<text class="tx" x="100" y="766" text-anchor="end">Forces</text>
-<rect class="bullet" x="110" y="750" width="975.5" height="14" rx="4"/>
-<text class="mu" x="1091.5" y="761">0.096 s</text>
-<rect class="box" x="110" y="767" width="100.3" height="14" rx="4"/>
-<text class="mu" x="216.3" y="778">0.0099 s</text>
-<rect class="sop" x="110" y="784" width="119.2" height="14" rx="4"/>
-<text class="mu" x="235.2" y="795">0.012 s</text>
-<text class="tx" x="100" y="834" text-anchor="end">Static</text>
-<rect class="bullet" x="110" y="818" width="1038.0" height="14" rx="4"/>
-<text class="mu" x="1154.0" y="829">0.102 s</text>
-<rect class="box" x="110" y="835" width="100.4" height="14" rx="4"/>
-<text class="mu" x="216.4" y="846">0.0099 s</text>
-<rect class="sop" x="110" y="852" width="126.1" height="14" rx="4"/>
-<text class="mu" x="242.1" y="863">0.012 s</text>
+<text class="tx" x="100" y="766" text-anchor="end">Static</text>
+<rect class="bullet" x="110" y="750" width="1038.0" height="14" rx="4"/>
+<text class="mu" x="1154.0" y="761">0.102 s</text>
+<rect class="box" x="110" y="767" width="91.3" height="14" rx="4"/>
+<text class="mu" x="207.3" y="778">0.0090 s</text>
+<rect class="sop" x="110" y="784" width="118.3" height="14" rx="4"/>
+<text class="mu" x="234.3" y="795">0.012 s</text>
+<text class="tx" x="100" y="834" text-anchor="end">Forces</text>
+<rect class="bullet" x="110" y="818" width="975.5" height="14" rx="4"/>
+<text class="mu" x="1091.5" y="829">0.096 s</text>
+<rect class="box" x="110" y="835" width="100.3" height="14" rx="4"/>
+<text class="mu" x="216.3" y="846">0.0099 s</text>
+<rect class="sop" x="110" y="852" width="119.2" height="14" rx="4"/>
+<text class="mu" x="235.2" y="863">0.012 s</text>
 <text class="tx" x="100" y="902" text-anchor="end">Objects</text>
 <rect class="bullet" x="110" y="886" width="978.6" height="14" rx="4"/>
 <text class="mu" x="1094.6" y="897">0.097 s</text>

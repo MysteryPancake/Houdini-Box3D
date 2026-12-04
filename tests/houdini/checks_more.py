@@ -521,6 +521,42 @@ def test_animated_static():
     return results
 
 
+def test_deforming_static():
+    """A Static Object grid (Animate Geometry on) whose middle rises to y = 1 over the first second while its edges
+    ripple, so it is built again each frame and not followed as a rigid move; from frame 48 a Switch gives a finer grid of
+    the same surface, other polygons. A box dropped from y = 4 onto the middle rests at 1.5 (within 0.03) on frames 40, 47,
+    60 and 96: the kept triangles take each frame's points, and are made again for the new grid."""
+    geo = new_geo("deforming_static_grid")
+    grids = []
+    for res in (21, 31):
+        grid = create(geo, "grid", f"grid{res}")
+        set_parm(grid, ["size"], (10, 10))
+        set_parm(grid, ["rows"], res)
+        set_parm(grid, ["cols"], res)
+        grids.append(grid)
+    switch = create(geo, "switch")
+    for i, grid in enumerate(grids):
+        switch.setInput(i, grid)
+    set_expression(switch, ["input"], "$F >= 48")
+    wr = create(geo, "attribwrangle", "deform")
+    set_parm(wr, ["class"], 2)
+    set_parm(wr, ["snippet"], "@P.y += min(@Time, 1.0) + 0.3 * sin(@Frame * 0.3) * smooth(3.0, 5.0, abs(@P.x));")
+    wr.setInput(0, switch)
+    display(wr)
+    dop = new_dopnet("deforming_static")
+    static = create(dop, "staticobject", "collider")
+    set_parm(static, ["soppath"], wr.path())
+    set_parm(static, ["animategeo"], 1)
+    path, names = packed_boxes("deforming_static_box", [{"size": (1, 1, 1), "center": (0, 4, 0)}])
+    finish(dop, box3d_solver(dop, merge(dop, [packed_object(dop, "box", path), static])))
+    frames = (40, 47, 60, 96)
+    track = step(dop, 96, lambda sim, f: packed_positions(sim, "box")[names[0]] if f in frames else None)
+    ys = [track[f][1] for f in frames]
+    ok = all(close(y, 1.5, 0.03) for y in ys)
+    return [Result("deforming_static", Result.PASS if ok else Result.FAIL,
+                   f"the box rests at y {[round(y, 3) for y in ys]} on frames {list(frames)} (expected 1.5)")]
+
+
 # ---------------------------------------------------------------------------
 # Objects solved by another solver (status: one-way interaction)
 # ---------------------------------------------------------------------------
@@ -1236,6 +1272,7 @@ TESTS = {
     "dop_import": test_dop_import,
     "dead_with_network": test_dead_with_network,
     "animated_static": test_animated_static,
+    "deforming_static": test_deforming_static,
     "collider_friction_edit": test_collider_friction_edit,
     "other_solver": test_other_solver,
     "affector_relationships": test_affector_relationships,

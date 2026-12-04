@@ -360,12 +360,16 @@ bool Box3DWorld::Impl::refitRetiredMesh( const std::vector<b3Vec3>& verts, Share
 	if ( old.xyz.size() != made.xyz.size() || old.tris != made.tris || old.slots != made.slots )
 		return false;
 	const float best = old.treeCost > 0.0f ? old.treeCost : b3GetMeshTreeCost( old.data );
-	made.data = b3RefitMesh( old.data, verts.data(), static_cast<int>( verts.size() ), old.skipped.data(),
-							 static_cast<int>( old.skipped.size() / 3 ), kMaxRefitCostRatio * best );
+	made.data =
+		b3RefitMesh( old.data, verts.data(), static_cast<int>( verts.size() ), old.skipped.data(),
+					 static_cast<int>( old.skipped.size() / 3 ), kMaxRefitCostRatio * best, old.topology.get() );
 	if ( made.data )
 	{
 		made.treeCost = std::min( best, b3GetMeshTreeCost( made.data ) );
 		made.skipped = std::move( old.skipped );
+		// Found once a refit has worked, so a mesh whose refits fail never pays for it.
+		made.topology =
+			old.topology ? std::move( old.topology ) : decltype( made.topology )( b3CreateMeshTopology( made.data ) );
 		++meshRefits;
 	}
 	b3DestroyMesh( old.data );

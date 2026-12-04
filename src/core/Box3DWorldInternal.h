@@ -38,6 +38,14 @@ struct SharedHull
 };
 using HullRef = std::shared_ptr<const SharedHull>;
 
+struct MeshTopologyFree
+{
+	void operator()( b3MeshTopology* topology ) const
+	{
+		b3DestroyMeshTopology( topology );
+	}
+};
+
 // A mesh shape's user data when it has overrides or material slots
 // (createMeshShape): the mesh's own overrides and each slot's (slots[k - 1] is
 // slot k's), interned. Owned with the body's geometry.
@@ -112,6 +120,9 @@ struct Box3DWorld::Impl
 		uint64_t topologyKey = 0;	  // hash of tris and slots
 		std::vector<int32_t> skipped; // three indices per degenerate triangle, which the mesh does not hold
 		float treeCost = 0.0f;		  // the lowest b3GetMeshTreeCost since its tree was built (0: not refitted yet)
+		// The triangles' adjacency, found on the first refit that works and handed along the refits after it. A
+		// mesh that stops changing keeps it (about the size of its triangles twice over) until it is freed.
+		std::unique_ptr<b3MeshTopology, MeshTopologyFree> topology;
 	};
 	std::unordered_map<uint64_t, SharedMesh> sharedMeshes; // by content hash
 	bool meshesChange = false;							   // setMeshesChange

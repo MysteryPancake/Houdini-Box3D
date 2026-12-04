@@ -188,10 +188,11 @@ inline void box3dPieceOrigin( const GU_Detail* gdp, GA_Offset pt, double out[3] 
 // `reverse` flips the winding. `sparse` for a range that is a small part of
 // `gdp` (a packed fragment): the point lookup is a hash map instead of an
 // array the size of the whole detail. `triPrims` (optional) gets each
-// triangle's primitive.
+// triangle's primitive, `usedPoints` (optional) each vertex's point, so the
+// same triangles can take new positions (box3dGatherPoints).
 inline void box3dTriangulate( const GU_Detail* gdp, const GA_Range& prims, bool sparse, bool reverse,
 							  std::vector<float>& xyz, std::vector<int32_t>& tris, double origin[3],
-							  std::vector<GA_Offset>* triPrims = nullptr )
+							  std::vector<GA_Offset>* triPrims = nullptr, std::vector<GA_Offset>* usedPoints = nullptr )
 {
 	origin[0] = origin[1] = origin[2] = 0.0;
 	std::vector<int32_t> dense;
@@ -209,6 +210,8 @@ inline void box3dTriangulate( const GU_Detail* gdp, const GA_Range& prims, bool 
 			xyz.push_back( static_cast<float>( p.x() - origin[0] ) );
 			xyz.push_back( static_cast<float>( p.y() - origin[1] ) );
 			xyz.push_back( static_cast<float>( p.z() - origin[2] ) );
+			if ( usedPoints )
+				usedPoints->push_back( pt );
 		}
 		return idx;
 	};
@@ -232,6 +235,29 @@ inline void box3dTriangulate( const GU_Detail* gdp, const GA_Range& prims, bool 
 				triPrims->push_back( *it );
 		}
 	}
+}
+
+// The vertices box3dTriangulate made from `points` (its `usedPoints`), read
+// again from the points' P: the same `xyz` and `origin` it gives for the same
+// triangles. False, with nothing changed, if a point is not in `gdp`.
+inline bool box3dGatherPoints( const GU_Detail* gdp, const std::vector<GA_Offset>& points, std::vector<float>& xyz,
+							   double origin[3] )
+{
+	const GA_IndexMap& map = gdp->getPointMap();
+	for ( const GA_Offset pt : points )
+		if ( !map.isOffsetActive( pt ) )
+			return false;
+	origin[0] = origin[1] = origin[2] = 0.0;
+	if ( !points.empty() )
+		box3dPieceOrigin( gdp, points.front(), origin );
+	xyz.resize( points.size() * 3 );
+	for ( size_t i = 0; i < points.size(); ++i )
+	{
+		const UT_Vector3D p = gdp->getPos3D( points[i] );
+		for ( int k = 0; k < 3; ++k )
+			xyz[3 * i + static_cast<size_t>( k )] = static_cast<float>( p[k] - origin[k] );
+	}
+	return true;
 }
 
 // A Houdini 4x4 (row-vector layout) as 16 doubles, row by row.

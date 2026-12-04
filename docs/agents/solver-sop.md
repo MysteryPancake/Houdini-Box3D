@@ -25,7 +25,7 @@ inputs (Geometry, Constraints, Proxy, Collision) and four outputs (Geometry, Con
   promotion by `finish_ground`), a HeightField Transform for World Scale and a Switch. A Box3D Data (`ground_data`,
   Set Initial) after the Switch takes Friction, Bounce, Rolling Resistance and Conveyor Velocity from the Physical
   folder (`ground_*`, templates cloned from the node, Conveyor Velocity scaled by World Scale). Both go through a
-  Merge with the pieces (mutual affectors) and arrive as affectors ([forces-affectors.md](forces-affectors.md)): the
+  Merge with the pieces (mutual affectors) and arrive as affectors ([static-colliders.md](static-colliders.md)): the
   Ground Box (a Ground Plane DOP) as a ground box, the Static Object as a height field. The box's Size is the solver's
   `groundsize` (Box Size), pulled out of the DOP's Advanced tab into this folder after Rotation (`take` in
   `make_solver_sop.py`, shown for Ground Box) and scaled by World Scale (`SCALED_SETTINGS`). The guide (RBD Bullet
@@ -57,7 +57,7 @@ inputs (Geometry, Constraints, Proxy, Collision) and four outputs (Geometry, Con
   Use Deforming Geometry follows Collision Type Deforming only; Animated does not move a Static Object.
   The collider's Material settings (`GROUND_MATERIAL`) link to both Box3D Data nodes; Shape and
   Contacts are disabled for a Static Object. Static Object keeps its default Collision Detection (a height field and a
-  mesh both arrive as affectors, [forces-affectors.md](forces-affectors.md)). Test `solver_sop_collision_static`.
+  mesh both arrive as affectors, [static-colliders.md](static-colliders.md)). Test `solver_sop_collision_static`.
 * The Constraint Network DOP uses Second Context Geometry and Attach Internal Constraints to Object, with Reload from
   SOPs off (as RBD Bullet Solver; its default expression reloads while the input changes over time, which would make
   every attribute follow the input), so the network is the pieces object's `ConstraintGeometry`. Only the pieces go

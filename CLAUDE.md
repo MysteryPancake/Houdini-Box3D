@@ -56,7 +56,8 @@ Load only the file for the area you are changing.
 | [docs/agents/body-features.md](docs/agents/body-features.md) | Per-attribute features: sleep, CCD, locks, filters, impacts, ... |
 | [docs/agents/touch-data.md](docs/agents/touch-data.md) | Add Touch Data: `touchids` and its siblings from begin / end touch events |
 | [docs/agents/motion-limits.md](docs/agents/motion-limits.md) | Drag, speed and acceleration limit attributes, Box3D's wind, and on Glue as One Body |
-| [docs/agents/forces-affectors.md](docs/agents/forces-affectors.md) | Force DOPs, point `force` / `torque`, Static Object colliders |
+| [docs/agents/forces-affectors.md](docs/agents/forces-affectors.md) | Force DOPs, point `force` / `torque` |
+| [docs/agents/static-colliders.md](docs/agents/static-colliders.md) | Static Object colliders: meshes, moving and deforming ones, height fields, particles, ground |
 | [docs/agents/whole-object.md](docs/agents/whole-object.md) | RBD Object style bodies (one body per DOP object) |
 | [docs/agents/agent-ragdolls.md](docs/agents/agent-ragdolls.md) | Crowd agents as ragdolls: bodies per rig transform, the arrays written back |
 | [docs/agents/joints.md](docs/agents/joints.md) | Joint types, settings table, `Box3DWorld` joint API |
