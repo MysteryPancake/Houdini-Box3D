@@ -29,8 +29,20 @@ the object, summed, and the sum goes in through `applyForceByHandle` (`b3Body_Ap
   step. The point `force` / `torque` the first step read and cleared are applied again in the others
   (`PointForceCarry`), so the frame's force acts in every step. What stays constant is Box3D's own Constraint
   Iterations inside a step (`subStepCount`): no hook runs between them.
+* An object with only point forces (no Force DOP, drag, wind, compound or acceleration limit on the solver, `wake`
+  off) from `kMinParallelForces` bodies goes through `applyPointForcesParallel` instead: one pass on the pool where
+  each body finds its point force, checks it is awake and enabled and adds the force to Box3D
+  (`b3Body_ApplyForceToCenter` / `b3Body_ApplyTorque` with `wake` off write only the body's own sim, so bodies are
+  independent). A force that ended wakes its body in a serial pass before it, as that changes Box3D and
+  can wake the sleeping bodies it touches. Applying Forces takes 0.40 ms a frame on the 3888-box pile
+  (`bench.py forces:n=3888,pops=force`).
 * Evaluation (`applyToObjectBodies`) is three phases per object: read each body's state (serial, it reads Box3D),
-  evaluate the forces, apply the sums (serial). From `kMinParallelForces` bodies, the forces whose
+  evaluate the forces, apply the sums. The apply is one pass per body that checks the sums and calls Box3D; with no
+  compound piece (its force goes to its compound, which pieces share) and no acceleration limit (`noteAccelForce`)
+  it runs on the pool from `kMinParallelForces` bodies when `wake` is off (a wake moves bodies between Box3D's
+  sets), else a serial first pass does that bookkeeping and the Box3D calls follow, on the pool when no piece is
+  involved. Bodies are found in `os.bodies` in point order, so `PointForceCursor` walks the sorted point forces along
+  with them rather than searching for each. From `kMinParallelForces` bodies, the forces whose
   `SIM_ForceResolver` reports `threadsafe()` are evaluated on the TBB pool (`evaluateResolvers`: each range of 64
   bodies takes its own `copy()` of the resolvers, as the header asks) when sampled at a point, or over a circle or
   sphere that the resolver's point call gives (`resolvedSampling`, below). Everything else stays serial: another
@@ -61,7 +73,8 @@ the object, summed, and the sum goes in through `applyForceByHandle` (`b3Body_Ap
 ## Force and torque point attributes
 
 `applyExternalForces` also reads per-point `force` / `torque` (V3) attributes from each object's geometry into a short
-list of the non-zero ones (by offset; a body finds its point by binary search), adds them to the Force DOP result for
+list of the non-zero ones, sorted by offset (a parallel read keeps each range's list in order and joins the lists by
+their first offset), adds them to the Force DOP result for
 the same body, applies the sum, then zeroes the ones it read (a write lock, followed by `noteOwnWrite`, so the next
 sync does not see the clear as an external edit). Zeroing is needed because nothing else clears `force` without a POP
 Solver. The POP Force node must run before this solver. The attributes' data ids right after the clear (or after a

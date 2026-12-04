@@ -598,7 +598,7 @@ SIM_Solver::SIM_Result SIM_SolverBox3D::solveStep( SIM_ObjectArray& allObjects, 
 		if ( getUseForces() )
 		{
 			UT_PerfMonAutoSolveEvent perf( this, "Stepping Simulation}/{Applying Forces" );
-			const ForceStats fs = applyExternalForces( *st, objects, getForcesWake(), subDt );
+			const ForceStats fs = applyExternalForces( *st, objects, getForcesWake(), subDt, this );
 			warnCount( objects, fs.nonFinite, kNonFiniteForce );
 		}
 		{
@@ -647,7 +647,7 @@ SIM_Solver::SIM_Result SIM_SolverBox3D::solveStep( SIM_ObjectArray& allObjects, 
 			{
 				UT_PerfMonAutoSolveEvent perf( this, "Stepping Simulation}/{Applying Forces" );
 				carry.replay = i > 0;
-				const ForceStats fs = applyExternalForces( *st, objects, getForcesWake(), subDt, &carry );
+				const ForceStats fs = applyExternalForces( *st, objects, getForcesWake(), subDt, this, &carry );
 				forceStats.nonFinite = std::max( forceStats.nonFinite, fs.nonFinite );
 			}
 			{

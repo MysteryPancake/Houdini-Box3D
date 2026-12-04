@@ -18,7 +18,9 @@ Sub-stages are written out with their whole path (opening an event inside anothe
   (Triangulating, Building Shapes); Removing Bodies; Updating Constraints (Reading Networks, which makes the joints,
   Updating Glue Graph, Planning Groups, Merging Groups, Applying Glue Materials, Filtering Glue Contacts); Driving
   Joints (motors, re-aimed joints, moving world anchors); Updating Motion Limits (the drag, wind and limit attributes).
-* Stepping Simulation: Applying Forces, Compound Motion, Glue Hits (`collectGlueHits`: Preparing, Contact Events,
+* Stepping Simulation: Applying Forces (per object: Reading Point Forces, Applying Point Forces for an object of
+  point forces alone, else Reading Bodies, Evaluating Forces, Applying to Box3D; Clearing Point Forces, Recording
+  Clears), Compound Motion, Glue Hits (`collectGlueHits`: Preparing, Contact Events,
   Compound Pieces, Loose Pieces, Estimating), Reading Moves, Collecting Contacts
   (the per-step contacts for Recording Impacts), Merging Moves (with Substeps above 1) and Box3D Step, the measured
   `world.step` (`stepWorld`), so Box3D's time shows apart from the plugin's own stages. Each opens once per substep.

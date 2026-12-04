@@ -143,6 +143,11 @@ folder appears, something ran Houdini with `HOME` set: delete the folder and fin
   shape math and hashing in `Box3DShapes.h`.
 * Node messages go through `SIM_SolverBox3D::message` / `warnCount` (no prefix: they show on the solver's node; first
   object; counts only when non-zero). Whole objects count separately from points (`failedObjects`, `objectFallbacks`).
+* A `thread_local` is never captured by a lambda: naming it inside one that runs on the TBB pool (`UTparallelFor`,
+  `box3dParallelFor`) gives each worker its own, empty one, which crashes or reads nothing. The scratch vectors
+  kept between steps are `thread_local`, so bind a reference or pointer on the calling thread first
+  (`std::vector<T>& v = vStore;`, `T* const data = v.data();`) and use that in the lambda; `Box3DWriteBack.cpp` has
+  the pattern. Pass such a vector as a parameter to a helper for the same reason.
 * Anything kept in the world must be reconstructible from point attributes, or a scrub / reload loses it.
 * Hull keys must always imply identical body-local points (`createHullWithKey` trusts them).
 * Sanitize every new input path: Box3D asserts on non-unit quaternions and negative material values.

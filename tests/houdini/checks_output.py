@@ -346,6 +346,70 @@ def test_point_force():
                    f"on frame 3 = {f3}; torque: w.z {w2:.3f} (expected 0.25)")]
 
 
+def _point_forces_run(count, tag):
+    """`count` boxes far apart under no gravity: every third has no force, the others a force of 24 N times 1 to 5
+    along x and every seventh a torque of 1 N*m; every eleventh starts asleep (`awake` 0), so its force is skipped.
+    Returns the boxes with the wrong v.x / w.z on frames 2 and 5, and how many have a force left on frame 5."""
+    pieces = []
+    for i in range(count):
+        force = (24.0 * (1 + i % 5), 0.0, 0.0) if i % 3 else (0.0, 0.0, 0.0)
+        torque = (0.0, 0.0, 1.0) if i % 7 == 0 else (0.0, 0.0, 0.0)
+        attrs = {"force": force, "torque": torque}
+        if i % 11 == 0:
+            attrs["awake"] = 0
+        pieces.append({"size": (1, 1, 1), "center": (3.0 * i, 50, 0), "attrs": attrs})
+    path, names = packed_boxes(f"force_points_{tag}", pieces)
+    dop = new_dopnet(f"force_points_{tag}")
+    obj = packed_object(dop, "pieces", path, computemass=0, mass=1.0)
+    finish(dop, box3d_solver(dop, obj, gravity=(0, 0, 0)))
+
+    def sample(sim, f):
+        if f not in (2, 5):
+            return None
+        return [point_attributes(sim, "pieces", n, ["v", "w", "force"]) for n in names]
+
+    track = step(dop, 5, sample)
+    wrong, stuck = [], 0
+    for frame in (2, 5):
+        for i, a in enumerate(track[frame]):
+            asleep = i % 11 == 0
+            want_v = float(1 + i % 5) if i % 3 and not asleep else 0.0
+            want_w = 0.25 if i % 7 == 0 and not asleep else 0.0
+            if not (close(a["v"][0], want_v, 0.05) and close(a["w"][2], want_w, 0.02)
+                    and abs(a["v"][1]) < 1e-3 and abs(a["v"][2]) < 1e-3):
+                wrong.append((frame, i, a["v"][0], want_v, a["w"][2], want_w))
+    for a in track[5]:
+        if a["force"] is not None and max(abs(c) for c in a["force"]) > 1e-6:
+            stuck += 1
+    return wrong, stuck
+
+
+def test_point_forces_many():
+    """Point forces on many bodies. 300 boxes (point forces go to Box3D on Houdini's thread pool from
+    `kMinParallelForces` bodies) and 20 boxes (the serial loop) with the same rules (`_point_forces_run`): each
+    takes v.x = 1 to 5 m/s, or 0, and w.z = 0.25 or 0 in the first step, and the same on a later frame (the
+    forces are zeroed, not applied again). The 300 count has to be past `BOX3DDOP_MIN_PARALLEL_FORCES` when that
+    is set, or the parallel path is not run."""
+    big, small = 300, 20
+    try:
+        threshold = int(os.environ.get("BOX3DDOP_MIN_PARALLEL_FORCES", "0"))
+    except ValueError:
+        threshold = 0
+    if threshold > big:
+        return [Result("point_forces_many", Result.FAIL,
+                       f"BOX3DDOP_MIN_PARALLEL_FORCES={threshold} is past {big} bodies: the parallel path is not run")]
+    results = []
+    for count, tag in ((big, "many"), (small, "few")):
+        wrong, stuck = _point_forces_run(count, tag)
+        results.append(Result(
+            "point_forces_many", Result.PASS if not wrong and not stuck else Result.FAIL,
+            f"{count} boxes with point forces: {len(wrong)} with the wrong v.x / w.z on frames 2 and 5"
+            + (f" (first: frame {wrong[0][0]}, box {wrong[0][1]}: v.x {wrong[0][2]:.3f} for {wrong[0][3]}, "
+               f"w.z {wrong[0][4]:.3f} for {wrong[0][5]})" if wrong else "")
+            + f", {stuck} with a force left on frame 5"))
+    return results
+
+
 # ---------------------------------------------------------------------------
 # Gravity Force DOP adds to the solver's Gravity (status: Force DOPs evaluated once per step)
 # ---------------------------------------------------------------------------
@@ -549,6 +613,7 @@ TESTS = {
     "mass_written": test_mass_written,
     "aging": test_aging,
     "point_force": test_point_force,
+    "point_forces_many": test_point_forces_many,
     "gravity_dop": test_gravity_dop,
     "force_dops_many_and_sampled": test_force_dops_many_and_sampled,
     "force_dops_threadsafe": test_force_dops_threadsafe,

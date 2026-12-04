@@ -817,9 +817,10 @@ struct PointForceCarry
 	std::unordered_map<int, ObjectForces> forcesOf;			   // object id
 };
 
-// `dt`: the Box3D step the forces act over (the drag needs it).
+// `dt`: the Box3D step the forces act over (the drag needs it). `solver` owns the
+// Performance Monitor events of its parts.
 ForceStats applyExternalForces( Box3DSharedState& st, SIM_ObjectArray& objects, bool wake, float dt,
-								PointForceCarry* carry = nullptr );
+								const SIM_Solver* solver, PointForceCarry* carry = nullptr );
 
 // ---- drag and speed limits (Box3DMotion.cpp) ----
 
