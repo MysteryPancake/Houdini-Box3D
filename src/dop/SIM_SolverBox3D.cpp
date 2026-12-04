@@ -16,6 +16,7 @@
 #include <SIM/SIM_DopDescription.h>
 #include <SIM/SIM_Engine.h>
 #include <SIM/SIM_GuidePerObject.h>
+#include <UT/UT_ParallelUtil.h>
 #include <UT/UT_PerfMonAutoEvent.h>
 #include <UT/UT_Thread.h>
 #include <algorithm>
@@ -389,6 +390,18 @@ SIM_Solver::SIM_Result SIM_SolverBox3D::solveObjectsSubclass( SIM_Engine& engine
 															  SIM_ObjectArray& newobjects,
 															  SIM_ObjectArray& /*feedbacktoobjects*/,
 															  const SIM_Time& timestep )
+{
+	// A thread waiting in one of the step's parallel loops may only run that
+	// loop's tasks, not another cook or another world's solve. Else that solve
+	// could start on this thread inside the wait and overwrite the scratch
+	// buffers kept per thread (thread_local) that this step still reads.
+	SIM_Result result = SIM_SOLVER_FAIL;
+	UTisolate( [&] { result = solveStep( allObjects, newobjects, timestep, engine ); } );
+	return result;
+}
+
+SIM_Solver::SIM_Result SIM_SolverBox3D::solveStep( SIM_ObjectArray& allObjects, SIM_ObjectArray& newobjects,
+												   const SIM_Time& timestep, SIM_Engine& engine )
 {
 	// Start or end of the step: canContinue() does not care.
 	const double now = engine.getSimulationTime();

@@ -653,8 +653,11 @@ void markMovedBodies( Box3DSharedState& st )
 		if ( s < 0 || s >= static_cast<int64_t>( moved.size() ) || !moved[static_cast<size_t>( s )] )
 			continue;
 		for ( const Box3DCompoundMember& m : c->members )
-			if ( m.body )
-				moved[static_cast<size_t>( b3dop::bodySlot( m.body ) )] = 1;
+		{
+			const int64_t slot = m.body ? b3dop::bodySlot( m.body ) : -1;
+			if ( slot >= 0 && slot < static_cast<int64_t>( moved.size() ) )
+				moved[static_cast<size_t>( slot )] = 1;
+		}
 	}
 }
 

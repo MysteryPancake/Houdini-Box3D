@@ -114,6 +114,10 @@ protected:
 									 UT_DMatrix4* xform, const SIM_Time& t ) const override;
 
 private:
+	// The step itself; solveObjectsSubclass runs it inside UTisolate.
+	SIM_Result solveStep( SIM_ObjectArray& allObjects, SIM_ObjectArray& newobjects, const SIM_Time& timestep,
+						  SIM_Engine& engine );
+
 	b3dop::WorldSettings currentWorldSettings() const;
 	int currentWorkerCount() const;
 

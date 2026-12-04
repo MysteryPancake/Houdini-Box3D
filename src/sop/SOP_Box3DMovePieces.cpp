@@ -127,7 +127,9 @@ void collectNames( const GA_Attribute* attrib, const GA_Range& range, UT_StringS
 
 GA_Offset mapped( const std::vector<GA_Offset>& in, GA_Offset off )
 {
-	return in.empty() ? off : in[static_cast<size_t>( off )];
+	if ( in.empty() )
+		return off;
+	return off >= 0 && static_cast<size_t>( off ) < in.size() ? in[static_cast<size_t>( off )] : GA_INVALID_OFFSET;
 }
 
 // The input's offset of each output element, both ranges being in the same
@@ -519,6 +521,8 @@ void SOP_Box3DMovePieces::movePoints( const GU_Detail& src, const std::vector<ch
 						linear = vec( piece.v );
 					}
 					const GA_Offset in = mapped( myInPoint, off );
+					if ( in == GA_INVALID_OFFSET )
+						continue;
 					const UT_Vector3D arm = ( inP.get( in ) - pivot ) * turn;
 					p.value( off ) = arm + origin;
 					if ( w.isValid() )
@@ -568,13 +572,16 @@ void SOP_Box3DMovePieces::moveVertexNormals( const GU_Detail& src, const std::ve
 					const int index = pt == GA_INVALID_OFFSET ? -1 : myPointPiece[static_cast<size_t>( pt )];
 					if ( index < 0 || !changed[static_cast<size_t>( index )] )
 						continue;
+					const GA_Offset inVertex = mapped( myInVertex, off );
+					if ( inVertex == GA_INVALID_OFFSET )
+						continue;
 					if ( !onPage )
 						n.setPage( start );
 					onPage = true;
 					if ( index != last )
 						turn = rotation( myPieces[static_cast<size_t>( index )].q );
 					last = index;
-					n.value( off ) = in.get( mapped( myInVertex, off ) ) * turn;
+					n.value( off ) = in.get( inVertex ) * turn;
 				}
 			}
 		}
@@ -598,8 +605,11 @@ void SOP_Box3DMovePieces::movePacked( const GU_Detail& src, const std::vector<ch
 			const GA_Offset prim = vertex == GA_INVALID_OFFSET ? GA_INVALID_OFFSET : myKept->vertexPrimitive( vertex );
 			if ( prim == GA_INVALID_OFFSET )
 				continue;
+			const GA_Offset inPrim = mapped( myInPrim, prim );
+			if ( inPrim == GA_INVALID_OFFSET )
+				continue;
 			GA_Primitive* const out = myKept->getPrimitive( prim );
-			const GA_Primitive* const in = src.getPrimitive( mapped( myInPrim, prim ) );
+			const GA_Primitive* const in = src.getPrimitive( inPrim );
 			if ( !out || !in || !GU_PrimPacked::isPackedPrimitive( *out ) || !GU_PrimPacked::isPackedPrimitive( *in ) )
 				continue;
 			UT_Matrix4D rest;

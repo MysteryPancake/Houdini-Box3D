@@ -20,6 +20,7 @@
 #include <SIM/SIM_GeometryCopy.h>
 #include <SIM/SIM_Object.h>
 #include <SIM/SIM_ObjectArray.h>
+#include <UT/UT_ParallelUtil.h>
 #include <algorithm>
 #include <cmath>
 #include <memory>
@@ -703,7 +704,9 @@ void buildCollisionGuide( const SIM_Object& obj, GU_Detail& out, const UT_Vector
 	if ( !st )
 		return;
 	Lines lines;
-	drawObjectShapes( lines, *st, obj, color );
+	// Isolated from other tasks while it waits, as the solve is (see
+	// SIM_SolverBox3D::solveObjectsSubclass): its scratch buffers are per thread.
+	UTisolate( [&] { drawObjectShapes( lines, *st, obj, color ); } );
 	lines.write( out );
 }
 

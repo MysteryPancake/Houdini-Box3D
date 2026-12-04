@@ -109,7 +109,10 @@ shared lock per point. `planShapes` keeps each thread's last build (`ShapeMemo`:
 implementation, shape type, packed scale and pivot, pscale / scale, autofit, static, the primitive overrides; valid
 for one scan, the `georep.generation`), so the instances of one packed source build their shapes once (test
 `instances_differ`). A `thread_local` scratch vector must be bound to a reference before a lambda uses it: each worker
-thread has its own copy. Test `parallel_matches_serial` compares one thread with all. The plugin's loops use
+thread has its own copy. Those scratch vectors are also why the whole solve (`solveObjectsSubclass`, which runs
+`solveStep`) and the collision guide build run inside `UTisolate`: a thread waiting in a parallel loop then runs only
+that loop's tasks, so another world's solve cannot start on it mid-wait and overwrite a buffer the first still reads.
+Test `parallel_matches_serial` compares one thread with all. The plugin's loops use
 `UTparallelFor` past thresholds (`kMinParallelPoints` and neighbours, `kMinParallelForces` for Force DOPs, in
 `Box3DSolverInternal.h`; overridable from the environment in debug builds); parallel lambdas only read shared data or
 write their own element. The world and mirror are touched in serial passes; the shared-state mutex is held for the
