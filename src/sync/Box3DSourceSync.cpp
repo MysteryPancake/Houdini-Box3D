@@ -309,7 +309,51 @@ void writeMoves( GU_Detail* gdp, const std::vector<FollowerMove>& moves )
 		gdp->getPrimitiveList().bumpDataId();
 }
 
+// The markers the followers depend on, so an unchanged object is not walked. Not P, `orient` or the primitive list:
+// they change every step (the solver writes them, and followSourceSops the packed transforms).
+uint64_t followersKeyOf( const GU_Detail* gdp, const GA_ROHandleS& names, const GA_ROHandleI& animated,
+						 const GA_ROHandleM4& restxform, bool allKinematic )
+{
+	uint64_t key = b3dop::kHashSeed;
+	key = b3dop::mixHash( key, static_cast<uint64_t>( gdp->getNumPoints() ) );
+	key = b3dop::mixHash( key, static_cast<uint64_t>( gdp->getNumPointOffsets() ) );
+	key = b3dop::mixHash( key, static_cast<uint64_t>( names.getAttribute()->getDataId() ) );
+	key = b3dop::mixHash( key, static_cast<uint64_t>( restxform.getAttribute()->getDataId() ) );
+	key = b3dop::mixHash( key,
+						  animated.isValid() ? static_cast<uint64_t>( animated.getAttribute()->getDataId() ) : ~0ull );
+	return b3dop::mixHash( key, allKinematic ? 1 : 2 );
+}
+
+bool isAllKinematic( const SIM_Object& obj )
+{
+	const SIM_Box3DData* dataNode = SIM_DATA_GETCONST( obj, kBox3DDataName, SIM_Box3DData );
+	return dataNode && static_cast<int>( dataNode->getBodyType() ) == 1;
+}
+
 } // namespace
+
+void recordFollowersKeyAfterWrites( Box3DSharedState& st, const SIM_Object& obj, const GU_Detail* gdp )
+{
+	const auto it = st.sourceCaches.find( obj.getObjectId() );
+	if ( it == st.sourceCaches.end() || !it->second.followersKnown )
+		return;
+	const GA_ROHandleS names( gdp, GA_ATTRIB_POINT, "name" );
+	const GA_ROHandleI animated( gdp, GA_ATTRIB_POINT, "animated" );
+	const GA_ROHandleM4 restxform( gdp, GA_ATTRIB_POINT, "restxform" );
+	Box3DSourceCache& cache = it->second;
+	if ( !names.isValid() || !restxform.isValid() ||
+		 cache.followersPoints != static_cast<size_t>( gdp->getNumPoints() ) ||
+		 cache.followersOffsets != static_cast<size_t>( gdp->getNumPointOffsets() ) )
+		return; // points were deleted: the old key stays, so the followers are found again
+	cache.followersKey = followersKeyOf( gdp, names, animated, restxform, isAllKinematic( obj ) );
+}
+
+void forgetFollowers( Box3DSharedState& st, int objectId )
+{
+	const auto it = st.sourceCaches.find( objectId );
+	if ( it != st.sourceCaches.end() )
+		it->second.followersKnown = false;
+}
 
 void followSourceSops( Box3DSharedState& st, SIM_ObjectArray& objects, double now, double dt, const SIM_Solver* solver )
 {
@@ -322,8 +366,7 @@ void followSourceSops( Box3DSharedState& st, SIM_ObjectArray& objects, double no
 			continue;
 
 		// The pieces that move: with `animated`, or all of a Kinematic Box3D Data.
-		const SIM_Box3DData* dataNode = SIM_DATA_GETCONST( obj, kBox3DDataName, SIM_Box3DData );
-		const bool allKinematic = dataNode && static_cast<int>( dataNode->getBodyType() ) == 1;
+		const bool allKinematic = isAllKinematic( obj );
 		Box3DSourceCache& cache = st.sourceCaches[obj.getObjectId()];
 		{
 			const SIM_Geometry* geo = SIM_DATA_GETCONST( obj, SIM_GEOMETRY_DATANAME, SIM_Geometry );
@@ -340,23 +383,15 @@ void followSourceSops( Box3DSharedState& st, SIM_ObjectArray& objects, double no
 			if ( !names.isValid() || !restxform.isValid() || !orient.isValid() ||
 				 ( !allKinematic && !animated.isValid() ) )
 				continue;
-			// The followers depend on these markers only, so an unchanged object is
-			// not walked. Not on P, `orient` or the primitive list: they change every
-			// step (the solver writes them, and this function the packed transforms).
-			uint64_t key = b3dop::kHashSeed;
-			key = b3dop::mixHash( key, static_cast<uint64_t>( gdp->getNumPoints() ) );
-			key = b3dop::mixHash( key, static_cast<uint64_t>( gdp->getNumPointOffsets() ) );
-			key = b3dop::mixHash( key, static_cast<uint64_t>( names.getAttribute()->getDataId() ) );
-			key = b3dop::mixHash( key, static_cast<uint64_t>( restxform.getAttribute()->getDataId() ) );
-			key = b3dop::mixHash(
-				key, animated.isValid() ? static_cast<uint64_t>( animated.getAttribute()->getDataId() ) : ~0ull );
-			key = b3dop::mixHash( key, allKinematic ? 1 : 2 );
+			const uint64_t key = followersKeyOf( gdp, names, animated, restxform, allKinematic );
 			if ( !cache.followersKnown || cache.followersKey != key )
 			{
 				// Only around the walk: an object with nothing to follow (each RBD Object) opens no event.
 				UT_PerfMonAutoSolveEvent perf( solver, "Pre-Solve}/{Updating Animated Objects}/{Finding Pieces" );
 				findFollowers( gdp, names, animated, restxform, allKinematic, cache );
 				cache.followersKey = key;
+				cache.followersPoints = static_cast<size_t>( gdp->getNumPoints() );
+				cache.followersOffsets = static_cast<size_t>( gdp->getNumPointOffsets() );
 				cache.followersKnown = true;
 			}
 		}
@@ -419,6 +454,8 @@ void followSourceSops( Box3DSharedState& st, SIM_ObjectArray& objects, double no
 			continue;
 		SIM_GeometryAutoWriteLock lock( geoCopy );
 		writeMoves( &lock.getGdp(), moves );
+		// The write renews the ids the followers' key holds: it is recorded again at the end of the step.
+		noteOwnWrite( st, obj );
 	}
 }
 

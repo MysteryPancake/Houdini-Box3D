@@ -741,6 +741,10 @@ void setWholeObjectPose( SIM_PositionSimple* ps, Box3DBodyMirror& e, const doubl
 // re-recorded by recordFingerprintsAfterWrites, once every lock is released.
 void noteOwnWrite( Box3DSharedState& st, const SIM_Object& obj );
 void recordFingerprintsAfterWrites( Box3DSharedState& st, SIM_ObjectArray& objects );
+// Re-records the key of the object's followers (followSourceSops) over `gdp`, whose ids our writes renewed.
+void recordFollowersKeyAfterWrites( Box3DSharedState& st, const SIM_Object& obj, const GU_Detail* gdp );
+// Our write changed what the followers were read from (a new `restxform`): they are found again next step.
+void forgetFollowers( Box3DSharedState& st, int objectId );
 void forceScan( Box3DSharedState& st, int objectId );
 // Some solved object has Add Impact Data on.
 bool wantsImpacts( const Box3DSharedState& st );

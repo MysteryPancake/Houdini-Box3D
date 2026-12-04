@@ -13,7 +13,10 @@ and forces: [solver-sop.md](solver-sop.md). Index and rules: [CLAUDE.md](../../C
   happen in the Box3D Packed Objects' SOP stage, as RBD Packed Object does them inside RBD Bullet Solver. The
   collision then takes its rest from a Time Shift to the asset's Start Frame (`collision_rest`, `COLLISION_REST_VEX`,
   as RBD Bullet Solver's collision repack), so an animated collider re-imported every step keeps its starting
-  `restxform` and gets `orient` as the rotation since. Box3D Configure's pack mode differs only in Split's Delete
+  `restxform` and gets `orient` as the rotation since. `switch_collision_rest` (a Switch, which cooks only the input
+  it takes) passes the collision without that wrangle once the Start Frame has gone, unless Collision Type is
+  Deforming: `restxform`, `pivot` and `orient` are read only when the collision object is made, and an Animated collider
+  follows its packed transform and `name` ([body-features.md](body-features.md)). Box3D Configure's pack mode differs only in Split's Delete
   Unused Groups (on, as RBD Configure's; `remove_unused_groups`). In the Solver SOP an input that is packed and named
   already skips all of it (`switch_prepared`, `ALREADY_PREPARED_EXPR`; test `solver_sop_prepared_input`): moving colliders
   would go through every node each frame.

@@ -644,7 +644,10 @@ def scale_forces(dopnet):
 
 def collision_rest(sub, dopnet, collision):
     """The prepared collision with its rest from the start frame (COLLISION_REST_VEX). Returns the
-    node feeding the DOP network's collision input."""
+    node feeding the DOP network's collision input: a Switch that passes the collision as it is once the Start Frame
+    has gone, unless Collision Type is Deforming. restxform, pivot and orient are read only when the collision object
+    is made; an Animated collider's pose is read from its packed transform and name (the solver's followSourceSops), so
+    the wrangle and the Time Shift would cook every frame for nothing."""
     at_start = create(sub, "timeshift", "collision_at_start")
     at_start.setInput(0, collision)
     p = at_start.parm("frame")
@@ -657,7 +660,18 @@ def collision_rest(sub, dopnet, collision):
     rest.setInput(0, collision)
     rest.setInput(1, at_start)
     rest.parm("snippet").set(COLLISION_REST_VEX)
-    return rest
+    # Switch, not Switch If: it cooks only the input it takes.
+    skip = create(sub, "switch", "switch_collision_rest")
+    skip.setInput(0, collision)
+    skip.setInput(1, rest)
+    start = start_frame_expr(dopnet)
+    if start is None:
+        warn(f"{skip.path()}: no Start Frame; the collision's rest is made every frame")
+        skip.parm("input").set(1)
+    else:
+        skip.parm("input").setExpression(f'ch("../{COLLISION_TYPE}") == 2 || $FF <= {start}',
+                                         hou.exprLanguage.Hscript)
+    return skip
 
 
 def build_network(sub):

@@ -23,7 +23,7 @@ SOLVER_LAYOUT = [
                      "rename_emitted_constraints", "switch_emit_constraints",
                      "create_constraint_age", "switch_create_constraint_age", "store_primid"],
       {"color": PREPARE}),
-     ("Collision", ["world_scale_collision", "switch_world_scale_collision", "no_collision_packed", "switch_collision_packed", "prepare_collision", "collision_names_collision", "collision_at_start", "collision_rest",
+     ("Collision", ["world_scale_collision", "switch_world_scale_collision", "no_collision_packed", "switch_collision_packed", "prepare_collision", "collision_names_collision", "collision_at_start", "collision_rest", "switch_collision_rest",
                     "collision_deforming", "switch_collision_deforming", "collision_unpack", "no_collision_static",
                     "switch_collision_static", "COLLISION_STATIC"], {"color": PREPARE}),
      ("Ground", ["ground_heightfield_in", "ground_heightfield_scale", "switch_ground_scale", "GROUND_HEIGHTFIELD"],

@@ -151,6 +151,9 @@ struct Box3DSourceCache
 	// from (not P or orient: the solver writes those every step).
 	bool followersKnown = false;
 	uint64_t followersKey = 0;
+	// The point count and offset range the followers were found over: a step's own writes renew the key's data ids
+	// (followersKey is recorded again after them), but deleted points must still make the followers be found again.
+	size_t followersPoints = 0, followersOffsets = 0;
 	std::vector<Box3DSourceFollower> followers;
 	std::vector<Box3DSourceName> names; // per point of the object
 	// The source's names, per point, the markers they were read from and how many pieces there were then.

@@ -379,18 +379,36 @@ def test_solver_sop_collision_rest():
     display(turn)
     pieces, _ = packed_boxes("sop_colrest_pieces", [{"size": (1, 1, 1), "center": (0, 3, 0)}])
     sop = solver_sop("sop_collision_rest", geometry=pieces, collision=turn.path())
+    skip = sop.node("switch_collision_rest")
+    first_frame = hou.frame()
     track = play(sop, 13, lambda s_, f: collider_points(s_) if f == 13 else None)
     pts = track[13][0] if track[13] else None
+    # The wrangle's rest is read only when the collision object is made: once the Start Frame has gone (and the type is
+    # not Deforming) the Switch passes the collision as it is, and its second input is the wrangle.
+    wired = skip is not None and [n.name() if n else None for n in skip.inputs()][1:2] == ["collision_rest"]
+    hou.setFrame(1)
+    on_start = skip.parm("input").eval() if skip else None
+    hou.setFrame(13)
+    later = skip.parm("input").eval() if skip else None
+    deforming = None
+    if skip:  # Deforming reads the whole SOP every step: it keeps the rest
+        sop.parm("collisiontype").set(2)
+        deforming = skip.parm("input").eval()
+        sop.parm("collisiontype").set(1)
+    hou.setFrame(first_frame)
     rest_deg = since_deg = None
     if pts and "restxform" in pts[0] and "orient" in pts[0]:
         m = pts[0]["restxform"]
         rest_deg = math.degrees(math.atan2(-m[2], m[0]))  # the x axis's turn about y
         q = pts[0]["orient"]
         since_deg = math.degrees(2 * math.acos(min(1.0, abs(q[3]))))
-    ok = rest_deg is not None and close(abs(rest_deg), 5.0, 0.5) and close(since_deg, 60.0, 0.5)
+    ok = (rest_deg is not None and close(abs(rest_deg), 5.0, 0.5) and close(since_deg, 60.0, 0.5) and
+          wired and on_start == 1 and later == 0 and deforming == 1)
     return [Result("solver_sop_collision_rest", Result.PASS if ok else Result.FAIL,
                    f"collider on frame 13: restxform turned {rest_deg} degrees (expected 5: the Start Frame's), "
-                   f"orient turned {since_deg} degrees (expected 60: since then)")]
+                   f"orient turned {since_deg} degrees (expected 60: since then); switch_collision_rest takes input "
+                   f"{on_start} on the Start Frame (expected 1) and {later} on frame 13 (expected 0), "
+                   f"{deforming} with Collision Type Deforming (expected 1); its second input is the wrangle: {wired}")]
 
 
 def test_solver_sop_world_anchor():

@@ -131,7 +131,10 @@ void recordFingerprintsAfterWrites( Box3DSharedState& st, SIM_ObjectArray& objec
 	for ( const int objectId : ids )
 	{
 		const auto f = st.objectSync.find( objectId );
-		if ( f == st.objectSync.end() || f->second.visited != st.syncStamp )
+		const bool synced = f != st.objectSync.end() && f->second.visited == st.syncStamp;
+		const auto followers = st.sourceCaches.find( objectId );
+		const bool follows = followers != st.sourceCaches.end() && followers->second.followersKnown;
+		if ( !synced && !follows )
 			continue;
 		const SIM_Object* obj = box3dObjectById( objects, objectId, st.objectsSorted );
 		const SIM_Geometry* geo = obj ? SIM_DATA_GETCONST( *obj, SIM_GEOMETRY_DATANAME, SIM_Geometry ) : nullptr;
@@ -140,6 +143,11 @@ void recordFingerprintsAfterWrites( Box3DSharedState& st, SIM_ObjectArray& objec
 		SIM_GeometryAutoReadLock rlock( geo );
 		const GU_Detail* gdp = rlock.getGdp();
 		if ( !gdp )
+			continue;
+		// The followers' key too: the step's first write renews the ids it holds.
+		if ( follows )
+			recordFollowersKeyAfterWrites( st, *obj, gdp );
+		if ( !synced )
 			continue;
 		const PointAttrs a( gdp );
 		Box3DSyncFingerprint& fp = f->second.fp;
@@ -317,6 +325,7 @@ void writePointAttrs( Box3DSharedState& st, SIM_ObjectArray& objects )
 				compound.getAttribute()->bumpDataId();
 			if ( wrote & Box3DPointWrite::kRest )
 			{
+				forgetFollowers( st, obj->getObjectId() );
 				restxform.getAttribute()->bumpDataId();
 				pivot.getAttribute()->bumpDataId();
 				orient.getAttribute()->bumpDataId();
@@ -464,6 +473,7 @@ void deleteDeadPoints( Box3DSharedState& st, SIM_ObjectArray& objects )
 		{
 			noteOwnWrite( st, *obj );
 			forceScan( st, obj->getObjectId() ); // point numbers changed
+			forgetFollowers( st, obj->getObjectId() );
 		}
 	} );
 	items.clear();
