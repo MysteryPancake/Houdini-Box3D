@@ -7,7 +7,9 @@
 #include "core/Box3DGlueEstimate.h"
 
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <limits>
 
 using namespace b3dop;
@@ -212,6 +214,88 @@ int main()
 		std::vector<GlueBond> bonds = { bond( 0, 5, 1.0f, 0.0f ) };
 		glueAdvance( bonds, { 10.0f, 10.0f }, 0.1f, broken );
 		CHECK( broken.empty() );
+	}
+
+	// ---- the spread from the nodes with hits (GlueGraph) gives the full pass's
+	// bits: a grid wall with a few hit nodes, all of them hit, two rounds,
+	// mixed iterations (the full pass), a missing node, and a graph kept across
+	// steps
+	{
+		const int w = 20, h = 10;
+		std::vector<GlueBond> wall;
+		for ( int y = 0; y < h; ++y )
+			for ( int x = 0; x < w; ++x )
+			{
+				const int i = y * w + x;
+				const float rate = 0.3f + 0.05f * static_cast<float>( ( x + 2 * y ) % 7 );
+				if ( x + 1 < w )
+					wall.push_back( bond( i, i + 1, rate, 50.0f ) );
+				if ( y + 1 < h )
+					wall.push_back( bond( i, i + w, rate, 50.0f ) );
+			}
+		const size_t nodes = static_cast<size_t>( w * h );
+		auto sameBits = [&]( std::vector<GlueBond> bonds, const std::vector<float>& hits,
+							 const std::vector<float>& estimates, int steps ) {
+			std::vector<GlueBond> full = bonds;
+			GlueGraph graph;
+			std::vector<int> brokenFull, brokenFrom;
+			bool same = true;
+			for ( int s = 0; s < steps; ++s )
+			{
+				glueAdvance( full, hits, estimates, 1.0f / 24.0f, brokenFull );
+				glueAdvance( bonds, hits, estimates, 1.0f / 24.0f, brokenFrom, &graph );
+				same = same && brokenFull == brokenFrom;
+				for ( size_t k = 0; k < bonds.size(); ++k )
+				{
+					uint32_t bitsFull = 0, bitsFrom = 0;
+					std::memcpy( &bitsFull, &full[k].impact, sizeof( float ) );
+					std::memcpy( &bitsFrom, &bonds[k].impact, sizeof( float ) );
+					same = same && bitsFull == bitsFrom;
+				}
+			}
+			return same && graph.built;
+		};
+		std::vector<float> base( nodes, 0.0f ), every( nodes, 0.0f ), none;
+		for ( int x = 0; x < w; x += 3 )
+			base[static_cast<size_t>( x )] = 3.0f + static_cast<float>( x );
+		base[1] = -0.0f; // the full pass makes it +0
+		for ( size_t i = 0; i < nodes; ++i )
+			every[i] = 1.0f + static_cast<float>( i % 5 );
+		CHECK( sameBits( wall, base, none, 3 ) );
+		CHECK( sameBits( wall, base, every, 2 ) );
+		CHECK( sameBits( wall, every, base, 2 ) );
+		std::vector<GlueBond> twice = wall;
+		for ( GlueBond& g : twice )
+			g.params.iterations = 2;
+		CHECK( sameBits( twice, base, none, 2 ) );
+		std::vector<GlueBond> mixed = wall;
+		mixed[3].params.iterations = 3;
+		CHECK( sameBits( mixed, base, none, 2 ) );
+		std::vector<GlueBond> gap = wall;
+		gap[1].a = gap[1].b = -1;
+		gap[5].b = 1000;
+		CHECK( sameBits( gap, base, base, 2 ) );
+		// the few hit nodes do take the short way, every round; all of them, or
+		// a graph that does not fit, do not
+		{
+			GlueGraph graph;
+			glueBuildGraph( twice, nodes, graph );
+			std::vector<float> spread = base;
+			CHECK( graph.uniform && glueSpreadFrom( twice, graph, spread ) == 2 );
+			spread = every;
+			CHECK( glueSpreadFrom( twice, graph, spread ) == 0 );
+			spread.push_back( 1.0f );
+			CHECK( glueSpreadFrom( twice, graph, spread ) == -1 );
+			glueBuildGraph( mixed, nodes, graph );
+			spread = base;
+			CHECK( !graph.uniform && glueSpreadFrom( mixed, graph, spread ) == -1 && spread == base );
+		}
+		// the help's example through a graph
+		std::vector<GlueBond> bonds = { bond( 0, 1, 1.0f ), bond( 0, 2, 0.5f ) };
+		GlueGraph graph;
+		std::vector<int> broken;
+		glueAdvance( bonds, { 1000.0f, 0.0f, 0.0f }, {}, 0.0f, broken, &graph );
+		CHECK( graph.uniform && near( bonds[0].impact, 800.0, 1e-3 ) && near( bonds[1].impact, 600.0, 1e-3 ) );
 	}
 
 	if ( fails )

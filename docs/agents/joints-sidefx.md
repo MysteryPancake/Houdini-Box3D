@@ -29,16 +29,8 @@ Glue, Hard, Spring, Bullet Soft and Cone Twist mapped onto Box3D joints. Joint n
     bodies' results to the bond's `impact` after it decayed by `impulse_halflife`, and queues a bond over its Strength
     (< 0 never) for `jointsAfterStep`, which breaks it with the force ones (the `broken` group,
     `next_constraint_name`). A bond also breaks when its decayed `impact` plus the spread break estimate passes the
-    Strength (below), and keeps that as its `impact`. `advanceGlue` spreads over a copy of the bonds (`glueMirror`, with a flag
-    that none carries an impact, which is what makes a quiet frame idle) kept between frames: it is made again only
-    when `glueEpoch` moved, so anything that adds, removes, breaks or remakes a bond or sets its Glue settings or
-    impact must call `touchGlueBonds`. `impact` is written to the primitives and read back when a joint is remade. The
-    bonds are listed by `syncJoints`'s removal loop (no pass of their own); the hits of single bodies come from the
-    step's impulse events in one pass (`glueHitsFromEvents`, on while there are glued bodies), read as one record per
-    body pair (`getContactImpulseSums`) with both bodies' node and group looked up once per pair;
-    `contactImpulseByHandle` agrees with them for awake bodies in `core_compound`, a compound's pieces from
-    `contactImpulsesByShapeKey`, and a decayed `impact` under `kGlueImpactFloor` is 0, so a quiet frame is idle. Every
-    contact counts, a resting body's weight included, as in Bullet (a deliberate match: only the contacts inside a
+    Strength (below), and keeps that as its `impact`. How the frame keeps the bonds and gathers the hits:
+    [glue-impulse.md](glue-impulse.md). Every contact counts, a resting body's weight included, as in Bullet (a deliberate match: only the contacts inside a
     glue group are left out). A hanging piece has no contacts and holds at any Strength (`sidefx_glue`); a landing is
     a hit (`glue_impact`). `impact` matches Bullet's own (peak within ~20%, the same decay: `glue_impact_trace`).
     * The break estimate (`estimateGlueHits`, `Box3DGlueEstimate.cpp`; the maths in `core/Box3DGlueEstimate.h`, checked

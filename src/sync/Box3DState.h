@@ -321,7 +321,9 @@ struct Box3DSharedState
 	// place that adds, removes, breaks or remakes a bond, or sets its settings or
 	// impact, calls touchGlueBonds. glueMirrorQuiet: no bond has an impact (or
 	// a NaN) after the last advance, so with no hits either the frame is idle.
+	// glueGraph: the mirror's bonds around each node, cleared with it.
 	std::vector<b3dop::GlueBond> glueMirror;
+	b3dop::GlueGraph glueGraph;
 	uint64_t glueEpoch = 0;
 	uint64_t glueMirrorEpoch = ~0ull;
 	bool glueMirrorQuiet = false;

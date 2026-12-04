@@ -344,6 +344,7 @@ void advanceGlue( Box3DSharedState& st, float dt )
 	if ( st.glueMirrorEpoch != st.glueEpoch || st.glueMirror.size() != st.glueBonds.size() )
 	{
 		st.glueMirror = glueBondList( st, true, true );
+		st.glueGraph.clear();
 		st.glueMirrorEpoch = st.glueEpoch;
 		st.glueMirrorQuiet = !anyImpact( st.glueMirror );
 	}
@@ -367,7 +368,7 @@ void advanceGlue( Box3DSharedState& st, float dt )
 	}
 	std::vector<b3dop::GlueBond>& bonds = st.glueMirror;
 	std::vector<int> broken;
-	b3dop::glueAdvance( bonds, std::move( hits ), std::move( estimates ), dt, broken );
+	b3dop::glueAdvance( bonds, std::move( hits ), std::move( estimates ), dt, broken, &st.glueGraph );
 	box3dParallelFor(
 		bonds.size(), [&]( size_t i ) { st.glueBonds[i]->extra->glueImpact = bonds[i].impact; }, 2048, 256 );
 	st.glueMirrorQuiet = !anyImpact( bonds );

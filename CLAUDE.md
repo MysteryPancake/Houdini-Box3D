@@ -62,6 +62,7 @@ Load only the file for the area you are changing.
 | [docs/agents/joint-networks.md](docs/agents/joint-networks.md) | Constraint relationship nodes, networks, break and write-back |
 | [docs/agents/joint-live-frames.md](docs/agents/joint-live-frames.md) | Live and local frames on the networks, upstream edits, moving world anchors |
 | [docs/agents/joints-sidefx.md](docs/agents/joints-sidefx.md) | SideFX data (Glue, Hard, Spring, Soft, Cone Twist) mapped to joints |
+| [docs/agents/glue-impulse.md](docs/agents/glue-impulse.md) | Glue's bond copy, spread graph and hits each frame |
 | [docs/agents/cone-twist-motor.md](docs/agents/cone-twist-motor.md) | SideFX Cone Twist motors (crowd ragdoll motors and stiffness) |
 | [docs/agents/glue-compound.md](docs/agents/glue-compound.md) | Glue as One Body (`gluecompound`) |
 | [docs/agents/reference.md](docs/agents/reference.md) | Parameters, point attributes, node warnings, unsupported features |

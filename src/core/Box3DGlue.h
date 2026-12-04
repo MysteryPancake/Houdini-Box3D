@@ -20,6 +20,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <utility>
 #include <vector>
 
@@ -102,21 +103,145 @@ inline void glueSpread( const std::vector<GlueBond>& bonds, std::vector<float>& 
 	}
 }
 
+// The bonds around each node, so a spread can start from the few nodes that
+// have an impulse (a wall at rest: its base row) instead of passing over every
+// bond. It depends on the bonds' ends, rates and iterations only: whoever keeps
+// one between calls clears it when any of those changes, as nothing checks them.
+// glueAdvance builds it when it is not built or its bond or node count differs.
+struct GlueGraph
+{
+	bool built = false;
+	// Every bond carries in every round, so `weight` holds for all of them;
+	// otherwise the spread passes over every bond as glueSpread does.
+	bool uniform = false;
+	int rounds = 1;
+	size_t nodes = 0, bonds = 0;
+	std::vector<float> weight;	  // per node: 1 + its bonds' rates
+	std::vector<uint32_t> first;  // per node, and one past the last: its run in `around`
+	std::vector<uint32_t> around; // bond indices, a node's in increasing order
+	void clear()
+	{
+		built = false;
+	}
+};
+
+// A bond whose ends are both among `nodes` nodes.
+inline bool glueUsable( const GlueBond& bond, size_t nodes )
+{
+	return bond.a >= 0 && bond.b >= 0 && static_cast<size_t>( bond.a ) < nodes && static_cast<size_t>( bond.b ) < nodes;
+}
+
+inline void glueBuildGraph( const std::vector<GlueBond>& bonds, size_t nodes, GlueGraph& g )
+{
+	g.built = true;
+	g.nodes = nodes;
+	g.bonds = bonds.size();
+	int rounds = 1;
+	for ( const GlueBond& bond : bonds )
+		if ( glueUsable( bond, nodes ) )
+			rounds = std::min( std::max( rounds, bond.params.iterations ), kMaxGlueIterations );
+	g.rounds = rounds;
+	g.uniform = std::all_of( bonds.begin(), bonds.end(), [&]( const GlueBond& bond ) {
+		return !glueUsable( bond, nodes ) || bond.params.iterations >= rounds;
+	} );
+	if ( !g.uniform )
+		return;
+	// The weights summed in bond order, as glueSpread sums them, so the two
+	// spreads give the same bits.
+	g.weight.assign( nodes, 1.0f );
+	g.first.assign( nodes + 1, 0 );
+	for ( const GlueBond& bond : bonds )
+	{
+		if ( !glueUsable( bond, nodes ) )
+			continue;
+		const float r = glueRate( bond.params.rate );
+		g.weight[static_cast<size_t>( bond.a )] += r;
+		g.weight[static_cast<size_t>( bond.b )] += r;
+		++g.first[static_cast<size_t>( bond.a ) + 1];
+		++g.first[static_cast<size_t>( bond.b ) + 1];
+	}
+	for ( size_t i = 0; i < nodes; ++i )
+		g.first[i + 1] += g.first[i];
+	g.around.resize( g.first[nodes] );
+	std::vector<uint32_t> at( g.first.begin(), g.first.end() - 1 );
+	for ( size_t k = 0; k < bonds.size(); ++k )
+	{
+		if ( !glueUsable( bonds[k], nodes ) )
+			continue;
+		g.around[at[static_cast<size_t>( bonds[k].a )]++] = static_cast<uint32_t>( k );
+		g.around[at[static_cast<size_t>( bonds[k].b )]++] = static_cast<uint32_t>( k );
+	}
+}
+
+// glueSpread over a uniform graph: each round carries only the bonds that have
+// an end with an impulse, in bond order, so the result is glueSpread's to the
+// bit. A round where that is a large share of the bonds passes over them all.
+// Returns the rounds that carried only those bonds, or -1 (and leaves `hits` as
+// it is) when `g` is not a uniform graph built for these bonds and nodes.
+inline int glueSpreadFrom( const std::vector<GlueBond>& bonds, const GlueGraph& g, std::vector<float>& hits )
+{
+	const size_t n = hits.size();
+	if ( !g.built || !g.uniform || g.nodes != n || g.bonds != bonds.size() )
+		return -1;
+	int fromHits = 0;
+	thread_local std::vector<float> next;
+	thread_local std::vector<uint32_t> carry;
+	next.resize( n );
+	const auto carryBond = [&]( const GlueBond& bond ) {
+		const float r = glueRate( bond.params.rate );
+		const size_t a = static_cast<size_t>( bond.a ), b = static_cast<size_t>( bond.b );
+		next[b] += hits[a] * r / g.weight[a];
+		next[a] += hits[b] * r / g.weight[b];
+	};
+	for ( int round = 0; round < g.rounds; ++round )
+	{
+		carry.clear();
+		// Past this many listed bonds, sorting them costs more than the pass.
+		const size_t most = g.around.size() / 8;
+		bool all = false;
+		for ( size_t i = 0; i < n; ++i )
+		{
+			next[i] = hits[i] / g.weight[i];
+			// A NaN carries too, as in glueSpread, and so does a -0, which the
+			// full pass's +0 shares turn into +0.
+			if ( all || ( hits[i] == 0.0f && !std::signbit( hits[i] ) ) )
+				continue;
+			carry.insert( carry.end(), g.around.begin() + g.first[i], g.around.begin() + g.first[i + 1] );
+			all = carry.size() > most;
+		}
+		if ( all )
+		{
+			for ( const GlueBond& bond : bonds )
+				if ( glueUsable( bond, n ) )
+					carryBond( bond );
+		}
+		else
+		{
+			// A bond with an impulse at both ends is listed twice.
+			std::sort( carry.begin(), carry.end() );
+			carry.erase( std::unique( carry.begin(), carry.end() ), carry.end() );
+			for ( const uint32_t k : carry )
+				carryBond( bonds[k] );
+			++fromHits;
+		}
+		hits.swap( next );
+	}
+	return fromHits;
+}
+
 // One step of `dt` seconds: the bonds' impacts decay, take the propagated
 // hits, and those over their strength are listed in `broken` (indices into
 // `bonds`). `hits` (per node) is consumed. `estimates` (per node, or empty):
 // the frame's impulse estimates (glueContactEstimate): spread the same way, a
 // bond whose decayed impact plus its ends' estimates passes its strength breaks
 // too, and keeps that as its impact. A bond with a < 0 or b < 0 is ignored.
+// `graph` (or null): the bonds' GlueGraph, kept by the caller between steps.
 inline void glueAdvance( std::vector<GlueBond>& bonds, std::vector<float> hits, std::vector<float> estimates, float dt,
-						 std::vector<int>& broken )
+						 std::vector<int>& broken, GlueGraph* graph = nullptr )
 {
 	broken.clear();
 	// Node counts in `bonds` must fit `hits`.
-	const auto usable = [&hits]( const GlueBond& bond ) {
-		return bond.a >= 0 && bond.b >= 0 && static_cast<size_t>( bond.a ) < hits.size() &&
-			   static_cast<size_t>( bond.b ) < hits.size();
-	};
+	const auto usable = [&hits]( const GlueBond& bond ) { return glueUsable( bond, hits.size() ); };
 	// Kept between calls: no allocation. Only filled when some bond is ignored;
 	// otherwise `bonds` is spread as it is.
 	thread_local std::vector<GlueBond> live;
@@ -137,11 +262,20 @@ inline void glueAdvance( std::vector<GlueBond>& bonds, std::vector<float> hits, 
 		}
 	}
 	const std::vector<GlueBond>& spread = all ? bonds : live;
-	glueSpread( spread, hits );
+	if ( graph && ( !graph->built || graph->nodes != hits.size() || graph->bonds != bonds.size() ) )
+		glueBuildGraph( bonds, hits.size(), *graph );
+	const bool fromHits = graph && graph->uniform;
+	const auto spreadOver = [&]( std::vector<float>& values ) {
+		if ( fromHits )
+			glueSpreadFrom( bonds, *graph, values );
+		else
+			glueSpread( spread, values );
+	};
+	spreadOver( hits );
 	const bool estimated = estimates.size() == hits.size() &&
 						   std::any_of( estimates.begin(), estimates.end(), []( float e ) { return e > 0.0f; } );
 	if ( estimated )
-		glueSpread( spread, estimates );
+		spreadOver( estimates );
 	// Most bonds share a half-life: the decay is worked out once per value.
 	float lastHalfLife = 0.0f, lastDecay = 0.0f;
 	bool haveDecay = false;
