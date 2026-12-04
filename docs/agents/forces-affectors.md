@@ -30,15 +30,24 @@ the object, summed, and the sum goes in through `applyForceByHandle` (`b3Body_Ap
   (`PointForceCarry`), so the frame's force acts in every step. What stays constant is Box3D's own Constraint
   Iterations inside a step (`subStepCount`): no hook runs between them.
 * Evaluation (`applyToObjectBodies`) is three phases per object: read each body's state (serial, it reads Box3D),
-  evaluate the forces, apply the sums (serial). From `kMinParallelForces` bodies, the forces sampled at a point whose
+  evaluate the forces, apply the sums (serial). From `kMinParallelForces` bodies, the forces whose
   `SIM_ForceResolver` reports `threadsafe()` are evaluated on the TBB pool (`evaluateResolvers`: each range of 64
-  bodies takes its own `copy()` of the resolvers, as the header asks). Everything else stays serial: forces sampled
-  over a circle or sphere (the resolver only has the point call), and a custom Force DOP, whose generic resolver is
-  not thread-safe. Below the threshold all forces are serial, as before. A debug build logs each force's verdict when
+  bodies takes its own `copy()` of the resolvers, as the header asks) when sampled at a point, or over a circle or
+  sphere that the resolver's point call gives (`resolvedSampling`, below). Everything else stays serial: another
+  force's circle or sphere, and a custom Force DOP, whose generic resolver is not thread-safe. Below the threshold all
+  forces are serial. A debug build logs each force's verdict when
   it splits them (`force <type>: ... parallel` / `serial`), which `force_dops_threadsafe` reads
   (`BOX3DDOP_MIN_PARALLEL_FORCES` lowers the count). In Houdini 22.0.508 Gravity, Drag, Fan, Impulse, Point, Reference
-  Frame and Uniform go to the pool, Magnet, Vex and Vortex do not (resolver not thread-safe), Buoyancy and Field are
-  not sampled at a point.
+  Frame and Uniform go to the pool at a point, Magnet, Vex and Vortex do not (resolver not thread-safe), Buoyancy and
+  Field are not sampled at a point.
+* Circle and Sphere on the pool (`resolvedSampling`, matched by exact data type): `SIM_ForceUniform` and
+  `SIM_ForcePoint` keep `SIM_Force`'s default, the point force and torque times the circle's area or the sphere's
+  volume (their headers say so), so the resolver's point sample is scaled (`scaleToSampling`, the same radius as
+  `sampleForce`); `SIM_ForceGravity` ignores the shape, so its circle and sphere are its point. The body extents are
+  read serially first (`readExtent`). `force_dops_sampled_parallel` checks the two paths give the same v and w; the
+  other forces' circles stay serial ([todo.md](todo.md)). On the 3468-box pile (`bench.py
+  pile:n=3468,frames=80,uniform=circle`, 2026-12-04) Applying Forces during the fall is 1.2 ms a frame on the pool
+  for Circle and Sphere, against 2.7 and 2.2 through `SIM_Force`'s own calls and 0.8 to 1.0 at a point.
 * Gravity Force DOP + the solver's `gravity` add up (both are applied). `gravityscale` only scales the solver's gravity.
 * Sampling: each force is sampled as its own Sample Mode asks (`SIM_Force::getOptimalForceSampling`, a point unless
   the Force DOP is set otherwise). Sphere: `getForceOnSphere` with the radius of a sphere of the same volume as the

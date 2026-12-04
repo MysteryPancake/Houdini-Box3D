@@ -119,57 +119,92 @@ void readPointForces( const SIM_Object& obj, Box3DObjectSync& os, std::vector<Po
 	}
 }
 
-// The body's bounding box size, read once and only when a force samples a
-// circle or a sphere. Valid is false for a body with no shapes.
-struct BodyExtent
+// The radius of the sphere sampled over a body: the volume of its bounding box
+// (`size`, world axes, so a turned body counts a little larger).
+float sphereRadius( const float size[3] )
 {
-	const b3dop::Box3DWorld& world;
-	b3dop::BodyHandle handle;
-	bool read = false, valid = false;
-	float size[3] = { 0, 0, 0 };
+	const float volume = size[0] * size[1] * size[2];
+	return std::cbrt( 0.75f * volume / b3dop::kPi );
+}
 
-	bool get()
-	{
-		if ( !read )
-		{
-			read = true;
-			valid = world.extentByHandle( handle, size );
-		}
-		return valid;
-	}
+// The radius of the circle sampled over a body facing the unit direction `n`:
+// the area of its bounding box seen along it.
+float circleRadius( const UT_Vector3& n, const float size[3] )
+{
+	const float area = std::fabs( n.x() ) * size[1] * size[2] + std::fabs( n.y() ) * size[0] * size[2] +
+					   std::fabs( n.z() ) * size[0] * size[1];
+	return std::sqrt( area / b3dop::kPi );
+}
+
+// The unit direction of a point sample's force, false when it has none.
+bool forceDirection( const UT_Vector3& f, UT_Vector3& n )
+{
+	const float len = static_cast<float>( f.length() );
+	if ( !( len > 0.0f && std::isfinite( len ) ) )
+		return false;
+	n = f / len;
+	return true;
+}
+
+// One body's inputs and result: read and applied serially, the Force DOPs
+// between them possibly in parallel.
+struct ForceJob
+{
+	const Box3DBodyMirror* body = nullptr;
+	const Box3DMotionEntry* drag = nullptr; // the point's drag, if it has one
+	const Box3DMotionEntry* wind = nullptr; // the point's wind, if it has one
+	b3dop::BodyState state;
+	UT_Vector3 force{ 0.0f, 0.0f, 0.0f };
+	UT_Vector3 torque{ 0.0f, 0.0f, 0.0f };
+	// The drag's own force and torque: applied without waking the body, so a
+	// resting body is not woken by a drag it does not need.
+	UT_Vector3 dragForce{ 0.0f, 0.0f, 0.0f };
+	UT_Vector3 dragTorque{ 0.0f, 0.0f, 0.0f };
+	// The body's bounding box size, read once and only when a force samples a
+	// circle or a sphere (readExtent). Not valid for a body with no shapes.
+	bool extentRead = false, extentValid = false;
+	float extent[3] = { 0.0f, 0.0f, 0.0f };
 };
+
+// The job's bounding box size, read on first use: on one thread, as it reads
+// Box3D.
+bool readExtent( const b3dop::Box3DWorld& world, ForceJob& job )
+{
+	if ( !job.extentRead )
+	{
+		job.extentRead = true;
+		job.extentValid = world.extentByHandle( job.body->handle, job.extent );
+	}
+	return job.extentValid;
+}
 
 // The force of one Force DOP on the body, by the sampling the force asks for
 // (its Sample Mode): at the centre of mass (a point), over the body as a sphere
 // of the same volume as its bounding box (force per volume), or over the body
 // as a circle facing the force, of the same area as the box seen along it
 // (force per area). A circle needs the force's direction, taken from the point
-// sample. The box is in world axes, so a turned body counts a little larger.
-void sampleForce( const SIM_Force& sf, const SIM_Object& obj, const UT_Vector3& pos, const UT_Vector3& vel,
-				  const UT_Vector3& angvel, float mass, BodyExtent& extent, UT_Vector3& f, UT_Vector3& t )
+// sample.
+void sampleForce( const SIM_Force& sf, const SIM_Object& obj, const b3dop::Box3DWorld& world, const UT_Vector3& pos,
+				  const UT_Vector3& vel, const UT_Vector3& angvel, float mass, ForceJob& job, UT_Vector3& f,
+				  UT_Vector3& t )
 {
 	const SIM_Force::SIM_ForceSample mode = sf.getOptimalForceSampling();
-	if ( mode == SIM_Force::SIM_FORCE_SAMPLESPHERE && extent.get() )
+	if ( mode == SIM_Force::SIM_FORCE_SAMPLESPHERE && readExtent( world, job ) )
 	{
-		const float volume = extent.size[0] * extent.size[1] * extent.size[2];
-		const float radius = std::cbrt( 0.75f * volume / b3dop::kPi );
+		const float radius = sphereRadius( job.extent );
 		if ( radius > 0.0f )
 		{
 			sf.getForceOnSphere( obj, pos, radius, vel, angvel, mass, f, t );
 			return;
 		}
 	}
-	else if ( mode == SIM_Force::SIM_FORCE_SAMPLECIRCLE && extent.get() )
+	else if ( mode == SIM_Force::SIM_FORCE_SAMPLECIRCLE && readExtent( world, job ) )
 	{
 		sf.getForce( obj, pos, vel, angvel, mass, f, t );
-		const float len = static_cast<float>( f.length() );
-		if ( len > 0.0f && std::isfinite( len ) )
+		UT_Vector3 n;
+		if ( forceDirection( f, n ) )
 		{
-			const UT_Vector3 n = f / len;
-			const float* s = extent.size;
-			const float area =
-				std::fabs( n.x() ) * s[1] * s[2] + std::fabs( n.y() ) * s[0] * s[2] + std::fabs( n.z() ) * s[0] * s[1];
-			const float radius = std::sqrt( area / b3dop::kPi );
+			const float radius = circleRadius( n, job.extent );
 			if ( radius > 0.0f )
 			{
 				f = UT_Vector3( 0.0f, 0.0f, 0.0f );
@@ -183,10 +218,11 @@ void sampleForce( const SIM_Force& sf, const SIM_Object& obj, const UT_Vector3& 
 }
 
 // The sum of the Force DOPs at the body's centre of mass, with its mass and
-// velocities (`bs`, read once for the body).
-void addForceDops( const SIM_Object& obj, const b3dop::BodyState& bs, const std::vector<const SIM_Force*>& forces,
-				   BodyExtent& extent, UT_Vector3& force, UT_Vector3& torque )
+// velocities (job.state, read once for the body).
+void addForceDops( const SIM_Object& obj, const b3dop::Box3DWorld& world, const std::vector<const SIM_Force*>& forces,
+				   ForceJob& job )
 {
+	const b3dop::BodyState& bs = job.state;
 	const float mass = bs.mass;
 	if ( !( mass > 0.0f && std::isfinite( mass ) ) )
 		return;
@@ -197,9 +233,9 @@ void addForceDops( const SIM_Object& obj, const b3dop::BodyState& bs, const std:
 	for ( const SIM_Force* sf : forces )
 	{
 		UT_Vector3 f( 0.0f, 0.0f, 0.0f ), t( 0.0f, 0.0f, 0.0f );
-		sampleForce( *sf, obj, pos, vel, angvel, mass, extent, f, t );
-		force += f;
-		torque += t;
+		sampleForce( *sf, obj, world, pos, vel, angvel, mass, job, f, t );
+		job.force += f;
+		job.torque += t;
 	}
 }
 
@@ -219,57 +255,106 @@ void addPointForce( const PointForce& pf, UT_Vector3& force, UT_Vector3& torque 
 	torque += pf.torque;
 }
 
-// One body's inputs and result: read and applied serially, the Force DOPs
-// between them possibly in parallel.
-struct ForceJob
-{
-	const Box3DBodyMirror* body = nullptr;
-	const Box3DMotionEntry* drag = nullptr; // the point's drag, if it has one
-	const Box3DMotionEntry* wind = nullptr; // the point's wind, if it has one
-	b3dop::BodyState state;
-	UT_Vector3 force{ 0.0f, 0.0f, 0.0f };
-	UT_Vector3 torque{ 0.0f, 0.0f, 0.0f };
-	// The drag's own force and torque: applied without waking the body, so a
-	// resting body is not woken by a drag it does not need.
-	UT_Vector3 dragForce{ 0.0f, 0.0f, 0.0f };
-	UT_Vector3 dragTorque{ 0.0f, 0.0f, 0.0f };
-};
-
 using ResolverPtr = std::unique_ptr<SIM_ForceResolver>;
+using ResolvedForce = PointForceCarry::ResolvedForce;
 
-// The Force DOPs that can run on several threads: sampled at a point, with a
-// resolver that says it is thread-safe (Houdini's own forces mostly are; a
-// custom force gets the generic resolver, which is not). `serial` gets the
+// How a resolver's point sample gives the force's Circle or Sphere sample, for
+// the forces whose circle and sphere are known (SIM_Force.h, Houdini 22.0):
+// Uniform and Point keep SIM_Force's default, the point force and torque times
+// the circle's area or the sphere's volume; Gravity ignores the shape, so its
+// circle and sphere are its point. False for any other force, whose circle or
+// sphere only SIM_Force's own calls give. The data type is matched whole, so
+// a subclass, which may sample otherwise, is not taken for its base.
+bool resolvedSampling( const SIM_Force& sf, SIM_Force::SIM_ForceSample mode, SIM_Force::SIM_ForceSample& out )
+{
+	if ( mode == SIM_Force::SIM_FORCE_SAMPLEPOINT )
+	{
+		out = mode;
+		return true;
+	}
+	if ( mode != SIM_Force::SIM_FORCE_SAMPLECIRCLE && mode != SIM_Force::SIM_FORCE_SAMPLESPHERE )
+		return false;
+	const UT_StringHolder& type = sf.getDataType();
+	if ( type == "SIM_ForceGravity" )
+	{
+		out = SIM_Force::SIM_FORCE_SAMPLEPOINT;
+		return true;
+	}
+	if ( type == "SIM_ForceUniform" || type == "SIM_ForcePoint" )
+	{
+		out = mode;
+		return true;
+	}
+	return false;
+}
+
+// The Force DOPs that can run on several threads: a resolver that says it is
+// thread-safe (Houdini's own forces mostly are; a custom force gets the generic
+// resolver, which is not), sampled at a point or over a circle or sphere that
+// the resolver's point sample gives (resolvedSampling). `serial` gets the
 // rest, which keep the per-body evaluation on one thread.
 void splitForces( const SIM_Object& obj, const std::vector<const SIM_Force*>& forces,
-				  std::vector<ResolverPtr>& parallel, std::vector<const SIM_Force*>& serial )
+				  std::vector<ResolvedForce>& parallel, std::vector<const SIM_Force*>& serial )
 {
 	for ( const SIM_Force* sf : forces )
 	{
-		ResolverPtr resolver;
-		const bool point = sf->getOptimalForceSampling() == SIM_Force::SIM_FORCE_SAMPLEPOINT;
-		if ( point )
-			resolver.reset( sf->getForceResolver( obj ) );
-		const bool safe = resolver && resolver->threadsafe();
-		B3D_DEBUG_LOG( "force %s: point sampling %d, resolver %d, threadsafe %d: %s", sf->getDataType().c_str(),
-					   point ? 1 : 0, resolver ? 1 : 0, safe ? 1 : 0, safe ? "parallel" : "serial" );
+		ResolvedForce rf;
+		const SIM_Force::SIM_ForceSample mode = sf->getOptimalForceSampling();
+		const bool sampled = resolvedSampling( *sf, mode, rf.sampling );
+		if ( sampled )
+			rf.resolver.reset( sf->getForceResolver( obj ) );
+		const bool safe = rf.resolver && rf.resolver->threadsafe();
+		B3D_DEBUG_LOG( "force %s: sampling %d (resolved %d), resolver %d, threadsafe %d: %s", sf->getDataType().c_str(),
+					   static_cast<int>( mode ), sampled ? 1 : 0, rf.resolver ? 1 : 0, safe ? 1 : 0,
+					   safe ? "parallel" : "serial" );
 		if ( safe )
-			parallel.push_back( std::move( resolver ) );
+			parallel.push_back( std::move( rf ) );
 		else
 			serial.push_back( sf );
 	}
 }
 
+// A resolver's point sample `f`, `t` turned into the force's circle or sphere
+// sample on the job's body, as sampleForce's SIM_Force calls would give it
+// (the same radius; the point sample when the body has no size or the force
+// no direction).
+void scaleToSampling( SIM_Force::SIM_ForceSample sampling, const ForceJob& job, UT_Vector3& f, UT_Vector3& t )
+{
+	if ( sampling == SIM_Force::SIM_FORCE_SAMPLEPOINT || !job.extentValid )
+		return;
+	float scale = 0.0f;
+	if ( sampling == SIM_Force::SIM_FORCE_SAMPLESPHERE )
+	{
+		const fpreal radius = sphereRadius( job.extent );
+		if ( !( radius > 0.0 ) )
+			return;
+		scale = static_cast<float>( 4.0 / 3.0 * M_PI * radius * radius * radius );
+	}
+	else
+	{
+		UT_Vector3 n;
+		if ( !forceDirection( f, n ) )
+			return;
+		const fpreal radius = circleRadius( n, job.extent );
+		if ( !( radius > 0.0 ) )
+			return;
+		scale = static_cast<float>( M_PI * radius * radius );
+	}
+	f *= scale;
+	t *= scale;
+}
+
 // What the resolvers add to each job, on Houdini's TBB pool: every range of
 // jobs works with its own copies of the resolvers, as SIM_ForceResolver asks.
-void evaluateResolvers( const std::vector<ResolverPtr>& resolvers, std::vector<ForceJob>& jobs )
+// A circle or sphere needs the body's extent, read before (readExtent).
+void evaluateResolvers( const std::vector<ResolvedForce>& resolvers, std::vector<ForceJob>& jobs )
 {
 	constexpr size_t kGrain = 64;
 	UTparallelFor( UT_BlockedRange<size_t>( 0, jobs.size(), kGrain ), [&]( const UT_BlockedRange<size_t>& range ) {
 		std::vector<ResolverPtr> mine;
 		mine.reserve( resolvers.size() );
-		for ( const ResolverPtr& r : resolvers )
-			mine.emplace_back( r->copy() );
+		for ( const ResolvedForce& r : resolvers )
+			mine.emplace_back( r.resolver->copy() );
 		for ( size_t i = range.begin(); i != range.end(); ++i )
 		{
 			ForceJob& job = jobs[i];
@@ -280,10 +365,11 @@ void evaluateResolvers( const std::vector<ResolverPtr>& resolvers, std::vector<F
 								  static_cast<float>( job.state.com[2] ) );
 			const UT_Vector3 vel( job.state.lin[0], job.state.lin[1], job.state.lin[2] );
 			const UT_Vector3 angvel( job.state.ang[0], job.state.ang[1], job.state.ang[2] );
-			for ( const ResolverPtr& r : mine )
+			for ( size_t k = 0; k < mine.size(); ++k )
 			{
 				UT_Vector3 f( 0.0f, 0.0f, 0.0f ), t( 0.0f, 0.0f, 0.0f );
-				r->getForce( pos, vel, angvel, mass, f, t );
+				mine[k]->getForce( pos, vel, angvel, mass, f, t );
+				scaleToSampling( resolvers[k].sampling, job, f, t );
 				job.force += f;
 				job.torque += t;
 			}
@@ -524,13 +610,18 @@ void applyToObjectBodies( Box3DSharedState& st, const SIM_Object& obj, Box3DObje
 		}
 		const std::vector<const SIM_Force*>& serial = many ? of.serial : forces;
 		if ( many && !of.parallel.empty() )
+		{
+			const bool sized = std::any_of( of.parallel.begin(), of.parallel.end(), []( const ResolvedForce& r ) {
+				return r.sampling != SIM_Force::SIM_FORCE_SAMPLEPOINT;
+			} );
+			if ( sized )
+				for ( ForceJob& job : jobs )
+					readExtent( world, job );
 			evaluateResolvers( of.parallel, jobs );
+		}
 		if ( !serial.empty() )
 			for ( ForceJob& job : jobs )
-			{
-				BodyExtent extent{ world, job.body->handle };
-				addForceDops( obj, job.state, serial, extent, job.force, job.torque );
-			}
+				addForceDops( obj, world, serial, job );
 	}
 
 	// Box3D's wind, a force like the others: before the drag.

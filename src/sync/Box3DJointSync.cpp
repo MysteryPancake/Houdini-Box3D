@@ -51,6 +51,11 @@ namespace
 // bodies (driveJointMotors); slower, it lets them sleep.
 constexpr float kMotorWakeSpeed = 0.01f;
 
+// Steps without a change from outside after which a network's values are no
+// longer tracked (Box3DJointNetwork::trackValues): a single edit does not make
+// every later write hash the network.
+constexpr int kValueQuietSteps = 16;
+
 // What a joint is made from: its type and bodies, plus its frames when they are
 // not live (a network that is not written back keeps the authored frames, so a
 // change there is an edit).
@@ -1119,14 +1124,38 @@ bool processNetwork( Box3DSharedState& st, const NetworkRef& ref, const Anchors&
 	// to a network with anchors that did not resolve, one with a joint on a
 	// removed body, and when pieces were renamed or an affector came or went.
 	const uint64_t fp = networkFingerprint( gdp );
-	// Break Thresholds: entries to read, and every constraint tested after an edit
+	const bool changed = fp != net.fingerprint;
+	bool edited = changed;
+	// A new fingerprint after an earlier one: the values decide from now on (a
+	// SOP Solver's copy renews every data id, mostly over the same values),
+	// until kValueQuietSteps steps go by with no change from outside.
+	if ( changed && ( net.trackValues || net.fingerprint != 0 ) )
+	{
+		const uint64_t values = networkValueHash( gdp );
+		if ( net.valueKnown && values == net.valueHash )
+			edited = false;
+		net.trackValues = true;
+		net.valueKnown = true;
+		net.valueHash = values;
+		net.quietSteps = 0;
+	}
+	else if ( !changed && net.trackValues && ++net.quietSteps >= kValueQuietSteps )
+	{
+		net.trackValues = false;
+		net.valueKnown = false;
+	}
+	if ( !edited )
+		net.fingerprint = fp;
+	// Break Thresholds: entries to read, and every constraint tested after a
+	// change, same values or not (a threshold may read an attribute the value
+	// hash leaves out)
 	net.breaks.present = gdp->findAttribute( GA_ATTRIB_DETAIL, kBreakEntries ) != nullptr;
-	if ( fp != net.fingerprint )
+	if ( changed )
 		net.breaks.edited = true;
 	const bool bodiesMatter = st.allNetworksDirty || bodyRemoved ||
 							  ( net.needsBodies && ( st.bodiesAdded || !st.removedBodies.empty() ) ) ||
 							  net.nameVersion != st.nameVersion || net.retryNextStep;
-	const bool reread = fp != net.fingerprint || bodiesMatter || kindsChanged || massChanged;
+	const bool reread = edited || bodiesMatter || kindsChanged || massChanged;
 	if ( reread )
 	{
 		net.retryNextStep = false;

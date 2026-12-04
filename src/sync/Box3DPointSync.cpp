@@ -1009,11 +1009,13 @@ public:
 		auto byOffset = []( const auto& a, const auto& b ) { return a.first < b.first; };
 		if ( !std::is_sorted( os.namedPoints.begin(), os.namedPoints.end(), byOffset ) )
 			std::sort( os.namedPoints.begin(), os.namedPoints.end(), byOffset );
-		uint64_t h = kSeed;
+		uint64_t h = b3dop::kHashSeed;
 		for ( const auto& p : os.namedPoints )
 		{
-			h = ( h ^ std::hash<std::string_view>()( std::string_view( myNameH.get( p.first ) ) ) ) * kPrime;
-			h = ( h ^ static_cast<uint64_t>( reinterpret_cast<uintptr_t>( p.second ) ) ) * kPrime;
+			const char* name = myNameH.get( p.first );
+			const std::string_view sv = name ? std::string_view( name ) : std::string_view();
+			h = b3dop::hashBytes( h, sv.data(), sv.size() );
+			h = b3dop::mixHash( h, static_cast<uint64_t>( reinterpret_cast<uintptr_t>( p.second ) ) );
 		}
 		if ( h == os.nameSig )
 			return;
@@ -1045,8 +1047,6 @@ public:
 	}
 
 private:
-	static constexpr uint64_t kSeed = 14695981039346656037ull;
-	static constexpr uint64_t kPrime = 1099511628211ull;
 	const GA_ROHandleS myNameH;
 	bool myKeep = false;
 };

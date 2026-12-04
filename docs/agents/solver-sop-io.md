@@ -22,10 +22,12 @@ and forces: [solver-sop.md](solver-sop.md). Index and rules: [CLAUDE.md](../../C
   attributes cut to `POINTS_KEEP` (with `scale`, which only an animated piece whose source scale changes has) plus the asset's `transferattributes`. Not Create Points to Represent Objects, which
   RBD Bullet Solver's `dopimport` uses and which does make a point per piece for ours too, with Bullet's `P`, `v`,
   `w`, `orient`, `pivot`, `name` and `scale`: it drops `restxform` and `id`, and is no faster. The fetch is a shared copy
-  of the object's geometry (0.02 ms for 10000 pieces, the points_only step after it nothing), where the points import
-  builds them (1.4 ms), and the whole asset frame of 10000 falling pieces took 12.2 ms with the fetch and 13.6 with the
-  points (with `scale` kept, 32 ms: it turns off the fast Transform Pieces path). So the asset does not copy it. The points carry
-  Bullet's rest convention ([bodies.md](bodies.md), "Rest transform").
+  of the object's geometry (0.02 ms for 10000 pieces), where the points import builds them (1.4 ms), and the whole
+  asset frame of 10000 falling pieces took 12.2 ms with the fetch and 13.6 with the points (with `scale` kept, 32 ms: it
+  turns off the fast Transform Pieces path). So the asset does not copy it. `points_only` and `sim_points` after it are
+  not free: about 0.6 ms each a frame for 8,500 pieces, 1.2 ms each for 22,000, so the Geometry output's fast path
+  does not go through them (below). The points carry Bullet's rest convention ([bodies.md](bodies.md), "Rest
+  transform").
 * Geometry and Proxy outputs: Transform Pieces of the named Geometry / simulated source onto the simulation points by
   `name`, no rest input, the source as of the Start Frame (`rest_source`: a Time Shift and a Switch If that takes the
   current frame instead while the input has a `deforming` attribute, as Bullet's `timeshift1` / `switchif_deforming`;
@@ -41,10 +43,17 @@ and forces: [solver-sop.md](solver-sop.md). Index and rules: [CLAUDE.md](../../C
   `box3d_move_pieces` (node `move_pieces_geometry`, `src/sop/SOP_Box3DMovePieces.cpp`). The Switch's Python expression
   (`FAST_TRANSFORM_EXPR`, whose comment has the conditions; HScript cannot read an attribute's type) takes
   `remove_deleted_geometry` and Transform Pieces for anything else. The Proxy output always does.
-* `box3d_move_pieces`: inputs the named pieces at rest, the simulation points and `simulated_render`. It deletes what
+* `box3d_move_pieces`: inputs the named pieces at rest, the simulation points and `simulated_render`. The points are
+  `import_points` itself, not `sim_points`: it reads only `P`, `name`, `orient`, `pivot`, `v` and `w`, which the DOP
+  Import has in the same point order, so `points_only` and `sim_points` cook only for the Simulation Points output (or
+  Transform Pieces). With Replicate RBDs on, a Switch (`MOVE_POINTS`) gives it `sim_points` instead, whose copies are
+  renamed; `FAST_TRANSFORM_EXPR` reads the same Switch. It deletes what
   `REMOVE_DELETED_VEX` would, then moves each point by its piece (its `name`, else its first primitive's): `P`, `w`,
-  `v`, point and vertex `N`, and a packed piece's 3x3 transform. An empty `name` is a name here too (the simulation
-  has a piece of it), where Transform Pieces leaves those pieces at rest (test `solver_sop_move_pieces_names`).
+  `v`, point and vertex `N`, point quaternions (`qpiece * q`, the piece's quaternion taken from its rotation matrix,
+  which gives Transform Pieces' sign), and a packed piece's 3x3 transform. An empty `name` is a name here too (the
+  simulation has a piece of it), where Transform Pieces leaves those pieces at rest (test
+  `solver_sop_move_pieces_names`). Its Constraint Network toggle (`constraints`) is the constraints output's mode
+  (below).
   * The moved geometry is kept between cooks (`myKept`) and shared into `gdp`, which Houdini hands over empty while
     later nodes hold the last one. It is rebuilt when the pieces, the simulated pieces (detail id and meta cache count)
     or the points' names change. Otherwise only pieces whose simulation point changed are written, always from the rest
@@ -79,6 +88,15 @@ and forces: [solver-sop.md](solver-sop.md). Index and rules: [CLAUDE.md](../../C
   (`name` empty or `-1`) keep theirs, and so do those of collision pieces (not simulation points, so not moved, a
   moving one included, as Bullet's; test `solver_sop_constraints_collision_bullet`). Export Broken Constraints (`KEEP_BROKEN`, Constraints tab after Break
   Thresholds, off) removes the `broken` group's primitives first, as RBD Bullet Solver's `switchif_keepbroken`.
+  * As for the Geometry output, Transform Pieces (`transform_constraints`, then `reset_world_anchors`, which puts the
+    world anchors back) has a faster path beside it: `box3d_move_pieces` with Constraint Network on
+    (`MOVE_CONSTRAINTS`), behind `switch_fast_constraints`, whose Python expression (`FAST_CONSTRAINTS_EXPR`, its
+    comment has the conditions) takes Transform Pieces for anything it does not handle. In that mode nothing is
+    deleted, points named `""` or `-1` never get a piece, so they stay, `v` is added and `w` neither added nor written
+    (Transform Pieces copies no attribute there). The network comes from the DOP every frame, so it is rebuilt every
+    cook: 6 ms a frame for 102,000 Glue lines on 14,000 pieces, against 22 for Transform Pieces and
+    `reset_world_anchors` (and their 224 ms on the first frames). Test `solver_sop_fast_constraints` (P, v and
+    quaternion attributes against Transform Pieces, under 1e-5, with both kinds of world anchor).
 * Solve on Creation Frame, as RBD Bullet Solver: `solvefirstframe` on the Solver tab (before Cache Simulation) is
   linked to the pieces' Packed Object, and `collision_solvefirstframe` (Advanced > Collision, as RBD Bullet Solver's)
   to the collider's. The collider's has a default expression `ch("solvefirstframe")`, so it follows the first until

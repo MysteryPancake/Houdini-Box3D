@@ -27,8 +27,8 @@ Each run is its own hython process (a fresh hip file, a cold start). It plays fr
 times frame 2 again (the world rebuild). Frames are grouped into the scene's phases and reported as median, 95th percentile and maximum per frame.
 Houdini's Performance Monitor records the solvers' stages (Box3D's are Pre-Solve / Stepping Simulation /
 Post-Solve, so what is not under `Box3D Step` is the plugin's own code) and each DOP node's time. For the SOP asset
-the frame is the whole SOP cook, so the stages are those of its inner DOP network and the rest is the asset's own SOP
-nodes (input packing, the outputs).
+the frame is the whole SOP cook: the stages are those of its inner DOP network, and each node directly in the asset is
+listed as sop:<name> (its own SOP nodes, such as the outputs' Transform Pieces, and sop:dopnet, the DOP network whole).
 
 Every run prints the ratio to the results it replaces; --compare names other ones (a scenario's file, or a folder such as
 a copy of results/). A variant of your own (pile:n=60000) is saved in the scenario's file too but is not in the chart,
@@ -111,10 +111,13 @@ def hip_name(name, params, shown):
 # ---------------------------------------------------------------------------
 
 
-def stage_times(stats, dop_path):
+def stage_times(stats, dop_path, sop_path=None):
     """{stage or node name: {frame: ms}} from a Performance Monitor stats tree: the solver's stages (nodes named
     {Category}/{Stage}, nested as the Bullet solver's are, keyed here as Category/Stage; Category alone is left out)
-    and the time of each node directly in the DOP network (as node:<name>, children included)."""
+    and the time of each node directly in the DOP network (as node:<name>, children included). With sop_path (the
+    Box3D Solver SOP), also each node directly in the asset as sop:<name>, children included: its own SOP nodes, and
+    sop:dopnet, the inner DOP network as a whole. The tree follows the node paths, not the cook order, so a node's
+    time is its own cook and its children's, never that of the nodes it pulls from."""
     out = {}
 
     def add(name, frames):
@@ -137,6 +140,8 @@ def stage_times(stats, dop_path):
                 add("/".join(chain), frames)
         elif path.startswith(dop_path + "/") and "/" not in path[len(dop_path) + 1:]:
             add("node:" + name, frames)
+        elif sop_path and path.startswith(sop_path + "/") and "/" not in path[len(sop_path) + 1:]:
+            add("sop:" + name, frames)
         for child in node.get("children", []):
             walk(child, chain)
 
@@ -188,7 +193,8 @@ def run_child(spec, result_file):
                                              "sum": [sum(p[k] for p in positions) for k in range(3)]}
         if profile is not None:
             profile.stop()
-            record["stages"] = stage_times(profile.stats(), dop.path())
+            record["stages"] = stage_times(profile.stats(), dop.path(),
+                                           scene.sop.path() if scene.sop is not None else None)
         if not spec.get("no_rewind") and not record.get("truncated") and scene.frames >= 2:
             # Reset Simulation, then frame 1 and frame 2 again: new objects are only solved from frame 2, so that is
             # where the world is rebuilt (the SOPs stay cached). rewind_ms is that frame 2.

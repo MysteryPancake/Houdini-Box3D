@@ -237,6 +237,17 @@ struct Box3DNetworkBreaks
 struct Box3DJointNetwork
 {
 	uint64_t fingerprint = 0; // geometry identity + data ids of everything read
+	// The values behind the fingerprint (networkValueHash), as last read or
+	// written. Kept from the first fingerprint change between two steps on (an
+	// edit upstream, or a SOP Solver after the solver, whose copy gives every
+	// attribute a new data id), so that a new fingerprint over the same values
+	// is not read again; valueKnown is false after a write that must be read.
+	// Dropped after kValueQuietSteps steps with no change from outside
+	// (quietSteps counts them).
+	bool trackValues = false;
+	bool valueKnown = false;
+	uint64_t valueHash = 0;
+	int quietSteps = 0;
 	// Box3DSharedState::nameVersion when last processed
 	uint64_t nameVersion = 0;
 	// Some primitive's anchors did not resolve (or resolve by an object's name):

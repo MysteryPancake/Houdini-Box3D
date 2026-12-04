@@ -3,7 +3,9 @@
 // The node that makes the Box3D Solver SOP's Geometry output: it drops the
 // pieces the solver deleted and moves the others by their simulation points, as
 // the asset's remove_deleted and Transform Pieces do for the usual attributes
-// (docs/agents/solver-sop-io.md). Hidden: only the asset uses it.
+// (docs/agents/solver-sop-io.md). With Constraint Network on it makes the
+// constraints output instead: nothing deleted, world anchors left in place.
+// Hidden: only the asset uses it.
 #pragma once
 
 #include <GU/GU_Detail.h>
@@ -61,7 +63,8 @@ private:
 	static void readPieces( const GU_Detail& sim, std::vector<Piece>& out );
 	// Whether the names differ from the last cook's, which are replaced.
 	bool updateNames( const GU_Detail& sim );
-	// Copies input 0, deletes what the solver did and finds each point's piece.
+	// Copies input 0, deletes what the solver did (not in a constraint network)
+	// and finds each point's piece.
 	void rebuild( const GU_Detail& src, const GU_Detail* simulated );
 	void movePoints( const GU_Detail& src, const std::vector<char>& changed );
 	void moveVertexNormals( const GU_Detail& src, const std::vector<char>& changed );
@@ -69,6 +72,7 @@ private:
 
 	Source mySource;
 	Source mySimulated;
+	bool myConstraints = false; // Constraint Network, as the last rebuild had it
 	GA_DataId myNameId = GA_INVALID_DATAID;
 	std::vector<UT_StringHolder> myNames; // the simulation points' names, in point order
 	std::vector<Piece> myPieces;		  // in point order

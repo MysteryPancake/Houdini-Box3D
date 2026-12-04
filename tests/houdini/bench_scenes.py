@@ -127,6 +127,13 @@ def make_solver(kind, dop, upstream, p):
     else:
         last = bullet_solver(dop, upstream)
         solver = next(n for n in dop.children() if n.type().name() == "bulletrbdsolver")
+    if p.get("uniform"):  # a weak Uniform Force sampled as Point, Circle or Sphere: the cost of each Sample Mode
+        force = create(dop, "uniformforce", "uniform_force")
+        force.setInput(0, last)
+        set_parm(force, ["force"], (1.0, 0.0, 0.0))
+        set_parm(force, ["parmop_samplemode"], 1)  # Set Always
+        set_parm(force, ["samplemode"], ("point", "circle", "sphere").index(p["uniform"]) + 1)
+        last = force
     solver_opts(kind, dop, solver, p)
     return last, solver
 
@@ -268,12 +275,13 @@ def phases_for(frames):
 
 
 def pile_kinds(p):
-    return DOP_KINDS if p.get("forcedop") else ALL_KINDS  # Force DOPs do nothing in the Solver SOP
+    return DOP_KINDS if p.get("forcedop") or p.get("uniform") else ALL_KINDS  # Force DOPs do nothing in the Solver SOP
 
 
 @scenario("pile", "N boxes (or sphere hulls) dropped in a lattice onto a ground box: the fall, the pile, then the "
           "settled scene (the cost of a scene where nothing moves). Options: shape box|sphere:RxC, layers (12), substeps, "
-          "passes, sleep, forcedop (not in the Solver SOP), impacts, exportshapes.",
+          "passes, sleep, forcedop (not in the Solver SOP), uniform point|circle|sphere (a weak Uniform Force DOP "
+          "with that Sample Mode; not in the Solver SOP), impacts, exportshapes.",
           {"n": 20000, "frames": 240, "shape": "box"},
           sweep=[{"n": 17328}],
           kinds_for=pile_kinds)
@@ -710,7 +718,8 @@ def build_wall(kind, p):
           "Solver SOPs (box3dsop; bulletsop is RBD Bullet Solver SOP, left out of the default kinds), whose Break "
           "Thresholds are in their frame time. Options: sep (smaller = more pieces), strength (Glue; the default holds "
           "the cube whole), compound 0|1 (Box3D's Glue as One Body), breaknames (the Solver SOP's Break Thresholds' "
-          "Constraint Names; `Glue` makes the break check look at every constraint).",
+          "Constraint Names; `Glue` makes the break check look at every constraint), updates 1 (the Solver SOPs' Enable "
+          "Attribute Update from SOPs, copying `strength` onto every constraint each step).",
           {"sep": 0.1, "strength": 1e9, "compound": 1, "frames": 60, "breaknames": ""},
           sweep=[{"sep": 0.0415, "compound": 1}, {"sep": 0.0415, "compound": 0}],
           kinds=ALL_KINDS + ("bulletsop",))
@@ -748,6 +757,9 @@ def scene_fracture(kind, p):
             set_parm(solver, ["enable_constraintbreaks"], p["breaks"])
         if p.get("breaknames"):
             set_parm(solver, ["constraint_names1"], str(p["breaknames"]))
+        if p.get("updates"):  # Enable Attribute Update from SOPs: a SOP Solver over the whole network every step
+            set_parm(solver, ["enable_constraintupdates"], 1)
+            set_parm(solver, ["constraint_attributes"], "strength")
         inner = [c for c in solver.allSubChildren() if c.type().name() == "dopnet"]
         if not inner:
             raise SetupError("the solver SOP has no DOP network inside")
@@ -1075,6 +1087,64 @@ def scene_forces(kind, p):
         last = create(dop, "gravity", "gravity")
         last.setInput(0, multisolver(dop, objs, pops + [create(dop, "bulletrbdsolver", "bullet_solver")]))
     finish(dop, last)
+    return Scene(dop, frames, phases_for(frames))
+
+
+def particle_floor(tag, width, spacing, radius, drift):
+    """A SOP object of loose points (no primitives) on a square `width` across, `spacing` apart, their tops at y 0:
+    (its path, the point count). pscale is the sphere's radius to both solvers, v (`drift` along x) their speed."""
+    geo = new_geo(tag)
+    res = max(2, math.ceil(width / spacing) + 1)
+    grid = create(geo, "grid")
+    set_parm(grid, ["size"], ((res - 1) * spacing,) * 2)
+    set_parm(grid, ["rows"], res)
+    set_parm(grid, ["cols"], res)
+    points = create(geo, "add", "points_only")
+    points.setInput(0, grid)
+    set_parm(points, ["keep"], 1)
+    attrs = create(geo, "attribwrangle", "attrs")
+    attrs.setInput(0, points)
+    set_parm(attrs, ["class"], 2)
+    set_parm(attrs, ["snippet"], f"@P.y = {-radius!r}; f@pscale = {radius!r}; v@v = set({float(drift)!r}, 0, 0);")
+    display(attrs)
+    return attrs.path(), res * res
+
+
+@scenario("particles", "A pile of N boxes dropped onto a floor of POP particles (points of a POP object, which the "
+          "solvers take as spheres of radius pscale through the Merge's Collide relationship), no ground under them: "
+          "the cost of thousands of point affectors. Options: spacing (between particles; smaller = more of them), "
+          "radius (their pscale; at least half the spacing leaves no gaps), drift (their speed along x, so they move "
+          "every step and carry the pile). DOP solvers only.",
+          {"n": 3468, "spacing": 0.25, "radius": 0.25, "drift": 0.0, "frames": 80},
+          sweep=[{"spacing": 0.25}, {"spacing": 0.25, "drift": 0.5}, {"spacing": 0.125, "radius": 0.125}],
+          kinds=DOP_KINDS)
+def scene_particles(kind, p):
+    n, frames = int(p["n"]), int(p["frames"])
+    nx, ny, nz = pile_dims(n)
+    path, _ = lattice_geo("particles_pieces", nx, ny, nz)
+    floor, _ = particle_floor("particles_floor", max(nx, nz) + 2.0, float(p["spacing"]), float(p["radius"]),
+                              float(p["drift"]))
+    dop = new_dopnet("particles")
+    solved, _ = make_solver(kind, dop, packed_object(dop, "pieces", path), p)
+    particles = create(dop, "popobject", "particles")
+    pop = create(dop, "popsolver", "pop_solver")
+    pop.setInput(0, particles)
+    source = create(dop, "popsource", "source")  # every point born once, on the first frame, living past the run
+    set_menu_token(source, ["emittype"], "allpoint")
+    try:
+        set_menu_token(source, ["usecontextgeo"], "none")
+    except SetupError:
+        pass
+    set_parm(source, ["soppath"], floor)
+    set_parm(source, ["life"], 1.0e4)
+    set_parm(source, ["lifevar"], 0.0)
+    set_menu_token(source, ["jitterbirthtime"], "none")
+    set_parm(source, ["constantactivate"], 0)
+    set_expression(source, ["impulseactiveate"], "$SF == 1")
+    set_parm(source, ["inheritattrib"], "v pscale")
+    pop.setInput(1, source)
+    # Left Inputs Affect Right Inputs, the Merge's default: the particles collide with the pieces, one way
+    finish(dop, merge(dop, [pop, solved], "particles_affect_pieces"))
     return Scene(dop, frames, phases_for(frames))
 
 

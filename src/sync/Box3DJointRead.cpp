@@ -27,12 +27,14 @@
 #include <SIM/SIM_RelationshipArray.h>
 #include <SIM/SIM_Utils.h>
 #include <UT/UT_Matrix4.h>
+#include <UT/UT_ParallelUtil.h>
 #include <UT/UT_Quaternion.h>
 #include <UT/UT_String.h>
 #include <UT/UT_StringHolder.h>
 #include <UT/UT_Vector3.h>
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -225,6 +227,132 @@ uint64_t idOf( const GA_Attribute* a )
 	return a ? static_cast<uint64_t>( a->getDataId() ) : ~0ull;
 }
 
+// Every attribute the sync reads besides P (null where absent), in a fixed
+// order: what networkFingerprint takes the data ids of and networkValueHash
+// the values of.
+template <typename Fn> void forNetworkAttributes( const GU_Detail* gdp, Fn&& fn )
+{
+	fn( gdp->findPointAttribute( "name" ) );
+	fn( gdp->findPointAttribute( "orient" ) );
+	fn( gdp->findPointAttribute( kCurrentP ) );
+	fn( gdp->findPointAttribute( kCurrentOrient ) );
+	fn( gdp->findPointAttribute( kAnchorId ) );
+	fn( gdp->findPointAttribute( kAnchorType ) );
+	fn( gdp->findPrimitiveAttribute( kConstraintName ) );
+	fn( gdp->findPrimitiveAttribute( kAutoRestLength ) );
+	fn( gdp->findPrimitiveAttribute( kConstraintType ) );
+	fn( gdp->findGlobalAttribute( kPropagateIteration ) );
+	for ( const b3dop::JointParam& p : b3dop::jointParams() )
+		fn( gdp->findPrimitiveAttribute( p.name ) );
+	// (not the per-step ones: a motor's target changes every step, and
+	// readJointMotors reads them)
+	for ( const b3dop::SideFXParam& p : b3dop::sideFXParams() )
+		if ( !p.perStep )
+			fn( gdp->findPrimitiveAttribute( p.name ) );
+}
+
+// One attribute's values, read by element for networkValueHash: integers as
+// 64-bit, floats by their bits, strings by their bytes. Any other kind
+// (arrays, dictionaries) is its data id.
+struct ValueReader
+{
+	enum Kind
+	{
+		Int,
+		Float,
+		Double,
+		String,
+		Other,
+	};
+	Kind kind = Other;
+	int tuple = 1;
+	GA_ROHandleID i;
+	GA_ROHandleF f;
+	GA_ROHandleD d;
+	GA_ROHandleS s;
+
+	explicit ValueReader( const GA_Attribute* a )
+		: tuple( a->getTupleSize() )
+	{
+		if ( a->getStorageClass() == GA_STORECLASS_INT && ( i = GA_ROHandleID( a ) ).isValid() )
+			kind = Int;
+		else if ( a->getStorageClass() == GA_STORECLASS_FLOAT )
+		{
+			const GA_AIFTuple* t = a->getAIFTuple();
+			if ( t && t->getStorage( a ) == GA_STORE_REAL64 && ( d = GA_ROHandleD( a ) ).isValid() )
+				kind = Double;
+			else if ( ( f = GA_ROHandleF( a ) ).isValid() )
+				kind = Float;
+		}
+		else if ( ( s = GA_ROHandleS( a ) ).isValid() )
+			kind = String;
+	}
+
+	uint64_t mix( uint64_t h, GA_Offset off ) const
+	{
+		using b3dop::mixHash;
+		switch ( kind )
+		{
+			case Int:
+				for ( int c = 0; c < tuple; ++c )
+					h = mixHash( h, static_cast<uint64_t>( i.get( off, c ) ) );
+				return h;
+			case Float:
+				for ( int c = 0; c < tuple; ++c )
+				{
+					const float v = f.get( off, c );
+					uint32_t u;
+					std::memcpy( &u, &v, sizeof u );
+					h = mixHash( h, u );
+				}
+				return h;
+			case Double:
+				for ( int c = 0; c < tuple; ++c )
+				{
+					const double v = d.get( off, c );
+					uint64_t u;
+					std::memcpy( &u, &v, sizeof u );
+					h = mixHash( h, u );
+				}
+				return h;
+			case String:
+				for ( int c = 0; c < tuple; ++c )
+				{
+					const UT_StringHolder& v = s.get( off, c );
+					h = b3dop::hashBytes( h, v.c_str(), v.length() );
+				}
+				return h;
+			case Other:
+				return h;
+		}
+		return h;
+	}
+};
+
+// Elements hashed per block, the blocks in parallel: the result does not
+// depend on the threads.
+constexpr exint kValueHashBlock = 2048;
+
+template <typename Fn> uint64_t hashElements( exint count, const Fn& element )
+{
+	const exint blocks = ( count + kValueHashBlock - 1 ) / kValueHashBlock;
+	std::vector<uint64_t> out( static_cast<size_t>( blocks ) );
+	UTparallelFor( UT_BlockedRange<exint>( 0, blocks ), [&]( const UT_BlockedRange<exint>& r ) {
+		for ( exint b = r.begin(); b < r.end(); ++b )
+		{
+			uint64_t h = b3dop::kHashSeed;
+			const exint end = std::min( count, ( b + 1 ) * kValueHashBlock );
+			for ( exint k = b * kValueHashBlock; k < end; ++k )
+				h = element( h, k );
+			out[static_cast<size_t>( b )] = h;
+		}
+	} );
+	uint64_t h = b3dop::mixHash( b3dop::kHashSeed, static_cast<uint64_t>( count ) );
+	for ( const uint64_t v : out )
+		h = b3dop::mixHash( h, v );
+	return h;
+}
+
 } // namespace
 
 // Everything the joints are read from: the geometry's identity, topology, and
@@ -235,25 +363,67 @@ uint64_t networkFingerprint( const GU_Detail* gdp )
 {
 	using b3dop::mixHash;
 	uint64_t h = geometryIdentity( gdp, false );
-	h = mixHash( h, idOf( gdp->findPointAttribute( "name" ) ) );
-	h = mixHash( h, idOf( gdp->findPointAttribute( "orient" ) ) );
-	h = mixHash( h, idOf( gdp->findPointAttribute( kCurrentP ) ) );
-	h = mixHash( h, idOf( gdp->findPointAttribute( kCurrentOrient ) ) );
-	h = mixHash( h, idOf( gdp->findPointAttribute( kAnchorId ) ) );
-	h = mixHash( h, idOf( gdp->findPointAttribute( kAnchorType ) ) );
-	h = mixHash( h, idOf( gdp->findPrimitiveAttribute( kConstraintName ) ) );
-	h = mixHash( h, idOf( gdp->findPrimitiveAttribute( kAutoRestLength ) ) );
-	h = mixHash( h, idOf( gdp->findPrimitiveAttribute( kConstraintType ) ) );
-	h = mixHash( h, idOf( gdp->findGlobalAttribute( kPropagateIteration ) ) );
-	for ( const b3dop::JointParam& p : b3dop::jointParams() )
-		h = mixHash( h, idOf( gdp->findPrimitiveAttribute( p.name ) ) );
-	// (not the per-step ones: a motor's target changes every step, and
-	// readJointMotors reads them)
-	for ( const b3dop::SideFXParam& p : b3dop::sideFXParams() )
-		if ( !p.perStep )
-			h = mixHash( h, idOf( gdp->findPrimitiveAttribute( p.name ) ) );
+	forNetworkAttributes( gdp, [&h]( const GA_Attribute* a ) { h = mixHash( h, idOf( a ) ); } );
 	const GA_PrimitiveGroup* broken = gdp->findPrimitiveGroup( kBrokenGroup );
 	return mixHash( h, broken ? static_cast<uint64_t>( broken->getDataId() ) : ~0ull );
+}
+
+// What networkFingerprint covers, by value: P, each primitive's type and
+// points, the attributes and the broken group's members. Also the offsets (the
+// joints keep their primitives' and points'), and the attributes the read takes
+// that the fingerprint leaves out as the solver's own writes (local_P,
+// local_orient, impact): an edit of them after the solver is still read.
+uint64_t networkValueHash( const GU_Detail* gdp )
+{
+	using b3dop::mixHash;
+	std::vector<ValueReader> points, prims;
+	uint64_t h = b3dop::kHashSeed;
+	if ( const GA_Attribute* P = gdp->getP() )
+		points.emplace_back( P );
+	const auto hashAttribute = [&]( const GA_Attribute* a ) {
+		if ( !a )
+		{
+			h = mixHash( h, ~0ull );
+			return;
+		}
+		const ValueReader r( a );
+		h = mixHash( h, ( static_cast<uint64_t>( r.kind ) << 32 ) | static_cast<uint64_t>( r.tuple ) );
+		if ( r.kind == ValueReader::Other )
+			h = mixHash( h, idOf( a ) );
+		else if ( a->getOwner() == GA_ATTRIB_POINT )
+			points.push_back( r );
+		else if ( a->getOwner() == GA_ATTRIB_PRIMITIVE )
+			prims.push_back( r );
+		else
+			h = r.mix( h, static_cast<GA_Offset>( 0 ) );
+	};
+	forNetworkAttributes( gdp, hashAttribute );
+	hashAttribute( gdp->findPointAttribute( "local_P" ) );
+	hashAttribute( gdp->findPointAttribute( "local_orient" ) );
+	hashAttribute( gdp->findPrimitiveAttribute( kImpact ) );
+	const GA_PrimitiveGroup* broken = gdp->findPrimitiveGroup( kBrokenGroup );
+	h = mixHash( h, broken ? 1 : 0 );
+	h = mixHash( h, hashElements( static_cast<exint>( gdp->getNumPoints() ), [&]( uint64_t e, exint k ) {
+					 const GA_Offset off = gdp->pointOffset( static_cast<GA_Index>( k ) );
+					 e = mixHash( e, static_cast<uint64_t>( off ) );
+					 for ( const ValueReader& r : points )
+						 e = r.mix( e, off );
+					 return e;
+				 } ) );
+	return mixHash( h, hashElements( static_cast<exint>( gdp->getNumPrimitives() ), [&]( uint64_t e, exint k ) {
+						const GA_Offset off = gdp->primitiveOffset( static_cast<GA_Index>( k ) );
+						e = mixHash( e, static_cast<uint64_t>( off ) );
+						e = mixHash( e, static_cast<uint64_t>( gdp->getPrimitiveTypeId( off ) ) );
+						const GA_OffsetListRef vertices = gdp->getPrimitiveVertexList( off );
+						e = mixHash( e, static_cast<uint64_t>( vertices.size() ) );
+						for ( exint v = 0; v < vertices.size(); ++v )
+							e = mixHash( e, static_cast<uint64_t>( gdp->vertexPoint( vertices( v ) ) ) );
+						if ( broken )
+							e = mixHash( e, broken->contains( off ) ? 1 : 0 );
+						for ( const ValueReader& r : prims )
+							e = r.mix( e, off );
+						return e;
+					} ) );
 }
 
 namespace jointsync

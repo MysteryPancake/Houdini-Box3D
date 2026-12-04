@@ -83,6 +83,9 @@ SIM_GeometryCopy* writableNetworkGeometry( SIM_Object& obj, const NetworkSource&
 // Everything the joints are read from: equal fingerprints mean nothing to
 // re-read.
 uint64_t networkFingerprint( const GU_Detail* gdp );
+// The same by value (a pass over every point and primitive): equal hashes mean
+// nothing to re-read, though the data ids changed (Box3DJointNetwork::trackValues).
+uint64_t networkValueHash( const GU_Detail* gdp );
 // A joint frame and its anchor frame (identity offsets pass through bit for
 // bit), and a frame as the geometry stores it (`exact`: a 64-bit P, so as is).
 b3dop::JointFrame anchorFrameOf( const b3dop::JointFrame& joint, const b3dop::JointFrame& adj );

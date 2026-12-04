@@ -787,6 +787,13 @@ struct PointForce
 // step, not only the first.
 struct PointForceCarry
 {
+	// A thread-safe resolver and the force's Sample Mode: a circle or sphere is
+	// its point sample times the area or volume (resolvedSampling).
+	struct ResolvedForce
+	{
+		std::unique_ptr<SIM_ForceResolver> resolver;
+		SIM_Force::SIM_ForceSample sampling = SIM_Force::SIM_FORCE_SAMPLEPOINT;
+	};
 	// What one object's Force DOPs need that does not change within a frame: the
 	// forces on it and their split into thread-safe resolvers and the rest
 	// (made on first use). Taken again by the frame's first step.
@@ -794,7 +801,7 @@ struct PointForceCarry
 	{
 		std::vector<const SIM_Force*> forces;
 		bool split = false;
-		std::vector<std::unique_ptr<SIM_ForceResolver>> parallel;
+		std::vector<ResolvedForce> parallel;
 		std::vector<const SIM_Force*> serial;
 	};
 	bool replay = false;

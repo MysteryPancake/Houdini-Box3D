@@ -37,10 +37,11 @@ Inside:
                       the Box3D Solver
     import_points (DOP Import, Fetch Geometry of the pieces) -> points_only -> sim_points (one point per
       piece, Bullet's P / orient / pivot / restxform) -> simulation points output, and Transform Pieces
-      (no rest) onto names_geometry and names_proxy (names mode) -> geometry, proxy outputs
+      (no rest) onto names_geometry and names_proxy (names mode) -> geometry, proxy outputs; the geometry
+      output's faster box3d_move_pieces reads import_points itself (sim_points with Replicate RBDs on)
     import_constraints (DOP Import of the pieces' ConstraintGeometry) -> switchif_keepbroken (broken
       removed unless Export Broken Constraints) -> Transform Pieces onto the simulation points (world
-      anchors reset) -> constraints output
+      anchors reset), or box3d_move_pieces with Constraint Network on -> constraints output
     Geometry, constraints and proxy outputs: the inputs before the Start Frame (switchif_beforestart*); the
       proxy output is empty with no Proxy input (switch_proxy_connected)
     import_impacts (DOP Import Records of the pieces' Impacts) -> IMPACTS null, merged out by Fetch Impacts

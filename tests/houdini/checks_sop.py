@@ -1020,6 +1020,79 @@ def test_solver_sop_fast_transform():
     return results
 
 
+def test_solver_sop_fast_constraints():
+    """The constraints output's faster path (`box3d_move_pieces` with Constraint Network on) against Transform Pieces and
+    reset_world_anchors: three boxes thrown spinning onto the ground, held by Distance lines to each other, to a world
+    anchor named "" and to one named "-1", every network point carrying a random quaternion `local_orient` and
+    `current_orient` and an untyped vector. Over 24 frames the Switch must pick path 1, both must keep every point and
+    line with the same point attributes, and P, v and the quaternions (turned by the piece, so the order of the product
+    shows) must differ by under 1e-5, the anchors staying where the network put them. With a point attribute of vector
+    type, which it does not move, the Switch must take Transform Pieces."""
+    ground, _ = packed_boxes("sop_fastcon_ground", [GROUND])
+    results = []
+    for label, typed, want_path in (("plain", False, 1), ("typed vector", True, 0)):
+        tag = label.replace(" ", "_")
+        pieces, names = packed_boxes(f"sop_fastcon_{tag}_pieces", [
+            {"size": (1, 1, 1), "center": (x, 3 + x, 0), "rotate": (20 * x, 30, 10),
+             "attrs": {"v": (1.0 - x, 0.0, 0.5), "w": (2.0, 3.0 * x, 1.0)}} for x in (0, 1, 2)])
+        lines = constraint_lines(f"sop_fastcon_{tag}_network", [
+            (names[0], (0, 3, 0), names[1], (1, 4, 0), "Distance"),
+            (names[1], (1, 4, 0), names[2], (2, 5, 0), "Distance"),
+            ("", (1, 7, 0), names[1], (1, 4, 0), "Distance"),
+            ("-1", (2, 8, 0), names[2], (2, 5, 0), "Distance")])
+        net = hou.node(lines)
+        extra = net.parent().createNode("attribwrangle", "quaternions")
+        extra.setInput(0, net)
+        set_parm(extra, ["class"], "point")
+        snippet = ('vector4 q = normalize(set(rand(@ptnum + 0.1) - 0.5, rand(@ptnum + 0.2) - 0.5, '
+                   'rand(@ptnum + 0.3) - 0.5, rand(@ptnum + 0.4) + 0.2));\n'
+                   'p@local_orient = q; p@current_orient = qmultiply(q, q); v@untyped = @P;\n'
+                   'setattribtypeinfo(0, "point", "local_orient", "quaternion");\n'
+                   'setattribtypeinfo(0, "point", "current_orient", "quaternion");')
+        if typed:
+            snippet += '\nv@up = {0, 1, 0}; setattribtypeinfo(0, "point", "up", "vector");'
+        set_parm(extra, ["snippet"], snippet)
+        display(extra)
+        sop = solver_sop(f"sop_fastcon_{tag}_solver", geometry=pieces, constraints=extra.path(), collision=ground)
+        worst, problems, turned = {}, [], 0.0
+
+        def sample(s_, f):
+            nonlocal turned
+            sop.geometry(1)  # the constraints output, as a user would cook it
+            ref, fast = s_.node("reset_world_anchors").geometry(), s_.node("move_pieces_constraints").geometry()
+            source = s_.node("switchif_keepbroken").geometry()
+            if (len(ref.points()), len(ref.prims())) != (len(fast.points()), len(fast.prims())):
+                problems.append(f"frame {f}: {len(ref.points())} / {len(ref.prims())} points / lines, fast path "
+                                f"{len(fast.points())} / {len(fast.prims())}")
+                return
+            ref_attribs = sorted(a.name() for a in ref.pointAttribs())
+            fast_attribs = sorted(a.name() for a in fast.pointAttribs())
+            if ref_attribs != fast_attribs and f == 24:
+                problems.append(f"point attributes {ref_attribs} against {fast_attribs}")
+            for attrib in ("P", "v", "local_orient", "current_orient", "untyped"):
+                if ref.findPointAttrib(attrib) is None or fast.findPointAttrib(attrib) is None:
+                    continue
+                a, b = ref.pointFloatAttribValues(attrib), fast.pointFloatAttribValues(attrib)
+                worst[attrib] = max(worst.get(attrib, 0.0), max(abs(x - y) for x, y in zip(a, b)))
+            if fast.findPointAttrib("local_orient") is not None:
+                a, b = source.pointFloatAttribValues("local_orient"), fast.pointFloatAttribValues("local_orient")
+                turned = max(turned, max(abs(x - y) for x, y in zip(a, b)))
+            for pt in fast.points():
+                if pt.attribValue("name") in ("", "-1"):
+                    gap = (pt.position() - source.point(pt.number()).position()).length()
+                    if gap > 1e-6:
+                        problems.append(f"frame {f}: anchor {pt.attribValue('name')!r} moved {gap:.2e}")
+
+        play(sop, 24, sample)
+        path = sop.node("switch_fast_constraints").parm("input").eval()
+        ok = (path == want_path and not problems and
+              (want_path == 0 or (all(v < 1e-5 for v in worst.values()) and "local_orient" in worst and turned > 0.05)))
+        results.append(Result("solver_sop_fast_constraints", Result.PASS if ok else Result.FAIL,
+                              f"{label}: path {path} (expected {want_path}); largest difference from Transform Pieces "
+                              f"{ {k: f'{v:.1e}' for k, v in worst.items()} }, quaternions turned by up to {turned:.2f}"
+                              + ("; " + "; ".join(problems[:4]) if problems else "")))
+    return results
+
 def test_solver_sop_move_pieces_kept():
     """`box3d_move_pieces` keeps its output between cooks and moves only what changed, so it must still match Transform
     Pieces (points, P, w, v, N and packed transforms to 1e-5) at every step that could leave it stale: 24 falling pieces,
@@ -1589,6 +1662,7 @@ TESTS = {
     "solver_sop_animated_scale": test_solver_sop_animated_scale,
     "solver_sop_animated_setting": test_solver_sop_animated_setting,
     "solver_sop_fast_transform": test_solver_sop_fast_transform,
+    "solver_sop_fast_constraints": test_solver_sop_fast_constraints,
     "solver_sop_move_pieces_kept": test_solver_sop_move_pieces_kept,
     "solver_sop_move_pieces_names": test_solver_sop_move_pieces_names,
     "solver_sop_impacts": test_solver_sop_impacts,

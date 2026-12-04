@@ -1269,10 +1269,22 @@ int jointsAfterStep( Box3DSharedState& st, SIM_ObjectArray& objects, const SIM_S
 		{
 			SIM_GeometryAutoReadLock rlock( rgeo );
 			if ( const GU_Detail* rgdp = rlock.getGdp() )
+			{
 				net.fingerprint = networkFingerprint( rgdp );
+				if ( net.trackValues )
+				{
+					UT_PerfMonAutoSolveEvent perf(
+						solver, "Post-Solve}/{Updating Constraint States}/{Writing Joints}/{Hashing Values" );
+					net.valueHash = networkValueHash( rgdp );
+					net.valueKnown = true;
+				}
+			}
 		}
 		if ( switched )
+		{
 			net.fingerprint = 0;
+			net.valueKnown = false;
+		}
 	}
 	return broke;
 }

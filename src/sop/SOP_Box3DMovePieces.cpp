@@ -26,8 +26,15 @@ namespace
 {
 
 constexpr const char* kNodeName = "box3d_move_pieces";
+constexpr const char* kConstraintsParm = "constraints";
 
-PRM_Template theTemplates[] = { PRM_Template() };
+// Constraint Network: input 0 is a constraint network moved as the asset's
+// constraints output does it (Transform Pieces, then reset_world_anchors).
+PRM_Name theConstraintsName( kConstraintsParm, "Constraint Network" );
+PRM_Template theTemplates[] = { PRM_Template( PRM_TOGGLE, 1, &theConstraintsName, PRMzeroDefaults ), PRM_Template() };
+
+// The names a constraint network's world anchors have: never a piece.
+constexpr const char* kAnchorNames[] = { "", "-1" };
 
 // The index of each string of a `name` attribute in a name -> value map, looked
 // up once per string and not per element. -1: not in the map. No name is the
@@ -151,6 +158,18 @@ UT_Matrix3D rotation( const double q[4] )
 	return m;
 }
 
+// The point attributes of quaternion type (four floats), which Transform by
+// Attribute turns with the piece.
+std::vector<GA_Attribute*> quaternionAttribs( GU_Detail& gdp )
+{
+	std::vector<GA_Attribute*> out;
+	for ( GA_AttributeDict::iterator it = gdp.pointAttribs().begin( GA_SCOPE_PUBLIC ); !it.atEnd(); ++it )
+		if ( GA_Attribute* attrib = it.attrib();
+			 attrib->getTypeInfo() == GA_TYPE_QUATERNION && GA_ROHandleV4D( attrib ).isValid() )
+			out.push_back( attrib );
+	return out;
+}
+
 } // namespace
 
 void SOP_Box3DMovePieces::registerOperator( OP_OperatorTable* table )
@@ -251,6 +270,9 @@ void SOP_Box3DMovePieces::rebuild( const GU_Detail& src, const GU_Detail* simula
 	UT_StringMap<int> pieceOf;
 	for ( size_t i = 0; i < myNames.size(); ++i )
 		pieceOf.emplace( myNames[i], static_cast<int>( i ) );
+	if ( myConstraints )
+		for ( const char* anchor : kAnchorNames )
+			pieceOf.erase( UT_StringRef( anchor ) );
 	const NameLookup pointNames( src.findPointAttribute( "name" ), pieceOf );
 	const NameLookup primNames( src.findPrimitiveAttribute( "name" ), pieceOf );
 
@@ -260,7 +282,8 @@ void SOP_Box3DMovePieces::rebuild( const GU_Detail& src, const GU_Detail* simula
 	UT_StringSet simulatedNames;
 	bool collected = false;
 	const bool onlySimulated = simulated && simulated->getNumPoints() > 0;
-	for ( GA_Iterator it( src.getPrimitiveRange() ); !it.atEnd(); ++it )
+	// A constraint network keeps every primitive: an end without a piece stays.
+	for ( GA_Iterator it( src.getPrimitiveRange() ); !myConstraints && !it.atEnd(); ++it )
 	{
 		const GA_Offset prim = *it;
 		const bool byPrim = primNames.named( prim );
@@ -322,8 +345,10 @@ void SOP_Box3DMovePieces::rebuild( const GU_Detail& src, const GU_Detail* simula
 		}
 	} );
 
+	// Transform Pieces adds v, and w only as an attribute to copy, which the
+	// asset's constraints output has none of.
 	for ( const char* name : { "w", "v" } )
-		if ( !myKept->findPointAttribute( name ) )
+		if ( !( myConstraints && UT_StringRef( name ) == "w" ) && !myKept->findPointAttribute( name ) )
 			if ( GA_Attribute* attrib = myKept->addFloatTuple( GA_ATTRIB_POINT, name, 3 ) )
 				attrib->setTypeInfo( GA_TYPE_VECTOR );
 }
@@ -331,17 +356,27 @@ void SOP_Box3DMovePieces::rebuild( const GU_Detail& src, const GU_Detail* simula
 void SOP_Box3DMovePieces::movePoints( const GU_Detail& src, const std::vector<char>& changed )
 {
 	GA_Attribute* const pAttrib = myKept->getP();
-	GA_Attribute* const wAttrib = myKept->findPointAttribute( "w" );
+	// A constraint network's w is an attribute Transform Pieces leaves alone.
+	GA_Attribute* const wAttrib = myConstraints ? nullptr : myKept->findPointAttribute( "w" );
 	GA_Attribute* const vAttrib = myKept->findPointAttribute( "v" );
 	GA_Attribute* const nAttrib = myKept->findPointAttribute( "N" );
 	const GA_ROHandleV3D inP( src.getP() );
 	const GA_ROHandleV3D inN( src.findPointAttribute( "N" ) );
+	// Each turned by the piece's rotation after its own: q' = qpiece * q.
+	const std::vector<GA_Attribute*> quats = quaternionAttribs( *myKept );
+	std::vector<GA_ROHandleV4D> inQuats;
+	for ( const GA_Attribute* attrib : quats )
+		inQuats.emplace_back( src.findPointAttribute( attrib->getName() ) );
 	// A task owns whole pages, so the handles may unshare them in parallel.
 	UTparallelFor( GA_SplittableRange( myKept->getPointRange() ), [&]( const GA_SplittableRange& r ) {
 		GA_RWPageHandleV3D p( pAttrib ), w( wAttrib ), v( vAttrib ), n( nAttrib );
 		const bool hasN = n.isValid() && inN.isValid();
+		std::vector<GA_RWPageHandleV4D> q;
+		for ( GA_Attribute* attrib : quats )
+			q.emplace_back( attrib );
 		int last = -1;
 		UT_Matrix3D turn;
+		UT_QuaternionD spinBy;
 		UT_Vector3D origin, pivot, spin, linear;
 		for ( GA_PageIterator page = r.beginPages(); !page.atEnd(); ++page )
 		{
@@ -357,6 +392,9 @@ void SOP_Box3DMovePieces::movePoints( const GU_Detail& src, const std::vector<ch
 					v.setPage( start );
 				if ( hasN )
 					n.setPage( start );
+				for ( size_t i = 0; i < q.size(); ++i )
+					if ( inQuats[i].isValid() )
+						q[i].setPage( start );
 				for ( GA_Offset off = start; off < end; ++off )
 				{
 					const int index = myPointPiece[static_cast<size_t>( off )];
@@ -367,6 +405,9 @@ void SOP_Box3DMovePieces::movePoints( const GU_Detail& src, const std::vector<ch
 						const Piece& piece = myPieces[static_cast<size_t>( index )];
 						last = index;
 						turn = rotation( piece.q );
+						// From the matrix, as Transform Pieces has it: q or -q, by
+						// the matrix's own rule.
+						spinBy.updateFromRotationMatrix( turn );
 						origin = vec( piece.p );
 						pivot = vec( piece.pivot );
 						spin = vec( piece.w );
@@ -381,6 +422,14 @@ void SOP_Box3DMovePieces::movePoints( const GU_Detail& src, const std::vector<ch
 						v.value( off ) = cross( spin, arm ) + linear;
 					if ( hasN )
 						n.value( off ) = inN.get( in ) * turn;
+					for ( size_t i = 0; i < q.size(); ++i )
+					{
+						if ( !inQuats[i].isValid() )
+							continue;
+						const UT_Vector4D was = inQuats[i].get( in );
+						const UT_QuaternionD turned = spinBy * UT_QuaternionD( was[0], was[1], was[2], was[3] );
+						q[i].value( off ) = UT_Vector4D( turned[0], turned[1], turned[2], turned[3] );
+					}
 				}
 			}
 		}
@@ -388,6 +437,8 @@ void SOP_Box3DMovePieces::movePoints( const GU_Detail& src, const std::vector<ch
 	for ( GA_Attribute* attrib : { pAttrib, wAttrib, vAttrib, nAttrib } )
 		if ( attrib )
 			attrib->bumpDataId();
+	for ( GA_Attribute* attrib : quats )
+		attrib->bumpDataId();
 }
 
 void SOP_Box3DMovePieces::moveVertexNormals( const GU_Detail& src, const std::vector<char>& changed )
@@ -475,15 +526,18 @@ OP_ERROR SOP_Box3DMovePieces::cookMySop( OP_Context& context )
 	if ( !src || !sim )
 		return error();
 
-	const Source source = sourceOf( src ), simulatedSource = sourceOf( simulated );
+	const bool constraints = evalInt( kConstraintsParm, 0, context.getTime() ) != 0;
+	const Source source = sourceOf( src ), simulatedSource = sourceOf( constraints ? nullptr : simulated );
 	const bool namesDiffer = updateNames( *sim );
-	const bool keep = !namesDiffer && source == mySource && simulatedSource == mySimulated && myKept;
+	const bool keep =
+		!namesDiffer && source == mySource && simulatedSource == mySimulated && constraints == myConstraints && myKept;
 	std::vector<Piece> last;
 	last.swap( myPieces );
 	readPieces( *sim, myPieces );
 	if ( !keep )
 	{
-		rebuild( *src, simulated );
+		myConstraints = constraints;
+		rebuild( *src, constraints ? nullptr : simulated );
 		mySource = source;
 		mySimulated = simulatedSource;
 	}

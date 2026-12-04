@@ -417,6 +417,63 @@ def test_force_dops_many_and_sampled():
     return results
 
 
+SAMPLED_FORCES = (
+    ("uniformforce", {"force": (1.0, 2.0, 3.0), "torque": (0.5, 0.0, 1.0)}),
+    ("pointforce", {"force": (0.0, 3.0, 1.0), "t": (5.0, 0.0, 2.0)}),
+    ("gravity", {"force": (0.0, -9.8, 0.0)}),
+)
+
+
+def _sampled_force_velocities(tag, kind, parms, mode, boxes, picks):
+    """v and w on frame 8 of the boxes `picks` among `boxes` (places on a lattice 4 apart, by index), without
+    gravity, under one Force DOP `kind` with Sample Mode `mode`: {index: (v, w)}."""
+    boxes = list(boxes)
+    pieces = [{"size": (1.0, 2.0, 0.5), "center": (4.0 * (i % 20), 50 + 4.0 * (i // 20), 0)} for i in boxes]
+    path, made = packed_boxes(tag, pieces)
+    names = dict(zip(boxes, made))
+    dop = new_dopnet(tag)
+    solver = box3d_solver(dop, packed_object(dop, "piece", path), gravity=(0, 0, 0))
+    force = create(dop, kind, "force")
+    force.setInput(0, solver)
+    for name, value in parms.items():
+        set_parm(force, [name], value)
+    set_parm(force, ["samplemode"], mode)
+    finish(dop, force)
+    attrs = step(dop, 8, lambda sim, f: {i: point_attributes(sim, "piece", names[i], ["v", "w"]) for i in picks}
+                 if f == 8 else None)[8]
+    return {i: (a["v"], a["w"]) for i, a in attrs.items()}
+
+
+def test_force_dops_sampled_parallel():
+    """Circle and Sphere sampling on the thread pool. From `kMinParallelForces` bodies a Uniform, Point or Gravity
+    Force DOP set to Circle or Sphere is evaluated through its resolver, its point sample times the circle's area or
+    the sphere's volume (resolvedSampling), where fewer bodies call SIM_Force's own getForceOnCircle /
+    getForceOnSphere. Boxes far apart do not touch, so a box takes the same force either way: three of 300 boxes
+    (the pool) against the same three alone (one thread), their v and w on frame 8 within 1e-4 relative."""
+    picks = (0, 157, 299)
+    results, ok = [], True
+    for kind, parms in SAMPLED_FORCES:
+        for mode, label in ((2, "Circle"), (3, "Sphere")):
+            tag = f"force_sampled_{kind}_{label.lower()}"
+            many = _sampled_force_velocities(tag + "_many", kind, parms, mode, range(300), picks)
+            few = _sampled_force_velocities(tag + "_few", kind, parms, mode, picks, picks)
+            worst, size = 0.0, 0.0
+            for i in picks:
+                for a, b in zip(many[i], few[i]):
+                    for x, y in zip(a, b):
+                        worst = max(worst, abs(x - y))
+                        size = max(size, abs(y))
+            good = size > 1e-6 and worst <= 1e-4 * size
+            ok = ok and good
+            results.append(Result("force_dops_sampled_parallel", Result.INFO,
+                                  f"{kind} {label}: largest v / w difference {worst:.2e} of {size:.3f}"))
+    results.insert(0, Result("force_dops_sampled_parallel", Result.PASS if ok else Result.FAIL,
+                             "Uniform, Point and Gravity Force DOPs on Circle and Sphere: v and w of boxes among 300 "
+                             "(thread pool) against the same boxes alone (one thread)"
+                             + ("" if ok else ": see the INFO lines")))
+    return results
+
+
 def _stderr_lines(run):
     """Calls run() with the process's stderr (file descriptor 2) going to a file, so the plugin's own [b3dop]
     lines can be read; returns the lines."""
@@ -495,4 +552,5 @@ TESTS = {
     "gravity_dop": test_gravity_dop,
     "force_dops_many_and_sampled": test_force_dops_many_and_sampled,
     "force_dops_threadsafe": test_force_dops_threadsafe,
+    "force_dops_sampled_parallel": test_force_dops_sampled_parallel,
 }

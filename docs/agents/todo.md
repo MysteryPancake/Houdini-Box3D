@@ -28,8 +28,10 @@ unverified: [status.md](status.md), [status-areas.md](status-areas.md). Index an
   one body all 3. Not traced.
 * Point affectors answer nothing back: Bullet writes `Feedback` impacts onto the particles (a POP object with a
   Collide Relationship the box affects), which Box3D does not, and its box ends slower than ours after a row of moving
-  particles hits it (`point_affectors`: 5.1 m against 7.5 m): Bullet's particles are not infinite mass. Particles with
-  thousands of points are a body each, untimed.
+  particles hits it (`point_affectors`: 5.1 m against 7.5 m): Bullet's particles are not infinite mass. Cost
+  (`bench.py particles`, 3468 boxes, 2026-12-04): 9 ms a frame on 5929 still particles against Bullet's 170, 20 to 31
+  on 23409 against 361. The pile on still particles stays dear after it lands (Box3D Step 3.3 ms against 0.19 for
+  the same pile on a ground box, `features`): not traced, whether it is the bumpy floor or bodies kept awake.
 * Glue's break timing against Bullet's (breaks before the step, Box3D after it; `glue_row_scene`, Glue as One Body on).
   A pair landing from 1, 3 or 6 breaks on the same frame in both, at every Strength tried, and its pose shows nothing of
   the late break (two free boxes sink into the ground just as far). A box dropped 4 on a pair or a row of 4 breaks one
@@ -88,8 +90,9 @@ unverified: [status.md](status.md), [status-areas.md](status-areas.md). Index an
      (0.09 for a uniform scale of 1.6). How Bullet fits a capsule to a sheared matrix is not known. Custom shapes:
      Bullet samples their volume (a tetrahedron's mass 0.71 to 0.98 of the density times its volume as it grows, a
      cone's 1.03 to 1.08, its centre 0.5 units off the centroid), so ours, exact, are only near.
-  Unknowns: the cost of 27 bodies an agent at crowd sizes. Tests so far are `agent_*`; the rest go in
-  `checks_agent.py`.
+  Cost (`bench.py agents`, 324 agents, 8748 bodies, 2026-12-04): 40 ms a frame against Bullet's 117, of which the
+  Box3D Step is 8 and the Crowd Solver 12; frame 2, which builds the world, takes 1.4 s. Larger crowds are untimed.
+  Tests so far are `agent_*`; the rest go in `checks_agent.py`.
 * Point affectors (particles) in a rebuilt world start at their new places, without the step's velocity; mesh colliders
   start at their earlier pose (`usePreviousPose`).
 * Constraint networks: the `anchor_pid` / `anchor_vid` matching. A missing
@@ -109,14 +112,17 @@ unverified: [status.md](status.md), [status-areas.md](status-areas.md). Index an
 * A moving `concave` body packed as one fragment by another attribute is one hull: `collectFragmentPiece` treats a
   fragment as one piece, where a static mesh's pieces go by primitive `name` inside it
   ([piece-settings.md](piece-settings.md)).
-* Force DOPs: parallel evaluation of circle / sphere sampled forces (the resolver has only the point call).
+* Force DOPs: Circle and Sphere of Drag, Fan and Impulse on the thread pool (their own circle formulas, not in the
+  HDK headers), and Reference Frame's (the default by its header, no check: it needs a moving frame object).
 * Sticky collisions. Add Touch Data ([touch-data.md](touch-data.md)) writes what each piece touches, but has none of
   RBD Configure's Sticky Collisions settings (minimum impulse, most objects, most points, ignore). Add Touch Data is
   object-level, so Box3D Configure has no per-group switch for it.
 * Box3D Solver SOP:
   * Emit RBDs (`b3d_solver_emit.py`): untested with Global Substeps and
-    Deforming pieces (whose Packed Object reads the whole SOP every step, which would drop the emitted pieces), and
-    its cost on many pieces. Replicate RBDs is untested with Emit RBDs on.
+    Deforming pieces (whose Packed Object reads the whole SOP every step, which would drop the emitted pieces).
+    Replicate RBDs is untested with Emit RBDs on. Cost (`bench.py emission`, 144 a frame, 8640 pieces by frame 60,
+    2026-12-04): 50 ms a frame once full against the RBD Bullet Solver SOP's 190, of which the SOP Solvers that keep
+    the emitted pieces (`emit_geometry` 14, `emit_pieces` 8) are more than the Box3D Solver node (14).
   * Break Thresholds (`b3d_solver_breaks.py`): `angle` matches Bullet's for a freely spinning piece, and `torque` is
     Bullet's quantity (the force's moment about the first piece's centre, `bullet_joint_feedback`), so the Torque
     Threshold breaks on the same frames (`solver_sop_break_angle_torque_bullet`, INFO). A Hard (all) line reads only
@@ -127,8 +133,10 @@ unverified: [status.md](status.md), [status-areas.md](status-areas.md). Index an
     same frames in both with Rest Length 0, and Bullet's Soft Stiffness is the frequency in Hz that the mapping takes it
     for (`bullet_soft_spring_hz`), and with the default Rest Length of 1 and the anchors at one point the Angle
     Threshold of 0.2 goes on frame 3 in both (the anchors' shift is aimed again each frame as Bullet's is:
-    `bullet_soft_coincident_anchors`); the later frames' angle runs 0.50 / 0.42 on frame 5. Untested: the cost on a large network with it on (the SOP
-    Solver rewrites the constraint geometry each step, so the solver reads the whole network again). Not there: the
+    `bullet_soft_coincident_anchors`); the later frames' angle runs 0.50 / 0.42 on frame 5. Their cost on the
+    13984-piece fracture (`fracture:sep=0.0415,compound=1`, 2026-12-04) is 2.15 ms a frame of a 37 ms frame. Enable
+    Attribute Update from SOPs (`updates=1`) makes it 38 ms against 30 without, the RBD Bullet Solver SOP's 187: its
+    SOP Solver is 7.4 and the value hashes ([joint-networks.md](joint-networks.md)) 1.3. Not there: the
     Force Threshold (Bullet's `force` of a Glue is the difference of its pieces' forces times their mean mass, Box3D's
     is the joint's), the Group parameter, plastic flow, the VEX snippet.
 * Glue as one body (`gluecompound`, `Box3DCompound*.cpp`, how it works: glue-compound.md; on by default, so the
