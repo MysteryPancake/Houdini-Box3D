@@ -175,9 +175,9 @@ struct Box3DSharedState
 	std::unordered_map<int, Box3DObjectSync> objectSync;  // per object seen by the last sync
 	std::unordered_map<int, Box3DAffectorBody> affectors; // key: object id of the affector
 
-	// Joints (Box3DJointSync.cpp). Entries are joint user data, so nodes must not
-	// move.
-	std::unordered_map<uint64_t, Box3DJointEntry> joints;		   // key: network key + primitive offset
+	// Joints (Box3DJointSync.cpp). Entries are joint user data, so they must not
+	// move (Box3DJointTable keeps them in place).
+	Box3DJointTable joints;										   // key: network key + primitive offset
 	std::unordered_map<uint64_t, Box3DJointNetwork> jointNetworks; // key: relationship name (or object id)
 	// some object has a constraint network: keep Box3DObjectSync::byName
 	bool wantNames = false;
@@ -191,10 +191,10 @@ struct Box3DSharedState
 	std::vector<Box3DAccelSlot> accelSlots;
 	std::unordered_map<b3dop::BodyHandle, size_t> accelSlotOf;
 	// The joints re-aimed each frame (Box3DJointEntry::reaim), for reaimJoints;
-	// entries are in the node-based `joints` map, so the pointers hold until an
-	// entry is erased (it leaves the list then).
+	// entries stay in place in `joints`, so the pointers hold until an entry is
+	// erased (it leaves the list then).
 	std::vector<Box3DJointEntry*> reaimEntries;
-	// The joints on a moving world anchor's body (Box3DJointExtra::anchorBody),
+	// The joints on a moving world anchor's body (Box3DJointEntry::anchorBody),
 	// for driveWorldAnchors.
 	std::vector<Box3DJointEntry*> anchorEntries;
 	// solver Reap Dead Points: `dead` points are deleted (else kept, out of the
@@ -458,7 +458,7 @@ struct Box3DSharedState
 			return m.size() * ( sizeof( Value ) + kNode ) + m.bucket_count() * sizeof( void* );
 		};
 		size_t n = world.estimatedBytes() + mirror.bytes() + mapBytes( objectSync ) + mapBytes( affectors ) +
-				   mapBytes( joints ) + mapBytes( jointNetworks ) + mapBytes( slots );
+				   joints.bytes() + mapBytes( jointNetworks ) + mapBytes( slots );
 		for ( const auto& kv : objectSync )
 		{
 			const Box3DObjectSync& os = kv.second;

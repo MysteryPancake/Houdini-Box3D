@@ -81,7 +81,7 @@ void estimateGlueHits( Box3DSharedState& st );
 // changed since: pieces of one group are what contacts inside it (weight) are
 // told from real hits by.
 void refreshGlueGroups( Box3DSharedState& st );
-// Moving world anchors (Box3DJointExtra::anchorBody): before the steps, each
+// Moving world anchors (Box3DJointEntry::anchorBody): before the steps, each
 // anchor body is given its target for the frame, so Box3D moves it there over
 // the frame's steps with the velocity that takes, as Bullet moves its anchor
 // body. A body whose joint is gone is destroyed.

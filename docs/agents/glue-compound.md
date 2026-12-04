@@ -17,7 +17,7 @@ Index and rules: [CLAUDE.md](../../CLAUDE.md).
   are lazy (`setLazyPose`, see core.md): their transforms are not set each step, and whatever reads one through the
   world API (`installPoseRefresher`: compound pose * the piece's offset) or enables it finds it where its piece is. A
   bond inside a compound writes its live frames from the compound's pose and never reads the parked bodies: its
-  anchors are kept in the compound's space (`compoundAnchors`, see [joint-live-frames.md](joint-live-frames.md)).
+  anchors are kept in the compound's space (`compoundBondReady`, see [joint-live-frames.md](joint-live-frames.md)).
   `collectGlueHits` walks the compounds (`addCompoundGlueHits`): a sleeping one is passed over whole, an awake one
   reads only its contacts (`contactImpulsesByShapeKey`, never its list of shapes) and finds each touched shape's
   member in `shapeMembers` (shape key -> member, sorted, made when first needed and again when the body's shape count

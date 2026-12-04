@@ -29,15 +29,12 @@ bool isWholeObject( const SIM_Object& obj )
 	return !( name.isstring() && std::strcmp( name.c_str(), SIM_COLLIDERLABEL_PACKEDOBJECT ) == 0 );
 }
 
-// The body's pose from the object's Position data: the world position of the
-// pivot and the orientation, plus the velocities of a SIM_Motion (RBD Object's
-// RBD State is one). False if the object has no Position data (pose and pivot
-// untouched then). `forcePivot` (object space) replaces the data's pivot: the
-// pose is the same transform, the pivot only picks which point of the object
-// the body origin is.
-bool readWholePose( const SIM_Object& obj, double pivot[3], Box3DBodyPose& out, const double* forcePivot )
+namespace
 {
-	const SIM_Position* pos = SIM_DATA_GETCONST( obj, SIM_POSITION_DATANAME, SIM_Position );
+
+// readWholePose from the Position data itself (null: false).
+bool readPositionPose( const SIM_Position* pos, double pivot[3], Box3DBodyPose& out, const double* forcePivot )
+{
 	if ( !pos )
 		return false;
 	UT_Vector3 pv( 0.0f, 0.0f, 0.0f );
@@ -66,7 +63,7 @@ bool readWholePose( const SIM_Object& obj, double pivot[3], Box3DBodyPose& out, 
 	b3dop::sanitizeQuat( out.rot );
 	for ( int i = 0; i < 3; ++i )
 		out.lin[i] = out.ang[i] = 0.0f;
-	if ( const SIM_Motion* mo = SIM_DATA_GETCONST( obj, SIM_POSITION_DATANAME, SIM_Motion ) )
+	if ( const SIM_Motion* mo = SIM_DATA_CASTCONST( pos, SIM_Motion ) )
 	{
 		const UT_Vector3 v = mo->getVelocity();
 		const UT_Vector3 w = mo->getAngularVelocity(); // radians per second
@@ -81,8 +78,52 @@ bool readWholePose( const SIM_Object& obj, double pivot[3], Box3DBodyPose& out, 
 	return true;
 }
 
+} // namespace
+
+// The body's pose from the object's Position data: the world position of the
+// pivot and the orientation, plus the velocities of a SIM_Motion (RBD Object's
+// RBD State is one). False if the object has no Position data (pose and pivot
+// untouched then). `forcePivot` (object space) replaces the data's pivot: the
+// pose is the same transform, the pivot only picks which point of the object
+// the body origin is.
+bool readWholePose( const SIM_Object& obj, double pivot[3], Box3DBodyPose& out, const double* forcePivot )
+{
+	return readPositionPose( SIM_DATA_GETCONST( obj, SIM_POSITION_DATANAME, SIM_Position ), pivot, out, forcePivot );
+}
+
 namespace
 {
+
+// A data's marker: its unique id, which Houdini renews on every non-const
+// access, so on any edit (SIM_Data::setUniqueId). ~0 for no data.
+uint64_t dataMark( const SIM_Data* d )
+{
+	if ( !d )
+		return ~0ull;
+	const UT_Guid& g = d->getUniqueId();
+	return b3dop::mixHash( b3dop::mixHash( b3dop::kHashSeed, static_cast<uint64_t>( g.hash() ) ),
+						   static_cast<uint64_t>( g.sessionId() ) );
+}
+
+// What a whole object's scan reads besides its Position data: the geometry
+// (its data and contents) and its own transform, the solver's Bounding Box
+// Inertia, and Box3D Data, else the RBD Object's own settings that are not in
+// RBD State (readRbdObjectSettings). Equal, with Position data as the mirror
+// has it: the scan would change nothing.
+uint64_t wholeObjectMarks( const Box3DSharedState& st, const SIM_Object& obj, const SIM_Geometry& geo,
+						   const GU_Detail* gdp, const SIM_Box3DData* dataNode, const double m[16] )
+{
+	using b3dop::mixHash;
+	uint64_t h = mixHash( geometryIdentity( gdp ), dataMark( &geo ) );
+	for ( int i = 0; i < 16; ++i )
+		h = b3dop::mixDouble( h, m[i] );
+	h = mixHash( h, st.shapeBoundsInertia ? 1u : 2u );
+	if ( dataNode )
+		return mixHash( mixHash( h, 3u ), dataMark( dataNode ) );
+	h = mixHash( mixHash( h, 4u ), dataMark( obj.getConstNamedSubData( "SolverParms" ) ) );
+	h = mixHash( h, dataMark( obj.getConstNamedSubData( "PhysicalParms" ) ) );
+	return mixHash( h, dataMark( geo.getConstNamedSubData( "BulletData" ) ) );
+}
 
 // RBD State's inertia options: `computeinertialtensor` (off keeps the computed
 // inertia) and `computeinertialtensortype` (Use Volume / Use Bounding Box, an
@@ -282,8 +323,8 @@ uint64_t wholeObjectShapeSig( const GU_Detail* gdp, const double m[16], const do
 	return h ? h : 1;
 }
 
-// The object's record, reset for a whole-object sync (nothing is skipped;
-// anchors name the object).
+// The object's record, reset for a whole-object scan (anchors name the
+// object; syncWholeObject sets canSkip at the end).
 Box3DObjectSync& beginWholeObjectSync( Box3DSharedState& st, int objectId, bool addImpact )
 {
 	Box3DObjectSync& os = st.objectSync[objectId];
@@ -460,6 +501,9 @@ struct WholeObjectScan
 	uint64_t sig; // wholeObjectShapeSig
 	const Box3DBodyPose& cur;
 	float stepDt; // a kinematic body reaches its new pose in this time
+	// The Position data is the one the mirror agrees with (read by the last scan
+	// or written since): nothing else edited it.
+	bool poseOurs;
 	SyncCounts& c;
 
 	const b3dop::BodySettings& node() const
@@ -515,6 +559,11 @@ void updateWholeObjectBody( Box3DBodyMirror& entry, const WholeObjectScan& s )
 	const b3dop::BodySettings& node = s.node();
 	const b3dop::BodyProps& p = s.p;
 
+	// Position data edited by another node (keyframes, a Position DOP set to Set
+	// Always), or a new pivot (the body origin moves with it): compared below.
+	// Data that is still the one the mirror agrees with is not looked at.
+	const bool checkPose = !s.poseOurs || !std::equal( s.pivot, s.pivot + 3, entry.pivot );
+
 	// Geometry, transform, pivot or shape settings changed: new shapes on the
 	// same body.
 	bool rebuilt = false;
@@ -555,13 +604,13 @@ void updateWholeObjectBody( Box3DBodyMirror& entry, const WholeObjectScan& s )
 	if ( retypeBody( world, entry, wantType ) )
 		++s.c.retyped;
 
-	// Position data edited by another node (keyframes, a Position DOP set to Set
-	// Always). A kinematic body drives to the new pose in this step, pushing what
-	// it touches, and its velocity is cleared once the edits stop; any other
-	// body is teleported.
+	// An edited pose: a kinematic body drives to it in this step, pushing what it
+	// touches, and its velocity is cleared once the edits stop; any other body
+	// is teleported.
+	const bool edited = checkPose && poseDiffers( s.cur, entry );
 	if ( entry.type == b3dop::BodySettings::Type::Kinematic )
 	{
-		if ( poseDiffers( s.cur, entry ) )
+		if ( edited )
 		{
 			world.setTargetTransformByHandle( entry.handle, s.cur.pos, s.cur.rot, s.stepDt );
 			entry.setPose( s.cur );
@@ -575,10 +624,14 @@ void updateWholeObjectBody( Box3DBodyMirror& entry, const WholeObjectScan& s )
 			entry.driven = false;
 		}
 	}
-	else if ( poseDiffers( s.cur, entry ) )
+	else if ( edited )
 	{
 		world.setTransformByHandle( entry.handle, s.cur.pos, s.cur.rot );
 		world.setVelocityByHandle( entry.handle, s.cur.lin, s.cur.ang );
+		// Moving a body does not wake it (b3Body_SetTransform): a sleeping one
+		// would stay where it was put.
+		if ( entry.dynamic() )
+			world.wakeByHandle( entry.handle );
 		entry.setPose( s.cur );
 		++s.c.edited;
 	}
@@ -603,6 +656,28 @@ void syncWholeObject( Box3DSharedState& st, const SIM_Object& obj, const SIM_Geo
 {
 	const int objectId = obj.getObjectId();
 	const SIM_Box3DData* dataNode = SIM_DATA_GETCONST( obj, kBox3DDataName, SIM_Box3DData );
+
+	// Geometry -> object space.
+	UT_DMatrix4 own;
+	geo.getTransform( own );
+	double m[16];
+	box3dToArray( own, m );
+
+	// Nothing the last scan read has changed, and the Position data is the one
+	// the mirror agrees with: the scan would change nothing, so the entry stays
+	// current under liveStamp, as a skipped point object's do.
+	Box3DObjectSync& prev = st.objectSync[objectId];
+	const uint64_t marks = wholeObjectMarks( st, obj, geo, gdp, dataNode, m );
+	const uint64_t positionMark = dataMark( obj.getConstNamedSubData( SIM_POSITION_DATANAME ) );
+	const bool poseOurs = prev.wholeObject && positionMark == prev.positionMark;
+	if ( poseOurs && prev.canSkip && marks == prev.wholeMarks && ( !st.wantNames || prev.namesKnown ) )
+	{
+		prev.visited = st.syncStamp;
+		++c.skipped;
+		st.stampedCount += prev.entryCount;
+		return;
+	}
+
 	// Box3D Data wins whenever it is attached; otherwise the RBD Object's own
 	// settings.
 	b3dop::WholeObjectSetup setup;
@@ -612,12 +687,6 @@ void syncWholeObject( Box3DSharedState& st, const SIM_Object& obj, const SIM_Geo
 		setup = b3dop::rbdObjectSetup( readRbdObjectSettings( obj, geo ) );
 
 	Box3DObjectSync& os = beginWholeObjectSync( st, objectId, dataNode && dataNode->getAddImpact() );
-
-	// Geometry -> object space.
-	UT_DMatrix4 own;
-	geo.getTransform( own );
-	double m[16];
-	box3dToArray( own, m );
 	for ( double d : m )
 		if ( !std::isfinite( d ) )
 		{
@@ -655,8 +724,8 @@ void syncWholeObject( Box3DSharedState& st, const SIM_Object& obj, const SIM_Geo
 		else
 			objectBoundsExtents( gdp, m, p.boundsExtents );
 	}
-	const WholeObjectScan scan{ st.world, gdp,		 m, pivot, setup, p, wholeObjectShapeSig( gdp, m, pivot, setup ),
-								cur,	  st.stepDt, c };
+	const WholeObjectScan scan{
+		st.world, gdp, m, pivot, setup, p, wholeObjectShapeSig( gdp, m, pivot, setup ), cur, st.stepDt, poseOurs, c };
 
 	if ( entry )
 		updateWholeObjectBody( *entry, scan );
@@ -681,25 +750,41 @@ void syncWholeObject( Box3DSharedState& st, const SIM_Object& obj, const SIM_Geo
 	++st.stampedCount;
 	os.entryCount = 1;
 	os.bodies.push_back( entry );
+	os.wholeMarks = marks;
+	os.positionMark = positionMark;
+	// A driven kinematic body has its velocity cleared by the next scan.
+	os.canSkip = !entry->driven;
 }
 
-// After the step: a whole object's pose and velocities into its Position data,
-// which its geometry follows (positionpath ../Position). Missing data is
-// created as a SIM_Motion; Position data that is not a SIM_PositionSimple is
-// left alone (false). The mirror records what the next sync reads.
-bool writeWholeObject( SIM_Object& obj, Box3DBodyMirror& e, const double pos[3], const float rot[4], const float lin[3],
-					   const float ang[3] )
+// After the step: the whole object's writable Position data, which
+// its geometry follows (positionpath ../Position). Missing data is created as a
+// SIM_Motion; Position data that is not a SIM_PositionSimple is left alone
+// (null). Taking the data may copy it and register the copy with the engine.
+SIM_PositionSimple* wholeObjectPosition( SIM_Object& obj )
 {
 	SIM_PositionSimple* ps = SIM_DATA_GET( obj, SIM_POSITION_DATANAME, SIM_PositionSimple );
 	if ( !ps )
 	{
 		if ( obj.getConstNamedSubData( SIM_POSITION_DATANAME ) )
-			return false;
+			return nullptr;
 		ps = SIM_DATA_CREATE( obj, SIM_POSITION_DATANAME, SIM_Motion, 0 );
-		if ( !ps )
-			return false;
 	}
+	return ps;
+}
+
+// After wholeObjectPosition: the pivot.
+void setWholeObjectPivot( SIM_PositionSimple* ps, const Box3DBodyMirror& e )
+{
 	ps->setPivot( UT_Vector3D( e.pivot[0], e.pivot[1], e.pivot[2] ) );
+}
+
+// After setWholeObjectPivot: the pose and velocities into the data. The mirror
+// takes them as the next scan reads them back (float storage, the pivot the
+// mirror keeps), and the data's marker: the next sync knows the data as its own
+// by that.
+void setWholeObjectPose( SIM_PositionSimple* ps, Box3DBodyMirror& e, const double pos[3], const float rot[4],
+						 const float lin[3], const float ang[3] )
+{
 	ps->setOrientation( UT_QuaternionF( rot[0], rot[1], rot[2], rot[3] ) );
 	// SIM_PositionSimple rotates about the pivot and then translates, so the
 	// translation is the pivot's displacement. Checked against Houdini's own
@@ -725,13 +810,14 @@ bool writeWholeObject( SIM_Object& obj, Box3DBodyMirror& e, const double pos[3],
 		mo->setAngularVelocity( UT_Vector3( ang[0], ang[1], ang[2] ) ); // radians per second
 	}
 
-	// What the next sync reads back (float storage), so our write is not seen as
-	// an edit.
+	// What the next scan reads back, so our write is not seen as an edit when
+	// another node touches the data without moving it.
 	double pv[3];
 	Box3DBodyPose back;
-	if ( readWholePose( obj, pv, back ) )
+	if ( readPositionPose( ps, pv, back, e.pivot ) )
 		e.setPose( back );
-	return true;
+	if ( e.sync )
+		e.sync->positionMark = dataMark( ps );
 }
 
 } // namespace box3dsolver

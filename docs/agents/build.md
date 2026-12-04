@@ -124,7 +124,7 @@ printed only with `BOX3DDOP_VERBOSE=1`; `B3D_DEBUG_LOG_IF(cond, ...)` always whe
 compile to nothing without `BOX3DDOP_DEBUG`. Output: stderr, `[b3dop]`; `run_tests.py` drops a test's stderr, so set
 `BOX3DDOP_TEST_LOG=1` to print its `[b3dop]` lines. Other environment variables of debug builds (the header lists
 them): `BOX3DDOP_REQUESTED_CACHE` (what `getRequestedCacheSubclass` returns) and `BOX3DDOP_VERIFY_READBACK=1`
-([solver-sync.md](solver-sync.md), writeResultsBack).
+([write-back.md](write-back.md)).
 
 ## Package
 

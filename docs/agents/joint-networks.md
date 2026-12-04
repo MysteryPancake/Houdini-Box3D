@@ -34,14 +34,17 @@ The core joint API: [joints.md](joints.md). Index and rules: [CLAUDE.md](../../C
   name), a piece was renamed (`nameVersion`), or an affector came or went. Otherwise its joints keep the network's
   `liveStamp`, like skipped objects' bodies.
 * Values behind the fingerprint (`networkValueHash`: the same set by value, plus the point and primitive offsets the
-  joints keep and the `local_P`, `local_orient` and `impact` the read takes; a parallel pass over every point and
-  primitive). A SOP Solver after the solver (the Solver SOP's Enable Attribute Update from SOPs) renews every data id
-  each step over mostly the same values. From the first fingerprint change after an earlier read on
-  (`Box3DJointNetwork::trackValues`), a changed fingerprint is checked by value and the network is reprocessed only
-  when the values differ from the last read or own write (whose hash is taken with its fingerprint, Hashing Values).
-  After `kValueQuietSteps` steps with no change from outside the tracking stops, so a single edit does not hash every
-  later write. A changed fingerprint still has Break Thresholds test every constraint, same values or not (a threshold
-  may read an attribute the hash leaves out). A network that is never edited never hashes.
+  joints keep and the `local_P`, `local_orient` and `impact` the read takes). Each page of point and primitive offsets
+  is copied into a buffer (`ValueBytes`, whole runs through `getBlock`; a string as its own hash, through the string
+  table when it is small: `kStringTableShare`) and hashed with xxHash (`UT_XXHash.h`), the pages in parallel. A SOP Solver after the solver (the Solver SOP's Enable
+  Attribute Update from SOPs) renews every data id each step over mostly the same values. From the first fingerprint
+  change after an earlier read on (`Box3DJointNetwork::trackValues`), a changed fingerprint is checked by value and
+  the network is reprocessed only when the values differ from the last read or own write (whose hash is taken with
+  its fingerprint, Hashing Values). The first read tracks for one step too, so the SOP Solver's first copy is not read
+  again; one step with no change ends it. After `kValueQuietSteps` steps with no change from outside the tracking
+  stops, so a single edit does not hash every later write. A changed fingerprint still has Break Thresholds test every
+  constraint, same values or not (a threshold may read an attribute the hash leaves out). A network that is never
+  edited hashes once, with the write after its first read.
 * The pass (`NetworkPass::run`) takes `kLineBlock` primitives at a time: `readLine` works out on all threads what each
   joint is made from (kind, anchors, settings, frames, the local frames through `worldToLocal`), then
   `processPrimitive` makes or updates the joints one after the other, since Box3D creates them on one thread.

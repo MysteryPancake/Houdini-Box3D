@@ -1,7 +1,7 @@
 """Constraint and whole-object checks: breaking and the broken group, attributes multiplying the
 node's values, next_constraint_name, feedback attributes, centroid anchors, Hard / Spring compared
 with Bullet; RBD Object first-frame drift, initial velocity and spin, Use Object Transform, other
-RBD object types, an RBD Object's Create Active Object and inertia type, a Box3D Data change
+RBD object types, an RBD Object's Create Active Object, inertia type and a Position edit at rest, a Box3D Data change
 mid-simulation, a Static Object's object transform."""
 
 import math
@@ -604,6 +604,30 @@ def test_rbd_object_kinematic_pushes():
                    f"(expected 1.0), moving at {speed:.2f} m/s (expected 2.0); messages {msgs or 'none'}")]
 
 
+def test_rbd_object_moved_at_rest():
+    """An RBD Object resting on the ground (its scans skipped, nothing having changed) is lifted on frame 60 alone
+    by a Position DOP (Set Always, active only then): its Position data is no longer the one the solver wrote, so
+    the body is moved up 3 m there, and it falls back by frame 96, with no solver message."""
+    dop = new_dopnet("rbd_moved_at_rest")
+    box = rbd_object(dop, "box", box_sop("rbd_moved_at_rest_box", (0, 0.5, 0)))
+    mover = create(dop, "position", "mover")
+    mover.setInput(0, box)
+    set_menu_token(mover, ["parmop_t"], "always")
+    set_parm(mover, ["t"], (0, 3, 0))
+    mover.parm("activation").setExpression("$F==60")
+    ground_path, _ = packed_boxes("rbd_moved_at_rest_ground", [GROUND])
+    solver = box3d_solver(dop, merge(dop, [packed_object(dop, "ground", ground_path), mover]))
+    finish(dop, solver)
+    track = step(dop, 96, lambda sim, f: centroid(whole_object_points(sim, "box"))[1])
+    msgs = node_messages(solver)
+    rest, lifted, back = track[59], track[60], track[96]
+    ok = close(rest, 0.5, 0.02) and lifted > 2.9 and close(back, 0.5, 0.02) and not msgs
+    return [Result("rbd_object_moved_at_rest", Result.PASS if ok else Result.FAIL,
+                   f"centre y {rest:.3f} on frame 59 (expected 0.5, resting), {lifted:.3f} on frame 60 (expected "
+                   f"above 2.9, lifted), {back:.3f} on frame 96 (expected 0.5, landed again); messages "
+                   f"{msgs or 'none'}")]
+
+
 def _inertia_node(dop, upstream, name):
     """The RBD Object has no inertia parameters: they belong to the RBD State data. Looks for a
     DOP node type that has computeinertialtensortype (tried on a throw-away node, so the search
@@ -973,6 +997,7 @@ TESTS = {
     "other_rbd_objects": test_other_rbd_objects,
     "rbd_object_active": test_rbd_object_active,
     "rbd_object_kinematic_pushes": test_rbd_object_kinematic_pushes,
+    "rbd_object_moved_at_rest": test_rbd_object_moved_at_rest,
     "rbd_object_inertia_type": test_rbd_object_inertia_type,
     "rbd_object_inertia_bullet": test_rbd_object_inertia_bullet,
     "data_change_midsim": test_data_change_midsim,

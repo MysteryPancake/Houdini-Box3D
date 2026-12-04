@@ -16,6 +16,7 @@ struct Box3DBreakClock;
 struct Box3DJointEntry;
 struct Box3DJointNetwork;
 struct Box3DNetworkBreaks;
+struct Box3DSharedState;
 class GU_Detail;
 class SIM_Geometry;
 class SIM_GeometryCopy;
@@ -90,3 +91,8 @@ uint64_t networkValueHash( const GU_Detail* gdp );
 // bit), and a frame as the geometry stores it (`exact`: a 64-bit P, so as is).
 b3dop::JointFrame anchorFrameOf( const b3dop::JointFrame& joint, const b3dop::JointFrame& adj );
 b3dop::JointFrame asStored( const b3dop::JointFrame& f, bool exact );
+// A bond inside a compound (Box3DJointEntry::wroteAtPoint): one end's anchor
+// with its compound's current pose, as the geometry stores it (`p64`: a 64-bit
+// P). False if the compound or joint is not the one its anchors were read for.
+bool compoundAnchorNow( const Box3DSharedState& st, const Box3DJointEntry& e, bool second, bool p64,
+						b3dop::JointFrame& out );

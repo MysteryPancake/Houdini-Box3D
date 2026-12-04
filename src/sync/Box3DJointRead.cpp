@@ -11,9 +11,12 @@
 #include "dop/SIM_Box3DConRel.h"
 #include "dop/SIM_Box3DWorld.h"
 
+#include <GA/GA_AIFSharedStringTuple.h>
 #include <GA/GA_Handle.h>
 #include <GA/GA_Iterator.h>
+#include <GA/GA_PageIterator.h>
 #include <GA/GA_Primitive.h>
+#include <GA/GA_SplittableRange.h>
 #include <GU/GU_Detail.h>
 #include <GU/GU_DetailHandle.h>
 #include <GU/GU_PackedFragment.h>
@@ -31,7 +34,9 @@
 #include <UT/UT_Quaternion.h>
 #include <UT/UT_String.h>
 #include <UT/UT_StringHolder.h>
+#include <UT/UT_ThreadSpecificValue.h>
 #include <UT/UT_Vector3.h>
+#include <UT/UT_XXHash.h>
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -251,9 +256,60 @@ template <typename Fn> void forNetworkAttributes( const GU_Detail* gdp, Fn&& fn 
 			fn( gdp->findPrimitiveAttribute( p.name ) );
 }
 
-// One attribute's values, read by element for networkValueHash: integers as
-// 64-bit, floats by their bits, strings by their bytes. Any other kind
-// (arrays, dictionaries) is its data id.
+// Words a page buffer (ValueBytes) reserves on its first use: a page of
+// primitives with a few attributes fits without growing.
+constexpr size_t kValueBytesReserve = 16384;
+
+// A string attribute's values are hashed through its string table (each entry
+// once) when the table has at most 1 / kStringTableShare as many entries as the
+// attribute has elements; otherwise each value is hashed where it is read, on
+// the pages' threads (a `name` per piece).
+constexpr size_t kStringTableShare = 8;
+
+// A page's values as bytes for networkValueHash, each block of them at an 8-byte
+// boundary (the bytes between blocks zeroed).
+class ValueBytes
+{
+public:
+	void clear()
+	{
+		mySize = 0;
+	}
+
+	// Room for `count` values of T, written by the caller.
+	template <typename T> T* grow( size_t count )
+	{
+		const size_t at = ( mySize + 7 ) & ~static_cast<size_t>( 7 );
+		const size_t end = at + count * sizeof( T );
+		if ( myWords.capacity() == 0 )
+			myWords.reserve( kValueBytesReserve );
+		if ( end > myWords.size() * sizeof( uint64_t ) )
+			myWords.resize( ( end + 7 ) / 8 );
+		unsigned char* bytes = reinterpret_cast<unsigned char*>( myWords.data() );
+		std::memset( bytes + mySize, 0, at - mySize );
+		mySize = end;
+		return reinterpret_cast<T*>( bytes + at );
+	}
+
+	void put( uint64_t v )
+	{
+		*grow<uint64_t>( 1 ) = v;
+	}
+
+	uint64_t hash() const
+	{
+		return XXH3_64bits_withSeed( myWords.data(), mySize, b3dop::kHashSeed );
+	}
+
+private:
+	std::vector<uint64_t> myWords;
+	size_t mySize = 0;
+};
+
+// One attribute's values, read a run of elements at a time for
+// networkValueHash: numbers as stored, strings by a hash of their bytes (never
+// by their table index: two copies can number the same strings differently).
+// Any other kind (arrays, dictionaries) is its data id.
 struct ValueReader
 {
 	enum Kind
@@ -270,84 +326,148 @@ struct ValueReader
 	GA_ROHandleF f;
 	GA_ROHandleD d;
 	GA_ROHandleS s;
+	// By string index: the hash of its bytes (empty: hashed where read; see
+	// kStringTableShare).
+	std::vector<uint64_t> strings;
 
 	explicit ValueReader( const GA_Attribute* a )
 		: tuple( a->getTupleSize() )
 	{
-		if ( a->getStorageClass() == GA_STORECLASS_INT && ( i = GA_ROHandleID( a ) ).isValid() )
-			kind = Int;
-		else if ( a->getStorageClass() == GA_STORECLASS_FLOAT )
+		const GA_StorageClass storage = a->getStorageClass();
+		if ( storage == GA_STORECLASS_INT )
+		{
+			i = GA_ROHandleID( a );
+			if ( i.isValid() )
+				kind = Int;
+			return;
+		}
+		if ( storage == GA_STORECLASS_FLOAT )
 		{
 			const GA_AIFTuple* t = a->getAIFTuple();
-			if ( t && t->getStorage( a ) == GA_STORE_REAL64 && ( d = GA_ROHandleD( a ) ).isValid() )
-				kind = Double;
-			else if ( ( f = GA_ROHandleF( a ) ).isValid() )
+			if ( t && t->getStorage( a ) == GA_STORE_REAL64 )
+			{
+				d = GA_ROHandleD( a );
+				if ( d.isValid() )
+				{
+					kind = Double;
+					return;
+				}
+			}
+			f = GA_ROHandleF( a );
+			if ( f.isValid() )
 				kind = Float;
+			return;
 		}
-		else if ( ( s = GA_ROHandleS( a ) ).isValid() )
-			kind = String;
+		s = GA_ROHandleS( a );
+		if ( !s.isValid() )
+			return;
+		kind = String;
+		const GA_AIFSharedStringTuple* aif = a->getAIFSharedStringTuple();
+		const size_t entries = aif ? static_cast<size_t>( std::max<GA_Size>( 0, aif->getTableEntries( a ) ) ) : 0;
+		if ( aif && entries * kStringTableShare <= static_cast<size_t>( a->getIndexMap().indexSize() ) )
+		{
+			strings.assign( entries, 0 );
+			for ( auto it = aif->begin( a ); !it.atEnd(); it.advance() )
+				if ( const char* str = it.getString() )
+					strings[static_cast<size_t>( it.getIndex() )] = stringHash( str, std::strlen( str ) );
+		}
 	}
 
-	uint64_t mix( uint64_t h, GA_Offset off ) const
+	static uint64_t stringHash( const char* str, size_t length )
 	{
-		using b3dop::mixHash;
+		return XXH3_64bits_withSeed( str, length, b3dop::kHashSeed );
+	}
+
+	// Appends the values of the `n` elements from `start` (a run with no holes).
+	void read( GA_Offset start, GA_Size n, ValueBytes& out ) const
+	{
+		const size_t count = static_cast<size_t>( n ) * static_cast<size_t>( tuple );
 		switch ( kind )
 		{
 			case Int:
+			{
+				int64* dst = out.grow<int64>( count );
 				for ( int c = 0; c < tuple; ++c )
-					h = mixHash( h, static_cast<uint64_t>( i.get( off, c ) ) );
-				return h;
+					i.getBlock( start, n, dst + c, tuple, c );
+				return;
+			}
 			case Float:
+			{
+				float* dst = out.grow<float>( count );
 				for ( int c = 0; c < tuple; ++c )
-				{
-					const float v = f.get( off, c );
-					uint32_t u;
-					std::memcpy( &u, &v, sizeof u );
-					h = mixHash( h, u );
-				}
-				return h;
+					f.getBlock( start, n, dst + c, tuple, c );
+				return;
+			}
 			case Double:
+			{
+				fpreal64* dst = out.grow<fpreal64>( count );
 				for ( int c = 0; c < tuple; ++c )
-				{
-					const double v = d.get( off, c );
-					uint64_t u;
-					std::memcpy( &u, &v, sizeof u );
-					h = mixHash( h, u );
-				}
-				return h;
+					d.getBlock( start, n, dst + c, tuple, c );
+				return;
+			}
 			case String:
-				for ( int c = 0; c < tuple; ++c )
-				{
-					const UT_StringHolder& v = s.get( off, c );
-					h = b3dop::hashBytes( h, v.c_str(), v.length() );
-				}
-				return h;
+			{
+				uint64_t* dst = out.grow<uint64_t>( count );
+				for ( GA_Size e = 0; e < n; ++e )
+					for ( int c = 0; c < tuple; ++c )
+					{
+						const GA_StringIndexType idx = s.getIndex( start + e, c );
+						if ( idx >= 0 && static_cast<size_t>( idx ) < strings.size() )
+							*dst++ = strings[static_cast<size_t>( idx )];
+						else
+						{
+							const UT_StringHolder& str = s.get( start + e, c );
+							*dst++ = stringHash( str.c_str(), str.length() );
+						}
+					}
+				return;
+			}
 			case Other:
-				return h;
+				return;
 		}
-		return h;
 	}
 };
 
-// Elements hashed per block, the blocks in parallel: the result does not
-// depend on the threads.
-constexpr exint kValueHashBlock = 2048;
-
-template <typename Fn> uint64_t hashElements( exint count, const Fn& element )
+// The hash of one page of a point or primitive list's offsets (0: none of them
+// in use). `page` appends the values of a run of elements (no holes).
+template <typename Fn>
+uint64_t hashPage( const GA_IndexMap& map, GA_PageNum pageNum, ValueBytes& bytes, const Fn& page )
 {
-	const exint blocks = ( count + kValueHashBlock - 1 ) / kValueHashBlock;
-	std::vector<uint64_t> out( static_cast<size_t>( blocks ) );
-	UTparallelFor( UT_BlockedRange<exint>( 0, blocks ), [&]( const UT_BlockedRange<exint>& r ) {
-		for ( exint b = r.begin(); b < r.end(); ++b )
-		{
-			uint64_t h = b3dop::kHashSeed;
-			const exint end = std::min( count, ( b + 1 ) * kValueHashBlock );
-			for ( exint k = b * kValueHashBlock; k < end; ++k )
-				h = element( h, k );
-			out[static_cast<size_t>( b )] = h;
-		}
+	bytes.clear();
+	const GA_Offset first = static_cast<GA_Offset>( static_cast<exint>( pageNum ) << GA_PAGE_BITS );
+	const GA_Offset last = std::min( first + GA_PAGE_SIZE, map.offsetSize() );
+	bool any = false;
+	GA_Offset start, end;
+	for ( GA_Iterator it( GA_Range( map, first, last ) ); it.blockAdvance( start, end ); )
+	{
+		any = true;
+		bytes.put( static_cast<uint64_t>( start ) );
+		bytes.put( static_cast<uint64_t>( end - start ) );
+		page( start, end, bytes );
+	}
+	return any ? bytes.hash() : 0;
+}
+
+// The pages of the points and then the primitives, each hashed on its own and
+// all in parallel, joined in order: the result does not depend on the threads.
+template <typename PointFn, typename PrimFn>
+uint64_t hashPages( const GU_Detail* gdp, const PointFn& pointRun, const PrimFn& primRun )
+{
+	const auto pagesOf = []( GA_Offset offsets ) {
+		return static_cast<size_t>( ( offsets + GA_PAGE_SIZE - 1 ) >> GA_PAGE_BITS );
+	};
+	const size_t pointPages = pagesOf( gdp->getNumPointOffsets() );
+	std::vector<uint64_t> out( pointPages + pagesOf( gdp->getNumPrimitiveOffsets() ), 0 );
+	UT_ThreadSpecificValue<ValueBytes> buffers; // one per thread, kept across its pages
+	UTparallelForEachNumber( out.size(), [&]( const UT_BlockedRange<size_t>& r ) {
+		ValueBytes& bytes = buffers.get();
+		for ( size_t k = r.begin(); k < r.end(); ++k )
+			out[k] = k < pointPages ? hashPage( gdp->getPointMap(), static_cast<GA_PageNum>( k ), bytes, pointRun )
+									: hashPage( gdp->getPrimitiveMap(), static_cast<GA_PageNum>( k - pointPages ),
+												bytes, primRun );
 	} );
-	uint64_t h = b3dop::mixHash( b3dop::kHashSeed, static_cast<uint64_t>( count ) );
+	uint64_t h = b3dop::mixHash( b3dop::kHashSeed, static_cast<uint64_t>( gdp->getNumPoints() ) );
+	h = b3dop::mixHash( h, static_cast<uint64_t>( gdp->getNumPrimitives() ) );
 	for ( const uint64_t v : out )
 		h = b3dop::mixHash( h, v );
 	return h;
@@ -380,22 +500,28 @@ uint64_t networkValueHash( const GU_Detail* gdp )
 	uint64_t h = b3dop::kHashSeed;
 	if ( const GA_Attribute* P = gdp->getP() )
 		points.emplace_back( P );
+	ValueBytes detail;
 	const auto hashAttribute = [&]( const GA_Attribute* a ) {
 		if ( !a )
 		{
 			h = mixHash( h, ~0ull );
 			return;
 		}
-		const ValueReader r( a );
+		const GA_AttributeOwner owner = a->getOwner();
+		const bool perElement = owner == GA_ATTRIB_POINT || owner == GA_ATTRIB_PRIMITIVE;
+		std::vector<ValueReader>& list = owner == GA_ATTRIB_POINT ? points : prims;
+		const ValueReader& r = list.emplace_back( a );
 		h = mixHash( h, ( static_cast<uint64_t>( r.kind ) << 32 ) | static_cast<uint64_t>( r.tuple ) );
 		if ( r.kind == ValueReader::Other )
 			h = mixHash( h, idOf( a ) );
-		else if ( a->getOwner() == GA_ATTRIB_POINT )
-			points.push_back( r );
-		else if ( a->getOwner() == GA_ATTRIB_PRIMITIVE )
-			prims.push_back( r );
-		else
-			h = r.mix( h, static_cast<GA_Offset>( 0 ) );
+		else if ( !perElement )
+		{
+			detail.clear();
+			r.read( static_cast<GA_Offset>( 0 ), 1, detail );
+			h = mixHash( h, detail.hash() );
+		}
+		if ( r.kind == ValueReader::Other || !perElement )
+			list.pop_back();
 	};
 	forNetworkAttributes( gdp, hashAttribute );
 	hashAttribute( gdp->findPointAttribute( "local_P" ) );
@@ -403,27 +529,27 @@ uint64_t networkValueHash( const GU_Detail* gdp )
 	hashAttribute( gdp->findPrimitiveAttribute( kImpact ) );
 	const GA_PrimitiveGroup* broken = gdp->findPrimitiveGroup( kBrokenGroup );
 	h = mixHash( h, broken ? 1 : 0 );
-	h = mixHash( h, hashElements( static_cast<exint>( gdp->getNumPoints() ), [&]( uint64_t e, exint k ) {
-					 const GA_Offset off = gdp->pointOffset( static_cast<GA_Index>( k ) );
-					 e = mixHash( e, static_cast<uint64_t>( off ) );
-					 for ( const ValueReader& r : points )
-						 e = r.mix( e, off );
-					 return e;
-				 } ) );
-	return mixHash( h, hashElements( static_cast<exint>( gdp->getNumPrimitives() ), [&]( uint64_t e, exint k ) {
-						const GA_Offset off = gdp->primitiveOffset( static_cast<GA_Index>( k ) );
-						e = mixHash( e, static_cast<uint64_t>( off ) );
-						e = mixHash( e, static_cast<uint64_t>( gdp->getPrimitiveTypeId( off ) ) );
-						const GA_OffsetListRef vertices = gdp->getPrimitiveVertexList( off );
-						e = mixHash( e, static_cast<uint64_t>( vertices.size() ) );
-						for ( exint v = 0; v < vertices.size(); ++v )
-							e = mixHash( e, static_cast<uint64_t>( gdp->vertexPoint( vertices( v ) ) ) );
-						if ( broken )
-							e = mixHash( e, broken->contains( off ) ? 1 : 0 );
-						for ( const ValueReader& r : prims )
-							e = r.mix( e, off );
-						return e;
-					} ) );
+	return mixHash( h, hashPages(
+						   gdp,
+						   [&]( GA_Offset start, GA_Offset end, ValueBytes& out ) {
+							   for ( const ValueReader& r : points )
+								   r.read( start, end - start, out );
+						   },
+						   [&]( GA_Offset start, GA_Offset end, ValueBytes& out ) {
+							   for ( GA_Offset off = start; off < end; ++off )
+							   {
+								   const GA_OffsetListRef vertices = gdp->getPrimitiveVertexList( off );
+								   const exint nv = vertices.size();
+								   uint64_t* w = out.grow<uint64_t>( static_cast<size_t>( nv ) + 2 );
+								   w[0] = ( static_cast<uint64_t>( gdp->getPrimitiveTypeId( off ) ) << 32 ) |
+										  static_cast<uint64_t>( nv );
+								   for ( exint v = 0; v < nv; ++v )
+									   w[v + 1] = static_cast<uint64_t>( gdp->vertexPoint( vertices( v ) ) );
+								   w[nv + 1] = broken && broken->contains( off ) ? 1 : 0;
+							   }
+							   for ( const ValueReader& r : prims )
+								   r.read( start, end - start, out );
+						   } ) );
 }
 
 namespace jointsync

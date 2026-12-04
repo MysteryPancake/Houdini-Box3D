@@ -399,7 +399,7 @@ public:
 		myNet.needsBodies = false;
 		myNet.motorEntries.clear();
 		// A network made all at once (a first frame, a rebuilt world) would
-		// otherwise rehash the entry map every time it doubles.
+		// otherwise rehash the entry index every time it doubles.
 		mySt.joints.reserve( mySt.joints.size() + static_cast<size_t>( myGdp->getNumPrimitives() ) );
 		// Read in blocks: what each joint is made from on many threads, then the
 		// joints one after the other (Box3D makes them one at a time). A parked
@@ -443,8 +443,7 @@ private:
 		for ( const GA_Offset pt : { p0, p1 } )
 			if ( myRd.anchorKind( pt ) == AnchorKind::Agent || myRd.anchorId( pt ) >= 0 )
 				return;
-		const auto it = mySt.joints.find( entryKey( off ) );
-		const Box3DJointEntry* e = it != mySt.joints.end() ? &it->second : nullptr;
+		const Box3DJointEntry* e = static_cast<const Box3DJointTable&>( mySt.joints ).find( entryKey( off ) );
 		if ( ( e && e->broken ) || ( myRd.broken && myRd.broken->containsOffset( off ) ) )
 			return;
 		if ( !myAnchors.resolve( myRd.anchorName( p0 ), out.ab ) ||
@@ -474,7 +473,8 @@ private:
 		// the joint was made from, or the live ones from what was written. Remade
 		// from the authored anchors then (current_P is the old joint's).
 		f.authoredEdited = e && e->made && ( frameEdited( authA, e->authA ) || frameEdited( authB, e->authB ) );
-		f.liveEdited = hasLive && e && e->wrote && ( frameEdited( la, e->wroteA ) || frameEdited( lb, e->wroteB ) );
+		f.liveEdited =
+			hasLive && e && e->wrote && ( liveEdited( *e, false, p0, la ) || liveEdited( *e, true, p1, lb ) );
 		f.useLive = hasLive && !f.authoredEdited;
 		f.fa = f.useLive ? la : authA;
 		f.fb = f.useLive ? lb : authB;
@@ -482,6 +482,21 @@ private:
 		f.nowA = f.useLive ? f.fa : restToNow( myWorld, ab, f.fa );
 		f.nowB = f.useLive ? f.fb : restToNow( myWorld, bb, f.fb );
 		return f;
+	}
+
+	// The live anchor `now` of one end differs from what the solver wrote there:
+	// the joint's own frame, or the point's for a bond placed per point. A point
+	// that does not hold what was written at its offset (points renumbered
+	// upstream) is compared with the bond's own anchor where its compound is.
+	bool liveEdited( const Box3DJointEntry& e, bool second, GA_Offset pt, const b3dop::JointFrame& now ) const
+	{
+		if ( !e.wroteAtPoint )
+			return frameEdited( now, second ? e.wroteB : e.wroteA );
+		const std::vector<b3dop::JointFrame>& w = myNet.pointWritten;
+		if ( pt >= 0 && static_cast<size_t>( pt ) < w.size() && !frameEdited( now, w[static_cast<size_t>( pt )] ) )
+			return false;
+		b3dop::JointFrame own;
+		return !compoundAnchorNow( mySt, e, second, myP64, own ) || frameEdited( now, own );
 	}
 
 	// The frames to create the joint with: the saved local ones when they still
@@ -533,7 +548,7 @@ private:
 	bool followWorldAnchor( Box3DJointEntry& e, bool onA, const b3dop::JointFrame& was, const b3dop::JointFrame& now )
 	{
 		Box3DJointExtra& x = e.ensureExtra();
-		if ( !x.anchorBody )
+		if ( !e.anchorBody )
 		{
 			b3dop::BodySettings bs = b3dop::nodeBodyDefaults();
 			bs.type = b3dop::BodySettings::Type::Kinematic;
@@ -562,8 +577,8 @@ private:
 			myWorld.destroyJoint( e.handle );
 			e.handle = j;
 			e.writeLocal = true;
-			x.anchorBody = h;
-			x.anchorOnA = onA;
+			e.anchorBody = h;
+			e.anchorOnA = onA;
 			mySt.anchorEntries.push_back( &e );
 		}
 		x.anchorTarget = now;
@@ -573,8 +588,8 @@ private:
 	// The joint entry of a primitive (made on first sight).
 	Box3DJointEntry& entryFor( GA_Offset off )
 	{
-		auto ins = mySt.joints.try_emplace( entryKey( off ) );
-		Box3DJointEntry& e = ins.first->second;
+		const auto ins = mySt.joints.emplace( entryKey( off ) );
+		Box3DJointEntry& e = *ins.first;
 		if ( ins.second )
 		{
 			e.network = myRef.key;
@@ -703,6 +718,7 @@ private:
 		e.sig = sig;
 		e.settings = j.s;
 		e.wrote = false;
+		e.wroteAtPoint = false;
 		e.adjA = j.adjA;
 		e.adjB = j.adjB;
 		e.madeRestLength = -1.0f;
@@ -933,7 +949,7 @@ private:
 				// A world rebuilt mid-simulation: carry on from what the geometry
 				// holds.
 				const float kept = myRd.impact.get( off );
-				x.glueImpact = std::isfinite( kept ) && kept > 0.0f ? kept : 0.0f;
+				e.glueImpact = std::isfinite( kept ) && kept > 0.0f ? kept : 0.0f;
 			}
 			mySt.touchGlueBonds();
 		}
@@ -1132,6 +1148,7 @@ bool processNetwork( Box3DSharedState& st, const NetworkRef& ref, const Anchors&
 	// to a network with anchors that did not resolve, one with a joint on a
 	// removed body, and when pieces were renamed or an affector came or went.
 	const uint64_t fp = networkFingerprint( gdp );
+	const bool firstRead = net.liveStamp == 0; // never read (a switch also zeroes the fingerprint)
 	const bool changed = fp != net.fingerprint;
 	bool edited = changed;
 	// A new fingerprint after an earlier one: the values decide from now on (a
@@ -1168,6 +1185,15 @@ bool processNetwork( Box3DSharedState& st, const NetworkRef& ref, const Anchors&
 	{
 		net.retryNextStep = false;
 		net.fingerprint = fp;
+		// The first read: the values are hashed with this step's write (Hashing
+		// Values), so that a SOP Solver's copy on the next step is checked by value
+		// instead of read again. One step with no change ends the tracking.
+		if ( firstRead )
+		{
+			net.trackValues = true;
+			net.valueKnown = false;
+			net.quietSteps = kValueQuietSteps - 1;
+		}
 		net.nameVersion = st.nameVersion;
 		net.liveStamp = st.syncStamp;
 		NetworkPass( st, ref, net, anchors, gdp, counts ).run();
@@ -1292,22 +1318,21 @@ void syncJoints( Box3DSharedState& st, SIM_ObjectArray& objects, Box3DJointCount
 		// Only while there are Springs (counted by the removal loop last step).
 		std::unordered_set<uint64_t> massChanged;
 		if ( st.springEntries > 0 )
-			for ( const auto& kv : st.joints )
-			{
-				const Box3DJointEntry& e = kv.second;
+			st.joints.forEach( [&]( const Box3DJointEntry& e ) {
 				if ( e.massDependent && e.extra && !e.broken && st.world.isJointValid( e.handle ) &&
 					 ( !sameSideFXBody( e.extra->massA, sideFXBody( st.world, e.bodyA ) ) ||
 					   !sameSideFXBody( e.extra->massB, sideFXBody( st.world, e.bodyB ) ) ) )
 					massChanged.insert( e.network );
-			}
+			} );
 		// The networks with a joint on a body removed this sync.
 		std::unordered_set<uint64_t> removedOn;
 		if ( !st.removedBodies.empty() )
 		{
 			const std::unordered_set<b3dop::BodyHandle> gone( st.removedBodies.begin(), st.removedBodies.end() );
-			for ( const auto& kv : st.joints )
-				if ( gone.count( kv.second.bodyA ) || gone.count( kv.second.bodyB ) )
-					removedOn.insert( kv.second.network );
+			st.joints.forEach( [&]( const Box3DJointEntry& e ) {
+				if ( gone.count( e.bodyA ) || gone.count( e.bodyB ) )
+					removedOn.insert( e.network );
+			} );
 		}
 		const Anchors anchors( st, objects );
 		for ( const NetworkRef& ref : refs )
@@ -1354,9 +1379,7 @@ void syncJoints( Box3DSharedState& st, SIM_ObjectArray& objects, Box3DJointCount
 			return ins.first->second;
 		};
 		size_t springs = 0;
-		for ( auto it = st.joints.begin(); it != st.joints.end(); )
-		{
-			Box3DJointEntry& e = it->second;
+		st.joints.forEach( [&]( Box3DJointEntry& e ) {
 			const auto net = st.jointNetworks.find( e.network );
 			const bool live = net != st.jointNetworks.end() && net->second.visited == st.syncStamp &&
 							  e.stamp == net->second.liveStamp;
@@ -1378,8 +1401,7 @@ void syncJoints( Box3DSharedState& st, SIM_ObjectArray& objects, Box3DJointCount
 					st.glueBonds.push_back( &e );
 					st.glueBondNodes.emplace_back( a, b );
 				}
-				++it;
-				continue;
+				return;
 			}
 			if ( st.world.isJointValid( e.handle ) )
 			{
@@ -1390,8 +1412,8 @@ void syncJoints( Box3DSharedState& st, SIM_ObjectArray& objects, Box3DJointCount
 			if ( e.reaimListed )
 				st.reaimEntries.erase( std::remove( st.reaimEntries.begin(), st.reaimEntries.end(), &e ),
 									   st.reaimEntries.end() );
-			it = st.joints.erase( it );
-		}
+			st.joints.erase( e );
+		} );
 		st.springEntries = springs;
 		st.glueSignature = st.computeGlueSignature();
 	}
@@ -1401,10 +1423,10 @@ void syncJoints( Box3DSharedState& st, SIM_ObjectArray& objects, Box3DJointCount
 
 void releaseWorldAnchor( Box3DSharedState& st, Box3DJointEntry& e )
 {
-	if ( !e.extra || !e.extra->anchorBody )
+	if ( !e.anchorBody )
 		return;
-	st.world.destroyBody( e.extra->anchorBody );
-	e.extra->anchorBody = 0;
+	st.world.destroyBody( e.anchorBody );
+	e.anchorBody = 0;
 	st.anchorEntries.erase( std::remove( st.anchorEntries.begin(), st.anchorEntries.end(), &e ),
 							st.anchorEntries.end() );
 }
@@ -1423,7 +1445,7 @@ void driveWorldAnchors( Box3DSharedState& st )
 	{
 		const Box3DJointExtra& x = *e->extra;
 		b3dop::JointFrame now;
-		if ( !w.getTransformByHandle( x.anchorBody, now.pos, now.rot ) )
+		if ( !w.getTransformByHandle( e->anchorBody, now.pos, now.rot ) )
 			continue;
 		float q[4] = { x.anchorTarget.rot[0], x.anchorTarget.rot[1], x.anchorTarget.rot[2], x.anchorTarget.rot[3] };
 		b3dop::sanitizeQuat( q );
@@ -1432,12 +1454,12 @@ void driveWorldAnchors( Box3DSharedState& st )
 		if ( !frameEdited( x.anchorTarget, now ) || !( st.stepDt > 0.0f ) )
 		{
 			const float zero[3] = { 0.0f, 0.0f, 0.0f };
-			w.setVelocityByHandle( x.anchorBody, zero, zero );
+			w.setVelocityByHandle( e->anchorBody, zero, zero );
 			continue;
 		}
 		// Reached by the end of the frame.
-		w.setTargetTransformByHandle( x.anchorBody, x.anchorTarget.pos, q, st.stepDt );
-		const b3dop::BodyHandle other = x.anchorOnA ? e->bodyB : e->bodyA;
+		w.setTargetTransformByHandle( e->anchorBody, x.anchorTarget.pos, q, st.stepDt );
+		const b3dop::BodyHandle other = e->anchorOnA ? e->bodyB : e->bodyA;
 		if ( other )
 			w.wakeByHandle( other );
 	}
@@ -1448,11 +1470,11 @@ bool jointLocalFramesOf( const b3dop::Box3DWorld& world, const Box3DJointEntry& 
 {
 	if ( !world.jointLocalFrames( e.handle, a, b ) )
 		return false;
-	if ( e.extra && e.extra->anchorBody )
+	if ( e.anchorBody )
 	{
-		b3dop::JointFrame& f = e.extra->anchorOnA ? a : b;
+		b3dop::JointFrame& f = e.anchorOnA ? a : b;
 		b3dop::JointFrame inWorld;
-		if ( world.localToWorld( e.extra->anchorBody, f, inWorld ) )
+		if ( world.localToWorld( e.anchorBody, f, inWorld ) )
 			f = inWorld;
 	}
 	return true;

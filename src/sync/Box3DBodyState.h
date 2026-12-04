@@ -611,6 +611,11 @@ struct Box3DObjectSync
 	bool wholeObject = false;			  // the object is one body (syncWholeObject), not one per point
 	bool anyAgents = false;				  // ragdoll agents: never skip (poses and flags change)
 	std::vector<Box3DAgentRecord> agents; // the object's ragdoll agents
+	// A whole object's skip markers (syncWholeObject): what its last scan read
+	// (wholeObjectMarks), and the Position data the mirror agrees with, read by
+	// that scan or written since by the write-back (dataMark).
+	uint64_t wholeMarks = 0;
+	uint64_t positionMark = 0;
 	// "<agent name>/<rig transform name>" -> its body (an anchor's name, as
 	// Bullet's constraints name an agent's transform).
 	std::unordered_map<std::string, Box3DBodyMirror*> agentByName;

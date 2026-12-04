@@ -15,11 +15,11 @@ unverified: [status.md](status.md), [status-areas.md](status-areas.md). Index an
   spread goes from the nodes with hits, `GlueGraph`) is 0.11 to 0.13 ms a frame awake, of which the
   spread is a few microseconds. What is left passes over every bond: the decay and break test, and the
   copy back (0.03).
-* Writing Joints on a fracture with Glue as One Body (`bench.py fracture:sep=0.0415,compound=1`, 13984 pieces, every
-  bond inside one moving compound, 2026-12-04): Checking Quiet Joints 1.6 ms and Live Frames and Feedback 2.9 ms a frame,
-  against an 11 ms Box3D step; time Checking Quiet Joints again. Most of the quiet check is the first touch of each
-  entry, a map node of its own; a software prefetch a few joints ahead gained 0.17 ms there and nothing in
-  `writeJointResults`.
+* Writing Joints on a fracture with Glue as One Body (`bench.py fracture:sep=0.0415,compound=1`, 13984 pieces, 101913
+  bonds on 13984 anchor points, all inside one moving compound, 2026-12-04): 4.0 ms a frame against an 11 ms Box3D
+  step. Checking Quiet Joints 0.9 (marking the moved bodies 0.19 of it), Live Frames and Feedback 2.2, Copying
+  Geometry 0.8 (Houdini's). What is left of the per-joint pass is reading each bond's entry and finding its compound
+  (`compoundBondReady`); the anchors are placed once per point.
 * `glue_fracture_vs_bullet` (Box, Points from Volume, Voronoi Fracture's constraints named Glue, frame 24) fails with
   Glue as One Body on: Box3D's equivalent Strength is 0.04 to 0.06x Bullet's, against 0.15 to 0.24x with it off (one
   landing, which scatters by about a quarter). A compound takes the landing as one rigid body, through the pieces that

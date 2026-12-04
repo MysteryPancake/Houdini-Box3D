@@ -22,11 +22,17 @@ Sub-stages are written out with their whole path (opening an event inside anothe
   Compound Pieces, Loose Pieces, Estimating), Reading Moves, Collecting Contacts
   (the per-step contacts for Recording Impacts), Merging Moves (with Substeps above 1) and Box3D Step, the measured
   `world.step` (`stepWorld`), so Box3D's time shows apart from the plugin's own stages. Each opens once per substep.
-* Post-Solve: Exporting Simulation Results (Compound Pieces, Writing Ids, Writing Back: Whole Objects, Copying Geometry,
-  Writing Points, Agents); Updating Constraint States (Advancing Glue, Writing Joints, `jointsAfterStep`: Checking Quiet
-  Joints, Copying Geometry, Live Frames and Feedback, Break Thresholds, Hashing Values); Recording Impacts (Writing Records); Recording Touches; Exporting
+* Post-Solve: Exporting Simulation Results (Compound Pieces, Writing Ids, Writing Back: Collecting Moves, Whole Objects
+  (Taking Data, Setting Pivots, Setting Values), Copying Geometry (`box3dWritableGeometry`), Writing Points (Locking
+  Geometry, Finding Points, Hardening Pages, Writing Attributes, Writing Packed Transforms, Releasing Geometry), Agents;
+  Writing Points opens per object, and Hardening Pages only for a parallel write); Updating Constraint States
+  (Advancing Glue, Writing Joints, `jointsAfterStep`: Checking Quiet Joints, Copying Geometry, Live Frames and
+  Feedback, Break Thresholds, Hashing Values); Recording Impacts (Writing Records); Recording Touches; Exporting
   Contact Points; Updating Points (Writing Attributes, Aging, Deleting Dead Points); Exporting Collision Shapes;
   Estimating Memory (`claimMemory`; most solves keep the last estimate). The two exports show with their toggles on.
+* Copying Geometry and most of Hardening Pages are the simulation cache's: the DOP network's cache keeps the last
+  frame's geometry, so a writable one is a copy. With Cache Simulation off both go to nearly nothing (17,328-box pile,
+  falling: Copying Geometry 2.4 ms a frame on, 0.003 off; Hardening Pages 0.23 against 0.04).
 
 Events open per step, object, network or collider, never per point, joint or RBD Object, and only on the solve thread.
 Functions outside the solver class take it as a `solver` argument (`syncObject` from `StepProgress::solver`). Box3D's

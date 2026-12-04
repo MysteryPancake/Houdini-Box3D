@@ -7,6 +7,7 @@
 
 #include <GA/GA_SplittableRange.h>
 #include <array>
+#include <optional>
 
 namespace box3dsolver
 {
@@ -128,29 +129,57 @@ MovedBodies collectMovedBodies( Box3DSharedState& st )
 	return out;
 }
 
-// Whole-object bodies: one Position data each (serial; few objects). Returns
-// how many could not be written.
-int writeWholeObjects( Box3DSharedState& st, SIM_ObjectArray& objects, const std::vector<int>& wholeMoves )
+// Whole-object bodies: one Position data each, serial (SIM_Data setters are not
+// known to be safe on several threads). The writable data is taken, then the
+// pivots set, then the values, each pass timed apart. Returns how many could
+// not be written.
+int writeWholeObjects( Box3DSharedState& st, SIM_ObjectArray& objects, const std::vector<int>& wholeMoves,
+					   const SIM_Solver* solver )
 {
-	int notWritten = 0;
-	for ( const int mi : wholeMoves )
+	struct WholeWrite
 	{
-		const b3dop::BodyMove& mv = st.moves[static_cast<size_t>( mi )];
-		Box3DBodyMirror* entry = static_cast<Box3DBodyMirror*>( mv.userData );
-		SIM_Object* obj = box3dObjectById( objects, entry->objectId, st.objectsSorted );
-		if ( !obj )
-			continue;
-		entry->awake = !mv.fellAsleep;
-		if ( !writeWholeObject( *obj, *entry, mv.pos, mv.rot, mv.lin, mv.ang ) )
-			++notWritten;
+		SIM_PositionSimple* data;
+		Box3DBodyMirror* entry;
+		const b3dop::BodyMove* move;
+	};
+	// Kept between steps (no allocation).
+	thread_local std::vector<WholeWrite> writes;
+	writes.clear();
+	int notWritten = 0;
+	{
+		UT_PerfMonAutoSolveEvent perf(
+			solver, "Post-Solve}/{Exporting Simulation Results}/{Writing Back}/{Whole Objects}/{Taking Data" );
+		for ( const int mi : wholeMoves )
+		{
+			const b3dop::BodyMove& mv = st.moves[static_cast<size_t>( mi )];
+			Box3DBodyMirror* entry = static_cast<Box3DBodyMirror*>( mv.userData );
+			SIM_Object* obj = box3dObjectById( objects, entry->objectId, st.objectsSorted );
+			if ( !obj )
+				continue;
+			entry->awake = !mv.fellAsleep;
+			if ( SIM_PositionSimple* ps = wholeObjectPosition( *obj ) )
+				writes.push_back( { ps, entry, &mv } );
+			else
+				++notWritten;
+		}
 	}
+	{
+		UT_PerfMonAutoSolveEvent perf(
+			solver, "Post-Solve}/{Exporting Simulation Results}/{Writing Back}/{Whole Objects}/{Setting Pivots" );
+		for ( const WholeWrite& w : writes )
+			setWholeObjectPivot( w.data, *w.entry );
+	}
+	UT_PerfMonAutoSolveEvent perf(
+		solver, "Post-Solve}/{Exporting Simulation Results}/{Writing Back}/{Whole Objects}/{Setting Values" );
+	for ( const WholeWrite& w : writes )
+		setWholeObjectPose( w.data, *w.entry, w.move->pos, w.move->rot, w.move->lin, w.move->ang );
 	return notWritten;
 }
 
 // ---- step 2 (parallel): write one body's attributes
 // The attribute handles of one object's geometry, and what it takes to write
-// one item. write() touches only its own point and its own item's entry, so
-// items can be written concurrently.
+// one item. writePoint and writePacked touch only their own item's point, entry
+// or primitive, so items can be written concurrently.
 class BodyWriter
 {
 public:
@@ -194,24 +223,50 @@ public:
 				 myAnyAwakeWrite ? myAwake.getAttribute() : nullptr };
 	}
 
-	void write( Box3DWriteItem& w ) const
+	// Some body may be packed: writePacked has work.
+	bool mayWritePacked() const
+	{
+		return myAnyPrims;
+	}
+
+	// The point attributes and the mirror. Touches only this item's point and entry.
+	void writePoint( Box3DWriteItem& w ) const
 	{
 		if ( w.off == GA_INVALID_OFFSET )
 			return;
 		const b3dop::BodyMove& mv = myMoves[static_cast<size_t>( w.move )];
 		writeAttributes( w, mv );
-		PackedNew pw;
-		const bool packed = composePacked( w, mv, pw );
-		if ( packed )
-			writePrimitive( pw );
-		updateMirror( w, mv, packed );
-#ifdef BOX3DDOP_DEBUG
-		if ( myVerifyReadback )
-			verifyReadback( w, packed ? &pw : nullptr );
-#endif
+		updateMirror( w, mv, isPacked( w ) );
 	}
 
+	// A packed body's transform. Touches only this item's primitive.
+	void writePacked( const Box3DWriteItem& w ) const
+	{
+		if ( w.off == GA_INVALID_OFFSET )
+			return;
+		PackedNew pw;
+		if ( composePacked( w, myMoves[static_cast<size_t>( w.move )], pw ) )
+			writePrimitive( pw );
+	}
+
+#ifdef BOX3DDOP_DEBUG
+	// After writePoint and writePacked.
+	void verify( const Box3DWriteItem& w ) const
+	{
+		if ( !myVerifyReadback || w.off == GA_INVALID_OFFSET )
+			return;
+		PackedNew pw;
+		const bool packed = composePacked( w, myMoves[static_cast<size_t>( w.move )], pw );
+		verifyReadback( w, packed ? &pw : nullptr );
+	}
+#endif
+
 private:
+	bool isPacked( const Box3DWriteItem& w ) const
+	{
+		return myAnyPrims && w.entry->packed;
+	}
+
 	void writeAttributes( const Box3DWriteItem& w, const b3dop::BodyMove& mv ) const
 	{
 		const GA_Offset off = w.off;
@@ -248,8 +303,8 @@ private:
 	// Packed: composes the new 3x3 into `pw`. False if the body is not packed.
 	bool composePacked( const Box3DWriteItem& w, const b3dop::BodyMove& mv, PackedNew& pw ) const
 	{
-		Box3DBodyMirror& me = *w.entry;
-		if ( !( myAnyPrims && me.packed ) )
+		const Box3DBodyMirror& me = *w.entry;
+		if ( !isPacked( w ) )
 			return false;
 		composePackedMatrix( mv.rot, me.rowScale, pw.newM3 );
 		b3dop::keepMirror( me.mirrored, pw.newM3 ); // a mirrored piece stays mirrored
@@ -340,31 +395,54 @@ private:
 
 // One object's results, st.writeItems[begin, end), into its (locked, writable)
 // geometry. Returns how many bodies could not be matched to a point or
-// primitive.
-int writeObjectResults( Box3DSharedState& st, GU_Detail* gdp, size_t begin, size_t end )
+// primitive. `solver` is for Performance Monitor events.
+int writeObjectResults( Box3DSharedState& st, GU_Detail* gdp, size_t begin, size_t end, const SIM_Solver* solver )
 {
 	std::vector<Box3DWriteItem>& items = st.writeItems;
 
-	if ( ensureResultAttribs( gdp ) )
-		startOrientAtIdentity( gdp );
-	const PointAttrs a( gdp ); // after the attributes exist
-
-	// ---- step 1 (serial): find each body's point in the geometry ----
-	resolvePointOffsets( gdp, a, items, begin, end );
+	// ---- step 1: find each body's point in the geometry ----
+	std::optional<PointAttrs> attrs;
 	int missing = 0;
-	for ( size_t k = begin; k < end; ++k )
-		if ( items[k].off == GA_INVALID_OFFSET )
-			++missing;
+	{
+		UT_PerfMonAutoSolveEvent perf(
+			solver, "Post-Solve}/{Exporting Simulation Results}/{Writing Back}/{Writing Points}/{Finding Points" );
+		if ( ensureResultAttribs( gdp ) )
+			startOrientAtIdentity( gdp );
+		attrs.emplace( gdp ); // after the attributes exist
+		resolvePointOffsets( gdp, *attrs, items, begin, end );
+		for ( size_t k = begin; k < end; ++k )
+			if ( items[k].off == GA_INVALID_OFFSET )
+				++missing;
+	}
 
-	// ---- step 2 (parallel): write attributes and packed transforms, one task
-	// per body ----
-	const BodyWriter writer( st, gdp, a, begin, end );
+	// ---- step 2 (parallel): write attributes, then packed transforms, one
+	// task per body ----
+	const BodyWriter writer( st, gdp, *attrs, begin, end );
 	const std::array<GA_Attribute*, 5> written = writer.writtenAttributes();
 	// Shared copy-on-write pages would race: a parallel pass hardens what it
 	// writes first.
 	if ( end - begin >= minParallelWrite() )
+	{
+		UT_PerfMonAutoSolveEvent perf(
+			solver, "Post-Solve}/{Exporting Simulation Results}/{Writing Back}/{Writing Points}/{Hardening Pages" );
 		hardenWrittenPages( gdp, end - begin, [&]( size_t j ) { return items[begin + j].off; }, written );
-	parallelForEach( end - begin, [&]( size_t j ) { writer.write( items[begin + j] ); }, minParallelWrite() );
+	}
+	{
+		UT_PerfMonAutoSolveEvent perf(
+			solver, "Post-Solve}/{Exporting Simulation Results}/{Writing Back}/{Writing Points}/{Writing Attributes" );
+		parallelForEach( end - begin, [&]( size_t j ) { writer.writePoint( items[begin + j] ); }, minParallelWrite() );
+	}
+	if ( writer.mayWritePacked() )
+	{
+		UT_PerfMonAutoSolveEvent perf(
+			solver,
+			"Post-Solve}/{Exporting Simulation Results}/{Writing Back}/{Writing Points}/{Writing Packed Transforms" );
+		parallelForEach( end - begin, [&]( size_t j ) { writer.writePacked( items[begin + j] ); }, minParallelWrite() );
+	}
+#ifdef BOX3DDOP_DEBUG
+	for ( size_t k = begin; k < end; ++k )
+		writer.verify( items[k] );
+#endif
 	for ( GA_Attribute* attr : written )
 		if ( attr )
 			attr->bumpDataId();
@@ -401,14 +479,19 @@ void SIM_SolverBox3D::writeResultsBack( SIM_Box3DWorld& worldData, SIM_ObjectArr
 	if ( st->moves.empty() )
 		return;
 
-	MovedBodies moved = collectMovedBodies( *st );
+	MovedBodies moved;
+	{
+		UT_PerfMonAutoSolveEvent perf( this,
+									   "Post-Solve}/{Exporting Simulation Results}/{Writing Back}/{Collecting Moves" );
+		moved = collectMovedBodies( *st );
+	}
 	int missing = moved.missing;
 	int wholeNotWritten = 0;
 	if ( !moved.wholeMoves.empty() )
 	{
 		UT_PerfMonAutoSolveEvent perf( this,
 									   "Post-Solve}/{Exporting Simulation Results}/{Writing Back}/{Whole Objects" );
-		wholeNotWritten = writeWholeObjects( *st, objects, moved.wholeMoves );
+		wholeNotWritten = writeWholeObjects( *st, objects, moved.wholeMoves, this );
 	}
 	warnCount( objects, wholeNotWritten,
 			   "object(s) have Position data the solver cannot write (not a "
@@ -459,8 +542,19 @@ void SIM_SolverBox3D::writeResultsBack( SIM_Box3DWorld& worldData, SIM_ObjectArr
 		{
 			UT_PerfMonAutoSolveEvent perf(
 				this, "Post-Solve}/{Exporting Simulation Results}/{Writing Back}/{Writing Points" );
-			SIM_GeometryAutoWriteLock lock( geo );
-			missing += writeObjectResults( *st, &lock.getGdp(), begin, end );
+			// The lock and its release are timed apart: taking it may copy a detail the cache still shares.
+			std::optional<SIM_GeometryAutoWriteLock> lock;
+			{
+				UT_PerfMonAutoSolveEvent e(
+					this,
+					"Post-Solve}/{Exporting Simulation Results}/{Writing Back}/{Writing Points}/{Locking Geometry" );
+				lock.emplace( geo );
+			}
+			missing += writeObjectResults( *st, &lock->getGdp(), begin, end, this );
+			UT_PerfMonAutoSolveEvent e(
+				this,
+				"Post-Solve}/{Exporting Simulation Results}/{Writing Back}/{Writing Points}/{Releasing Geometry" );
+			lock.reset();
 		}
 		noteOwnWrite( *st, *obj );
 	} );

@@ -294,7 +294,7 @@ std::vector<b3dop::GlueBond> glueBondList( const Box3DSharedState& st, bool with
 			if ( withParams )
 			{
 				g.params = e->extra->glueParams;
-				g.impact = e->extra->glueImpact;
+				g.impact = e->glueImpact;
 			}
 			if ( blankBroken && e->broken )
 				g.a = g.b = -1;
@@ -313,8 +313,7 @@ void refreshNetworkEntries( Box3DSharedState& st )
 		return;
 	st.networkEntriesDirty = false;
 	st.networkEntries.clear();
-	for ( auto& je : st.joints )
-		st.networkEntries[je.second.network].push_back( &je.second );
+	st.joints.forEach( [&st]( Box3DJointEntry& e ) { st.networkEntries[e.network].push_back( &e ); } );
 	// In primitive order: the write-back's threads then each write a run of
 	// neighbouring primitives (and the joints were made in that order).
 	for ( auto& kv : st.networkEntries )
@@ -369,8 +368,7 @@ void advanceGlue( Box3DSharedState& st, float dt )
 	std::vector<b3dop::GlueBond>& bonds = st.glueMirror;
 	std::vector<int> broken;
 	b3dop::glueAdvance( bonds, std::move( hits ), std::move( estimates ), dt, broken, &st.glueGraph );
-	box3dParallelFor(
-		bonds.size(), [&]( size_t i ) { st.glueBonds[i]->extra->glueImpact = bonds[i].impact; }, 2048, 256 );
+	box3dParallelFor( bonds.size(), [&]( size_t i ) { st.glueBonds[i]->glueImpact = bonds[i].impact; }, 2048, 256 );
 	st.glueMirrorQuiet = !anyImpact( bonds );
 	for ( const int i : broken )
 		st.glueBroken.push_back( st.glueBonds[static_cast<size_t>( i )] );
@@ -468,6 +466,7 @@ void switchToNextConstraint( const b3dop::Box3DWorld& world, Box3DJointEntry& e,
 		e.wroteA = asStored( anchorFrameOf( fa, e.adjA ), p64 );
 		e.wroteB = asStored( anchorFrameOf( fb, e.adjB ), p64 );
 		e.wrote = true;
+		e.wroteAtPoint = false;
 		e.switchFrames = true;
 	}
 }
@@ -684,21 +683,20 @@ b3dop::JointFrame placedFrame( const b3dop::BodyPose& pose, const b3dop::JointFr
 // are not kept where their pieces are: from the compound's pose. Its anchors
 // sit still in the compound body's space while the compound and the joint last
 // (the pieces' placement, the local frames and the SideFX offsets), so they are
-// read in that space once and kept on the bond (Box3DJointExtra::compoundA /
-// compoundB), and each frame places them, one transform per anchor. A re-aimed
-// joint's frame A changes every frame: read each time. False if the bond's two
-// pieces are not in one compound with a known pose, or it has no joint.
-bool compoundAnchors( const b3dop::Box3DWorld& world, const Box3DSharedState& st, Box3DJointEntry& e,
-					  b3dop::JointFrame& a, b3dop::JointFrame& b )
+// read in that space once and kept on the bond (Box3DJointEntry::compoundA /
+// compoundB); writeJointResults places them with the compound's pose, once per
+// anchor point. A re-aimed joint's frame A changes every frame: read each time.
+// False if the bond's two pieces are not in one compound with a known pose, or
+// it has no joint.
+bool compoundBondReady( const b3dop::Box3DWorld& world, const Box3DSharedState& st, Box3DJointEntry& e )
 {
 	int memberA = -1, memberB = -1;
 	const Box3DCompound* ca = compoundOfPiece( st, e.bodyA, memberA );
 	const Box3DCompound* cb = compoundOfPiece( st, e.bodyB, memberB );
-	if ( !ca || ca != cb || !ca->livePoseOk || !e.extra || !e.handle )
+	if ( !ca || ca != cb || !ca->livePoseOk || !e.handle )
 		return false;
 	const Box3DCompound& c = *ca;
-	Box3DJointExtra& x = *e.extra;
-	if ( x.compoundSerial != c.serial || x.compoundJoint != e.handle || e.reaim )
+	if ( e.compoundSerial != c.serial || e.compoundJoint != e.handle || e.reaim )
 	{
 		const Box3DCompoundMember& ma = c.members[static_cast<size_t>( memberA )];
 		const Box3DCompoundMember& mb = c.members[static_cast<size_t>( memberB )];
@@ -707,15 +705,29 @@ bool compoundAnchors( const b3dop::Box3DWorld& world, const Box3DSharedState& st
 		b3dop::JointFrame fa, fb;
 		if ( !world.jointWorldFramesAt( e.handle, pa, ma.lq, pb, mb.lq, fa, fb ) )
 			return false;
-		x.compoundA = anchorFrameOf( fa, e.adjA );
-		x.compoundB = anchorFrameOf( fb, e.adjB );
-		x.compoundSerial = c.serial;
-		x.compoundJoint = e.handle;
+		e.compoundA = anchorFrameOf( fa, e.adjA );
+		e.compoundB = anchorFrameOf( fb, e.adjB );
+		e.compoundSerial = c.serial;
+		e.compoundJoint = e.handle;
 	}
-	a = placedFrame( c.livePose, x.compoundA );
-	b = placedFrame( c.livePose, x.compoundB );
 	return true;
 }
+
+} // namespace
+
+bool compoundAnchorNow( const Box3DSharedState& st, const Box3DJointEntry& e, bool second, bool p64,
+						b3dop::JointFrame& out )
+{
+	int member = -1;
+	const Box3DCompound* c = compoundOfPiece( st, second ? e.bodyB : e.bodyA, member );
+	if ( !c || !c->livePoseOk || c->serial != e.compoundSerial || e.compoundJoint != e.handle || !e.handle )
+		return false;
+	out = asStored( placedFrame( c->livePose, second ? e.compoundB : e.compoundA ), p64 );
+	return true;
+}
+
+namespace
+{
 
 // What markQuietJoints found among a network's joints this step.
 struct JointsToWrite
@@ -747,12 +759,12 @@ JointsToWrite markQuietJoints( const Box3DSharedState& st, const std::vector<Box
 			Box3DJointEntry* e = entries[i];
 			// A bond inside a compound joins parked bodies, flagged with their
 			// compound's body. A world end that follows its animated anchor is a
-			// kinematic body of its own (Box3DJointExtra::anchorBody), not the
+			// kinematic body of its own (Box3DJointEntry::anchorBody), not the
 			// entry's 0.
-			const bool anchorMoves = e->extra && bodyMoved( moved, e->extra->anchorBody );
+			const bool anchorMoves = bodyMoved( moved, e->anchorBody );
 			const bool asleep =
 				e->handle && !anchorMoves && !bodyMoved( moved, e->bodyA ) && !bodyMoved( moved, e->bodyB );
-			const bool impactPending = e->glue && e->extra && e->extra->glueImpact != e->impactWritten;
+			const bool impactPending = e->glue && e->extra && e->glueImpact != e->impactWritten;
 			const bool madePending = e->writeLocal || e->madeRestLength >= 0.0f;
 			// (a Glue's impact decays each step until it reaches zero)
 			const bool nothingPending =
@@ -809,7 +821,7 @@ JointsToWrite markQuietJoints( const Box3DSharedState& st, const std::vector<Box
 // primitive, whose pages are hardened first; every attribute is made before.
 void writeJointResults( const b3dop::Box3DWorld& world, const Box3DSharedState& st, GU_Detail* gdp,
 						const std::vector<Box3DJointEntry*>& entries, const PrimExists& primOk,
-						const JointsToWrite& todo )
+						const JointsToWrite& todo, std::vector<b3dop::JointFrame>& pointWritten )
 {
 	if ( todo.active == 0 )
 		return;
@@ -904,8 +916,11 @@ void writeJointResults( const b3dop::Box3DWorld& world, const Box3DSharedState& 
 		GA_Offset pts[2];
 		if ( framesOk && primOk.twoPoints( primOff, pts ) )
 		{
-			b3dop::JointFrame anchorA, anchorB;
-			bool found = e->inCompound && compoundAnchors( world, st, *e, anchorA, anchorB );
+			// A bond inside a compound: its anchors are placed once per point after
+			// the pass, from the bond that writes the point (a fracture's pieces each
+			// anchor about 15 bonds, all at that point).
+			const bool atPoint = e->inCompound && compoundBondReady( world, st, *e );
+			bool found = atPoint;
 			if ( !found )
 			{
 				found = haveState = world.jointState( e->handle, e->type, !compoundGlue, js );
@@ -913,16 +928,15 @@ void writeJointResults( const b3dop::Box3DWorld& world, const Box3DSharedState& 
 				// them).
 				if ( found )
 				{
-					anchorA = anchorFrameOf( js.a, e->adjA );
-					anchorB = anchorFrameOf( js.b, e->adjB );
+					e->wroteA = asStored( anchorFrameOf( js.a, e->adjA ), p64 );
+					e->wroteB = asStored( anchorFrameOf( js.b, e->adjB ), p64 );
 				}
 			}
 			bool write = true;
 			if ( found )
 			{
-				e->wroteA = asStored( anchorA, p64 );
-				e->wroteB = asStored( anchorB, p64 );
 				e->wrote = true;
+				e->wroteAtPoint = atPoint;
 			}
 			else if ( !e->switchFrames )
 				write = false; // broken, or never made
@@ -948,18 +962,18 @@ void writeJointResults( const b3dop::Box3DWorld& world, const Box3DSharedState& 
 						h->set( primOff, 0.0f );
 				e->feedbackZeroed = true;
 			}
-			if ( e->extra->glueImpact != e->impactWritten && impactH )
+			if ( e->glueImpact != e->impactWritten && impactH )
 			{
-				impactH->set( primOff, e->extra->glueImpact );
-				e->impactWritten = e->extra->glueImpact;
+				impactH->set( primOff, e->glueImpact );
+				e->impactWritten = e->glueImpact;
 			}
 			return;
 		}
 		e->feedbackZeroed = false;
 		if ( impactH && e->glue && e->extra )
 		{
-			impactH->set( primOff, e->extra->glueImpact );
-			e->impactWritten = e->extra->glueImpact;
+			impactH->set( primOff, e->glueImpact );
+			e->impactWritten = e->glueImpact;
 		}
 		b3dop::JointFeedback rd;
 		float angle;
@@ -1002,6 +1016,8 @@ void writeJointResults( const b3dop::Box3DWorld& world, const Box3DSharedState& 
 	};
 	box3dParallelFor( entries.size(), writeOne, parallel ? 0 : entries.size() + 1, 64 );
 	std::atomic<bool> wroteFrames{ false };
+	if ( pointWritten.size() < writer.size() )
+		pointWritten.resize( writer.size() );
 	box3dParallelFor(
 		writer.size(),
 		[&]( size_t p ) {
@@ -1009,7 +1025,16 @@ void writeJointResults( const b3dop::Box3DWorld& world, const Box3DSharedState& 
 			if ( v == kNoWriter )
 				return;
 			const Box3DJointEntry* e = entries[v / 2];
-			const b3dop::JointFrame& f = ( v & 1 ) ? e->wroteB : e->wroteA;
+			const bool second = ( v & 1 ) != 0;
+			b3dop::JointFrame& f = pointWritten[p];
+			if ( e->wroteAtPoint )
+			{
+				// (compoundBondReady found its compound this pass)
+				if ( !compoundAnchorNow( st, *e, second, p64, f ) )
+					return;
+			}
+			else
+				f = second ? e->wroteB : e->wroteA;
 			const GA_Offset pt = static_cast<GA_Offset>( p );
 			pH.set( pt, box3dVec3D( f.pos ) );
 			orientH.set( pt, UT_QuaternionF( f.rot[0], f.rot[1], f.rot[2], f.rot[3] ) );
@@ -1038,7 +1063,8 @@ void writeJointResults( const b3dop::Box3DWorld& world, const Box3DSharedState& 
 // A switched joint's anchors are written where its frames were. Returns the
 // joints broken; sets `switched` if a constraint_name switched.
 int applyThresholdBreaks( Box3DSharedState& st, GU_Detail* gdp, const std::vector<Box3DJointEntry*>& entries,
-						  const std::vector<ThresholdHit>& hits, bool& switched )
+						  const std::vector<ThresholdHit>& hits, bool& switched,
+						  std::vector<b3dop::JointFrame>& pointWritten )
 {
 	b3dop::Box3DWorld& world = st.world;
 	const PrimExists primOk{ gdp };
@@ -1107,7 +1133,7 @@ int applyThresholdBreaks( Box3DSharedState& st, GU_Detail* gdp, const std::vecto
 		todo.active = moved.size();
 		for ( Box3DJointEntry* e : moved )
 			e->quiet = false;
-		writeJointResults( world, st, gdp, moved, primOk, todo );
+		writeJointResults( world, st, gdp, moved, primOk, todo, pointWritten );
 	}
 	return broke;
 }
@@ -1130,7 +1156,8 @@ void ageConstraints( GU_Detail* gdp, float dt )
 // constraint_name switched.
 bool writeNetworkResults( const b3dop::Box3DWorld& world, const Box3DSharedState& st, GU_Detail* gdp,
 						  const std::vector<Box3DJointEntry*>& entries, const std::vector<Box3DJointEntry*>* broken,
-						  const JointsToWrite& todo, float ageDt, const SIM_Solver* solver )
+						  const JointsToWrite& todo, float ageDt, std::vector<b3dop::JointFrame>& pointWritten,
+						  const SIM_Solver* solver )
 {
 	const PrimExists primOk{ gdp };
 	const bool switched = broken && writeBrokenJoints( world, gdp, primOk, *broken );
@@ -1139,7 +1166,7 @@ bool writeNetworkResults( const b3dop::Box3DWorld& world, const Box3DSharedState
 			solver, "Post-Solve}/{Updating Constraint States}/{Writing Joints}/{Live Frames and Feedback" );
 		if ( todo.made )
 			writeMadeJoints( world, gdp, entries, primOk );
-		writeJointResults( world, st, gdp, entries, primOk, todo );
+		writeJointResults( world, st, gdp, entries, primOk, todo, pointWritten );
 	}
 	if ( ageDt > 0.0f )
 		ageConstraints( gdp, ageDt );
@@ -1249,7 +1276,7 @@ int jointsAfterStep( Box3DSharedState& st, SIM_ObjectArray& objects, const SIM_S
 			SIM_GeometryAutoWriteLock lock( geo );
 			GU_Detail* gdp = &lock.getGdp();
 			switched = writeNetworkResults( world, st, gdp, entries, anyBroken ? &broken->second : nullptr, todo,
-											st.constraintAgeDt, solver );
+											st.constraintAgeDt, net.pointWritten, solver );
 			if ( thresholds )
 			{
 				UT_PerfMonAutoSolveEvent perf(
@@ -1259,7 +1286,7 @@ int jointsAfterStep( Box3DSharedState& st, SIM_ObjectArray& objects, const SIM_S
 				// constraint is tested (Box3DNetworkBreaks::testAll).
 				findThresholdBreaks( net.breaks, st.breakClock, gdp, testAll ? nullptr : &entries, hits );
 				if ( !hits.empty() )
-					broke += applyThresholdBreaks( st, gdp, entries, hits, switched );
+					broke += applyThresholdBreaks( st, gdp, entries, hits, switched, net.pointWritten );
 			}
 		}
 		// Our own write is not an edit: re-record the fingerprint (the lock is

@@ -27,7 +27,7 @@ its state in the object's `Position` data instead of point attributes.
   changing rebuilds the shapes on the same body. A body becoming static is retyped before the rebuild (a mesh needs
   it); one leaving static is rebuilt as hulls first (`updateWholeObjectBody`). Tests `static_rbd_object_mesh`,
   `static_rbd_object_retype`.
-* Settings (`readDynamicProps` with unbound point attributes; changes go through `applyPropChanges`, read every step):
+* Settings (`readDynamicProps` with unbound point attributes; changes go through `applyPropChanges`, read on every scan):
   Box3D Data whenever it is attached. Without it, the RBD Object's own data (`readRbdObjectSettings`, then
   `b3dop::rbdObjectSetup` over Box3D Data's defaults; option names from a Houdini 22.0 probe, read by name with
   `box3dDataOption` since none of the classes is in the HDK):
@@ -35,17 +35,19 @@ its state in the object's `Position` data instead of point attributes.
     computes density x volume from its shapes as for points), `inertialtensorstiffness` (the inertia scale). With
     `computeinertialtensor` on and `computeinertialtensortype` at Use Bounding Box (index 1, or a token containing
     "box" / "bound"), the inertia is that of a solid box with the mass and the geometry's object-space bounding box
-    (`BodyProps::boundsInertia`, applied in `applyBodyMass`; the extents are rescanned every step); the scale still
-    applies. `computeinertialtensor` off keeps the computed inertia (the RBD Bullet Solver reads neither the toggle nor the type,
-    so its inertia does not change with them; the solver's Bounding Box Inertia gives the shapes Bullet's box inertia,
+    (`BodyProps::boundsInertia`, applied in `applyBodyMass`; the extents are measured again only when the geometry or
+    its transform changes, `Box3DBodyMirror::boundsKey`); the scale still applies. `computeinertialtensor` off keeps
+    the computed inertia (the RBD Bullet Solver reads neither the toggle nor the type, so its inertia does not change
+    with them; the solver's Bounding Box Inertia gives the shapes Bullet's box inertia,
     [body-features.md](body-features.md); `rbd_object_inertia_bullet`). The node has no tensor parameter. Glue options
     are not read. `computecom` on (the default): the pivot is the geometry's centre of mass (`objectCentreOfMass`),
     as Bullet takes it: with Concave the centre of volume of its polygons taken as a closed mesh (`meshVolumeCentroid`;
     a polygon-less or open mesh falls through); with a hull per connected set the hulls' centroids weighted by their
     volumes (`Box3DWorld::hullCentroid`'s volume out-parameter); otherwise the centroid of the convex hull of all the
-    object-space points. Each falls back to the next, the last to the bounding box centre, because Houdini's solvers fill `p` in themselves and it is (0, 0, 0) until then (the body would otherwise
-    spin about the world origin, away from the shape; `bullet_rbd_box_settle`, `bullet_rbd_pivot`). Recomputed only
-    when the geometry or its transform changes (`Box3DBodyMirror::pivotKey`). `computecom` off: `p`, read through
+    object-space points. Each falls back to the next, the last to the bounding box centre, because Houdini's solvers
+    fill `p` in themselves and it is (0, 0, 0) until then (the body would otherwise spin about the world origin, away
+    from the shape; `bullet_rbd_box_settle`, `bullet_rbd_pivot`). Recomputed only when the geometry or its transform
+    changes (`Box3DBodyMirror::pivotKey`). `computecom` off: `p`, read through
     `getPivot`.
   * `SolverParms` (`ActiveValue`, Create Active Object): off makes the body static (`rbdObjectSetup`), as `active = 0`
     does on a point. Read every step, so toggling retypes the body. In practice Houdini does not give the solver an
@@ -64,20 +66,32 @@ its state in the object's `Position` data instead of point attributes.
     Mass, so a 1 m box is 1000 kg; friction 1; bounce 0.5; a convex hull). Body type is the node's, or static with
     Create Active Object off (no `animated`).
 * Mirror: one entry, key `makeBodyKey(objectId, kWholeObjectId = -1)`, `wholeObject = true`, `pivot`, no point
-  (`pointOff` -1, `pointIndex` -1 in Impacts). The object scans every step (one body: no fingerprint).
+  (`pointOff` -1, `pointIndex` -1 in Impacts).
   `Box3DObjectSync::wholeObject` makes aging and point `force` / `torque` skip the object; Force DOPs still apply.
   Joint anchors name the object (Anchors: an object with one body).
-* Edits: Position data differing from what the solver last wrote (`poseDiffers`) teleports a static or dynamic body,
-  as an edited point does. A kinematic one (a Kinematic Box3D Data) gets `setTargetTransformByHandle(cur, stepDt)`
-  instead, so it pushes what it touches, and its velocity is cleared on the first step without an edit (`driven`), as
-  an `animated` point. It is not written back. Test `rbd_object_kinematic_pushes`, against Bullet
+* Skip (`wholeObjectMarks`, `Box3DObjectSync::wholeMarks`): the unique ids (`dataMark`; Houdini gives a data a new one
+  on every non-const access) of the Geometry and Box3D Data, or without it SolverParms, PhysicalParms and BulletData,
+  with `geometryIdentity`, the geometry's own transform and the solver's Bounding Box Inertia. Those equal, and the
+  Position data the one the mirror agrees with (`positionMark`: read by the last scan or written since), the scan is
+  skipped and the entry stays live under `liveStamp`, as a skipped point object's. A driven kinematic body keeps
+  scanning, so its velocity is cleared. Debug builds log `scan skipped`.
+* Edits: Position data other than the one the mirror agrees with and differing from the mirror (`poseDiffers`), or a new
+  pivot, teleports a static or dynamic body and wakes it (`b3Body_SetTransform` does not), as an edited point does. Test
+  `rbd_object_moved_at_rest`. A kinematic one (a Kinematic Box3D Data) gets `setTargetTransformByHandle(cur, stepDt)`
+  instead, so it pushes what it touches, and its velocity is cleared on the first step without an edit (`driven`), as an
+  `animated` point. It is not written back. Test `rbd_object_kinematic_pushes`, against Bullet
   `bullet_kinematic_object_push`.
-* Write-back (`writeWholeObject`, from `writeResultsBack`'s move events, serial): the `SIM_PositionSimple` at
-  `Position` (created as a `SIM_Motion` if missing; other `SIM_Position` kinds are left alone with a warning): pivot,
-  orientation, translation, then velocities when it is a `SIM_Motion` (RBD State stays an RBD State). The translation
-  is first written as "pivot displacement" (rotate about the pivot, then translate); if `getTransform` does not then
-  put the pivot on the body, it is rewritten as the pivot's world position. The mirror takes the read-back
-  (`readWholePose`) so float storage is not an edit. Double-precision setters (`setPosition(UT_Vector3D)`).
+* Write-back (`writeWholeObjects` in `Box3DWriteBack.cpp`, from `writeResultsBack`'s move events), in three serial
+  passes, timed apart. `wholeObjectPosition`: the `SIM_PositionSimple` at `Position` (created as a `SIM_Motion` if
+  missing; other `SIM_Position` kinds are left alone with a warning); `setWholeObjectPivot`; `setWholeObjectPose`:
+  orientation, translation, then velocities when it is a `SIM_Motion` (RBD State stays an RBD State). SIM data setters
+  are not known to be safe on several threads, so none runs in parallel. The translation is first written as "pivot
+  displacement" (rotate about the pivot, then translate); if `getTransform` does not then put the pivot on the body, it
+  is rewritten as the pivot's world position. The mirror takes the data read back as the next scan reads it (float
+  storage, with the mirror's pivot), so a node that touches the data without moving it is not an edit, and
+  `positionMark` the data's id. Double-precision setters (`setPosition(UT_Vector3D)`). Cost on `objects` (1536 RBD
+  Objects): Taking Data about 4 to 5 ms a frame, the two other passes 0.5 together. That is Houdini's copy-on-write of
+  the data shared with the previous frame.
 * HDK, from the reference: `SIM_ColliderLabel::getColliderLabel` (`GETSET_DATA_FUNCS_S`), `SIM_COLLIDERS_DATANAME`,
   `SIM_COLLIDERLABEL_PACKEDOBJECT`, `SIM_POSITION_DATANAME`; `SIM_Position::getPivot` / `getOrientation` /
   `getTransform`; `SIM_PositionSimple` `Position` / `Pivot` (V3) and `Orientation` (Q) GETSET; `SIM_Motion` (a

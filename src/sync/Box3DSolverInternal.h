@@ -727,8 +727,12 @@ bool isWholeObject( const SIM_Object& obj );
 bool readWholePose( const SIM_Object& obj, double pivot[3], Box3DBodyPose& out, const double* forcePivot = nullptr );
 void syncWholeObject( Box3DSharedState& st, const SIM_Object& obj, const SIM_Geometry& geo, const GU_Detail* gdp,
 					  SyncCounts& c );
-bool writeWholeObject( SIM_Object& obj, Box3DBodyMirror& e, const double pos[3], const float rot[4], const float lin[3],
-					   const float ang[3] );
+// The write-back in three parts, serial: wholeObjectPosition (null: the
+// Position data cannot be written), setWholeObjectPivot, setWholeObjectPose.
+SIM_PositionSimple* wholeObjectPosition( SIM_Object& obj );
+void setWholeObjectPivot( SIM_PositionSimple* ps, const Box3DBodyMirror& e );
+void setWholeObjectPose( SIM_PositionSimple* ps, Box3DBodyMirror& e, const double pos[3], const float rot[4],
+						 const float lin[3], const float ang[3] );
 
 // ---- after the step (Box3DPostStep.cpp, Box3DWriteBack.cpp, Box3DImpacts.cpp)
 // and forces (Box3DForces.cpp) ----

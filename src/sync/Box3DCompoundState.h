@@ -48,7 +48,7 @@ struct Box3DCompound
 	b3dop::BodyHandle body = 0;
 	// Unique among the compounds the solver ever made (Box3DSharedState::
 	// compoundSerial): what a bond's kept anchors were read for
-	// (Box3DJointExtra::compoundSerial). A member's lp / lq and the body's origin
+	// (Box3DJointEntry::compoundSerial). A member's lp / lq and the body's origin
 	// never change while the compound lasts (shrink only drops members).
 	uint64_t serial = 0;
 	std::vector<Box3DCompoundMember> members;

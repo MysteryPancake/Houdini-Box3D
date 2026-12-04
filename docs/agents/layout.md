@@ -60,7 +60,8 @@ src/                  The include root: includes are written "core/Box3DWorld.h"
     Box3DState.h           Box3DSharedState: the world, mirrors, scratch and flags; includes the three below
     Box3DBodyState.h       The body mirror and its map, per-object sync records, point slots and writes,
                            affector bodies
-    Box3DJointState.h      Joint entries (and what few joints keep), Glue nodes, constraint kinds and networks
+    Box3DJointState.h      Joint entries (and what few joints keep) and their table, Glue nodes, constraint kinds
+                           and networks
     Box3DCompoundState.h   Compound members and the compound (glued groups run as one body)
     Box3DAttribNames.h     The point attributes the solver reads, by name (PointAttrs and the prop markers come
                            from it)

@@ -822,16 +822,14 @@ void planAllGroups( Box3DSharedState& st, GroupPlan& plan )
 	st.tiedBodies.clear();
 	{
 		const std::unordered_set<const Box3DJointEntry*> bondSet( st.glueBonds.begin(), st.glueBonds.end() );
-		for ( const auto& kv : st.joints )
-		{
-			const Box3DJointEntry& j = kv.second;
+		st.joints.forEach( [&]( const Box3DJointEntry& j ) {
 			if ( bondSet.count( &j ) || !w.isJointValid( j.handle ) )
-				continue;
+				return;
 			if ( j.bodyA )
 				st.tiedBodies.insert( j.bodyA );
 			if ( j.bodyB )
 				st.tiedBodies.insert( j.bodyB );
-		}
+		} );
 	}
 	st.tiedKnown = true;
 

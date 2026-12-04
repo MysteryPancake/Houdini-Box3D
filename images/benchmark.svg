@@ -15,8 +15,8 @@
 <text class="tx" x="100" y="86" text-anchor="end">Pile</text>
 <rect class="bullet" x="110" y="70" width="1080.0" height="14" rx="4"/>
 <text class="mu" x="1196.0" y="81">0.107 s</text>
-<rect class="box" x="110" y="87" width="14.2" height="14" rx="4"/>
-<text class="mu" x="130.2" y="98">0.0014 s</text>
+<rect class="box" x="110" y="87" width="14.5" height="14" rx="4"/>
+<text class="mu" x="130.5" y="98">0.0014 s</text>
 <rect class="sop" x="110" y="104" width="29.7" height="14" rx="4"/>
 <text class="mu" x="145.7" y="115">0.0029 s</text>
 <text class="tx" x="100" y="154" text-anchor="end">Joints</text>
@@ -92,25 +92,25 @@
 <text class="mu" x="216.4" y="846">0.0099 s</text>
 <rect class="sop" x="110" y="852" width="126.1" height="14" rx="4"/>
 <text class="mu" x="242.1" y="863">0.012 s</text>
-<text class="tx" x="100" y="902" text-anchor="end">Wall</text>
-<rect class="bullet" x="110" y="886" width="1068.9" height="14" rx="4"/>
-<text class="mu" x="1184.9" y="897">0.106 s</text>
-<rect class="box" x="110" y="903" width="264.7" height="14" rx="4"/>
-<text class="mu" x="380.7" y="914">0.026 s</text>
-<rect class="sop" x="110" y="920" width="320.6" height="14" rx="4"/>
-<text class="mu" x="436.6" y="931">0.032 s</text>
-<text class="tx" x="100" y="970" text-anchor="end">Animated</text>
-<rect class="bullet" x="110" y="954" width="1024.6" height="14" rx="4"/>
-<text class="mu" x="1140.6" y="965">0.101 s</text>
-<rect class="box" x="110" y="971" width="284.4" height="14" rx="4"/>
-<text class="mu" x="400.4" y="982">0.028 s</text>
-<rect class="sop" x="110" y="988" width="286.4" height="14" rx="4"/>
-<text class="mu" x="402.4" y="999">0.028 s</text>
-<text class="tx" x="100" y="1038" text-anchor="end">Objects</text>
-<rect class="bullet" x="110" y="1022" width="978.6" height="14" rx="4"/>
-<text class="mu" x="1094.6" y="1033">0.097 s</text>
-<rect class="box" x="110" y="1039" width="286.2" height="14" rx="4"/>
-<text class="mu" x="402.2" y="1050">0.028 s</text>
+<text class="tx" x="100" y="902" text-anchor="end">Objects</text>
+<rect class="bullet" x="110" y="886" width="978.6" height="14" rx="4"/>
+<text class="mu" x="1094.6" y="897">0.097 s</text>
+<rect class="box" x="110" y="903" width="247.5" height="14" rx="4"/>
+<text class="mu" x="363.5" y="914">0.024 s</text>
+<text class="tx" x="100" y="970" text-anchor="end">Wall</text>
+<rect class="bullet" x="110" y="954" width="1068.9" height="14" rx="4"/>
+<text class="mu" x="1184.9" y="965">0.106 s</text>
+<rect class="box" x="110" y="971" width="264.7" height="14" rx="4"/>
+<text class="mu" x="380.7" y="982">0.026 s</text>
+<rect class="sop" x="110" y="988" width="320.6" height="14" rx="4"/>
+<text class="mu" x="436.6" y="999">0.032 s</text>
+<text class="tx" x="100" y="1038" text-anchor="end">Animated</text>
+<rect class="bullet" x="110" y="1022" width="1024.6" height="14" rx="4"/>
+<text class="mu" x="1140.6" y="1033">0.101 s</text>
+<rect class="box" x="110" y="1039" width="284.4" height="14" rx="4"/>
+<text class="mu" x="400.4" y="1050">0.028 s</text>
+<rect class="sop" x="110" y="1056" width="286.4" height="14" rx="4"/>
+<text class="mu" x="402.4" y="1067">0.028 s</text>
 <text class="tx" x="100" y="1106" text-anchor="end">Agents</text>
 <rect class="bullet" x="110" y="1090" width="1048.8" height="14" rx="4"/>
 <text class="mu" x="1164.8" y="1101">0.104 s</text>

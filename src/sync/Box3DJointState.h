@@ -17,6 +17,7 @@
 #include <GU/GU_DetailHandle.h>
 #include <algorithm>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <string>
 #include <unordered_map>
@@ -27,27 +28,8 @@
 // The parts of a joint entry that few joints use (Box3DJointEntry::extra).
 struct Box3DJointExtra
 {
-	// ---- read every step for each joint that has an extra (markQuietJoints,
-	// writeJointResults): first, so they share a cache line.
-
-	// SideFX Glue: its accumulated `impact` (the attribute of the same name),
-	// kept from step to step; its options are glueParams.
-	float glueImpact = 0.0f;
-	// A world end whose authored anchor moves (animated constraint geometry): the
-	// shapeless kinematic body the joint holds instead of the world, which end it
-	// is, and where the body goes this frame (driveWorldAnchors). 0: none.
-	bool anchorOnA = false;
-	b3dop::BodyHandle anchorBody = 0;
-	// A bond inside a compound (Box3DJointEntry::inCompound): its two anchors in
-	// the compound body's space, which hold while the compound and the joint last,
-	// and the compound (Box3DCompound::serial, 0: none) and joint they were read
-	// for. writeJointResults places them with the compound's pose each frame.
-	uint64_t compoundSerial = 0;
-	b3dop::JointHandle compoundJoint = 0;
-	b3dop::JointFrame compoundA, compoundB;
-
-	// ---- the rest
-
+	// A moving world anchor (Box3DJointEntry::anchorBody): where its body goes
+	// this frame (driveWorldAnchors).
 	b3dop::JointFrame anchorTarget;
 	// SideFX Glue: the bond's options.
 	b3dop::GlueParams glueParams;
@@ -77,28 +59,37 @@ struct Box3DJointExtra
 // One joint made from a primitive of a constraint network (Box3DJointSync.cpp).
 //
 // The fields are in the order the per-step passes touch them: a fracture has
-// tens of thousands of joints, each entry a node of its own, so what
-// markQuietJoints and writeJointResults read for every joint comes first, to
-// cost a cache line or two rather than one per field. Keep new per-step fields
-// in the first part.
-struct Box3DJointEntry
+// tens of thousands of joints, so what markQuietJoints reads for every joint
+// fills the first cache line (the entry is aligned to one), what
+// writeJointResults reads and writes comes next, and what the joint was made
+// from comes last. Box3DJointTable keeps the entries of a network read one after
+// another, so the passes walk memory in order. Keep new per-step fields in the
+// first part, and in the entry rather than in `extra`.
+struct alignas( 64 ) Box3DJointEntry
 {
-	// ---- hot: read for every joint every step
+	// ---- hot: read for every joint every step (markQuietJoints)
 
 	b3dop::JointHandle handle = 0; // 0: none (broken, or its anchors did not resolve)
 	b3dop::BodyHandle bodyA = 0;   // 0: the world
 	b3dop::BodyHandle bodyB = 0;
+	// A world end whose authored anchor moves (animated constraint geometry): the
+	// shapeless kinematic body the joint holds instead of the world (its target is
+	// in `extra`). 0: none. anchorOnA: which end it is.
+	b3dop::BodyHandle anchorBody = 0;
 	// What only some joints keep, made on first use so the others do not carry
-	// it (about a quarter of an entry).
+	// it.
 	std::unique_ptr<Box3DJointExtra> extra;
-	GA_Offset prim = GA_INVALID_OFFSET;
 	b3dop::JointType type = b3dop::JointType::Weld;
 	// distance made with restlength < 0: written to `auto_restlength` once
 	float madeRestLength = -1.0f;
-	// What a bond inside a compound last wrote of `impact` (inCompound).
+	// SideFX Glue: its accumulated `impact` (the attribute of the same name),
+	// kept from step to step; its options are in `extra` (glueParams).
+	float glueImpact = 0.0f;
+	// What a Glue bond last wrote of `impact` (inCompound: only that is written).
 	float impactWritten = -1.0f;
 	bool broken = false; // broke (force / torque threshold): never remade
-	// Live frames written (wroteA / wroteB below hold them).
+	// Live frames written (wroteA / wroteB below hold them, or the points'
+	// frames when wroteAtPoint).
 	bool wrote = false;
 	// Both bodies asleep (or fixed) when the write-back last visited the joint,
 	// and then already written: its live frames and feedback are not written
@@ -111,22 +102,34 @@ struct Box3DJointEntry
 	// (brokeLocalKnown below).
 	bool switchFrames = false;
 	// SideFX Glue: breaks on the impulse of the hits its bodies take, not on a
-	// load (core/Box3DGlue.h, docs/agents/joints-sidefx.md); its bond and
-	// `impact` are in `extra`.
+	// load (core/Box3DGlue.h, docs/agents/joints-sidefx.md); its bond is in
+	// `extra`.
 	bool glue = false;
 	// A Glue bond between two pieces of one compound (Box3DCompoundSync.cpp):
 	// the weld carries nothing, so its force, torque, distance and angle are
 	// written as zero once and only `impact` after that. feedbackZeroed /
 	// impactWritten say what was written.
 	bool inCompound = false;
-	bool feedbackZeroed = false;
 
-	// ---- read or written when the joint is written
+	// ---- read or written when the joint is written (writeJointResults)
 
+	GA_Offset prim = GA_INVALID_OFFSET;
+	// A bond inside a compound (inCompound): its two anchors in the compound
+	// body's space, which hold while the compound and the joint last, and the
+	// compound (Box3DCompound::serial, 0: none) and joint they were read for.
+	// writeJointResults places them with the compound's pose each frame.
+	uint64_t compoundSerial = 0;
+	b3dop::JointHandle compoundJoint = 0;
+	b3dop::JointFrame compoundA, compoundB;
 	// Live frames: after each step the anchors' current_P / current_orient are
 	// set to where the joint's frames are (written networks only). What was
-	// written, to tell our writes from edits upstream.
+	// written, to tell our writes from edits upstream. A bond inside a compound
+	// leaves them as they were: its anchors are placed once per point, and what
+	// was written is the network's pointWritten (wroteAtPoint).
 	b3dop::JointFrame wroteA, wroteB;
+	bool wroteAtPoint = false;
+	bool feedbackZeroed = false;
+	bool anchorOnA = false;
 	// SideFX data only: the joint's frames relative to its anchors
 	// (b3dop::sideFXFrameOffsets), so the anchors written back are the anchors,
 	// not the frames. Identity for Box3D nodes.
@@ -171,12 +174,125 @@ struct Box3DJointEntry
 	// when they change.
 	bool massDependent = false;
 
+	// Its key (network key + primitive offset) and place in Box3DJointTable.
+	uint64_t key = 0;
+	uint32_t slot = 0;
+
 	Box3DJointExtra& ensureExtra()
 	{
 		if ( !extra )
 			extra = std::make_unique<Box3DJointExtra>();
 		return *extra;
 	}
+};
+
+// The joint entries (Box3DSharedState::joints), found by key. They live in
+// blocks: an entry never moves while it exists (it is its Box3D joint's user
+// data, and the Glue lists, the networks' lists and the motor, re-aim and anchor
+// lists point at it), and a network read makes its joints one after another in
+// primitive order, so they sit together in memory as the per-step passes walk
+// them. Freed slots are used again, lowest first, by the next entries made.
+class Box3DJointTable
+{
+public:
+	Box3DJointEntry* find( uint64_t key )
+	{
+		const auto it = myIndex.find( key );
+		return it != myIndex.end() ? &at( it->second ) : nullptr;
+	}
+	const Box3DJointEntry* find( uint64_t key ) const
+	{
+		const auto it = myIndex.find( key );
+		return it != myIndex.end() ? &at( it->second ) : nullptr;
+	}
+
+	// The entry for `key`, made (default) if there was none; true if made.
+	std::pair<Box3DJointEntry*, bool> emplace( uint64_t key )
+	{
+		const auto ins = myIndex.try_emplace( key, 0u );
+		if ( !ins.second )
+			return { &at( ins.first->second ), false };
+		uint32_t slot;
+		if ( !myFree.empty() )
+		{
+			// The lowest free slot: a network made again fills its slots in order.
+			std::pop_heap( myFree.begin(), myFree.end(), std::greater<uint32_t>() );
+			slot = myFree.back();
+			myFree.pop_back();
+		}
+		else
+		{
+			slot = myEnd++;
+			if ( ( slot >> kBlockShift ) >= myBlocks.size() )
+				myBlocks.push_back( std::make_unique<Box3DJointEntry[]>( kBlockSize ) );
+			myLive.push_back( 0 );
+		}
+		ins.first->second = slot;
+		myLive[slot] = 1;
+		Box3DJointEntry& e = at( slot );
+		e.key = key;
+		e.slot = slot;
+		return { &e, true };
+	}
+
+	// Drops the entry (its pointer is then stale; its slot is reset for reuse).
+	void erase( Box3DJointEntry& e )
+	{
+		const uint32_t slot = e.slot;
+		myIndex.erase( e.key );
+		e = Box3DJointEntry();
+		myLive[slot] = 0;
+		myFree.push_back( slot );
+		std::push_heap( myFree.begin(), myFree.end(), std::greater<uint32_t>() );
+	}
+
+	// Calls f( entry ) for every entry, in slot order. f may erase the entry it
+	// is given.
+	template <typename F> void forEach( F&& f )
+	{
+		for ( uint32_t s = 0; s < myEnd; ++s )
+			if ( myLive[s] )
+				f( at( s ) );
+	}
+	template <typename F> void forEach( F&& f ) const
+	{
+		for ( uint32_t s = 0; s < myEnd; ++s )
+			if ( myLive[s] )
+				f( static_cast<const Box3DJointEntry&>( at( s ) ) );
+	}
+
+	size_t size() const
+	{
+		return myIndex.size();
+	}
+	void reserve( size_t n )
+	{
+		myIndex.reserve( n );
+	}
+
+	// A rough size, for the memory estimate.
+	size_t bytes() const
+	{
+		return myBlocks.size() * kBlockSize * sizeof( Box3DJointEntry ) + myLive.capacity() +
+			   myFree.capacity() * sizeof( uint32_t ) +
+			   myIndex.size() * ( sizeof( std::pair<const uint64_t, uint32_t> ) + 2 * sizeof( void* ) ) +
+			   myIndex.bucket_count() * sizeof( void* );
+	}
+
+private:
+	static constexpr uint32_t kBlockShift = 10;
+	static constexpr uint32_t kBlockSize = 1u << kBlockShift;
+
+	Box3DJointEntry& at( uint32_t slot ) const
+	{
+		return myBlocks[slot >> kBlockShift][slot & ( kBlockSize - 1 )];
+	}
+
+	std::vector<std::unique_ptr<Box3DJointEntry[]>> myBlocks;
+	std::vector<uint8_t> myLive;  // per slot below myEnd: holds an entry
+	std::vector<uint32_t> myFree; // a min-heap
+	uint32_t myEnd = 0;			  // slots used so far
+	std::unordered_map<uint64_t, uint32_t> myIndex;
 };
 
 // Whether the joint is an edge of the glue graph (the groups that run as one
@@ -243,8 +359,9 @@ struct Box3DJointNetwork
 	// written. Kept from the first fingerprint change between two steps on (an
 	// edit upstream, or a SOP Solver after the solver, whose copy gives every
 	// attribute a new data id), so that a new fingerprint over the same values
-	// is not read again; valueKnown is false after a write that must be read.
-	// Dropped after kValueQuietSteps steps with no change from outside
+	// is not read again, and for one step after the network's first read (the
+	// first SOP Solver copy); valueKnown is false after a write that must be
+	// read. Dropped after kValueQuietSteps steps with no change from outside
 	// (quietSteps counts them).
 	bool trackValues = false;
 	bool valueKnown = false;
@@ -280,6 +397,10 @@ struct Box3DJointNetwork
 	// Constraint Network DOP's SOP import, whose SOP has the Break Thresholds.
 	int creatorId = -1;
 	Box3DNetworkBreaks breaks;
+	// The current_P / current_orient last written to each point (by point
+	// offset), what a joint with Box3DJointEntry::wroteAtPoint compares its
+	// anchors with to tell an edit upstream.
+	std::vector<b3dop::JointFrame> pointWritten;
 };
 
 // What one bond adds to the signature of the bond list (kGlueCountSalt for the

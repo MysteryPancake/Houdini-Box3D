@@ -25,14 +25,15 @@ after-step write-back: [joint-networks.md](joint-networks.md). Index and rules: 
     positions lose about a float step at the coordinates' size per rebuild; `asLocalFrame` only renormalises a
     quaternion). The live `current_*` are still read: to make new joints and to see edits.
   * Edits: the entry remembers the authored anchors it was made from (`authA` / `authB`) and what it wrote (`wroteA` /
-    `wroteB`), as stored in float. A reprocessed network whose `P` / `orient` differ from the first, or whose
-    `current_*` differ from the second (1e-5 relative; q and -q equal), was edited upstream (a SOP Solver): the joint
-    is remade from the authored `P` / `orient` (an edit of the authored anchors made just before a world rebuild is
-    not seen: the rebuild trusts `current_*`). The signature therefore leaves the frames out for written networks; a
+    `wroteB`, or for a bond placed per point, `wroteAtPoint`, the network's `pointWritten`), as stored in float. A
+    reprocessed network whose `P` / `orient` differ from the first, or whose `current_*` differ from the second
+    (1e-5 relative; q and -q equal), was edited upstream (a SOP Solver): the joint is remade from the authored `P` /
+    `orient` (an edit of the authored anchors made just before a world rebuild is not seen: the rebuild trusts
+    `current_*`). The signature therefore leaves the frames out for written networks; a
     network that could not be written (`writable` false) keeps the frames in its signature, so editing them remakes
     the joint. An edit of only a world end's `P` / `orient` (an animated world anchor, written networks) is not a
     remake: `followWorldAnchor` moves the joint once onto a shapeless kinematic body of its own
-    (`Box3DJointExtra::anchorBody`), and `driveWorldAnchors` gives that body the anchor as its target every frame, so
+    (`Box3DJointEntry::anchorBody`), and `driveWorldAnchors` gives that body the anchor as its target every frame, so
     it moves there over the frame's steps with that velocity (`moving_world_anchor`). Bullet gives its anchor no
     velocity, so a joint dragged along by one trails less here. `jointLocalFramesOf` keeps that end's saved local
     frames relative to the world.
@@ -51,17 +52,21 @@ after-step write-back: [joint-networks.md](joint-networks.md). Index and rules: 
     has not moved, so its joints' values hold.
   * A bond inside a compound joins two parked bodies, which are not kept where their pieces are. Its anchors do not
     move in the compound body's space while the compound and the joint last (members keep `lp` / `lq`, `shrink` keeps
-    the body's origin), so `compoundAnchors` reads them there once (`jointWorldFramesAt` at the members' placement,
-    less the SideFX offset) into `Box3DJointExtra::compoundA` / `compoundB` and places them with the compound's
-    `livePose` each frame. The bond's compound comes from `compoundOfPiece` (`Box3DSharedState::glueSlots`, brought up
-    to date by `markMovedBodies`; see [glue-compound.md](glue-compound.md)), never a pointer kept on the bond: the
-    kept anchors hold while the compound's
-    `Box3DCompound::serial` and the joint handle match what they were read for, so a dissolved compound, one made
-    in its place or a remade joint is never trusted, whatever `markCompoundBonds` did. A re-aimed joint reads them
-    every frame.
-  * Both passes are bound by memory, not by Box3D: every entry is a node of `Box3DSharedState::joints`, so each joint
-    is a cache miss. `Box3DJointEntry` keeps the fields the per-step passes read for every joint first (and
-    `Box3DJointExtra` its `glueImpact` and `anchorBody`), so the quiet check touches a line or two of each.
+    the body's origin), so `compoundBondReady` reads them there once (`jointWorldFramesAt` at the members' placement,
+    less the SideFX offset) into `Box3DJointEntry::compoundA` / `compoundB`. They are placed with the compound's
+    `livePose` once per anchor point, by the bond that writes the point (a fracture's point anchors about 15 bonds),
+    and the bonds keep no copy: what the point holds is `Box3DJointNetwork::pointWritten`, by point offset (a point
+    that no longer holds it, renumbered upstream, is compared with the bond's own anchor, `compoundAnchorNow`). The
+    bond's compound comes from `compoundOfPiece` (`Box3DSharedState::glueSlots`, brought up to date by
+    `markMovedBodies`; see [glue-compound.md](glue-compound.md)), never a pointer kept on the bond: the kept anchors
+    hold while the compound's `Box3DCompound::serial` and the joint handle match what they were read for, so a
+    dissolved compound, one made in its place or a remade joint is never trusted, whatever `markCompoundBonds` did. A
+    re-aimed joint reads them every frame.
+  * Both passes are bound by memory, not by Box3D. `Box3DSharedState::joints` is a `Box3DJointTable`: entries in
+    blocks, never moved (pointers to them are joint user data and fill the Glue and network lists), a network's made
+    one after another in primitive order. `Box3DJointEntry` is aligned to a cache line and holds everything the quiet
+    check reads in its first line (`glueImpact` and `anchorBody` too, not in `Box3DJointExtra`), then what
+    `writeJointResults` reads and writes, so both passes walk memory in order.
   * Cost: `markQuietJoints` also sums up what the others will write (`JointsToWrite`: how many, which types' readings,
     an `impact`, a joint with local frames or a rest length to save). Every attribute is then made serially and the
     joints written in one parallel pass (`writeJointResults`, above `kMinParallelJoints`): each reads its frames,

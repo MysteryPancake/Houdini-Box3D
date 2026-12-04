@@ -50,7 +50,8 @@ Load only the file for the area you are changing.
 | [docs/agents/solver-state.md](docs/agents/solver-state.md) | The shared world state (`SIM_Box3DWorld`, `Box3DSharedState`) |
 | [docs/agents/solver.md](docs/agents/solver.md) | The solver step: order, substeps, forces, Glue and joint stages |
 | [docs/agents/perf-monitor.md](docs/agents/perf-monitor.md) | The solver's Performance Monitor stages and how to name new ones |
-| [docs/agents/solver-sync.md](docs/agents/solver-sync.md) | `syncObject`, the skip fingerprint, write-back, threading |
+| [docs/agents/solver-sync.md](docs/agents/solver-sync.md) | `syncObject`, the skip fingerprint, threading |
+| [docs/agents/write-back.md](docs/agents/write-back.md) | `writeResultsBack`: point attributes, packed transforms, the mirror |
 | [docs/agents/bodies.md](docs/agents/bodies.md) | Mid-simulation updates, building shapes, the rest transform, double precision |
 | [docs/agents/body-features.md](docs/agents/body-features.md) | Per-attribute features: sleep, CCD, locks, filters, impacts, ... |
 | [docs/agents/touch-data.md](docs/agents/touch-data.md) | Add Touch Data: `touchids` and its siblings from begin / end touch events |
