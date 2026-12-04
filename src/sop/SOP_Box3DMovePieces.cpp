@@ -7,7 +7,10 @@
 #include <GA/GA_PageHandle.h>
 #include <GA/GA_PageIterator.h>
 #include <GA/GA_SplittableRange.h>
+#include <GEO/GEO_PrimType.h>
 #include <GU/GU_Detail.h>
+#include <GU/GU_PackedFragment.h>
+#include <GU/GU_PackedGeometry.h>
 #include <GU/GU_PrimPacked.h>
 #include <OP/OP_AutoLockInputs.h>
 #include <OP/OP_Operator.h>
@@ -20,18 +23,29 @@
 #include <UT/UT_StringMap.h>
 #include <UT/UT_StringSet.h>
 #include <UT/UT_Vector3.h>
+#include <UT/UT_WorkBuffer.h>
 #include <algorithm>
+#include <string>
 
 namespace
 {
 
 constexpr const char* kNodeName = "box3d_move_pieces";
 constexpr const char* kConstraintsParm = "constraints";
+constexpr const char* kCopyParm = "attribstocopy";
+
+// Inputs: the pieces at rest (or the constraint network), the simulation
+// points, the simulated pieces and the fallback.
+constexpr int kSimulatedInput = 2;
+constexpr int kFallbackInput = 3;
 
 // Constraint Network: input 0 is a constraint network moved as the asset's
 // constraints output does it (Transform Pieces, then reset_world_anchors).
+// Attributes to Copy: the fallback Transform Pieces' list.
 PRM_Name theConstraintsName( kConstraintsParm, "Constraint Network" );
-PRM_Template theTemplates[] = { PRM_Template( PRM_TOGGLE, 1, &theConstraintsName, PRMzeroDefaults ), PRM_Template() };
+PRM_Name theCopyName( kCopyParm, "Attributes to Copy" );
+PRM_Template theTemplates[] = { PRM_Template( PRM_TOGGLE, 1, &theConstraintsName, PRMzeroDefaults ),
+								PRM_Template( PRM_STRING, 1, &theCopyName ), PRM_Template() };
 
 // The names a constraint network's world anchors have: never a piece.
 constexpr const char* kAnchorNames[] = { "", "-1" };
@@ -170,12 +184,101 @@ std::vector<GA_Attribute*> quaternionAttribs( GU_Detail& gdp )
 	return out;
 }
 
+// Why this node cannot give what the fallback (Transform Pieces, for a network
+// then reset_world_anchors) would, or an empty string when it can. It moves P, N
+// (point and vertex), v, w and point quaternions by each piece's rotation and
+// copies nothing, so it declines: simulation points without `orient` or with
+// `scale`; unnamed pieces; another attribute of a type Transform by Attribute
+// moves (a point quaternion is turned only in a network); an attribute to copy
+// but `w`, or `age` when the points have one (the pieces must have none, as
+// they would keep it); anything but polygons, or packed geometry without N (the
+// pieces only, whose rotation is the packed transform).
+UT_StringHolder refusal( const GU_Detail& pieces, const GU_Detail& points, bool constraints,
+						 const UT_StringRef& copied )
+{
+	UT_WorkBuffer why;
+	if ( !points.findPointAttribute( "orient" ) )
+		return "the simulation points have no orient";
+	if ( points.findPointAttribute( "scale" ) )
+		return "the simulation points have a scale";
+	if ( !pieces.findPointAttribute( "name" ) && ( constraints || !pieces.findPrimitiveAttribute( "name" ) ) )
+		return "the pieces have no name";
+	if ( !constraints )
+	{
+		if ( pieces.findPointAttribute( "age" ) )
+			return "the pieces have an age point attribute";
+		const std::string list = copied.toStdString();
+		for ( size_t start = 0; start < list.size(); )
+		{
+			const size_t end = std::min( list.find_first_of( " \t", start ), list.size() );
+			const std::string name = list.substr( start, end - start );
+			start = end + 1;
+			if ( name.empty() || name == "w" || ( name == "age" && !points.findPointAttribute( "age" ) ) )
+				continue;
+			why.sprintf( "%s is an attribute to copy", name.c_str() );
+			return UT_StringHolder( why.buffer() );
+		}
+	}
+	const auto movedHere = [constraints]( const GA_Attribute& attrib, bool vertex ) {
+		const GA_TypeInfo type = attrib.getTypeInfo();
+		if ( !GAisTransformingType( type ) )
+			return true;
+		const UT_StringRef& name = attrib.getName();
+		if ( vertex )
+			return name == "N";
+		return name == "P" || name == "N" || name == "v" || ( !constraints && name == "w" ) ||
+			   ( constraints && type == GA_TYPE_QUATERNION );
+	};
+	for ( GA_AttributeDict::iterator it = pieces.pointAttribs().begin( GA_SCOPE_PUBLIC ); !it.atEnd(); ++it )
+		if ( !movedHere( *it.attrib(), false ) )
+		{
+			why.sprintf( "the point attribute %s is of a type Transform Pieces moves", it.attrib()->getName().c_str() );
+			return UT_StringHolder( why.buffer() );
+		}
+	for ( GA_AttributeDict::iterator it = pieces.vertexAttribs().begin( GA_SCOPE_PUBLIC ); !it.atEnd(); ++it )
+		if ( !movedHere( *it.attrib(), true ) )
+		{
+			why.sprintf( "the vertex attribute %s is of a type Transform Pieces moves",
+						 it.attrib()->getName().c_str() );
+			return UT_StringHolder( why.buffer() );
+		}
+	const GA_Size prims = pieces.getNumPrimitives();
+	if ( pieces.countPrimitiveType( GA_PrimitiveTypeId( GEO_PRIMPOLY ) ) == prims )
+		return UT_StringHolder();
+	if ( constraints )
+		return "the network has primitives other than polygons";
+	if ( pieces.countPrimitiveType( GU_PackedGeometry::typeId() ) +
+			 pieces.countPrimitiveType( GU_PackedFragment::typeId() ) !=
+		 prims )
+		return "the pieces are not all polygons or all packed geometry";
+	if ( pieces.findPointAttribute( "N" ) || pieces.findVertexAttribute( "N" ) )
+		return "the packed pieces have N";
+	return UT_StringHolder();
+}
+
 } // namespace
 
 void SOP_Box3DMovePieces::registerOperator( OP_OperatorTable* table )
 {
-	table->addOperator( new OP_Operator( kNodeName, "Box3D Move Pieces", create, theTemplates, 2, 3 ) );
+	table->addOperator( new OP_Operator( kNodeName, "Box3D Move Pieces", create, theTemplates, 2, 4 ) );
 	table->addOpHidden( kNodeName );
+}
+
+const char* SOP_Box3DMovePieces::inputLabel( OP_InputIdx idx ) const
+{
+	switch ( idx )
+	{
+		case 0:
+			return "Pieces at Rest or Constraint Network";
+		case 1:
+			return "Simulation Points";
+		case kSimulatedInput:
+			return "Simulated Pieces";
+		case kFallbackInput:
+			return "Fallback (Transform Pieces)";
+		default:
+			return SOP_Node::inputLabel( idx );
+	}
 }
 
 OP_Node* SOP_Box3DMovePieces::create( OP_Network* net, const char* name, OP_Operator* op )
@@ -365,6 +468,7 @@ void SOP_Box3DMovePieces::movePoints( const GU_Detail& src, const std::vector<ch
 	// Each turned by the piece's rotation after its own: q' = qpiece * q.
 	const std::vector<GA_Attribute*> quats = quaternionAttribs( *myKept );
 	std::vector<GA_ROHandleV4D> inQuats;
+	inQuats.reserve( quats.size() );
 	for ( const GA_Attribute* attrib : quats )
 		inQuats.emplace_back( src.findPointAttribute( attrib->getName() ) );
 	// A task owns whole pages, so the handles may unshare them in parallel.
@@ -372,6 +476,7 @@ void SOP_Box3DMovePieces::movePoints( const GU_Detail& src, const std::vector<ch
 		GA_RWPageHandleV3D p( pAttrib ), w( wAttrib ), v( vAttrib ), n( nAttrib );
 		const bool hasN = n.isValid() && inN.isValid();
 		std::vector<GA_RWPageHandleV4D> q;
+		q.reserve( quats.size() );
 		for ( GA_Attribute* attrib : quats )
 			q.emplace_back( attrib );
 		int last = -1;
@@ -507,26 +612,68 @@ void SOP_Box3DMovePieces::movePacked( const GU_Detail& src, const std::vector<ch
 	myKept->getPrimitiveList().bumpDataId();
 }
 
+void SOP_Box3DMovePieces::releaseKept()
+{
+	myKept.reset();
+	myPieces.clear();
+	myPointPiece.clear();
+	myInPoint.clear();
+	myInVertex.clear();
+	myInPrim.clear();
+}
+
 bool SOP_Box3DMovePieces::unloadData()
 {
 	const bool unloaded = SOP_Node::unloadData();
 	if ( unloaded )
-		myKept.reset(); // the next cook rebuilds it
+		releaseKept();
 	return unloaded;
 }
 
 OP_ERROR SOP_Box3DMovePieces::cookMySop( OP_Context& context )
 {
+	// Each input is cooked only if used: the fallback only when this node cannot
+	// give what it would, the simulated pieces only when it can.
 	OP_AutoLockInputs inputs( this );
-	if ( inputs.lock( context ) >= UT_ERROR_ABORT )
+	if ( inputs.lockInput( 0, context ) >= UT_ERROR_ABORT || inputs.lockInput( 1, context ) >= UT_ERROR_ABORT )
 		return error();
 	const GU_Detail* const src = inputGeo( 0, context );
 	const GU_Detail* const sim = inputGeo( 1, context );
-	const GU_Detail* const simulated = nInputs() > 2 && getInput( 2 ) ? inputGeo( 2, context ) : nullptr;
 	if ( !src || !sim )
 		return error();
 
-	const bool constraints = evalInt( kConstraintsParm, 0, context.getTime() ) != 0;
+	const fpreal t = context.getTime();
+	const bool constraints = evalInt( kConstraintsParm, 0, t ) != 0;
+	if ( nInputs() > kFallbackInput && getInput( kFallbackInput ) )
+	{
+		UT_String copied;
+		evalString( copied, kCopyParm, 0, t );
+		const UT_StringHolder why = refusal( *src, *sim, constraints, UT_StringRef( copied.c_str() ) );
+		if ( why.isstring() )
+		{
+			releaseKept();
+			if ( inputs.lockInput( kFallbackInput, context ) >= UT_ERROR_ABORT )
+				return error();
+			const GU_Detail* const fallback = inputGeo( kFallbackInput, context );
+			if ( !fallback )
+			{
+				addError( SOP_ERR_INVALID_SRC );
+				return error();
+			}
+			gdp->replaceWith( *fallback );
+			UT_WorkBuffer text;
+			text.sprintf( "From the fallback input: %s", why.c_str() );
+			addMessage( SOP_MESSAGE, text.buffer() );
+			return error();
+		}
+	}
+	const GU_Detail* simulated = nullptr;
+	if ( !constraints && nInputs() > kSimulatedInput && getInput( kSimulatedInput ) )
+	{
+		if ( inputs.lockInput( kSimulatedInput, context ) >= UT_ERROR_ABORT )
+			return error();
+		simulated = inputGeo( kSimulatedInput, context );
+	}
 	const Source source = sourceOf( src ), simulatedSource = sourceOf( constraints ? nullptr : simulated );
 	const bool namesDiffer = updateNames( *sim );
 	const bool keep =

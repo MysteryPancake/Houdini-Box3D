@@ -232,7 +232,7 @@ void testConvexShapes()
 	// Sphere: ritterSphere, which holds every point and is not the bounds' sphere
 	// (centre 3 1 3, radius sqrt(11)).
 	CHECK( fitShapeToPoints( ShapeType::Sphere, off.data(), 4, fit ) );
-	for ( int i = 0; i < 4; ++i )
+	for ( size_t i = 0; i < 4; ++i )
 	{
 		const float dx = off[3 * i] - fit.center[0], dy = off[3 * i + 1] - fit.center[1],
 					dz = off[3 * i + 2] - fit.center[2];

@@ -5,7 +5,8 @@
 // the asset's remove_deleted and Transform Pieces do for the usual attributes
 // (docs/agents/solver-sop-io.md). With Constraint Network on it makes the
 // constraints output instead: nothing deleted, world anchors left in place.
-// Hidden: only the asset uses it.
+// Geometry it cannot move as they would comes from its fourth input (the asset's
+// Transform Pieces), which it cooks only then. Hidden: only the asset uses it.
 #pragma once
 
 #include <GU/GU_Detail.h>
@@ -28,6 +29,7 @@ protected:
 	~SOP_Box3DMovePieces() override = default;
 
 	OP_ERROR cookMySop( OP_Context& context ) override;
+	const char* inputLabel( OP_InputIdx idx ) const override;
 
 private:
 	static OP_Node* create( OP_Network* net, const char* name, OP_Operator* op );
@@ -69,6 +71,8 @@ private:
 	void movePoints( const GU_Detail& src, const std::vector<char>& changed );
 	void moveVertexNormals( const GU_Detail& src, const std::vector<char>& changed );
 	void movePacked( const GU_Detail& src, const std::vector<char>& changed );
+	// Frees what the moves keep between cooks; the next cook that moves rebuilds.
+	void releaseKept();
 
 	Source mySource;
 	Source mySimulated;

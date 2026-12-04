@@ -875,13 +875,22 @@ def test_solver_sop_proxy():
                    f"rests at y={end[1][1]:.3f} (expected 0.5)" if end else "no matching piece in the outputs")]
 
 
+def move_path(sop, node="move_pieces_geometry"):
+    """1 if box3d_move_pieces (`node` in the Solver SOP `sop`) moved the pieces itself at its last cook, 0 if it took its
+    fallback input (Transform Pieces), which it says in a node message, None if it never cooked or has errors."""
+    n = sop.node(node)
+    if n.cookCount() == 0 or n.errors():
+        return None
+    return 0 if any("fallback" in m for m in n.messages()) else 1
+
+
 def test_solver_sop_fast_transform():
     """The Geometry output's faster path (`box3d_move_pieces`) against Transform Pieces, for unpacked pieces that fall
     and tumble onto the ground: without normals, with point normals, with vertex normals (of length 2, which must
     stay), with both, the first and the third again with the `name` on the primitives as Voronoi Fracture leaves it,
-    and with a point or a vertex attribute of vector type, which it does not move, so Transform Pieces must be taken.
-    P, w, v and N must differ by under 1e-5 between the two, and the Switch must pick path 1 for the first six and 0
-    for the last two. Then pieces that carry a shear or a scale: polygons sheared in their SOP (it moves their points
+    and with a point or a vertex attribute of vector type, which it does not move, so it must take its fallback input,
+    Transform Pieces. P, w, v and N must differ by under 1e-5 between the two, and it must move the pieces itself (path
+    1) for the first six and take the fallback (path 0) for the last two. Then pieces that carry a shear or a scale: polygons sheared in their SOP (it moves their points
     as Transform Pieces does: path 1, under 1e-5), and packed pieces (plain, scaled 1.5, sheared), whose rotation is
     their packed transform: path 1 must give Transform Pieces' packed transform and points to under 1e-5, turned, with
     the scale and shear kept (a sheared piece tells the order of the product apart), and the Geometry output must be
@@ -921,7 +930,7 @@ def test_solver_sop_fast_transform():
         display(last)
         sop = solver_sop(f"sop_fast_{tag}_solver", geometry=last.path(), collision=ground)
         play(sop, 20, lambda s, f: None)
-        path = sop.node("switch_fast_transform").parm("input").eval()
+        path = move_path(sop)
         reference = sop.node("transform_geometry").geometry()
         wrangle = sop.node("move_pieces_geometry").geometry()
         worst = {}
@@ -988,7 +997,7 @@ def test_solver_sop_fast_transform():
             last = wr
         sop = solver_sop(f"sop_fast_{tag}_solver", geometry=last.path(), collision=ground)
         play(sop, 20, lambda s, f: None)
-        path = sop.node("switch_fast_transform").parm("input").eval()
+        path = move_path(sop)
         reference = sop.node("transform_geometry").geometry()
         result = sop.geometry(0)
         if packed:
@@ -1024,10 +1033,10 @@ def test_solver_sop_fast_constraints():
     """The constraints output's faster path (`box3d_move_pieces` with Constraint Network on) against Transform Pieces and
     reset_world_anchors: three boxes thrown spinning onto the ground, held by Distance lines to each other, to a world
     anchor named "" and to one named "-1", every network point carrying a random quaternion `local_orient` and
-    `current_orient` and an untyped vector. Over 24 frames the Switch must pick path 1, both must keep every point and
+    `current_orient` and an untyped vector. Over 24 frames it must move them itself (path 1), both must keep every point and
     line with the same point attributes, and P, v and the quaternions (turned by the piece, so the order of the product
     shows) must differ by under 1e-5, the anchors staying where the network put them. With a point attribute of vector
-    type, which it does not move, the Switch must take Transform Pieces."""
+    type, which it does not move, it must take its fallback input, Transform Pieces."""
     ground, _ = packed_boxes("sop_fastcon_ground", [GROUND])
     results = []
     for label, typed, want_path in (("plain", False, 1), ("typed vector", True, 0)):
@@ -1084,7 +1093,7 @@ def test_solver_sop_fast_constraints():
                         problems.append(f"frame {f}: anchor {pt.attribValue('name')!r} moved {gap:.2e}")
 
         play(sop, 24, sample)
-        path = sop.node("switch_fast_constraints").parm("input").eval()
+        path = move_path(sop, "move_pieces_constraints")
         ok = (path == want_path and not problems and
               (want_path == 0 or (all(v < 1e-5 for v in worst.values()) and "local_orient" in worst and turned > 0.05)))
         results.append(Result("solver_sop_fast_constraints", Result.PASS if ok else Result.FAIL,
@@ -1097,8 +1106,9 @@ def test_solver_sop_move_pieces_kept():
     """`box3d_move_pieces` keeps its output between cooks and moves only what changed, so it must still match Transform
     Pieces (points, P, w, v, N and packed transforms to 1e-5) at every step that could leave it stale: 24 falling pieces,
     every fifth deleted by the solver (dead, Reap Dead Points), falling, at rest, after a jump back, forward again, with
-    frames skipped, and after the source SOP changes. Polygons named on the primitives with vertex normals, the same with
-    point normals, and packed pieces."""
+    frames skipped, after the source SOP changes, and while it takes its fallback (an attribute to copy, Transfer
+    Attributes "w Cd") and after it moves the pieces itself again (path 0 twice, then 1). Polygons named on the
+    primitives with vertex normals, the same with point normals, and packed pieces."""
     ground, _ = packed_boxes("sop_kept_ground", [GROUND])
     results = []
     for label, packed, normal_type in (("polygons", False, 1), ("point normals", False, 0), ("packed", True, None)):
@@ -1157,12 +1167,25 @@ def test_solver_sop_move_pieces_kept():
             hou.setFrame(frame)
             sop.geometry(0)
             got.append((f"moved {frame}", compare()))
+        # The fallback and back: the kept geometry is freed, then built again.
+        transfer, to_geo = sop.parm("transferattributes").eval(), sop.parm("transfertogeo").eval()
+        set_parm(sop, ["transfertogeo"], 1)
+        paths = []
+        for value, frames in (("w Cd", (7, 8)), (transfer, (9, 10, 4))):
+            set_parm(sop, ["transferattributes"], value)
+            for frame in frames:
+                hou.setFrame(frame)
+                sop.geometry(0)
+                got.append((f"{value!r} {frame}", compare()))
+                paths.append(move_path(sop))
+        set_parm(sop, ["transfertogeo"], to_geo)
         bad = [g for g in got if g[1] is None or g[1] > 1e-5]
-        path_taken = sop.node("switch_fast_transform").parm("input").eval()
-        ok = not bad and path_taken == 1 and pieces == (19 if packed else 19 * 6)
+        path_taken = move_path(sop)
+        ok = not bad and path_taken == 1 and paths == [0, 0, 1, 1, 1] and pieces == (19 if packed else 19 * 6)
         worst = max((g[1] for g in got if g[1] is not None), default=-1.0)
         results.append(Result("solver_sop_move_pieces_kept", Result.PASS if ok else Result.FAIL,
-                              f"{label}: path {path_taken}, {pieces} primitives left of {24 if packed else 24 * 6}, largest "
+                              f"{label}: path {path_taken}, paths {paths} (expected [0, 0, 1, 1, 1]) through the "
+                              f"fallback, {pieces} primitives left of {24 if packed else 24 * 6}, largest "
                               f"difference from Transform Pieces {worst:.1e}" + (f"; PROBLEMS: {bad}" if bad else "")))
     return results
 
@@ -1215,7 +1238,7 @@ def test_solver_sop_move_pieces_names():
         display(name)
         sop = solver_sop(f"sop_names_empty_{cls}_solver", geometry=name.path())
         play(sop, 10, lambda s, f: None)
-        path = sop.node("switch_fast_transform").parm("input").eval()
+        path = move_path(sop)
         tops = [max(p.position()[1] for p in sop.geometry(0).points() if (p.position()[0] > 1.5) == side)
                 for side in (False, True)]
         ok = path == 1 and max(tops) < 5.4 and abs(tops[0] - tops[1]) < 1e-4

@@ -94,9 +94,9 @@ inputs (Geometry, Constraints, Proxy, Collision) and four outputs (Geometry, Con
   at the origin with `__restxform` (else identity) as `transform`; `replicate_<kind>` (Copy to Points, Piece Attribute
   `name`) copies the source's render piece onto it, renamed by `rename_replicas_<kind>`, before `remove_deleted_*`.
   Tests `solver_sop_replicate_bullet`, and with World Scale `solver_sop_replicate_scale_bullet`.
-* Python expressions in the cooking network are avoided (Python is slow in Houdini). Left: the Geometry output's
-  `switch_fast_transform`, and the Relationship Name of the SOP Solver DOPs' `relationship_geometry` (Houdini's own
-  default, untouched).
+* Python expressions in the cooking network are avoided (Python is slow in Houdini). Left: the input preparation's
+  `switch_prepared` (`ALREADY_PREPARED_EXPR`), and the Relationship Name of the SOP Solver DOPs'
+  `relationship_geometry` (Houdini's own default, untouched).
 * Forces: a DOP subnet `FORCES` (the asset's dive target and an editable node: the `DiveTarget` and `EditableNodes`
   sections) with `subnetoutput` nodes `PRESOLVE` and `POSTSOLVE` (Output Index 0 and 1), nothing wired in, PRESOLVE
   left and POSTSOLVE right with a sticky note on each outer side (`FORCES_NOTES`), the subnet's inputs moved above.

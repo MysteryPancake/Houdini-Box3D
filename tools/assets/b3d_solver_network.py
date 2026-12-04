@@ -60,6 +60,7 @@ from b3d_solver_common import (
     STATIC_NULL,
     switch_on_spare_input,
     START_FRAME,
+    ATTRIBS_TO_COPY,
     TRANSFER_ATTRIBUTES,
     TRANSFER_TO,
     USE_COLLISIONS,
@@ -434,74 +435,36 @@ def build_ground_guide(sub, dopnet, empty):
 
 # Transform Pieces is the largest cost of the asset's frame, almost all of it in the nodes that match the pieces to the
 # points by name. For the usual case (the only attribute to copy is `w`) the plugin's own SOP, box3d_move_pieces
-# (src/sop/SOP_Box3DMovePieces.cpp), gives the same result in one node, remove_deleted included. Anything else, such as
-# an `age` to copy, other Transfer Attributes or a point or vertex attribute of a type Transform Pieces would also move
-# (a vector, quaternion or position other than `P`), keeps Transform Pieces.
-
-# Whether the fast path does what Transform Pieces would: the pieces have a `name` (points or primitives) and no age,
-# the simulation points carry `orient`, no age to copy and no scale (an animated piece's, which box3d_move_pieces
-# does not apply), the attributes to copy are no more than age and w, and no point attribute besides P, N, w and v,
-# nor vertex attribute besides N, has a type Transform by Attribute would move (it leaves primitive attributes alone).
-# Then by what the primitives are: all polygons (a Mesh or a volume would need more), or all packed (PackedGeometry or
-# PackedFragment) and without N. It looks at the pieces before remove_deleted, so that one only cooks for Transform
-# Pieces, and at MOVE_POINTS, not sim_points, which only cook for the Simulation Points output: sim_points keeps the
-# pieces object's `age` only while it is one of the attributes to copy, and always its `scale`.
-FAST_TRANSFORM_EXPR = (
-    '(lambda n, g, s: int('
-    'g is not None and s is not None '
-    'and (g.findPointAttrib("name") is not None or g.findPrimAttrib("name") is not None) '
-    'and g.findPointAttrib("age") is None '
-    'and (s.findPointAttrib("age") is None or "age" not in n.parm("{attribs}").eval().split()) '
-    'and s.findPointAttrib("scale") is None and s.findPointAttrib("orient") is not None '
-    'and set(n.parm("{attribs}").eval().split()) <= {{"age", "w"}} '
-    'and all(a.qualifier() not in ("Position", "Vector", "Quaternion", "Normal", "Matrix") or a.name() in moved '
-    'for attribs, moved in ((g.pointAttribs(), ("P", "N", "v", "w")), (g.vertexAttribs(), ("N",))) for a in attribs) '
-    'and (g.primCount() == g.countPrimType("Poly") '
-    'or (g.findPointAttrib("N") is None and g.findVertexAttrib("N") is None '
-    'and g.primCount() == g.countPrimType("PackedGeometry") + g.countPrimType("PackedFragment")))))'
-    '(hou.pwd().parent(), hou.pwd().parent().node("{pieces}").geometry(), '
-    'hou.pwd().parent().node("{points}").geometry())')
+# (src/sop/SOP_Box3DMovePieces.cpp), gives the same result in one node, remove_deleted included. Transform Pieces is its
+# fallback input, which it cooks only for what it cannot do itself (an `age` to copy, other Transfer Attributes, a point
+# or vertex attribute of a type Transform Pieces would also move: its `refusal` lists the conditions). It checks the
+# pieces before remove_deleted, so that one only cooks for Transform Pieces, and MOVE_POINTS, not sim_points, which
+# only cook for the Simulation Points output: sim_points keeps the pieces object's `age` only while it is one of the
+# attributes to copy, and always its `scale`.
 MOVE_PIECES = "move_pieces_geometry"
 MOVE_POINTS = "move_pieces_points"
-
 # The same for the constraints output: box3d_move_pieces with Constraint Network on (nothing deleted, the world anchors
-# that reset_world_anchors resets never moved) does what Transform Pieces and reset_world_anchors do when the network's
-# points carry a `name`, the simulation points carry `orient` and no scale, and no point attribute besides P, N and v
-# (quaternions it turns too), nor vertex attribute besides N, has a type Transform by Attribute would move. The network
-# is polygons (lines) only. Transform Pieces copies no attribute here (its Attributes to Copy is empty).
-FAST_CONSTRAINTS_EXPR = (
-    '(lambda g, s: int('
-    'g is not None and s is not None and g.findPointAttrib("name") is not None '
-    'and s.findPointAttrib("scale") is None and s.findPointAttrib("orient") is not None '
-    'and all(a.qualifier() not in ("Position", "Vector", "Normal", "Matrix") or a.name() in ("P", "N", "v") '
-    'for a in g.pointAttribs()) '
-    'and all(a.qualifier() not in ("Position", "Vector", "Quaternion", "Normal", "Matrix") or a.name() == "N" '
-    'for a in g.vertexAttribs()) '
-    'and g.primCount() == g.countPrimType("Poly")))'
-    '(hou.pwd().parent().node("{network}").geometry(), hou.pwd().parent().node("{points}").geometry())')
+# that reset_world_anchors resets never moved), with reset_world_anchors as its fallback. Transform Pieces copies no
+# attribute there (its Attributes to Copy is empty).
 MOVE_CONSTRAINTS = "move_pieces_constraints"
 
 
 def fast_transform(sub, pieces, import_points, sim_points, simulated, xform):
-    """The Geometry output's Transform Pieces with the faster SOP beside it: a Switch picking one of them (the other does
-    not cook). `pieces`: the named pieces, before remove_deleted. box3d_move_pieces reads only the points' P, name,
+    """The Geometry output: box3d_move_pieces, with Transform Pieces (`xform`) as its fallback input, cooked only when it
+    is needed. `pieces`: the named pieces, before remove_deleted. box3d_move_pieces reads only the points' P, name,
     orient, pivot, v and w, which the DOP Import has in sim_points' order, so it takes the DOP Import itself and
     points_only / sim_points do not cook for it (about 2 ms a frame for 20,000 pieces). With Replicate RBDs on it
-    takes the simulation points (MOVE_POINTS, a Switch), whose copies are renamed. Returns the Switch."""
+    takes the simulation points (MOVE_POINTS, a Switch), whose copies are renamed. Returns box3d_move_pieces."""
     points = create(sub, "switch", MOVE_POINTS)
     points.setInput(0, import_points)
     points.setInput(1, sim_points)
     points.parm("input").setExpression(f'ch("../{REPLICATE}")', hou.exprLanguage.Hscript)
     move = create(sub, "box3d_move_pieces", MOVE_PIECES)
-    for i, node in enumerate((pieces, points, simulated)):
+    for i, node in enumerate((pieces, points, simulated, xform)):
         move.setInput(i, node)
-    pick = create(sub, "switch", "switch_fast_transform")
-    pick.setInput(0, xform)
-    pick.setInput(1, move)
-    pick.parm("input").setExpression(
-        FAST_TRANSFORM_EXPR.format(attribs=TRANSFER_ATTRIBUTES, pieces=pieces.name(), points=points.name()),
-        hou.exprLanguage.Python)
-    return pick
+    # The list Transform Pieces copies, which decides whether it is needed.
+    set_named(move, ATTRIBS_TO_COPY, f'`chs("../{xform.name()}/{ATTRIBS_TO_COPY}")`')
+    return move
 
 
 def rest_source(sub, dopnet, src, name):
@@ -876,17 +839,13 @@ def build_network(sub):
     reset_anchors.parm("group").set('@name=="-1" @name==""')
     reset_anchors.parm("grouptype").set("points")
     reset_anchors.parm("snippet").set(RESET_ANCHORS_VEX)
-    # The faster path beside them, as the Geometry output's (FAST_CONSTRAINTS_EXPR): a Switch, so only one cooks.
+    # The faster path, as the Geometry output's: Transform Pieces and reset_world_anchors are its fallback input.
     move_con = create(sub, "box3d_move_pieces", MOVE_CONSTRAINTS)
     move_con.setInput(0, keep_broken)
     move_con.setInput(1, sub.node(MOVE_POINTS))
+    move_con.setInput(3, reset_anchors)
     move_con.parm("constraints").set(1)
-    fast_con = create(sub, "switch", "switch_fast_constraints")
-    fast_con.setInput(0, reset_anchors)
-    fast_con.setInput(1, move_con)
-    fast_con.parm("input").setExpression(
-        FAST_CONSTRAINTS_EXPR.format(network=keep_broken.name(), points=MOVE_POINTS), hou.exprLanguage.Python)
-    con_attribs = scale_wrangle(sub, "unscale_constraint_attribs", fast_con, UNSCALE_CONSTRAINTS_VEX,
+    con_attribs = scale_wrangle(sub, "unscale_constraint_attribs", move_con, UNSCALE_CONSTRAINTS_VEX,
                                 inverse=True, run_over="primitive")
     con_out = create(sub, "switch", "constraints_result")
     con_out.setInput(0, nulls[CONSTRAINTS])
