@@ -2,6 +2,8 @@
 #include "TestUtil.h"
 #include "core/Box3DBreakRules.h"
 
+#include <string>
+
 int main()
 {
 	b3dop::BreakRule r;
@@ -29,6 +31,18 @@ int main()
 	CHECK( !r.anyUpdate() ); // no attribute to read
 	r.thresholds[1].attrib = "strength";
 	CHECK( r.anyUpdate() );
+
+	// Group: empty, blank and "*" take every constraint, anything else limits the entry.
+	CHECK( b3dop::kBreakReadings == 5 && std::string( b3dop::kBreakReadingNames[2] ) == "force" );
+	CHECK( !r.usesGroup() );
+	r.group = "  *";
+	CHECK( !r.usesGroup() );
+	r.group = " ";
+	CHECK( !r.usesGroup() );
+	r.group = "@strength>2";
+	CHECK( r.usesGroup() && r.groupIsDynamic() );
+	r.group = "left*";
+	CHECK( r.usesGroup() && !r.groupIsDynamic() );
 
 	// Variance: the same per id, inside [1 - v, 1 + v], spread over it.
 	double lo = 2.0, hi = 0.0, sum = 0.0;

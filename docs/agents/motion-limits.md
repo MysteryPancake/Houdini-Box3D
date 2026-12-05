@@ -24,10 +24,15 @@ Index and rules: [CLAUDE.md](../../CLAUDE.md).
   after the step less what the one before it (`beginAccelLimits`) would be with only gravity, the forces the force
   pass put on the body (`noteAccelForce`) and Box3D's damping over the step's solver substeps (`undisturbedVelocity`),
   shortened to the limit times the step; only the velocity carried on changes, as Bullet's. Joints are limited as
-  contacts are, and a compound takes its pieces' smallest limit, as Bullet's chunk. The Solver SOP's World Scale
-  scales the input points' linear limits and `targetv` ([solver-sop-io.md](solver-sop-io.md)). Tests
-  `bullet_drag_limits`, `bullet_glue_drag_limits`, `bullet_accel_limits`, `solver_sop_speed_limit_bullet`,
-  `solver_sop_pop_drag_bullet`, `solver_sop_world_scale_speed_limit`, `core_motion`.
+  contacts are, and a compound takes its pieces' smallest limit, as Bullet's chunk. Under the Solver SOP's World
+  Scale the attributes stay in the scene's units, whoever writes them (a POP each step too), and `readMotion` reads
+  them through the Box3D Solver's World Scale parameter (`Box3DSharedState::worldScale`, set from the asset's by
+  `scale_solver`; part of `motionSignature`): `airresist` times scale^(1 - `dragexp`) (the drag's deceleration is
+  `airresist` x speed^`dragexp`, so a speed the scale times larger takes that much less), `targetv`, the speed limits
+  and `accelmax` times the scale (a limit off at -1 stays off), and `spinresist`, the spin limits and `targetw` as they
+  are, since a spin is not scaled. Tests `bullet_drag_limits`, `bullet_glue_drag_limits`, `bullet_accel_limits`,
+  `solver_sop_speed_limit_bullet`, `solver_sop_pop_drag_bullet`, `solver_sop_world_scale_speed_limit`,
+  `solver_sop_world_scale_drag`, `core_motion`.
 * **Wind** (`wind`, `windlift`, `airdensity`, `windmaxspeed`; Box3D Data's Wind folder for points without the last
   three; the solver's `ambientwind`): Box3D's own wind, not a Bullet feature, through the fork's `b3Shape_ComputeWind`
   (`Box3DWorld::computeWindByHandle`, [core.md](core.md)). `refreshMotion` reads it with the drag into `MotionParams`;
@@ -39,6 +44,7 @@ Index and rules: [CLAUDE.md](../../CLAUDE.md).
   Use Force DOPs and wakes bodies only with `forceswake`. Box3D's own drag argument stays 1, every sample's value. A
   Glue as One Body compound: `refreshCompoundMotion` weights the density by every piece's mass (pieces without wind
   thin it) and the rest by the mass of the pieces with wind; `applyCompoundWind` applies it on the compound's own
-  shapes before `applyCompoundDrag`, counted in `pieceForce`. RBD Objects get none. The Solver SOP's World Scale
-  scales `airdensity` as a density and `wind`, `windmaxspeed` and Ambient Wind as speeds. Tests `wind_force`,
+  shapes before `applyCompoundDrag`, counted in `pieceForce`. RBD Objects get none. Under the Solver SOP's World
+  Scale `readMotion` reads `airdensity` (and Box3D Data's, `windDefaults`) divided by the scale's cube and `wind` and
+  `windmaxspeed` (Box3D Data's too) times the scale; Ambient Wind is scaled by the asset. Tests `wind_force`,
   `wind_lift_targetv`, `wind_glue_compound`, `solver_sop_world_scale_wind`, core `wind`.

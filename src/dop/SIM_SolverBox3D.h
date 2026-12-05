@@ -33,6 +33,8 @@ public:
 						 ForcesWake ); // a force also wakes a sleeping body
 	// The air's velocity for Box3D's wind, added to each point's `wind`.
 	GETSET_DATA_FUNCS_V3( "ambientwind", AmbientWind );
+	// The scale the simulation runs at against the units the point forces, drag and speed limits are written in.
+	GETSET_DATA_FUNCS_F( "worldscale", WorldScale );
 	// "solverpasses": constraint iterations per Box3D step (labelled Constraint
 	// Iterations).
 	GETSET_DATA_FUNCS_I( "solverpasses", SolverPasses );

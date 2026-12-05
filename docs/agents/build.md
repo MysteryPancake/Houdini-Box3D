@@ -71,7 +71,7 @@ How the project is built, tested and packaged. The digital assets' own notes are
 scenes listed in its docstring into `examples/<number>_<name>.hip` (`examples/` is git-ignored and holds only what it and the tests build), each one geometry object of ordinary SOPs
 feeding a Box3D Solver SOP, with a sticky note saying what to try. Not part of the build or the tests. It also builds the
 ports of Box3D's own samples (`tools/examples/box3d_samples/`, into `examples/<category>/`):
-[sample-port-plan.md](sample-port-plan.md). Names pick a scene, a sample category or `category/sample` (wildcards
+[sample-ports.md](sample-ports.md). Names pick a scene, a sample category or `category/sample` (wildcards
 allowed), `--list` lists them, and `--samples` / `--no-samples` keep only the samples / only the scenes. The helpers
 both share are in `tools/examples/scene_kit.py`.
 

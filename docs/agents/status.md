@@ -16,11 +16,12 @@ What no script checks: Escape mid-step, the viewport, motion blur, how greyed-ou
 
 **Not yet run in Houdini**
 
-* Double precision ([bodies.md](bodies.md), "Double precision"): `far_world` runs a box on a convex and a concave
-  ground at x 1e6 and 5e6 with a 64-bit `P` through the Box3D Packed Object and the Solver SOP, and matches the same
-  scene at the origin. Not run far from the origin: joints, Static Object colliders, Glue, nested packed pieces and the
-  `pivot` rest path. RBD Packed Object's own `update_pivot` wrangle rounds `P` to float (VEX precision Auto), so use the
-  Box3D Packed Object (its wranglers are 64-bit) for far scenes.
+* Double precision ([bodies.md](bodies.md), "Double precision"): `far_world`, `far_world_joints` and `far_world_static`
+  match the scene at the origin at x 1e6 and 5e6 (a box on a convex and a concave ground, joints of every type to a
+  static piece or the world, Glue, a polygon Static Object collider still and moving). Not run far from the origin: Static Object
+  colliders that are height fields, particles or a ground, nested packed pieces and the `pivot` rest path. RBD Packed
+  Object's own `update_pivot` wrangle rounds `P` to float (VEX precision Auto), so use the Box3D Packed Object (its
+  wranglers are 64-bit) for far scenes.
 
 * A deforming collider's kept tree ([core-shapes.md](core-shapes.md), "Meshes"): `kMaxRefitCostRatio` is not tuned on a
   character or cloth, and its scrub drift is measured in the core only, not in Houdini.
@@ -53,9 +54,10 @@ What no script checks: Escape mid-step, the viewport, motion blur, how greyed-ou
   a source that never moves). The Solver SOP's collider follows too: its context geometry
   resolves to a SOP node inside the asset (`solver_sop_animated_collision`).
 * A Solver SOP piece whose input SOP moves: the Geometry and Proxy outputs match RBD Bullet Solver SOP for kinematic
-  and dynamic pieces (`solver_sop_moving_input`). Still different with a `deforming` attribute on the input: Bullet's
-  kinematic piece's body stays put and a dynamic one's follows the input, Box3D's kinematic one follows and a dynamic
-  one's stays (`deforming` rereads shapes only); the drawn geometry is the current input in both.
+  and dynamic pieces (`solver_sop_moving_input`). Still different with a `deforming` attribute on the input
+  (`solver_sop_moving_deforming`, INFO): Bullet's animated piece's body stays put and its static and dynamic ones follow
+  the input, Box3D's animated one follows and its static and dynamic ones stay (`deforming` rereads shapes only). The
+  drawn geometry is the current input in both solvers (the Geometry and Proxy outputs: 4.2 on frame 13).
 
 * A box landing flat at speed tips slightly in Box3D and Bullet's does not: a 1 m cube dropped 2.5 (about 7 m/s)
   tilts up to 0.95 degrees on the bounce and ends about 0.1 to the side (Bullet: 0.32 degrees, 0.002), glued or not,
@@ -67,7 +69,9 @@ What no script checks: Escape mid-step, the viewport, motion blur, how greyed-ou
 **Build**
 * Linux plugin build (only the core builds in CI): `build.sh`, gcc warnings in `src/dop` / `src/sync`, the dso and
   icon copies, `hython tests/houdini/run_tests.py`.
-* The Houdini-side files have not been through `-Wshadow` / `-Wconversion` (GCC / Clang).
+* The Houdini-side files (`src/dop`, `src/sync`, `src/sop`) have been through clang-cl with `-Wall -Wextra -Wshadow
+  -Wconversion` on Windows (no warnings but `-Wsign-conversion` ones in `SOP_Box3DMovePieces.cpp`, `Box3DAgent.cpp` and
+  `Box3DJointRead.cpp`, which gcc's `-Wconversion` does not enable in C++), not through GCC.
 * The Threads default (`performanceCoreCount`) on macOS (`hw.perflevel0`) and ARM Linux (`cpu_capacity`).
 
 **Houdini behaviour**
@@ -92,8 +96,8 @@ What no script checks: Escape mid-step, the viewport, motion blur, how greyed-ou
 **Geometry and constraints outputs** (`SOP_Box3DMovePieces`, tests `solver_sop_fast_transform`,
 `solver_sop_move_pieces_kept`, `solver_sop_fast_constraints`)
 * The viewport redrawing during playback: the node manages its own data ids, and the tests read geometry in hython only.
-* The constraints output's fast path is only checked on Distance lines and the benchmarks' Glue networks, not on
-  networks of every joint type or ones edited by Constraint Properties.
+* The constraints output's fast path is checked on Distance lines, a network with a line of every joint type
+  (`solver_sop_fast_constraints`) and the benchmarks' Glue networks, not on ones edited by Constraint Properties.
 
 **Box3D Configure** (`tools/assets/make_configure_sop.py`, tests `configure`, `configure_packs`)
 * The packing (`b3d_prepare.py`): Transfer Groups carrying primitive groups onto the pieces, the Assembles' path /

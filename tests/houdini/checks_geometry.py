@@ -494,12 +494,14 @@ def test_static_rbd_object_mesh():
 def test_static_rbd_object_retype():
     """An RBD Object whose Body Type changes mid-simulation keeps working with the mesh: static (a mesh) until
     frame 40 then dynamic (hulls) it starts falling, and dynamic then static from frame 40 it freezes where it is,
-    with no solver message either way."""
+    with no solver message but the one that a moving concave object of one piece is one hull."""
     to_dynamic, msgs1 = static_tray_rest(3, body_type_expression="if($FF<40,0,2)")
     to_static, msgs2 = static_tray_rest(3, body_type_expression="if($FF<40,2,0)")
     fell = abs(to_dynamic[0][0]) < 1e-3 and to_dynamic[1][0] < -1.0 and to_dynamic[2][0] < to_dynamic[1][0] - 1.0
     froze = to_static[0][0] < -1.0 and abs(to_static[1][0] - to_static[2][0]) < 1e-3
-    ok = fell and froze and not msgs1 and not msgs2
+    # The tray is concave and dynamic for part of each run: the solver says a moving concave object of one piece is one hull.
+    other = [m for m in msgs1 + msgs2 if "one convex hull" not in m]
+    ok = fell and froze and not other
     return [Result("static_rbd_object_retype", Result.PASS if ok else Result.FAIL,
                    f"tray's lowest y on frames 30, 60, 96: static to dynamic {[round(t[0], 2) for t in to_dynamic]} "
                    f"(expected 0, then falling), dynamic to static {[round(t[0], 2) for t in to_static]} (expected "
@@ -557,14 +559,9 @@ def test_tapered_tube_hull():
                    f"({expect[0]:.3f}, {expect[1]:.3f}) (expected equal, and different from each other)")]
 
 
-def _far_scene(tag, offset, georep, solver_sop_node=False):
-    """A 1 m box dropped from y 2 onto a ground piece (`georep` collider), both packed and shifted by `offset`
-    along x with a 64-bit P (Attribute Cast, then a Python SOP, which keeps it) into a Box3D Packed Object. Returns
-    the box's position at frame 90 minus the offset. solver_sop_node: through the Box3D Solver SOP instead of a DOP
-    network."""
-    pieces = [dict(GROUND, attrs={"active": 0, "bullet_georep": georep}),
-              {"size": (1, 1, 1), "center": (0.1, 2, 0), "attrs": {"active": 1, "bullet_georep": "convexhull"}}]
-    path, names = packed_boxes(f"{tag}_pieces", pieces)
+def _far_source(tag, path, offset):
+    """The SOP at `path` moved `offset` along x with a 64-bit P (Attribute Cast, then a Python SOP, which keeps it).
+    Returns the new SOP's path."""
     far = new_geo(f"{tag}_far")
     merge_node = create(far, "object_merge")
     set_parm(merge_node, ["objpath1"], path)
@@ -580,14 +577,26 @@ def _far_scene(tag, offset, georep, solver_sop_node=False):
     code += f"    pt.setPosition(pt.position() + hou.Vector3({offset!r}, 0, 0))" + chr(10)
     set_parm(shift, ["python"], code)
     display(shift)
+    return shift.path()
+
+
+def _far_scene(tag, offset, georep, solver_sop_node=False):
+    """A 1 m box dropped from y 2 onto a ground piece (`georep` collider), both packed and shifted by `offset`
+    along x with a 64-bit P (_far_source) into a Box3D Packed Object. Returns
+    the box's position at frame 90 minus the offset. solver_sop_node: through the Box3D Solver SOP instead of a DOP
+    network."""
+    pieces = [dict(GROUND, attrs={"active": 0, "bullet_georep": georep}),
+              {"size": (1, 1, 1), "center": (0.1, 2, 0), "attrs": {"active": 1, "bullet_georep": "convexhull"}}]
+    path, names = packed_boxes(f"{tag}_pieces", pieces)
+    shifted = _far_source(tag, path, offset)
     if solver_sop_node:
         from checks_sop_common import named_positions, play, solver_sop
 
-        sop = solver_sop(f"{tag}_sop", geometry=shift.path())
+        sop = solver_sop(f"{tag}_sop", geometry=shifted)
         final = play(sop, 90, lambda s, f: named_positions(s.geometry(0)) if f == 90 else None)[90]
     else:
         dop = new_dopnet(tag)
-        finish(dop, box3d_solver(dop, box3d_packed_object(dop, "pieces", shift.path())))
+        finish(dop, box3d_solver(dop, box3d_packed_object(dop, "pieces", shifted)))
         final = step(dop, 90, lambda sim, f: packed_positions(sim, "pieces"))[90]
     if not final or names[1] not in final:
         return None
@@ -611,6 +620,129 @@ def test_far_world():
             rows.append(f"{label} at x {offset:g}: " + ("missing" if p is None else
                         f"({p[0]:.4f}, {p[1]:.3f}, {p[2]:.4f}) against {tuple(round(c, 4) for c in home)} at the origin"))
     return [Result("far_world", Result.PASS if ok else Result.FAIL, "; ".join(rows))]
+
+
+# Joints far from the origin: (constraint_name, box centre, the anchor on the world, the anchor on the box). A box hangs
+# from the world anchor and swings or slides on the joint; Glue is between two boxes (_far_joint_scene).
+_FAR_JOINTS = [
+    ("Weld", (1, 3, 0), (0, 4, 0), (0, 4, 0)),
+    ("Spherical", (1, 3, 0), (0, 4, 0), (0, 4, 0)),
+    ("Revolute", (1, 3, 0), (0, 4, 0), (0, 4, 0)),
+    ("Prismatic", (1, 3, 0), (0, 4, 0), (0, 4, 0)),
+    ("Distance", (1, 3, 0), (0, 5, 0), (1, 3.5, 0)),
+    ("Wheel", (1, 3, 0), (0, 4, 0), (0, 4, 0)),
+    ("Hard", (1, 3, 0), (0, 4, 0), (0, 4, 0)),
+    ("Spring", (1, 3, 0), (0, 5, 0), (1, 3.5, 0)),
+    ("Soft", (1, 3, 0), (0, 5, 0), (1, 3.5, 0)),
+    ("ConeTwist", (1, 3, 0), (0, 4, 0), (0, 4, 0)),
+    ("Glue", None, None, None),
+]
+
+
+def _far_joint_scene(tag, offset, kind, box, world_anchor, box_anchor, post=False):
+    """One joint of `kind` in a scene shifted by `offset` along x (a 64-bit P on the pieces and the network, through the
+    Box3D Solver SOP). A dynamic box hangs from the world anchor; Glue joins two boxes dropped onto the ground.
+    Returns ({piece name: position minus the offset}, the box's lowest height over the run), or (None, 0)."""
+    from checks_sop_common import named_positions, play, solver_sop
+
+    if kind == "Glue":
+        pieces = [GROUND, {"size": (1, 1, 1), "center": (0, 2, 0), "attrs": {"active": 1}},
+                  {"size": (1, 1, 1), "center": (1, 2, 0), "attrs": {"active": 1}}]
+    else:
+        pieces = [GROUND, {"size": (1, 1, 1), "center": box, "attrs": {"active": 1}}]
+        if post:
+            pieces.append({"size": (0.2, 0.2, 0.2), "center": world_anchor, "attrs": {"active": 0}})
+    path, names = packed_boxes(f"{tag}_pieces", pieces)
+    extra = {"restlength": 0.0} if kind in ("Hard", "Spring", "Soft") else {}
+    if kind == "Glue":
+        lines = [(names[1], (0.5, 2, 0), names[2], (0.5, 2, 0), "Glue")]
+    else:
+        lines = [(names[2] if post else "", world_anchor, names[1], box_anchor, kind, extra)]
+    network = constraint_lines(f"{tag}_network", lines)
+    sop = solver_sop(f"{tag}_sop", geometry=_far_source(f"{tag}_p", path, offset),
+                     constraints=_far_source(f"{tag}_c", network, offset))
+    set_parm(sop, ["enable_constraintbreaks"], 0)
+    final = play(sop, 40, lambda s, f: {n: tuple(p) for n, p in named_positions(s.geometry(0)).items()} if f == 40 else None)[40]
+    if not final or any(n not in final for n in names):
+        return None
+    return {n: (final[n][0] - offset, final[n][1], final[n][2]) for n in names[1:2 if kind != "Glue" else 3]}
+
+
+def test_far_world_joints():
+    """Joints far from the origin: one joint of each type (Box3D's Weld, Spherical, Revolute, Prismatic, Distance, Wheel,
+    SideFX's Hard, Spring, Soft and Cone Twist holding a box from a small static post or from the world (an empty
+    name), and Glue between two dropped boxes), in a scene shifted to x = 1e6 and 5e6 with a 64-bit P (the pieces and
+    the constraint network, through the Box3D Solver SOP), leave every piece where the same scene at the origin does, to
+    1e-3 (a float position is 0.06 apart at 1e6, 0.5 at 5e6)."""
+    results = []
+    for post in (True, False):
+        rows, ok = [], True
+        for kind, box, world_anchor, box_anchor in _FAR_JOINTS:
+            if kind == "Glue" and not post:
+                continue
+            tag = "far_joint_" + kind.lower() + ("_post" if post else "_world")
+            home = _far_joint_scene(f"{tag}_0", 0.0, kind, box, world_anchor, box_anchor, post)
+            if home is None:
+                ok = False
+                rows.append(f"{kind}: no result at the origin")
+                continue
+            text = [f"{kind} (y " + ", ".join(f"{p[1]:.2f}" for p in home.values()) + ")"]
+            for offset in (1.0e6, 5.0e6):
+                far = _far_joint_scene(f"{tag}_{int(offset)}", offset, kind, box, world_anchor, box_anchor, post)
+                worst = (math.inf if far is None else
+                         max(abs(far[n][i] - home[n][i]) for n in home for i in range(3)))
+                ok = ok and worst < 1e-3
+                text.append(f"x {offset:g} off by " + ("missing" if far is None else f"{worst:.1e}"))
+            rows.append(" ".join(text[:2]) + ", " + text[2])
+        results.append(Result("far_world_joints", Result.PASS if ok else Result.FAIL,
+                              ("on a post: " if post else "on the world: ") + "; ".join(rows)))
+    return results
+
+
+def _far_static_scene(tag, offset, moving):
+    """A 1 m box dropped from y 2 onto a polygon box (20 x 1 x 20, top at y 0) in the Box3D Solver SOP's collision
+    input, which makes a Static Object, both with a 64-bit P shifted by `offset` along x. moving: the collider rises
+    0.02 a frame (Transform SOP, Collision Type Animated). Returns the box's position at frame 60 minus the offset."""
+    from checks_sop_common import named_positions, play, solver_sop
+
+    path, names = packed_boxes(f"{tag}_pieces", [{"size": (1, 1, 1), "center": (0.1, 2, 0), "attrs": {"active": 1}}])
+    geo = new_geo(f"{tag}_collider")
+    box = create(geo, "box", "ground")
+    set_parm(box, ["size"], (20, 1, 20))
+    set_parm(box, ["t"], (0, -0.5, 0))
+    last = box
+    if moving:
+        xf = create(geo, "xform", "lift")
+        xf.setInput(0, box)
+        xf.parm("ty").setExpression("($FF - 1) * 0.02", hou.exprLanguage.Hscript)
+        last = xf
+    display(last)
+    sop = solver_sop(f"{tag}_sop", geometry=_far_source(f"{tag}_p", path, offset),
+                     collision=_far_source(f"{tag}_c", last.path(), offset))
+    if moving:
+        set_parm(sop, ["collisiontype"], 1)
+    final = play(sop, 60, lambda s, f: tuple(named_positions(s.geometry(0))[names[0]]) if f == 60 else None)[60]
+    return None if final is None else (final[0] - offset, final[1], final[2])
+
+
+def test_far_world_static():
+    """A Static Object collider far from the origin: the Box3D Solver SOP's collision input, a polygon box, still and
+    rising 0.02 a frame (Collision Type Animated), with a 64-bit P at x = 1e6 and 5e6: the box dropped on it ends where
+    the same scene at the origin leaves it, to 1e-3, at y 0.5 on the still collider and 1.7 on the rising one."""
+    rows, ok = [], True
+    for moving in (False, True):
+        label = "rising" if moving else "still"
+        home = _far_static_scene(f"far_static_{label}_0", 0.0, moving)
+        want_y = 0.5 + (59 * 0.02 if moving else 0.0)
+        for offset in (1.0e6, 5.0e6):
+            p = _far_static_scene(f"far_static_{label}_{int(offset)}", offset, moving)
+            good = (home is not None and p is not None and close(home[1], want_y, 0.1)
+                    and all(close(p[i], home[i], 1e-3) for i in range(3)))
+            ok = ok and good
+            rows.append(f"{label} collider at x {offset:g}: " + ("missing" if p is None else
+                        f"({p[0]:.4f}, {p[1]:.3f}, {p[2]:.4f}) against {None if home is None else tuple(round(c, 4) for c in home)}"
+                        f" at the origin (expected y {want_y:.2f})"))
+    return [Result("far_world_static", Result.PASS if ok else Result.FAIL, "; ".join(rows))]
 
 
 # A rod (a hexagonal prism 1 long along x, corners 0.2 from its axis, a flat face down) with a 0.2 m cube inside it, as
@@ -851,6 +983,8 @@ TESTS = {
     "static_rbd_object_retype": test_static_rbd_object_retype,
     "tapered_tube_hull": test_tapered_tube_hull,
     "far_world": test_far_world,
+    "far_world_joints": test_far_world_joints,
+    "far_world_static": test_far_world_static,
     "piece_shapes": test_piece_shapes,
     "piece_shapes_paths": test_piece_shapes_paths,
     "piece_shapes_glue": test_piece_shapes_glue,

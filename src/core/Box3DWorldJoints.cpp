@@ -547,26 +547,20 @@ JointHandle Box3DWorld::createJoint( JointType type, BodyHandle a, BodyHandle b,
 		return 0;
 	if ( !finite3( frameA.pos ) || !finite3( frameB.pos ) )
 		return 0;
-	auto bodyOf = [&]( BodyHandle h ) -> b3BodyId {
-		if ( h )
-			return b3LoadBodyId( h );
-		if ( B3_IS_NULL( myImpl->anchor ) )
-		{
-			b3BodyDef def = b3DefaultBodyDef();
-			def.type = b3_staticBody;
-			myImpl->anchor = b3CreateBody( myImpl->worldId, &def );
-		}
-		return myImpl->anchor;
+	// The world end: the anchor body of the cell the end's frame is in (a frame of the world is its world frame,
+	// framesAreLocal or not).
+	auto bodyOf = [&]( BodyHandle h, const JointFrame& frame ) -> b3BodyId {
+		return h ? b3LoadBodyId( h ) : myImpl->anchorAt( frame.pos );
 	};
-	const b3BodyId ida = bodyOf( a ), idb = bodyOf( b );
+	const b3BodyId ida = bodyOf( a, frameA ), idb = bodyOf( b, frameB );
 	if ( !b3Body_IsValid( ida ) || !b3Body_IsValid( idb ) )
 		return 0;
 	freshenPose( a );
 	freshenPose( b );
 
 	const JointSettings s = sanitized( in );
-	const b3Transform fa = framesAreLocal ? asLocalFrame( frameA ) : toLocal( b3Body_GetTransform( ida ), frameA );
-	const b3Transform fb = framesAreLocal ? asLocalFrame( frameB ) : toLocal( b3Body_GetTransform( idb ), frameB );
+	const b3Transform fa = framesAreLocal && a ? asLocalFrame( frameA ) : toLocal( b3Body_GetTransform( ida ), frameA );
+	const b3Transform fb = framesAreLocal && b ? asLocalFrame( frameB ) : toLocal( b3Body_GetTransform( idb ), frameB );
 	if ( !b3IsValidVec3( fa.p ) || !b3IsValidVec3( fb.p ) )
 		return 0;
 
@@ -769,7 +763,7 @@ bool Box3DWorld::jointFeedback( JointHandle h, JointType type, JointFeedback& ou
 	freshenPose( b3StoreBodyId( b3Joint_GetBodyB( id ) ) );
 	storeVec3( b3Joint_GetConstraintForce( id ), out.force );
 	storeVec3( b3Joint_GetConstraintTorque( id ), out.torque );
-	if ( !B3_ID_EQUALS( b3Joint_GetBodyA( id ), myImpl->anchor ) )
+	if ( !myImpl->isAnchor( b3Joint_GetBodyA( id ) ) )
 	{
 		JointFrame a;
 		const b3WorldTransform xf = b3Body_GetTransform( b3Joint_GetBodyA( id ) );
@@ -826,7 +820,7 @@ bool Box3DWorld::jointState( JointHandle h, JointType type, bool withFeedback, J
 	}
 	frameToWorld( xf[0], b3Joint_GetLocalFrameA( id ), out.a );
 	frameToWorld( xf[1], b3Joint_GetLocalFrameB( id ), out.b );
-	const bool worldEnd[2] = { B3_ID_EQUALS( bodies[0], myImpl->anchor ), B3_ID_EQUALS( bodies[1], myImpl->anchor ) };
+	const bool worldEnd[2] = { myImpl->isAnchor( bodies[0] ), myImpl->isAnchor( bodies[1] ) };
 	float* rots[2] = { out.rotA, out.rotB };
 	for ( int i = 0; i < 2; ++i )
 	{
@@ -890,6 +884,18 @@ bool Box3DWorld::jointLocalFrames( JointHandle h, JointFrame& a, JointFrame& b )
 	};
 	store( b3Joint_GetLocalFrameA( id ), a );
 	store( b3Joint_GetLocalFrameB( id ), b );
+	// A world end's frame is its world frame (the anchor body's own position is added back).
+	const b3BodyId bodies[2] = { b3Joint_GetBodyA( id ), b3Joint_GetBodyB( id ) };
+	JointFrame* ends[2] = { &a, &b };
+	for ( int i = 0; i < 2; ++i )
+	{
+		if ( !myImpl->isAnchor( bodies[i] ) )
+			continue;
+		const b3WorldTransform xf = b3Body_GetTransform( bodies[i] );
+		ends[i]->pos[0] += static_cast<double>( xf.p.x );
+		ends[i]->pos[1] += static_cast<double>( xf.p.y );
+		ends[i]->pos[2] += static_cast<double>( xf.p.z );
+	}
 	return true;
 }
 
@@ -931,7 +937,7 @@ bool Box3DWorld::worldToLocal( BodyHandle h, const JointFrame& world, JointFrame
 {
 	if ( !isValid() )
 		return false;
-	b3WorldTransform at = b3WorldTransform_identity; // no handle: the anchor body, at the origin
+	b3WorldTransform at = b3WorldTransform_identity; // no handle: the world, whose frames are world frames
 	if ( h )
 	{
 		const b3BodyId id = b3LoadBodyId( h );

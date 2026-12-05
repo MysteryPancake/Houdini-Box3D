@@ -105,10 +105,11 @@ no such body is `agentAnchors`: no joint. `anchor_id` / `anchor_type` are in the
   `Box3DJointNetwork::breaks`, read again only when its hash changes. That SOP is only cooked when the network's own
   geometry has the attribute (`present`, set by the sync), so a network without entries costs nothing. After a network's
   results are written, `findThresholdBreaks` tests the primitives as Bullet's break wrangle does, from the readings just
-  written (`angle`, `distance` + `restlength`, `impact`, `torque`), the entries in order (a switched constraint can be
+  written (`angle`, `distance` + `restlength`, `force`, `impact`, `torque`), the entries in order (a switched constraint can be
   taken by a later entry under its new name and next settings, `restlength` and the scale attributes read from their
   `next_` attributes when set; a switch with no next name deletes). Names match as patterns (`multiMatch`), worked out
-  once per string in the table. Only the primitives of joints that are not quiet are tested, since a quiet joint's
+  once per string in the table; an entry's Group (`BreakRule::group`) is parsed once a step with `GOP_Manager` on the
+  geometry as it is, and an entry with one makes `testAll` true. Only the primitives of joints that are not quiet are tested, since a quiet joint's
   readings did not change, unless `testAll` (the entries changed, the network's geometry changed upstream, At Frame or
   From Frame comes up this step, or an entry reads the live input): then every primitive not in `broken`, and a network
   with nothing else to write is first tested under a read lock and only copied for writing when something breaks. Update

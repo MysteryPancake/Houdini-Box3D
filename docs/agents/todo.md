@@ -27,8 +27,9 @@ unverified: [status.md](status.md), [status-areas.md](status-areas.md). Index an
   Glue as One Body on: Box3D's equivalent Strength is 0.04 to 0.06x Bullet's, against 0.15 to 0.24x with it off (one
   landing, which scatters by about a quarter). A compound takes the landing as one rigid body, through the pieces that
   touch. Only checked on that scene.
-* `glue_compound_kinematic` fails in its toppled case: the column on welds has 2 of its 3 bonds broken on frame 24, as
-  one body all 3. Not traced.
+* `glue_compound_kinematic`, toppled case (INFO): a kinematic piece hitting a column of 4 glued boxes breaks the bonds on
+  welds as Bullet's do (2 by frame 24, the third on 41 against Bullet's 42), but as one body all 3 on frame 14. Not
+  traced.
 * Point affectors answer nothing back: Bullet writes `Feedback` impacts onto the particles (a POP object with a
   Collide Relationship the box affects), which Box3D does not, and its box ends slower than ours after a row of moving
   particles hits it (`point_affectors`: 5.1 m against 7.5 m): Bullet's particles are not infinite mass. Cost
@@ -47,10 +48,6 @@ unverified: [status.md](status.md), [status-areas.md](status-areas.md). Index an
   (3e3), Bullet breaks them on frame 2 to 4 and Box3D on 7 to 10, a different cause: Bullet estimates every contact of
   the group each frame (a resting body's gravity step is its speed), where Box3D estimates only hits and counts the rest by
   their real impulse.
-* Drag and speed limits under World Scale ([motion-limits.md](motion-limits.md)): only the input points' linear
-  limits and `targetv` are scaled (`SCALE_ATTRIBS_VEX`, as Bullet). Values a POP writes in the simulation (POP Drag,
-  POP Speed Limit) stay in scaled units, and `airresist` is not scaled (it should go by scale^(1 - `dragexp`)).
-  Bullet scales neither.
 * Bounding Box Inertia ([body-features.md](body-features.md)): a Glue as One Body compound takes the true inertia of
   its merged shapes, where Bullet's chunk sums the pieces' box inertias, so a glued group spins more freely than
   Bullet's. `kBulletInertiaPad` is a fixed length, as Bullet's margin is: a tetrahedron matches at 0.2, 1 and 5 times the
@@ -117,10 +114,6 @@ unverified: [status.md](status.md), [status-areas.md](status-areas.md). Index an
 * Slider Constraint Relationship (`sliderconrel`, Bullet's `btSliderConstraint`: a slide range along the first anchor's x and
   a rotation limit about it, nothing else free) is not read. A slide range of 0 is a revolute joint and a rotation limit
   of 0 a prismatic one; both free (a cylinder) has no Box3D joint. Nothing in Houdini creates one but the node itself.
-* Box3D's samples as example scenes ([sample-port-plan.md](sample-port-plan.md)): the tables mark what is built.
-  Left, in order:
-  1. Multi-shape bodies (`Bodies.parts`, capsule and sphere parts included) and per-material meshes:
-     Village (benchmark).
 * A moving `concave` body packed as one fragment by another attribute is one hull: `collectFragmentPiece` treats a
   fragment as one piece, where a static mesh's pieces go by primitive `name` inside it
   ([piece-settings.md](piece-settings.md)).
@@ -130,9 +123,10 @@ unverified: [status.md](status.md), [status-areas.md](status-areas.md). Index an
   RBD Configure's Sticky Collisions settings (minimum impulse, most objects, most points, ignore). Add Touch Data is
   object-level, so Box3D Configure has no per-group switch for it.
 * Box3D Solver SOP:
-  * Emit RBDs (`b3d_solver_emit.py`): untested with Global Substeps and
-    Deforming pieces (whose Packed Object reads the whole SOP every step, which would drop the emitted pieces).
-    Replicate RBDs is untested with Emit RBDs on. Cost (`bench.py emission`, 144 a frame, 8640 pieces by frame 60,
+  * Emit RBDs (`b3d_solver_emit.py`): untested with
+    Deforming pieces (whose Packed Object reads the whole SOP every step, which would drop the emitted pieces). With
+    Global Substeps both solvers emit once per substep and agree (`solver_sop_emit_combined_bullet`); the scene has to
+    throw the copies a box length a substep, or they collide as they appear. Cost (`bench.py emission`, 144 a frame, 8640 pieces by frame 60,
     2026-12-04): 50 ms a frame once full against the RBD Bullet Solver SOP's 190, of which the SOP Solvers that keep
     the emitted pieces (`emit_geometry` 14, `emit_pieces` 8) are more than the Box3D Solver node (14).
   * Break Thresholds (`b3d_solver_breaks.py`): `angle` matches Bullet's for a freely spinning piece, and `torque` is
@@ -148,9 +142,11 @@ unverified: [status.md](status.md), [status-areas.md](status-areas.md). Index an
     `bullet_soft_coincident_anchors`); the later frames' angle runs 0.50 / 0.42 on frame 5. Their cost on the
     13984-piece fracture (`fracture:sep=0.0415,compound=1`, 2026-12-04) is 2.15 ms a frame of a 37 ms frame. Enable
     Attribute Update from SOPs (`updates=1`) makes it 38 ms against 30 without, the RBD Bullet Solver SOP's 187: its
-    SOP Solver is 7.4 and the value hashes ([joint-networks.md](joint-networks.md)) 1.3. Not there: the
-    Force Threshold (Bullet's `force` of a Glue is the difference of its pieces' forces times their mean mass, Box3D's
-    is the joint's), the Group parameter, plastic flow, the VEX snippet.
+    SOP Solver is 7.4 and the value hashes ([joint-networks.md](joint-networks.md)) 1.3. The Force Threshold
+    breaks a Soft line on the same frames as Bullet's (`solver_sop_break_force_bullet`: both read 4200 N on frame 2
+    and 11000 N at the peak of a hanging 1000 kg box), but a Glue's `force` differs: Bullet's is the difference of its
+    pieces' forces times their mean mass (4903 for that box), Box3D's the joint's (9807), and a Hard line reads 0 in
+    Bullet. Not there: plastic flow, the VEX snippet.
 * Glue as one body (`gluecompound`, `Box3DCompound*.cpp`, how it works: glue-compound.md; on by default, so the
   glue tests run it; `glue_compound_break`, `glue_compound_load`, `glue_compound_vs_welds`, `glue_compound_beam`,
   `glue_compound_sleep`, `glue_compound_id`, `glue_compound_kinematic`, `glue_compound_many_groups`,
@@ -213,7 +209,7 @@ Workarounds in the wrapper that the engine could own, roughly by value:
   locks the turn, a point joint turns freely), so this needs the generic joint above; `condof` 3 and a hinge about an axis
   (revolute) are already joints. Probes only, no test.
 * **Joints to the world.** `b3CreateJoint` needs two valid, different bodies, so a null `BodyHandle` uses
-  `Impl::anchor`, a shapeless static body at the origin made on first use. Wanted: a null body means the world.
+  `Impl::anchorAt`, a shapeless static body per `Impl::kAnchorCell` cell made on first use. Wanted: a null body means the world.
 * **Checks that survive Release.** Box3D checks most inputs with asserts, which a Release build compiles out, so every
   entry point cleans its input first: mesh vertices and indices, height field size and scale, hull points,
   quaternions (`sanitizeQuat`), negative material values, rolling resistance, tangent velocity. Wanted: validation

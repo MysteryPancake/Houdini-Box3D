@@ -189,6 +189,10 @@ struct Box3DSharedState
 	bool anyMotion = false;
 	// The solver's Ambient Wind, added to every point's `wind` (Box3DForces.cpp).
 	float ambientWind[3] = { 0.0f, 0.0f, 0.0f };
+	// The solver's World Scale (set each frame, finite and above 0): the simulation runs at this times the size
+	// the point forces, drag and speed limits are written in, so those are read through it (Box3DMotion.cpp,
+	// Box3DForces.cpp).
+	float worldScale = 1.0f;
 	// The bodies with accelmax / angaccelmax this frame (refreshAccelLimits), and
 	// each one's slot by body.
 	std::vector<Box3DAccelSlot> accelSlots;

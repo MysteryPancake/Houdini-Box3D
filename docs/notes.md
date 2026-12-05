@@ -21,7 +21,7 @@
 - The Box3D Solver SOP's Advanced tab sets each constraint type's values, under Constraints.
 - A constraint line that names a piece of the Collision input holds on the Box3D Solver SOP, and its Break Thresholds read it. Bullet ignores such a line.
 - A constraint anchored to the world can be animated: its piece is carried along smoothly at the anchor's speed. Bullet drags it behind instead.
-- Break Thresholds on the Box3D Solver SOP's Constraints tab break constraints past an `angle`, `distance`, `impact` or `torque`, or at a chosen frame, as in RBD Bullet Solver. Only SideFX Glue has an `impact`, and there is no Force Threshold.
+- Break Thresholds on the Box3D Solver SOP's Constraints tab break constraints past an `angle`, `distance`, `force`, `impact` or `torque`, or at a chosen frame, as in RBD Bullet Solver, for the constraints in each entry's Group. Only SideFX Glue has an `impact`. A Glue's `force` is its joint's, which is about twice Bullet's, and a Hard constraint reads a force only in Box3D. Plastic flow and the VEX snippet are not there.
 - On the Box3D Solver SOP, Collide As Static Object makes the Collision input one static mesh, or a height field. It uses the Material settings.
 - On the Box3D Solver SOP, Override Attributes from SOP (Properties tab) copies the listed attributes (active, animated and deforming by default) from the pieces every step, so changes to them reach the simulation. It costs time, so it is off by default.
 - Escape cancels a step in progress.

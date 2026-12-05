@@ -35,7 +35,9 @@ and forces: [solver-sop.md](solver-sop.md). Index and rules: [CLAUDE.md](../../C
   `name`, no rest input, the source as of the Start Frame (`rest_source`: a Time Shift and a Switch If that takes the
   current frame instead while the input has a `deforming` attribute, as Bullet's `timeshift1` / `switchif_deforming`;
   the points carry the motion since then, so an input that moves itself would move twice; test
-  `solver_sop_moving_input`), as RBD Bullet Solver: points only, so it builds each transform from `pivot`, `orient` and `P`
+  `solver_sop_moving_input`; an animated piece with `deforming` follows its input in Box3D, so `drawn_points` holds its
+  point still (pivot, no turn, no scale) while the input has both attributes: `hold_move_points` and `hold_sim_points`,
+  test `solver_sop_moving_deforming`), as RBD Bullet Solver: points only, so it builds each transform from `pivot`, `orient` and `P`
   (on a one-vertex primitive's point it would use the packed transform instead). Before it, `remove_deleted_*`
   (`REMOVE_DELETED_VEX`, Bullet's `remove_deleted`) drops pieces the solver deleted: no simulation point of their
   name, and for Geometry, one in what was simulated (`simulated_render`: the Proxy output's pieces before their own
@@ -72,9 +74,16 @@ and forces: [solver-sop.md](solver-sop.md). Index and rules: [CLAUDE.md](../../C
 * World Scale (`WORLD_SCALE_TOGGLE` / `WORLD_SCALE`, first on the Solver tab; Bullet's usescale / Bullet World Scale):
   Transform SOPs scale every input (`world_scale_*`; the before-start outputs pass the unscaled inputs), each behind a
   Switch (`switch_<name>`) that takes it only while scaling (a Transform by 1 still copies every point);
-  `scale_attributes` (`SCALE_ATTRIBS_VEX`) then divides `density` and `airdensity` by the cube and `w` back, scales
-  `speedmin`, `speedmax` and `accelmax` as Bullet does, and the hand-set `bullet_prim*` sizes, `sleepthreshold`,
-  `targetv`, `wind` and `windmaxspeed` (Bullet leaves those). `scale_settings` turns the channel references in
+  `scale_attributes` (`SCALE_ATTRIBS_VEX`) then divides `density` by the cube and scales the
+  hand-set `bullet_prim*` sizes, `sleepthreshold` and `tangentvelocity` (Bullet leaves those), the one-time inputs
+  (a vector read and set again: `setpointattrib`'s "mult" takes a float for the first component only). `w` is not
+  touched, as the Transform leaves it too (test `solver_sop_world_scale_attribs`).
+  What a POP may write each step stays in the scene's units and the solver scales it as it reads it
+  ([motion-limits.md](motion-limits.md), [forces-affectors.md](forces-affectors.md)): `force` and `torque` (the
+  scale and its square), the drag, speed limits and wind attributes. `scale_solver` gives the Box3D Solver its
+  `worldscale` parameter (not promoted) from World Scale, or 1 while it is off. Not a POP Wrangle after PRESOLVE: it
+  reads attributes only through `@` bindings, which add them to every point, and `dragexp` has no default to add.
+  `scale_settings` turns the channel references in
   `SCALED_SETTINGS` (lengths and speeds of the solver, the pieces' and collider's Box3D Data) into reference x scale.
   The outputs come back through `unscale_*` (Transform SOPs; `UNSCALE_*_VEX` for the simulation points, the
   constraints' `force` / `distance` / `torque` and the impact records). Every wrangle sits behind a Switch
@@ -82,11 +91,8 @@ and forces: [solver-sop.md](solver-sop.md). Index and rules: [CLAUDE.md](../../C
   setting with a length or force in it its value x scale^power (`JOINT_SCALE_POWERS`, which must hold every float
   setting of our nodes, `JOINT_SCALE_BY_NODE`, `SIDEFX_SCALE_POWERS`), Set Initial. Float primitive attributes
   multiply those, so they follow. `scale_constraint_attribs` (`SCALE_CONSTRAINTS_VEX`) scales what replaces a setting
-  (`linear_velocity`) and `auto_restlength`. FORCES: `scale_forces`, a POP Wrangle behind `enable_scale_forces` (only
-  while World Scale is on and not 1: it costs a step even when it returns at once) after PRESOLVE in the Multiple
-  Solver, scales `force` and `torque` (`SCALE_FORCES_VEX`), so POP force values are real units. POSTSOLVE is not
-  scaled. It uses the `@` bindings: a POP Wrangle has no first input, so `point(0, ...)` / `haspointattrib(0, ...)`
-  see no points (test `solver_sop_world_scale_forces`).
+  (`linear_velocity`) and `auto_restlength`. Tests `solver_sop_world_scale_forces`, `solver_sop_world_scale_drag`,
+  `solver_sop_world_scale_wind`.
 * Constraints output: DOP Import of the pieces object, Geometry Data Path `ConstraintGeometry`, nothing transformed,
   packed or tagged (`CONSTRAINTS_TOGGLES`), so it carries `broken`, `force` and the rest. The solver does not move its
   points, so a Transform Pieces onto the simulation points carries them with their pieces; world-anchored points

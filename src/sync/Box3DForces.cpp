@@ -58,8 +58,11 @@ void collectForceDops( const SIM_Object& obj, std::vector<const SIM_Force*>& for
 
 // The object's point forces, sorted by offset. We clear them after applying
 // them; while their data ids are still the ones we recorded then, nothing has
-// written new ones and the read is skipped.
-void readPointForces( const SIM_Object& obj, Box3DObjectSync& os, std::vector<PointForce>& pointForces )
+// written new ones and the read is skipped. They are in the scene's units: the
+// simulation is `worldScale` times larger, so a force is read times it and a
+// torque times its square (the masses are the same).
+void readPointForces( const SIM_Object& obj, Box3DObjectSync& os, float worldScale,
+					  std::vector<PointForce>& pointForces )
 {
 	pointForces.clear();
 	if ( os.wholeObject )
@@ -81,12 +84,13 @@ void readPointForces( const SIM_Object& obj, Box3DObjectSync& os, std::vector<Po
 	const GA_ROHandleV3 fh( gdp, GA_ATTRIB_POINT, "force" );
 	const GA_ROHandleV3 th( gdp, GA_ATTRIB_POINT, "torque" );
 	const UT_Vector3 zero( 0.0f, 0.0f, 0.0f );
+	const float torqueScale = worldScale * worldScale;
 	auto nonZero = []( const UT_Vector3& v ) { return v.x() != 0.0f || v.y() != 0.0f || v.z() != 0.0f; };
 	const auto collect = [&]( GA_Offset off, std::vector<PointForce>& out ) {
 		const UT_Vector3 f = fh.isValid() ? fh.get( off ) : zero;
 		const UT_Vector3 t = th.isValid() ? th.get( off ) : zero;
 		if ( nonZero( f ) || nonZero( t ) )
-			out.push_back( { off, f, t } );
+			out.push_back( { off, f * worldScale, t * torqueScale } );
 	};
 	const GA_Range range( gdp->getPointRange() );
 	if ( static_cast<size_t>( range.getEntries() ) < minParallelPoints() )
@@ -1004,7 +1008,7 @@ ForceStats applyExternalForces( Box3DSharedState& st, SIM_ObjectArray& objects, 
 		{
 			{
 				UT_PerfMonAutoSolveEvent perf( solver, "Stepping Simulation}/{Applying Forces}/{Reading Point Forces" );
-				readPointForces( *obj, os, pointForces );
+				readPointForces( *obj, os, st.worldScale, pointForces );
 			}
 			if ( carry && !pointForces.empty() )
 				carry->byObject[obj->getObjectId()] = pointForces;

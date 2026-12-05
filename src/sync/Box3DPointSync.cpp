@@ -175,6 +175,7 @@ Box3DSyncFingerprint makeFingerprint( const GU_Detail* gdp, const PointAttrs& a,
 	return fp;
 }
 
+#ifdef BOX3DDOP_DEBUG
 namespace
 {
 
@@ -208,6 +209,7 @@ std::string describeFingerprintDifference( const Box3DSyncFingerprint& was, cons
 }
 
 } // namespace
+#endif
 
 // pscale / scale (a packed point's size is its transform; these only size its
 // fallback box).

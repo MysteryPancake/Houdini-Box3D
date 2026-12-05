@@ -139,5 +139,8 @@ Box3D's world positions are double (`BOX3DDOP_DOUBLE_PRECISION`, [build.md](buil
 * With a 64-bit `P` the rest position (`computeRestInit`) is `P` for a rest made now, else the `pivot` attribute (`P` at
   rest, written 64-bit) where it agrees with the float `restxform`; joint anchors are not rounded (`asStored`), and an
   existing 32-bit `current_P` is widened (`ensurePointFloat`).
+* Joints and static colliders far from the origin (`far_world_joints`, `far_world_static`): joints of every type, to a piece or to the
+  world, are as exact as at the origin (the world end sits on a static anchor body of the `Impl::kAnchorCell` cell its frame is in:
+  `Impl::anchorAt`, [joints.md](joints.md)).
 * Still float: the packed pivot (the HDK stores it as float, and it is only ever subtracted), velocities, local frames
   (`local_P`), `SIM_Impacts` positions and the guide geometry.

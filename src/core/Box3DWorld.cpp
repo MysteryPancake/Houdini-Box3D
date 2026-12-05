@@ -280,7 +280,8 @@ void Box3DWorld::destroy()
 
 	myImpl->tasks.reset(); // after the world: Box3D may call the runner until it is gone
 	myImpl->worldId = b3_nullWorldId;
-	myImpl->anchor = b3_nullBodyId;
+	myImpl->anchorCells.clear();
+	myImpl->anchorIds.clear();
 	myImpl->liveBodies = 0;
 	myImpl->held.clear();		// the shared cache keeps the hulls
 	myImpl->destroyAllMeshes(); // after the world: its shapes pointed at these

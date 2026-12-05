@@ -195,7 +195,7 @@ def test_ui():
             ("Aging", True, ["enableaging", "reapatframeend", "reapdead"])])
     expect("Forces tab's loose parameters", loose("Forces"), ["gravity"])
     expect("Forces tab folders", tab_folders("Forces"),
-           [("Force DOPs", True, ["ambientwind", "forceswake", "useforces"]),
+           [("Force DOPs", True, ["ambientwind", "forceswake", "useforces", "worldscale"]),
             ("Bounce / Friction", True, ["bouncethreshold", "frictionmixing", "restitutioniterations",
                                          "restitutionmixing", "restitutionpropagation"]),
             ("Glue", True, ["compoundids", "gluecompound", "gluecompoundload"])])

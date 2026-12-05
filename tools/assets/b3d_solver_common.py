@@ -28,6 +28,7 @@ GROUND_OBJECT = "groundplane"  # the DOP object name of the ground, plane or hei
 USE_GROUND = "useground"  # the Ground Type menu: 0 None, 1 Ground Plane, 2 Height Field
 WORLD_SCALE_TOGGLE = "usescale"  # World Scale, as RBD Bullet Solver (see b3d_solver_network.py)
 WORLD_SCALE = "scale"
+DOP_WORLD_SCALE = "worldscale"  # the Box3D Solver DOP's own, which the asset sets from World Scale
 COLLIDER_FOLDERS = ["Shape", "Material", "CCD & Contacts"]  # the collision object's Box3D Data folders on the Collision tab
 # Of the collider's CCD & Contacts folder only Contact Recycling acts on a Static / Kinematic body
 # (shown as Collider Contacts); the rest, and the pieces' Allow Sleeping, are left out: on the SOP the

@@ -8,6 +8,7 @@
 #include "Box3DWorld.h"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <box3d/box3d.h>
 #include <cmath>
@@ -15,10 +16,12 @@
 #include <cstring>
 #include <deque>
 #include <functional>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <shared_mutex>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -98,9 +101,23 @@ struct Box3DWorld::Impl
 	std::mutex lazyMutex; // refreshes one at a time
 	std::function<void( BodyHandle )> poseRefresher;
 
-	// The world end of joints with a null BodyHandle: a shapeless static body at
-	// the origin, made on first use and not counted in liveBodies.
-	b3BodyId anchor = b3_nullBodyId;
+	// The world end of joints with a null BodyHandle: shapeless static bodies made on
+	// first use and not counted in liveBodies, one per cell of kAnchorCell (the cell
+	// holding the origin is at the origin). A joint's world end sits on the body of
+	// the cell its frame is in, so the frame is a small float offset from it and
+	// the joint solves the same far from the origin. anchorCells: cell -> body;
+	// anchorIds: the same bodies by stored id, for isAnchor.
+	static constexpr double kAnchorCell = 256.0;
+	std::map<std::array<int64_t, 3>, b3BodyId> anchorCells;
+	std::unordered_set<uint64_t> anchorIds;
+
+	bool isAnchor( b3BodyId id ) const
+	{
+		return !anchorIds.empty() && anchorIds.count( b3StoreBodyId( id ) ) != 0;
+	}
+
+	// The anchor body for a frame at world position `pos`, made when there is none yet.
+	b3BodyId anchorAt( const double pos[3] );
 
 	// Triangle meshes and height fields for static colliders. Box3D keeps a
 	// pointer to the b3MeshData / b3HeightFieldData (it does not clone them), so
@@ -297,6 +314,31 @@ inline b3Pos makePos( const double p[3] )
 	r.y = static_cast<decltype( r.y )>( p[1] );
 	r.z = static_cast<decltype( r.z )>( p[2] );
 	return r;
+}
+
+inline b3BodyId Box3DWorld::Impl::anchorAt( const double pos[3] )
+{
+	std::array<int64_t, 3> cell{ 0, 0, 0 };
+	double at[3] = { 0.0, 0.0, 0.0 };
+	for ( int i = 0; i < 3; ++i )
+	{
+		const double c = std::round( pos[i] / kAnchorCell );
+		if ( std::fabs( c ) < 1.0e15 )
+		{
+			cell[static_cast<size_t>( i )] = static_cast<int64_t>( c );
+			at[i] = c * kAnchorCell;
+		}
+	}
+	const auto found = anchorCells.find( cell );
+	if ( found != anchorCells.end() )
+		return found->second;
+	b3BodyDef def = b3DefaultBodyDef();
+	def.type = b3_staticBody;
+	def.position = makePos( at );
+	const b3BodyId id = b3CreateBody( worldId, &def );
+	anchorCells.emplace( cell, id );
+	anchorIds.insert( b3StoreBodyId( id ) );
+	return id;
 }
 
 inline b3Vec3 makeVec3( const float* v ) // null -> origin

@@ -240,7 +240,6 @@ void impactPlanRecords( Box3DSharedState& st, const std::vector<b3dop::ContactIm
 void impactAddHits( Box3DSharedState& st, const std::vector<b3dop::ContactImpulse>& events,
 					const std::vector<ImpactPlan>& plans )
 {
-	using Hit = Box3DImpactHit;
 	const size_t n = events.size();
 	for ( size_t k = 0; k < n; ++k )
 	{

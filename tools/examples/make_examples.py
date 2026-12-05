@@ -21,7 +21,7 @@ note in /obj says what it shows and what to try. Every scene is one geometry obj
 their joints, feeding a Box3D Solver SOP (built with the plugin) in that same object, so it doubles as a template.
 
 Box3D's samples go to examples/<category>/<sample>.hip instead, one scene per sample
-of Box3D's sample app that ports (docs/agents/sample-port-plan.md says which), the Box3D Solver set as
+of Box3D's sample app that ports (docs/agents/sample-ports.md says which), the Box3D Solver set as
 that app runs (60 fps).
 
 Scenes:

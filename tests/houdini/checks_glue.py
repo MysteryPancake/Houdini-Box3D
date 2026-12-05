@@ -141,7 +141,7 @@ def test_glue_global_iterations():
     differs = False
     same = True
     one_round = True
-    for strength in (3e2, 1e3, 3e3, 1e4, 3e4, 1e5):
+    for strength in (3e3, 5e3, 6e3, 8e3, 1e4, 1.5e4, 2.5e4):  # the break estimate set where the counts change
         one = glue_row_run("box3d", strength, 72, iterations=1, **scene)[0]
         global_six = glue_row_run("box3d", strength, 72, iterations=-1, global_iterations=6, **scene)[0]
         six = glue_row_run("box3d", strength, 72, iterations=6, **scene)[0]

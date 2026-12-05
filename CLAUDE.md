@@ -78,7 +78,7 @@ Load only the file for the area you are changing.
 | [docs/agents/status.md](docs/agents/status.md), [status-areas.md](docs/agents/status-areas.md) | Unverified |
 | [docs/agents/todo.md](docs/agents/todo.md) | TODO, features to add to the Box3D fork |
 | [docs/agents/piece-settings.md](docs/agents/piece-settings.md) | A piece's own shape, density, surface and filter; per-triangle mesh materials |
-| [docs/agents/sample-port-plan.md](docs/agents/sample-port-plan.md), [code](docs/agents/sample-port-code.md), [table a](docs/agents/sample-port-table-a.md), [b](docs/agents/sample-port-table-b.md) | Porting Box3D's samples to example scenes: plan, the helpers, verdict per sample |
+| [docs/agents/sample-ports.md](docs/agents/sample-ports.md), [code](docs/agents/sample-ports-code.md) | Box3D's samples as example scenes: what is not ported, mapping a sample, checking a port, the helpers |
 
 **Values that live in code stay in code.** Defaults, counts, thresholds and sizes are not copied into the docs: name
 the constant or table and its file (`kMinParallelPoints` in `Box3DSolverInternal.h`, `kPropAttribNames` in
@@ -148,6 +148,9 @@ folder appears, something ran Houdini with `HOME` set: delete the folder and fin
   kept between steps are `thread_local`, so bind a reference or pointer on the calling thread first
   (`std::vector<T>& v = vStore;`, `T* const data = v.data();`) and use that in the lambda; `Box3DWriteBack.cpp` has
   the pattern. Pass such a vector as a parameter to a helper for the same reason.
+* VEX: `setpointattrib` / `setprimattrib` with a mode ("mult", "add") gives a float to only the first component of a
+  vector attribute, and misbehaves on some (an impact's `position`). Scale a vector by reading it, multiplying and
+  setting it again (or a `v@` binding where the attribute always exists); floats are fine in "mult".
 * Anything kept in the world must be reconstructible from point attributes, or a scrub / reload loses it.
 * Hull keys must always imply identical body-local points (`createHullWithKey` trusts them).
 * Sanitize every new input path: Box3D asserts on non-unit quaternions and negative material values.

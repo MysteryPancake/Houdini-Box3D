@@ -142,6 +142,11 @@ const SIM_DopDescription* SIM_SolverBox3D::getDescription()
 					 "Air velocity for Box3D's wind, added to the wind attribute. "
 					 "Only bodies with an Air Density feel it.",
 					 PRM_XYZ_J, "{ useforces == 0 }" )
+			.number( "worldscale", "World Scale", 1.0, R{ 0.01, 100.0 },
+					 "How much larger the simulation is than the units the point forces (force, torque), drag "
+					 "(airresist, targetv), speed limits (speedmin, speedmax, accelmax) and wind attributes are "
+					 "written in. They are read through it, so they stay in the scene's units. The Solver SOP "
+					 "sets it from its World Scale." )
 			.subfolder( "Bounce / Friction" )
 			.toggle( "restitutionpropagation", "Bounce Propagation", false,
 					 "Pass bounce on through stacks of touching pieces." )
@@ -570,6 +575,8 @@ SIM_Solver::SIM_Result SIM_SolverBox3D::solveStep( SIM_ObjectArray& allObjects, 
 		const float v[3] = { wind.x(), wind.y(), wind.z() };
 		for ( int k = 0; k < 3; ++k )
 			st->ambientWind[k] = std::isfinite( v[k] ) ? v[k] : 0.0f;
+		const double scale = getWorldScale();
+		st->worldScale = std::isfinite( scale ) && scale > 0.0 ? static_cast<float>( scale ) : 1.0f;
 	}
 	{
 		UT_PerfMonAutoSolveEvent perf( this, "Pre-Solve}/{Updating Motion Limits" );

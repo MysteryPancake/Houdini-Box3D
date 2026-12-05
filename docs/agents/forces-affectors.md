@@ -73,7 +73,7 @@ the object, summed, and the sum goes in through `applyForceByHandle` (`b3Body_Ap
 ## Force and torque point attributes
 
 `applyExternalForces` also reads per-point `force` / `torque` (V3) attributes from each object's geometry into a short
-list of the non-zero ones, sorted by offset (a parallel read keeps each range's list in order and joins the lists by
+list of the non-zero ones (times the solver's World Scale, and its square for the torque), sorted by offset (a parallel read keeps each range's list in order and joins the lists by
 their first offset), adds them to the Force DOP result for
 the same body, applies the sum, then zeroes the ones it read (a write lock, followed by `noteOwnWrite`, so the next
 sync does not see the clear as an external edit). Zeroing is needed because nothing else clears `force` without a POP

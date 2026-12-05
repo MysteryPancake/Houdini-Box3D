@@ -148,8 +148,9 @@ Wire POP forces into PRESOLVE (dive into the node, then FORCES). With World Scal
 
 Break Thresholds:
     #id: enable_constraintbreaks
-    Breaks the constraints named in Constraint Names once their angle, distance, impact or torque passes a threshold,
-    or at a chosen frame, as RBD Bullet Solver does. Only SideFX Glue has an impact. There is no Force Threshold.
+    Breaks the constraints named in Constraint Names (and in Group, if set) once their angle, distance, force, impact
+    or torque passes a threshold, or at a chosen frame, as RBD Bullet Solver does. Only SideFX Glue has an impact.
+    A Glue's force is its joint's, so it differs from Bullet's.
     Scale by Attribute multiplies the threshold by a primitive attribute (`strength` makes it relative to each glue's
     own strength). Mode Switch to Next Constraint gives the constraint its `next_constraint_name` and any
     `next_<setting>` values it has. Off costs nothing.

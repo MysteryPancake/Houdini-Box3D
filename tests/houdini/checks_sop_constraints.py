@@ -388,7 +388,7 @@ def _first_break(kind, tag, cname, anchors, hang=None, enable=(), parms=None, na
                                                           **inputs)
     set_parm(sop, ["enable_constraintbreaks"], 1)
     set_parm(sop, ["constraint_names1"], names)
-    for key in ("angle", "distance", "impact", "torque"):
+    for key in ("angle", "distance", "force", "impact", "torque"):
         set_parm(sop, [f"constraint_use{key}1"], 1 if key in enable else 0)
     for name, value in (parms or {}).items():
         set_parm(sop, [name], value)
@@ -464,6 +464,113 @@ def test_solver_sop_break_next_settings():
     return [Result("solver_sop_break_next_settings", Result.PASS if ok else Result.FAIL,
                    f"line attributes on frame 8: { {k: attrs.get(k) for k in ('constraint_name', 'enable_cone_limit', 'cone_angle', 'next_enable_cone_limit', 'next_cone_angle', 'next_constraint_name')} } "
                    f"(expected Spherical, 1, 0.25 and the next ones cleared)")]
+
+
+def _hanging_force():
+    """The force a Hard constraint reads on a box hanging 2 below a fixed one (its anchors together, between them) in
+    the Box3D Solver SOP, with no thresholds on: the last of 8 frames."""
+    pieces, pnames = packed_boxes("sop_force_probe_pieces",
+                                  [{"size": (1, 1, 1), "center": (0, 4, 0), "attrs": {"active": 0}},
+                                   {"size": (1, 1, 1), "center": (0, 2, 0), "attrs": {"active": 1}}])
+    lines = constraint_lines("sop_force_probe_network", [(pnames[0], (0, 3.5, 0), pnames[1], (0, 3.5, 0), "Hard", {})])
+    sop = solver_sop("sop_force_probe", geometry=pieces, constraints=lines)
+    set_parm(sop, ["enable_constraintbreaks"], 0)
+
+    def force(s, f):
+        geo = s.geometry(1)
+        return geo.prims()[0].attribValue("force") if geo.prims() and geo.findPrimAttrib("force") else None
+
+    reading = play(sop, 8, force)
+    keep_scene()
+    for node in [n for n in hou.node("/obj").children() if n.name().startswith("sop_force_probe")]:
+        node.destroy()
+    return reading[8]
+
+
+def test_solver_sop_break_force_bullet():
+    """Break Thresholds, Force Threshold, against the RBD Bullet Solver SOP: a Soft constraint (Rest Length 0, anchors
+    together) holding a box that hangs 2 below a fixed one reads the same force in both (about 4200 N on frame 2,
+    11000 N at its peak), so the frame it goes on at thresholds of 5000, 8000 and 10500 agrees within 1 frame, and
+    one of 12000 holds for 16 frames in both. Also at World Scale 0.1 and 10 (the threshold is in scene units, times
+    World Scale). A Hard constraint, whose force Bullet reads as 0, breaks in Box3D alone with a threshold of a third
+    of the box's weight and holds with three times it."""
+    problems, rows = [], []
+    for k in (1.0, 0.1, 10.0):
+        tag = str(k).replace(".", "_")
+        for thr in (5000.0, 8000.0, 10500.0, 12000.0):
+            gone = {kind: _first_break(kind, f"sop_force_{kind}{tag}_{int(thr)}", "Soft", ((0, 3.5, 0), (0, 3.5, 0)),
+                                       hang={}, enable=("force",), names="Soft", frames=16, line_attrs={"restlength": 0.0},
+                                       parms=dict(_world_scale_parms(k), constraint_forcethreshold1=thr))
+                    for kind in ("box3d", "bullet")}
+            a, b = gone["box3d"], gone["bullet"]
+            rows.append(f"scale {k}, {thr:.0f}: {a} / {b}")
+            if (a is None) != (b is None) or (a is not None and abs(a - b) > 1) or (thr == 12000.0) != (a is None):
+                problems.append(f"scale {k}, threshold {thr:.0f}: {a} / {b}")
+    weight = _hanging_force()
+    if not weight or weight <= 0.0:
+        problems.append(f"the Hard constraint reads a force of {weight}")
+    else:
+        for factor, want_break in ((0.3, True), (3.0, False)):
+            f = _first_break("box3d", f"sop_force_hard_{int(factor * 10)}", "Hard", ((0, 3.5, 0), (0, 3.5, 0)),
+                             enable=("force",), names="Hard", frames=8, parms={"constraint_forcethreshold1": weight * factor})
+            rows.append(f"Hard {factor} x weight {weight:.0f}: {f}")
+            if (f is not None) != want_break:
+                problems.append(f"Hard with {factor} x weight: {f}")
+    return [Result("solver_sop_break_force_bullet", Result.FAIL if problems else Result.PASS,
+                   "gone on frame (Box3D / Bullet): " + "; ".join(rows)
+                   + (f"; PROBLEMS: {'; '.join(problems)}" if problems else ""))]
+
+
+def test_solver_sop_break_group():
+    """Break Thresholds, Group, against the RBD Bullet Solver SOP: two glued pairs (lines tagged 1 and 2, Strength
+    1e12) with At Frame 3 on one entry take only the lines in its Group on frame 3, in both: empty and `*` take both,
+    `@tag==2` and `@tag==1` take one, `@tag>5` neither, `0` the first primitive. Each change is made after the last
+    run, with no reset."""
+    def build(kind):
+        boxes = []
+        for i in range(2):
+            x = 5.0 * i
+            boxes += [{"size": (1, 1, 1), "center": (x, 4, 0), "attrs": {"active": 0}},
+                      {"size": (1, 1, 1), "center": (x, 2, 0), "attrs": {"active": 1}}]
+        pieces, names = packed_boxes(f"sop_break_group_{kind}_pieces", boxes)
+        lines = constraint_lines(f"sop_break_group_{kind}_network",
+                                 [(names[2 * i], (5.0 * i, 3.5, 0), names[2 * i + 1], (5.0 * i, 3.5, 0), "Glue",
+                                   {"strength": 1e12, "tag": i + 1}) for i in range(2)])
+        sop = (solver_sop if kind == "box3d" else bullet_sop)(f"sop_break_group_{kind}", geometry=pieces,
+                                                              constraints=lines)
+        set_parm(sop, ["enable_constraintbreaks"], 1)
+        set_parm(sop, ["constraint_names1"], "Glue")
+        for key in ("angle", "distance", "force", "impact", "torque"):
+            set_parm(sop, [f"constraint_use{key}1"], 0)
+        set_parm(sop, ["constraint_useatframe1"], 1)
+        set_parm(sop, ["constraint_atframe1"], 3)
+        return sop
+
+    def remaining(sop, group):
+        """The tags of the lines left on frame 8."""
+        set_parm(sop, ["constraint_group1"], group)
+
+        def tags(s, f):
+            geo = s.geometry(1)
+            if geo.findPrimAttrib("tag") is None:
+                return None if geo.prims() else set()
+            return {p.attribValue("tag") for p in geo.prims()}
+
+        return play(sop, 8, tags)[8]
+
+    problems, rows = [], []
+    sops = {kind: build(kind) for kind in ("box3d", "bullet")}
+    for group, want in (("", set()), ("*", set()), ("@tag==2", {1}), ("@tag==1", {2}), ("@tag>5", {1, 2}),
+                        ("0", {2})):
+        got = {kind: remaining(sop, group) for kind, sop in sops.items()}
+        rows.append(f"'{group}': {sorted(got['box3d'] or [])} / {sorted(got['bullet'] or [])}")
+        for kind, tags in got.items():
+            if tags != want:
+                problems.append(f"{kind} with group '{group}' kept {tags}, expected {want}")
+    keep_scene()
+    return [Result("solver_sop_break_group", Result.FAIL if problems else Result.PASS,
+                   "lines kept (Box3D / Bullet): " + "; ".join(rows)
+                   + (f"; PROBLEMS: {'; '.join(problems)}" if problems else ""))]
 
 
 def test_solver_sop_break_names_match():
@@ -781,6 +888,8 @@ TESTS = {
     "solver_sop_constraint_guide_radius": test_solver_sop_constraint_guide_radius,
     "solver_sop_break_next_settings": test_solver_sop_break_next_settings,
     "solver_sop_break_names_match": test_solver_sop_break_names_match,
+    "solver_sop_break_force_bullet": test_solver_sop_break_force_bullet,
+    "solver_sop_break_group": test_solver_sop_break_group,
     "solver_sop_next_constraint_type": test_solver_sop_next_constraint_type,
     "solver_sop_active_age_bullet": test_solver_sop_active_age_bullet,
     "solver_sop_aging_bullet": test_solver_sop_aging_bullet,

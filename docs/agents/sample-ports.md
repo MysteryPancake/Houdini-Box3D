@@ -1,8 +1,8 @@
 # Porting Box3D's samples to example scenes
 
-How Box3D's own samples (`extern/box3d/samples`) become Houdini scenes built by `tools/examples/make_examples.py`. The
-verdict for every sample: [sample-port-table-a.md](sample-port-table-a.md) (Benchmark to Ghost) and
-[sample-port-table-b.md](sample-port-table-b.md) (Issues to World). Index and rules: [CLAUDE.md](../../CLAUDE.md).
+How Box3D's own samples (`extern/box3d/samples`) become Houdini scenes built by `tools/examples/make_examples.py`. A
+builder is registered per ported sample (`SAMPLES` in `box3d_samples/common.py`, `make_examples.py --list`); each
+builder's `# Port notes:` comment says what differs from the sample. Index and rules: [CLAUDE.md](../../CLAUDE.md).
 
 ## The samples
 
@@ -18,16 +18,22 @@ verdict for every sample: [sample-port-table-a.md](sample-port-table-a.md) (Benc
 * 209 registrations, two of them compiled out (`#if 0`: Benchmark / Large World's first copy, Ragdoll / Pose) and one
   only with `BOX3D_INTERNAL_BENCHMARKS` (Benchmark / SAT vs GJK).
 
-## Verdicts
+## What is not ported
 
-Of the 207 live samples: **85 portable now**, **66 with a workaround**, **56 not portable**. The tables mark the
-ported ones **built** in place of their verdict.
+Every sample that simulates something is ported. The rest have no builder, by reason:
 
-* Not portable, by reason: no simulation, only queries or geometry tools (Collision, Manifold, Geometry, Tree, Replay,
-  query benchmarks, mesh and hull viewers); sensors and the character mover (not supported on purpose:
-  [reference.md](reference.md)); keyboard control (Character, Village, Contact, Raycast Vehicle); world queries during
-  the run (Query Spawn).
-* The common workarounds: a kinematic body is an animated piece; a body of several shapes is named pieces of one
+* No simulation, only queries or geometry tools: all of Collision, Manifold, Geometry, Tree and Replay; Benchmark's
+  Height Field, Hull and SAT vs GJK (the last only with `BOX3D_INTERNAL_BENCHMARKS`); Bodies / Cast; Mesh's Height
+  Field, Viewer and Creation Benchmark; Issues' Hull Crash and Thin Slab Hull.
+* Sensors and the character mover (not supported on purpose: [reference.md](reference.md)): Benchmark / Sensor, all of
+  Character, Events' Sensor Visit and Sensor Hits.
+* Keyboard control: Events / Contact, Compound / Village, Raycast Vehicle.
+* World queries during the run: Determinism / Query Spawn.
+* Compiled out of Box3D (`#if 0`): Benchmark / Large World's first copy, Ragdoll / Pose.
+
+## Common patterns
+
+* A kinematic body is an animated piece; a body of several shapes is named pieces of one
   `concave` packed shape (`Bodies.parts`: capsule and sphere parts by `bullet_georep`, a part's density by
   `densityscale`); a scripted step is keyed parameters, a
   SOP Solver writing point attributes, or pieces appearing at a frame; an explosion is starting `v` / `w`
@@ -60,7 +66,7 @@ the sample's `finish` call. Notes several samples share are comment blocks named
 ## Code organisation
 
 The modules and helpers (`scene_kit.py`, `box3d_samples/`, `common.py`, `human.py`) and the build command:
-[sample-port-code.md](sample-port-code.md).
+[sample-ports-code.md](sample-ports-code.md).
 
 ## Checking a port
 
@@ -97,7 +103,7 @@ The port notes state only what that comparison showed.
   touches it: a joint's bodies do not collide (Door's bottom edge, Spinner's paddle ends).
   One relationship node per distinct setting (`joints.node`: its Data Name its own name), which `finish` puts on the
   Solver SOP's own settings when its type is used once and on the lines as primitive attributes otherwise
-  ([sample-port-code.md](sample-port-code.md)), or primitive attributes named like the parameters (Attributes Replace Values). `hertz` is
+  ([sample-ports-code.md](sample-ports-code.md)), or primitive attributes named like the parameters (Attributes Replace Values). `hertz` is
   Stiffness, angles and angular velocities in degrees, `constraintHertz` -> `constraint_stiffness`,
   `forceThreshold` / `torqueThreshold` -> Breakable (Box3D only reports them; the samples destroy the joint).
   A sample's joint sliders and checkboxes are the node's parameters, set to the sample's starting values.

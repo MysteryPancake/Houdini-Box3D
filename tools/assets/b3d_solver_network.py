@@ -20,6 +20,7 @@ from b3d_solver_common import (
     DOP_CONSTRAINTS,
     DOP_PIECES,
     DOP_STATIC,
+    DOP_WORLD_SCALE,
     GEO,
     IMPACTS,
     INPUT_COLORS,
@@ -53,8 +54,6 @@ from b3d_solver_common import (
     VISUALIZE,
     USE_GROUND,
     FETCH_GEOMETRY,
-    FORCES,
-    FORCES_OUTPUTS,
     REPLICATE,
     set_toggles,
     STATIC_NULL,
@@ -142,15 +141,16 @@ POINTS_ONLY_VEX = "removeprim(0, i@primnum, 0);"
 # World Scale (RBD Bullet Solver's usescale / Bullet World Scale): the inputs are scaled by it for the
 # simulation and every output scaled back, so pieces far from about 1 unit simulate at a size Box3D
 # is tuned for. Lengths and speeds among the solver's and Box3D Data's settings follow it
-# (SCALED_SETTINGS), densities by its cube, so masses stay the same.
+# (SCALED_SETTINGS), densities by its cube, so masses stay the same. (The pieces' Air Density and Max Wind Speed
+# are not among them: the solver reads those, point attributes and Box3D Data's alike, through its World Scale.)
 SCALE_FACTOR = f'if(ch("../{WORLD_SCALE_TOGGLE}"), ch("../{WORLD_SCALE}"), 1)'  # from a node inside the asset
 SCALE_ACTIVE = f'if(ch("../{WORLD_SCALE_TOGGLE}"), ch("../{WORLD_SCALE}") != 1, 0)'  # switches: input 1 when scaling
 # (inner node relative to the asset, parameter tuple, power of the scale it follows).
 SCALED_SETTINGS = [("dopnet/box3d_solver", n, 1) for n in
                    ("gravity", "maxlinearspeed", "contactpushspeed", "bouncethreshold",
                     "contactrecycledistance", "impactminspeed", "groundsize", "ambientwind")] + \
-    [("dopnet/pieces", n, -3) for n in ("density", "airdensity")] + \
-    [("dopnet/pieces", n, 1) for n in ("sleepthreshold", "tangentvelocity", "windmaxspeed")] + \
+    [("dopnet/pieces", "density", -3)] + \
+    [("dopnet/pieces", n, 1) for n in ("sleepthreshold", "tangentvelocity")] + \
     [("dopnet/collision", "tangentvelocity", 1), ("dopnet/collision_static_data", "tangentvelocity", 1),
      ("dopnet/ground_data", "tangentvelocity", 1)]
 # (The collider's density and sleep threshold are not promoted: it is never dynamic.)
@@ -193,42 +193,36 @@ if (hasprimattrib(0, "auto_restlength")) {
     if (r >= 0) setprimattrib(0, "auto_restlength", i@primnum, r * s);
 }
 """
-# FORCES: PRESOLVE's POP forces write force / torque in the scaled world. Scaled after it, so their
-# values are real units (forces follow the scale, torques its square).
-SCALE_FORCES_VEX = """\
-float s = chf("scale");
-if (s == 1) return;
-// The bindings, not point(0, ...): a POP Wrangle has no first input, so a handle on 0 sees no points. They add
-// the two attributes when no force wrote them (zeros, which the solver reads and clears).
-v@force *= s;
-v@torque *= s * s;
-"""
-# The pieces after packing (Transform scaled P, v, w and the packed transforms): Bullet's
-# scale_density_and_attribs (density / s^3, w back, as the Transform scaled it, the speed and accel
-# limits by s), plus the hand-set shape sizes, the sleep threshold, the drag's target velocity,
-# which Bullet leaves, and Box3D's wind (air density as density, its velocity and cap as speeds).
+# The pieces after packing (the Transform scaled P, v and the packed transforms, not w: an angular velocity does not
+# change with the size): Bullet's scale_density_and_attribs (density / s^3, the speed and accel limits by s, which the
+# solver does as it reads them), plus the hand-set shape sizes, the sleep threshold and the conveyor velocity. What a
+# POP may write each step (force, torque, the drag, speed limits and wind) stays in the scene's units, and the Box3D
+# Solver's World Scale parameter scales it as it reads it. Vectors are read and set again: a float given to
+# setpointattrib's "mult" multiplies only a vector's first component, and a vector given to it multiplied an
+# impact's `position` by the cube of the scale as well.
 SCALE_ATTRIBS_VEX = """\
 float s = chf("scale");
-foreach (string n; {"density", "airdensity"})
-    if (haspointattrib(0, n)) setpointattrib(0, n, i@ptnum, 1 / pow(s, 3), "mult");
-if (haspointattrib(0, "w")) setpointattrib(0, "w", i@ptnum, 1 / s, "mult");
-foreach (string n; {"bullet_primS", "bullet_primT", "bullet_radius", "bullet_length", "sleepthreshold",
-                          "tangentvelocity", "speedmin", "speedmax", "accelmax", "targetv", "wind",
-                          "windmaxspeed"})
+if (haspointattrib(0, "density")) setpointattrib(0, "density", i@ptnum, 1 / pow(s, 3), "mult");
+foreach (string n; {"bullet_radius", "bullet_length", "sleepthreshold"})
     if (haspointattrib(0, n)) setpointattrib(0, n, i@ptnum, s, "mult");
+foreach (string n; {"bullet_primS", "bullet_primT", "tangentvelocity"})
+    if (haspointattrib(0, n)) {
+        vector q = point(0, n, i@ptnum);
+        setpointattrib(0, n, i@ptnum, q * s);
+    }
 """
 # Outputs scaled back (chf("scale") is 1 / World Scale): Bullet's scale_simpoints, scale_attribs and
 # scale_impacts. Joint feedback: force and distance scale with length, torque with its square.
 UNSCALE_POINTS_VEX = """\
 float s = chf("scale");
 v@P *= s;
-// Not v@pivot / v@v: a binding creates its attribute even where it is never reached.
-if (haspointattrib(0, "pivot")) setpointattrib(0, "pivot", i@ptnum, s, "mult");
-if (haspointattrib(0, "v")) setpointattrib(0, "v", i@ptnum, s, "mult");
-// Box3D's wind, back from what scale_attributes made of it (Bullet has no wind to follow).
-if (haspointattrib(0, "airdensity")) setpointattrib(0, "airdensity", i@ptnum, 1 / pow(s, 3), "mult");
-foreach (string n; {"wind", "windmaxspeed"})
-    if (haspointattrib(0, n)) setpointattrib(0, n, i@ptnum, s, "mult");
+// Not v@pivot / v@v: a binding creates its attribute even where it is never reached. Vectors are read and set
+// again, not multiplied in place (see SCALE_ATTRIBS_VEX).
+foreach (string n; {"pivot", "v"})
+    if (haspointattrib(0, n)) {
+        vector q = point(0, n, i@ptnum);
+        setpointattrib(0, n, i@ptnum, q * s);
+    }
 """
 UNSCALE_CONSTRAINTS_VEX = """\
 float s = chf("scale");
@@ -245,8 +239,9 @@ if (hasprimattrib(0, "auto_restlength")) {
 UNSCALE_IMPACTS_VEX = """\
 float s = chf("scale");
 v@P *= s;
-foreach (string n; {"position", "v", "impulse"})
-    if (haspointattrib(0, n)) setpointattrib(0, n, i@ptnum, s, "mult");
+// Impact records always have `position`: the binding is safe, and setpointattrib's "mult" on it was wrong.
+v@position *= s;
+if (haspointattrib(0, "impulse")) setpointattrib(0, "impulse", i@ptnum, s, "mult");
 """
 
 # Contact points: their lengths and impulses back to the input's units (P by the Transform before it).
@@ -334,6 +329,39 @@ if (npoints(2))
 }
 if (del) removeprim(0, i@primnum, 1);
 """
+
+# An animated piece with `deforming` follows its input, and the Geometry / Proxy outputs draw that input as of the current
+# frame (rest_source), which already is where the body is. The points that move the pieces hold such a piece still (its
+# pivot, no turn, no scale). Input 1 is `import_points`, which has the flags the simulation points do not; the simulation
+# points' replicas (renamed copies) are found by no name there and move as before.
+DRAWN_POINTS_VEX = """\
+int src = findattribval(1, "point", "name", s@name);
+if (src >= 0 && point(1, "animated", src) != 0 && point(1, "deforming", src) != 0)
+{
+    v@P = v@pivot;
+    p@orient = {0, 0, 0, 1};
+    if (haspointattrib(0, "scale"))
+        setpointattrib(0, "scale", i@ptnum, {1, 1, 1});
+}
+"""
+
+
+def drawn_points(sub, points, import_points, name):
+    """`points` (the simulation points, or `import_points` itself) as the Geometry and Proxy outputs move the pieces by:
+    an animated piece with `deforming` is held still (DRAWN_POINTS_VEX). The wrangle sits behind a Switch that takes it
+    only while `import_points` has both attributes, as scale_wrangle's: it copies every point. Returns the Switch."""
+    hold = create(sub, "attribwrangle", f"hold_{name}")
+    hold.setInput(0, points)
+    hold.setInput(1, import_points)
+    hold.parm("class").set("point")
+    hold.parm("snippet").set(DRAWN_POINTS_VEX)
+    pick = create(sub, "switch", f"switch_hold_{name}")
+    pick.setInput(0, points)
+    pick.setInput(1, hold)
+    pick.parm("input").setExpression(
+        f'haspointattrib("../{import_points.name()}", "animated") && '
+        f'haspointattrib("../{import_points.name()}", "deforming")', hou.exprLanguage.Hscript)
+    return pick
 
 
 def start_frame_expr(dopnet):
@@ -454,12 +482,14 @@ def fast_transform(sub, pieces, import_points, sim_points, simulated, xform):
     is needed. `pieces`: the named pieces, before remove_deleted. box3d_move_pieces reads only the points' P, name,
     orient, pivot, v and w, which the DOP Import has in sim_points' order, so it takes the DOP Import itself and
     points_only / sim_points do not cook for it (about 2 ms a frame for 20,000 pieces). With Replicate RBDs on it
-    takes the simulation points (MOVE_POINTS, a Switch), whose copies are renamed. Returns box3d_move_pieces."""
+    takes the simulation points (MOVE_POINTS, a Switch), whose copies are renamed, and either way through drawn_points.
+    Returns box3d_move_pieces."""
     points = create(sub, "switch", MOVE_POINTS)
     points.setInput(0, import_points)
     points.setInput(1, sim_points)
     points.parm("input").setExpression(f'ch("../{REPLICATE}")', hou.exprLanguage.Hscript)
     move = create(sub, "box3d_move_pieces", MOVE_PIECES)
+    points = drawn_points(sub, points, import_points, "move_points")
     for i, node in enumerate((pieces, points, simulated, xform)):
         move.setInput(i, node)
     # The list Transform Pieces copies, which decides whether it is needed.
@@ -563,6 +593,19 @@ def scale_settings(asset):
                 p.setExpression(f"({expr}) * pow({factor}, {power})", hou.exprLanguage.Hscript)
 
 
+def scale_solver(asset):
+    """The Box3D Solver DOP's World Scale: the asset's while it is on, else 1. The solver reads the point forces,
+    the drag, speed limits and wind attributes through it (Box3DMotion.cpp, Box3DForces.cpp), so POPs write them in
+    the scene's units."""
+    solver = asset.node("dopnet/box3d_solver")
+    parm = solver.parm(DOP_WORLD_SCALE) if solver is not None else None
+    if parm is None:
+        warn(f"World Scale: no dopnet/box3d_solver/{DOP_WORLD_SCALE}; forces, drag, limits and wind are not scaled")
+        return
+    rel = solver.relativePathTo(asset)
+    parm.setExpression(f'if(ch("{rel}/{WORLD_SCALE_TOGGLE}"), ch("{rel}/{WORLD_SCALE}"), 1)', hou.exprLanguage.Hscript)
+
+
 def scale_joint_settings(asset):
     """World Scale on the inner relationship nodes: each setting with a length or force in it becomes
     its value times the scale to its power (JOINT_SCALE_POWERS, SIDEFX_SCALE_POWERS), Set Initial so
@@ -599,47 +642,6 @@ def scale_joint_settings(asset):
                 scaled = factor if power == 1 else f"pow({factor}, {power})"
                 p.setExpression(f"{base} * {scaled}", hou.exprLanguage.Hscript)
             set_operation(node, pname, "initial", warn)
-
-
-def scale_forces(dopnet):
-    """A POP Wrangle in the Multiple Solver right after FORCES/PRESOLVE scaling the pieces' force and
-    torque (SCALE_FORCES_VEX), so POP force values are in real units under World Scale. The other
-    solvers move one input down, each keeping the output it is wired from."""
-    multi = dopnet.node("multisolver")
-    if multi is None:
-        warn("World Scale: no multisolver; FORCES are not scaled")
-        return
-    wr = create(dopnet, "popwrangle", "scale_forces")
-    wr.addSpareParmTuple(hou.FloatParmTemplate(WORLD_SCALE, "Scale", 1, default_value=(1.0,)))
-    rel = wr.relativePathTo(dopnet.parent())
-    wr.parm(WORLD_SCALE).setExpression(f'if(ch("{rel}/{WORLD_SCALE_TOGGLE}"), ch("{rel}/{WORLD_SCALE}"), 1)',
-                                       hou.exprLanguage.Hscript)
-    if wr.parm("snippet") is None:
-        warn(f"{wr.path()} has no snippet: FORCES are not scaled")
-        wr.destroy()
-        return
-    wr.parm("snippet").set(SCALE_FORCES_VEX)
-    # Behind an Enable Solver DOP: with World Scale off (or 1) the wrangle is not cooked, where it would still visit
-    # every piece each step to return at once.
-    enable = create(dopnet, "enablesolver", "enable_scale_forces")
-    enable.setInput(0, wr)
-    enable.parm("enable").setExpression(
-        f'ch("{enable.relativePathTo(dopnet.parent())}/{WORLD_SCALE_TOGGLE}") && '
-        f'ch("{enable.relativePathTo(dopnet.parent())}/{WORLD_SCALE}") != 1', hou.exprLanguage.Hscript)
-    wired = {c.inputIndex(): (c.inputNode(), c.outputIndex()) for c in multi.inputConnections()}
-    # The input PRESOLVE is wired to (objects, emission before the step, PRESOLVE, Box3D Solver, POSTSOLVE, ...).
-    forces = dopnet.node(FORCES)
-    presolve = next((i for i, (node, out) in wired.items()
-                     if node == forces and out == FORCES_OUTPUTS.index("PRESOLVE")), None)
-    if presolve is None:
-        warn("World Scale: FORCES' PRESOLVE is not wired into the multisolver; FORCES are not scaled")
-        enable.destroy()
-        wr.destroy()
-        return
-    for i in sorted((i for i in wired if i > presolve), reverse=True):
-        node, out = wired[i]
-        multi.setInput(i + 1, node, out)
-    multi.setInput(presolve + 1, enable)
 
 
 def collision_rest(sub, dopnet, collision):
@@ -755,7 +757,6 @@ def build_network(sub):
     for child in dopnet.children():
         child.destroy()
     solver = build_dops(dopnet)
-    scale_forces(dopnet)
     layout(dopnet, DOP_LAYOUT)
 
     # Simulation points, the fourth output, as RBD Bullet Solver's: one point per piece with P, name,
@@ -791,6 +792,7 @@ def build_network(sub):
     # Emit RBDs: the pieces' emit flags as of the frame the render pieces come from (b3d_solver_emit.emit_render).
     flags_rest = rest_source(sub, dopnet, emit_flags, "emit_flags")
     named = {}
+    held_points = drawn_points(sub, sim_points, import_points, "sim_points")
     for kind, src in (("geometry", scaled[GEO]), ("proxy", sim_source)):
         current = prepare_input(sub, src, f"names_now_{kind}", pack=False)
         src = rest_source(sub, dopnet, src, kind)
@@ -818,7 +820,7 @@ def build_network(sub):
         removed.parm("snippet").set(REMOVE_DELETED_VEX)
         xform = create(sub, "xformpieces", name)
         xform.setInput(0, removed)
-        xform.setInput(1, sim_points)
+        xform.setInput(1, held_points)
         copy_attributes(xform, TRANSFER_TO[name][0])
         moved = (fast_transform(sub, named[kind], import_points, sim_points, simulated, xform)
                  if name == "transform_geometry"

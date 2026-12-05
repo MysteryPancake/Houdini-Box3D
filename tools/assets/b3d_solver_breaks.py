@@ -3,8 +3,8 @@
 RBD Bullet Solver breaks constraints in a SOP Solver after its solver (`Constraint_Solver`): a primitive wrangle, run
 once for each break entry in a loop, over the object's ConstraintGeometry deletes the primitives whose `impact`, `force`, `distance`, `torque` or `angle` passes a
 threshold, or switches them to their `next_constraint_name`. Box3D does the same in its solver, after the step, for
-Angle, Distance, Impact and Torque (Force is left out: Bullet's `force` on Glue is not a joint force, see
-docs/notes.md) and for At Frame. Impact is the one that breaks SideFX Glue the way Houdini does: the solver writes
+Angle, Distance, Force, Impact and Torque and for At Frame, on the constraints in each entry's Group (the Force of a
+Glue is its joint's, not Bullet's, see docs/notes.md). Impact is the one that breaks SideFX Glue the way Houdini does: the solver writes
 `impact` on Glue, see docs/agents/joints-sidefx.md.
 
 The parameters follow Bullet's names (`breaks`, `constraint_names#`, `constraint_mode#`, `constraint_useimpact#`,
@@ -29,6 +29,8 @@ THRESHOLDS = (
     ("angle", "Angle", 0.0, False, False, "Break a constraint whose angle (radians, since the start) passes this."),
     ("distance", "Distance", 1.0, True, True,
      "Break a constraint whose anchors are further apart than this, beyond its Rest Length."),
+    ("force", "Force", 0.0, False, True,
+     "Break a constraint whose force (the joint's own force) passes this."),
     ("impact", "Impact", 0.0, False, True,
      "Break a constraint whose impact passes this. A Glue's impact is the impulse it has taken from hits."),
     ("torque", "Torque", 0.0, False, False, "Break a constraint whose torque passes this."),
@@ -36,7 +38,7 @@ THRESHOLDS = (
 
 # Every parameter name this adds on the asset (checked against the others: names must be unique).
 BREAK_PARMS = [BREAKS_TOGGLE, BREAKS] + [
-    f"constraint_{p}#" for p in ("names", "mode", "usefromframe", "fromframe", "relfromframe", "useatframe", "atframe",
+    f"constraint_{p}#" for p in ("names", "group", "mode", "usefromframe", "fromframe", "relfromframe", "useatframe", "atframe",
                                  "relatframe")] + [
     n for key, *_ in THRESHOLDS
     for n in (f"constraint_use{key}#", f"constraint_{key}threshold#", f"constraint_scale{key}#",
@@ -59,7 +61,7 @@ else
     float ws = chi("../{WORLD_SCALE_TOGGLE}") ? chf("../{WORLD_SCALE}") : 1.0;
     float start = chf("../{START_FRAME}");
     int emit = chi("../{EMIT}");
-    string keys[] = {{"angle", "distance", "impact", "torque"}};
+    string keys[] = {{"angle", "distance", "force", "impact", "torque"}};
     int scaled[] = {{SCALED}};
     dict entries[];
     for (int i = 1; i <= chi("../{BREAKS}"); i++)
@@ -67,6 +69,7 @@ else
         string at = "../constraint_";
         dict d;
         d["names"] = chs(sprintf("%snames%d", at, i));
+        d["group"] = chs(sprintf("%sgroup%d", at, i));
         d["mode"] = chi(sprintf("%smode%d", at, i));
         d["useatframe"] = chi(sprintf("%suseatframe%d", at, i));
         d["atframe"] = chf(sprintf("%satframe%d", at, i)) + chi(sprintf("%srelatframe%d", at, i)) * start;
@@ -114,6 +117,11 @@ def break_items():
         "constraint_names#", "Constraint Names", 1, default_value=("Soft Hard",),
         help="The constraint types to break, by Data Name, separated by spaces. Glue is the only type with an impact.")
     b3d_hda.menu_script(names, "buildConstraintNameMenu(kwargs, 1)")
+    group = hou.StringParmTemplate(
+        "constraint_group#", "Group", 1, default_value=("",),
+        help="Only break constraints in this primitive group (a name, a range or an expression such as "
+             "`@strength>2`), worked out on the live constraints each step. Empty takes every constraint named above.")
+    b3d_hda.group_menu(group, 1, "prim")
     mode = hou.MenuParmTemplate(
         "constraint_mode#", "Mode", ("0", "1"), menu_labels=("Delete Constraints", "Switch to Next Constraint"),
         default_value=0, help="Delete the constraint, or give it its next_constraint_name (deleted if it has none).")
@@ -132,7 +140,7 @@ def break_items():
     from_frame.setJoinWithNext(True)
     rel_from = when(toggle("constraint_relfromframe#", "Relative to Start Frame"), "constraint_usefromframe# == 0")
 
-    items = [names, mode, use_at, at_frame, rel_at, use_from, from_frame, rel_from]
+    items = [names, group, mode, use_at, at_frame, rel_at, use_from, from_frame, rel_from]
     for key, label, default, on_by_default, _scaled, help_text in THRESHOLDS:
         off = f"constraint_use{key}# == 0"
         use = toggle(f"constraint_use{key}#", f"{label} Threshold", default=on_by_default, join=True, hidden=True)

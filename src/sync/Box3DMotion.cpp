@@ -36,9 +36,12 @@ struct WindDefaults
 	}
 };
 
-WindDefaults windDefaults( const SIM_Object& obj )
+// In the simulation's units: the settings are the scene's, so the density is divided by the scale's cube and the
+// cap multiplied by the scale, as the attributes are (readMotion).
+WindDefaults windDefaults( const SIM_Object& obj, float worldScale )
 {
 	WindDefaults d;
+	d.maxSpeed = b3dop::kWindMaxSpeed * worldScale;
 	if ( const SIM_Box3DData* data = SIM_DATA_GETCONST( obj, kBox3DDataName, SIM_Box3DData ) )
 	{
 		// Set from a script or expression they can be anything: non-finite values
@@ -47,8 +50,8 @@ WindDefaults windDefaults( const SIM_Object& obj )
 			return std::isfinite( v ) ? static_cast<float>( v ) : fallback;
 		};
 		d.lift = num( data->getWindLift(), 0.0f );
-		d.airDensity = std::max( 0.0f, num( data->getAirDensity(), 0.0f ) );
-		d.maxSpeed = std::max( 0.0f, num( data->getWindMaxSpeed(), b3dop::kWindMaxSpeed ) );
+		d.airDensity = std::max( 0.0f, num( data->getAirDensity(), 0.0f ) ) / ( worldScale * worldScale * worldScale );
+		d.maxSpeed = std::max( 0.0f, num( data->getWindMaxSpeed(), b3dop::kWindMaxSpeed ) ) * worldScale;
 	}
 	return d;
 }
@@ -62,7 +65,7 @@ uint64_t hashFloat( uint64_t h, float v )
 
 // Changes with the attributes' data ids, the point count (an added or removed
 // point moves the offsets) and the wind defaults.
-uint64_t motionSignature( const GU_Detail* gdp, const WindDefaults& wind )
+uint64_t motionSignature( const GU_Detail* gdp, const WindDefaults& wind, float worldScale )
 {
 	uint64_t h = b3dop::mixHash( b3dop::kHashSeed, static_cast<uint64_t>( gdp->getNumPoints() ) );
 	for ( const char* name : kMotionAttribNames )
@@ -72,7 +75,8 @@ uint64_t motionSignature( const GU_Detail* gdp, const WindDefaults& wind )
 	}
 	h = hashFloat( h, wind.lift );
 	h = hashFloat( h, wind.airDensity );
-	return hashFloat( h, wind.maxSpeed );
+	h = hashFloat( h, wind.maxSpeed );
+	return hashFloat( h, worldScale );
 }
 
 bool hasAccel( const std::vector<Box3DMotionEntry>& entries )
@@ -97,8 +101,13 @@ bool hasAnyMotionAttrib( const GU_Detail* gdp )
 
 // `inputs`: some point has a non-zero one-step input (see
 // Box3DObjectSync::motionInputs); `accel`: some point has an accel limit.
-void readMotion( const GU_Detail* gdp, const WindDefaults& windDefault, std::vector<Box3DMotionEntry>& out,
-				 bool& inputs, bool& accel )
+// `worldScale` is the solver's (Box3DSharedState::worldScale): the attributes are in the scene's units and the
+// simulation `worldScale` times larger, so lengths and speeds are read times it, the air density by its cube
+// (kg per cubic unit) and the drag by its power 1 - dragexp, so the drag slows the larger body as it slows the
+// real one (its deceleration is airresist x speed^dragexp). `windDefault` is scaled already (windDefaults). The
+// spin is not scaled.
+void readMotion( const GU_Detail* gdp, const WindDefaults& windDefault, float worldScale,
+				 std::vector<Box3DMotionEntry>& out, bool& inputs, bool& accel )
 {
 	out.clear();
 	inputs = false;
@@ -121,16 +130,22 @@ void readMotion( const GU_Detail* gdp, const WindDefaults& windDefault, std::vec
 		b3dop::MotionParams p;
 		// `drag` scales both resists, as Bullet's getDragParms: 1 without it.
 		const float scale = drag.isValid() ? num( drag.get( off ), 1.0f ) : 1.0f;
+		p.dragExp = b3dop::clampDragExp( dragexp.isValid() ? dragexp.get( off ) : 2.0f );
 		if ( airresist.isValid() )
-			p.airResist = std::max( 0.0f, scale * num( airresist.get( off ), 0.0f ) );
+		{
+			const float resist = std::max( 0.0f, scale * num( airresist.get( off ), 0.0f ) );
+			p.airResist =
+				worldScale == 1.0f
+					? resist
+					: static_cast<float>( resist * std::pow( static_cast<double>( worldScale ), 1.0 - p.dragExp ) );
+		}
 		if ( spinresist.isValid() )
 			p.spinResist = std::max( 0.0f, scale * num( spinresist.get( off ), 0.0f ) );
-		p.dragExp = b3dop::clampDragExp( dragexp.isValid() ? dragexp.get( off ) : 2.0f );
 		if ( targetv.isValid() )
 		{
 			const UT_Vector3 v = targetv.get( off );
 			for ( int k = 0; k < 3; ++k )
-				p.targetV[k] = num( v[k], 0.0f );
+				p.targetV[k] = num( v[k], 0.0f ) * worldScale;
 		}
 		if ( targetw.isValid() )
 		{
@@ -138,39 +153,45 @@ void readMotion( const GU_Detail* gdp, const WindDefaults& windDefault, std::vec
 			for ( int k = 0; k < 3; ++k )
 				p.targetW[k] = num( w[k], 0.0f );
 		}
+		// A limit is off below 0, which stays.
+		const auto length = [&]( float v ) { return v >= 0.0f ? v * worldScale : v; };
 		if ( speedmin.isValid() )
-			p.minSpeed = num( speedmin.get( off ), -1.0f );
+			p.minSpeed = length( num( speedmin.get( off ), -1.0f ) );
 		if ( speedmax.isValid() )
-			p.maxSpeed = num( speedmax.get( off ), -1.0f );
+			p.maxSpeed = length( num( speedmax.get( off ), -1.0f ) );
 		if ( spinmin.isValid() )
 			p.minSpin = num( spinmin.get( off ), -1.0f );
 		if ( spinmax.isValid() )
 			p.maxSpin = num( spinmax.get( off ), -1.0f );
 		if ( accelmax.isValid() )
-			p.maxAccel = num( accelmax.get( off ), -1.0f );
+			p.maxAccel = length( num( accelmax.get( off ), -1.0f ) );
 		if ( angaccelmax.isValid() )
 			p.maxAngAccel = num( angaccelmax.get( off ), -1.0f );
-		p.airDensity =
-			std::max( 0.0f, airdensity.isValid() ? num( airdensity.get( off ), 0.0f ) : windDefault.airDensity );
+		p.airDensity = std::max( 0.0f, airdensity.isValid() ? num( airdensity.get( off ), 0.0f ) /
+																  ( worldScale * worldScale * worldScale )
+															: windDefault.airDensity );
 		if ( p.airDensity > 0.0f )
 		{
 			p.windLift = windlift.isValid() ? num( windlift.get( off ), 0.0f ) : windDefault.lift;
-			p.windMaxSpeed =
-				std::max( 0.0f, windmaxspeed.isValid() ? num( windmaxspeed.get( off ), 0.0f ) : windDefault.maxSpeed );
+			p.windMaxSpeed = std::max( 0.0f, windmaxspeed.isValid() ? num( windmaxspeed.get( off ), 0.0f ) * worldScale
+																	: windDefault.maxSpeed );
 			// The air's velocity: `wind`; without it, a body with lift takes
 			// `targetv` (POP Wind's, which the drag reads too), so POP Wind gives
 			// lift with no other setup.
+			// (`targetv` is scaled already.)
 			const float* from = p.targetV;
+			float unit = 1.0f;
 			UT_Vector3 w( 0.0f, 0.0f, 0.0f );
 			if ( wind.isValid() )
 			{
 				w = wind.get( off );
 				from = w.data();
+				unit = worldScale;
 			}
 			else if ( p.windLift == 0.0f )
 				from = nullptr;
 			for ( int k = 0; k < 3; ++k )
-				p.wind[k] = from ? num( from[k], 0.0f ) : 0.0f;
+				p.wind[k] = from ? num( from[k], 0.0f ) * unit : 0.0f;
 		}
 		anyInput = anyInput || p.airResist > 0.0f || p.spinResist > 0.0f || p.targetV[0] != 0.0f ||
 				   p.targetV[1] != 0.0f || p.targetV[2] != 0.0f || p.targetW[0] != 0.0f || p.targetW[1] != 0.0f ||
@@ -233,11 +254,11 @@ void refreshMotion( Box3DSharedState& st, SIM_ObjectArray& objects )
 		const GU_Detail* gdp = lock.getGdp();
 		if ( !gdp )
 			continue;
-		const WindDefaults wind = windDefaults( *obj );
-		const uint64_t sig = motionSignature( gdp, wind );
+		const WindDefaults wind = windDefaults( *obj, st.worldScale );
+		const uint64_t sig = motionSignature( gdp, wind, st.worldScale );
 		if ( sig != os.motionSig )
 		{
-			readMotion( gdp, wind, os.motion, os.motionInputs, os.motionAccel );
+			readMotion( gdp, wind, st.worldScale, os.motion, os.motionInputs, os.motionAccel );
 			os.motionLimits = hasLimits( os.motion );
 			os.motionSig = sig;
 		}

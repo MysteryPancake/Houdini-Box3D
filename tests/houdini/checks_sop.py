@@ -175,8 +175,7 @@ def test_solver_sop_forces():
 
 def test_solver_sop_world_scale_forces():
     """A POP Wrangle on FORCES' PRESOLVE writing force and torque in real units (Gravity 0) moves and turns a box the
-    same under World Scale 1, 10 and 0.1 (`scale_forces`: forces follow the scale, torques its square), and the
-    asset's scale_forces node is skipped at World Scale 1."""
+    same under World Scale 1, 10 and 0.1 (the solver reads forces times the scale, torques times its square)."""
     got = {}
     for k in (1.0, 10.0, 0.1):
         pieces, names = packed_boxes(f"sop_scale_force_pieces_{str(k).replace('.', '_')}",
@@ -228,6 +227,124 @@ def test_solver_sop_world_scale_speed_limit():
                                            for k, v in got.items()) + " (expected 3 in each)")]
 
 
+def test_solver_sop_world_scale_drag():
+    """The drag and speed limit a POP writes on FORCES' PRESOLVE are in scene units under World Scale (the solver
+    reads `airresist` times scale^(1 - dragexp), `targetv` and `speedmax` times scale): a box moving at 20 with no
+    gravity, slowed by a POP Wrangle writing airresist 500 (a target velocity of 5 in the third case, a speedmax of 3
+    and no drag in the fourth) every step, has the same speed after 1 s with World Scale 1, 10 and 0.1, for the
+    quadratic and the linear drag. Without the scaling the speeds differ by the scale."""
+    rows, ok = [], True
+    for label, exponent, target, limit in (("quadratic", 2.0, None, None), ("linear", 1.0, None, None),
+                                           ("quadratic to a target", 2.0, 5.0, None),
+                                           ("speed limit", 2.0, None, 3.0)):
+        got = {}
+        for k in (1.0, 10.0, 0.1):
+            tag = f"{str(k).replace('.', '_')}_{int(exponent)}_{int(target or 0)}_{int(limit or 0)}"
+            pieces, names = packed_boxes(f"sop_scale_drag_pieces_{tag}", [{
+                "size": (1, 1, 1), "center": (0, 1000, 0),
+                "attrs": {"active": 1, "v": (20.0, 0.0, 0.0), "dragexp": exponent}}])
+            sop = solver_sop(f"sop_scale_drag_{tag}", geometry=pieces)
+            set_parm(sop, ["gravity"], (0.0, 0.0, 0.0))
+            set_parm(sop, ["usescale"], 1 if k != 1.0 else 0)
+            set_parm(sop, ["scale"], k)
+            forces = sop.node("dopnet/FORCES")
+            wr = create(forces, "popwrangle", "drag")
+            set_parm(wr, ["snippet"], ("f@speedmax = %g;" % limit if limit else "f@airresist = 500;")
+                     + (f"v@targetv = {{{target}, 0, 0}};" if target else ""))
+            forces.node("PRESOLVE").setInput(0, wr)
+            speed = play(sop, 24, lambda s, f: s.geometry(3).points()[0].attribValue("v") if f == 24 else None)[24]
+            got[k] = speed[0] if speed else None
+        base = got[1.0]
+        good = base is not None and 1.0 < base < 19.0 and all(
+            got[k] is not None and abs(got[k] - base) < 0.03 * base for k in (10.0, 0.1))
+        ok = ok and good
+        rows.append(f"{label}: speed after 1 s " + ", ".join(
+            f"World Scale {k}: {v if v is None else round(v, 3)}" for k, v in got.items()))
+    return [Result("solver_sop_world_scale_drag", Result.PASS if ok else Result.FAIL,
+                   "; ".join(rows) + " (expected the same in each, below 19)")]
+
+
+def test_solver_sop_world_scale_attribs():
+    """`scale_attributes` scales every component of the vector point attributes it handles, and leaves the angular
+    velocity alone: at World Scale 10 and 0.1 `tangentvelocity` (1, 2, 3), `bullet_primS` (0.5, 1, 0.25) and
+    `bullet_primT` (0.1, 0.2, 0.3) come out times the scale (a float multiplies only a vector's first component in
+    setpointattrib), `w` stays (4, 5, 6), and `density` (1000), `sleepthreshold` (0.05), `bullet_radius` (0.5) and
+    `bullet_length` (2) come out divided by the cube and times the scale."""
+    attrs = {"active": 1, "tangentvelocity": (1.0, 2.0, 3.0), "bullet_primS": (0.5, 1.0, 0.25),
+             "bullet_primT": (0.1, 0.2, 0.3), "w": (4.0, 5.0, 6.0), "density": 1000.0, "sleepthreshold": 0.05,
+             "bullet_radius": 0.5, "bullet_length": 2.0}
+    rows, ok = [], True
+    for k in (10.0, 0.1):
+        tag = str(k).replace(".", "_")
+        pieces, names = packed_boxes(f"sop_scale_attribs_pieces_{tag}", [
+            {"size": (1, 1, 1), "center": (0, 1000, 0), "attrs": attrs}])
+        sop = solver_sop(f"sop_scale_attribs_{tag}", geometry=pieces)
+        set_parm(sop, ["usescale"], 1)
+        set_parm(sop, ["scale"], k)
+        hou.setFrame(2)
+        point = sop.node("scale_attributes").geometry().points()[0]
+        want = {"tangentvelocity": tuple(c * k for c in (1.0, 2.0, 3.0)),
+                "bullet_primS": tuple(c * k for c in (0.5, 1.0, 0.25)),
+                "bullet_primT": tuple(c * k for c in (0.1, 0.2, 0.3)), "w": (4.0, 5.0, 6.0),
+                "density": 1000.0 / k ** 3, "sleepthreshold": 0.05 * k, "bullet_radius": 0.5 * k,
+                "bullet_length": 2.0 * k}
+        bad = []
+        for name, expected in want.items():
+            got = point.attribValue(name)
+            got = tuple(got) if isinstance(expected, tuple) else (got,)
+            expected = expected if isinstance(expected, tuple) else (expected,)
+            if not all(abs(a - b) <= 1e-5 * max(1.0, abs(b)) for a, b in zip(got, expected)):
+                bad.append(f"{name} {got} (expected {expected})")
+        ok = ok and not bad
+        rows.append(f"World Scale {k:g}: " + ("all as expected" if not bad else "; ".join(bad)))
+    return [Result("solver_sop_world_scale_attribs", Result.PASS if ok else Result.FAIL, "; ".join(rows))]
+
+
+def test_solver_sop_world_scale_outputs():
+    """The outputs are in the input's units under World Scale 10 and 0.1, in every component: a box thrown with `v`
+    (1, 2, 3) and no gravity keeps that `v` and its `pivot` (the rest position) stays at its centre (3, 4, 5) on the
+    simulation points; a box dropped on the ground gives impact records whose `position` is the scene's (on the
+    ground under the 1 m box: y about 0, x and z within 0.5)."""
+    rows, ok = [], True
+    for k in (10.0, 0.1):
+        tag = str(k).replace(".", "_")
+        pieces, names = packed_boxes(f"sop_scale_out_pieces_{tag}", [
+            {"size": (1, 1, 1), "center": (3.0, 4.0, 5.0), "attrs": {"active": 1, "v": (1.0, 2.0, 3.0)}}])
+        sop = solver_sop(f"sop_scale_out_{tag}", geometry=pieces)
+        set_parm(sop, ["gravity"], (0.0, 0.0, 0.0))
+        set_parm(sop, ["usescale"], 1)
+        set_parm(sop, ["scale"], k)
+
+        def sample(s, f):
+            if f != 6:
+                return None
+            pt = s.geometry(3).points()[0]
+            return tuple(pt.attribValue("v")), tuple(pt.attribValue("pivot"))
+
+        v, pivot = play(sop, 6, sample)[6]
+        bad = [f"{name} {got} (expected {want})" for name, got, want in (("v", v, (1.0, 2.0, 3.0)),
+                                                                          ("pivot", pivot, (3.0, 4.0, 5.0)))
+               if not all(abs(a - b) < 0.02 * max(1.0, abs(b)) for a, b in zip(got, want))]
+        pieces, names = packed_boxes(f"sop_scale_imp_pieces_{tag}", [{"size": (1, 1, 1), "center": (0, 1.0, 0)}])
+        ground, _ = packed_boxes(f"sop_scale_imp_ground_{tag}", [GROUND])
+        sop = solver_sop(f"sop_scale_imp_{tag}", geometry=pieces, collision=ground)
+        set_parm(sop, ["addimpact"], 1)
+        set_parm(sop, ["usescale"], 1)
+        set_parm(sop, ["scale"], k)
+        impacts = sop.node("IMPACTS")
+        records = play(sop, 24, lambda s, f: [tuple(p.attribValue("position")) for p in impacts.geometry().points()]
+                       if impacts is not None and f > 1 else [])
+        found = [pos for frame in records.values() for pos in frame]
+        if not found:
+            bad.append("no impact records")
+        elif any(abs(pos[0]) > 0.7 or abs(pos[1]) > 0.1 or abs(pos[2]) > 0.7 for pos in found):
+            worst = max(found, key=lambda pos: max(abs(c) for c in pos))
+            bad.append(f"impact position {worst} (expected within the box's 1 m square on the ground)")
+        ok = ok and not bad
+        rows.append(f"World Scale {k:g}: " + ("all as expected" if not bad else "; ".join(bad)))
+    return [Result("solver_sop_world_scale_outputs", Result.PASS if ok else Result.FAIL, "; ".join(rows))]
+
+
 def test_solver_sop_moving_input():
     """As RBD Bullet Solver SOP, the Geometry and Proxy outputs move the input as of the Start Frame by the pieces' motion
     since: pieces whose input SOP rises 0.1 and turns 3 degrees a frame (a Transform SOP), kinematic (animated) and
@@ -256,6 +373,44 @@ def test_solver_sop_moving_input():
         rows.append(f"{label}: Geometry / Proxy y {[round(g[1], 3) for g in got['box3d']]} on frame 13 (expected "
                     f"{want_y}), largest difference from Bullet {worst:.2e}")
     return [Result("solver_sop_moving_input", Result.PASS if ok else Result.FAIL, "; ".join(rows))]
+
+
+def test_solver_sop_moving_deforming():
+    """`deforming` on the pieces of a moving input (solver_sop_moving_input's scene: the input SOP rises 0.1 and turns
+    3 degrees a frame, no gravity) in Box3D and RBD Bullet Solver SOP: where the body is (the simulation points) and
+    where the Geometry and Proxy outputs draw the piece on frame 13, kinematic (animated), static and dynamic. The
+    bodies' y differ (the input's is 4.2 on frame 13, the piece's own 3.0) and are reported only; both outputs must
+    draw the current input (4.2) in Box3D, the animated piece included (not moved again by its body's motion)."""
+    rows, ok = [], True
+    for label, attrs in (("kinematic (animated)", {"active": 0, "animated": 1, "deforming": 1}),
+                         ("static", {"active": 0, "deforming": 1}), ("dynamic", {"active": 1, "deforming": 1})):
+        got = {}
+        label_tag = label.split()[0]
+        for kind, make in (("box3d", solver_sop), ("bullet", bullet_sop)):
+            pieces, names = packed_boxes(f"sop_moving_def_{label_tag}_{kind}",
+                                         [{"size": (1, 1, 1), "center": (0, 3, 0), "attrs": attrs},
+                                          {"size": (1, 1, 1), "center": (3, 3, 0), "attrs": attrs}])
+            xf = create(hou.node(pieces).parent(), "xform", "move")
+            xf.setInput(0, hou.node(pieces))
+            xf.parm("ty").setExpression("($FF - 1) * 0.1", hou.exprLanguage.Hscript)
+            xf.parm("ry").setExpression("($FF - 1) * 3", hou.exprLanguage.Hscript)
+            display(xf)
+            sop = make(f"sop_moving_def_{label_tag}_{kind}_sop", geometry=xf.path(), proxy=xf.path())
+            set_parm(sop, ["gravity"], (0.0, 0.0, 0.0))
+
+            def sample(s, f):
+                if f != 13:
+                    return None
+                body = [pt.position()[1] for pt in s.geometry(3).points()]
+                return (round(min(body), 3), round(max(body), 3), round(named_positions(s.geometry(0))[names[1]][1], 3),
+                        round(named_positions(s.geometry(2))[names[1]][1], 3))
+
+            got[kind] = play(sop, 13, sample)[13]
+        ok = ok and all(close(y, 4.2, 1e-3) for y in got["box3d"][2:])
+        rows.append(f"{label}: body y (lowest, highest) and drawn y (Geometry, Proxy) on frame 13: Box3D {got['box3d']}, "
+                    f"Bullet {got['bullet']}")
+    return [Result("solver_sop_moving_deforming", Result.PASS if ok else Result.FAIL,
+                   "; ".join(rows) + " (expected a drawn y of 4.2 in Box3D)")]
 
 
 def test_solver_sop_animated_scale():
@@ -1029,26 +1184,45 @@ def test_solver_sop_fast_transform():
     return results
 
 
+# Every joint type a line can name: Box3D's (Box3D Constraint Properties' menu) and SideFX's.
+_FAST_JOINT_TYPES = ["Weld", "Spherical", "Revolute", "Prismatic", "Distance", "Motor", "Parallel", "Wheel", "Filter",
+                     "Motion Lock", "Glue", "Hard", "Spring", "Soft", "ConeTwist"]
+
+
 def test_solver_sop_fast_constraints():
     """The constraints output's faster path (`box3d_move_pieces` with Constraint Network on) against Transform Pieces and
     reset_world_anchors: three boxes thrown spinning onto the ground, held by Distance lines to each other, to a world
     anchor named "" and to one named "-1", every network point carrying a random quaternion `local_orient` and
     `current_orient` and an untyped vector. Over 24 frames it must move them itself (path 1), both must keep every point and
     line with the same point attributes, and P, v and the quaternions (turned by the piece, so the order of the product
-    shows) must differ by under 1e-5, the anchors staying where the network put them. With a point attribute of vector
-    type, which it does not move, it must take its fallback input, Transform Pieces."""
+    shows) must differ by under 1e-5 (against the attribute's largest value, once that is above 1: the third network throws its pieces to hundreds of m/s), the anchors staying where the network put them. With a point attribute of vector
+    type, which it does not move, it must take its fallback input, Transform Pieces. The third network has a line of
+    every joint type (Box3D's ten and SideFX's Glue, Hard, Spring, Soft and Cone Twist) between a chain of boxes and
+    must match the same way."""
     ground, _ = packed_boxes("sop_fastcon_ground", [GROUND])
     results = []
-    for label, typed, want_path in (("plain", False, 1), ("typed vector", True, 0)):
+    every_type = _FAST_JOINT_TYPES
+    for label, typed, want_path in (("plain", False, 1), ("typed vector", True, 0), ("every joint type", False, 1)):
         tag = label.replace(" ", "_")
-        pieces, names = packed_boxes(f"sop_fastcon_{tag}_pieces", [
-            {"size": (1, 1, 1), "center": (x, 3 + x, 0), "rotate": (20 * x, 30, 10),
-             "attrs": {"v": (1.0 - x, 0.0, 0.5), "w": (2.0, 3.0 * x, 1.0)}} for x in (0, 1, 2)])
-        lines = constraint_lines(f"sop_fastcon_{tag}_network", [
-            (names[0], (0, 3, 0), names[1], (1, 4, 0), "Distance"),
-            (names[1], (1, 4, 0), names[2], (2, 5, 0), "Distance"),
-            ("", (1, 7, 0), names[1], (1, 4, 0), "Distance"),
-            ("-1", (2, 8, 0), names[2], (2, 5, 0), "Distance")])
+        if label == "every joint type":
+            # A chain of boxes, a line of each type between neighbours, and two world anchors.
+            count = len(every_type) + 1
+            pieces, names = packed_boxes(f"sop_fastcon_{tag}_pieces", [
+                {"size": (1, 1, 1), "center": (2 * x, 3 + x % 3, 0), "rotate": (20 * x, 30, 10),
+                 "attrs": {"v": (1.0 - x % 3, 0.0, 0.5), "w": (2.0, 3.0 * (x % 4), 1.0)}} for x in range(count)])
+            lines = constraint_lines(f"sop_fastcon_{tag}_network", [
+                (names[i], (2 * i + 1, 3.5, 0), names[i + 1], (2 * i + 1, 3.5, 0), kind)
+                for i, kind in enumerate(every_type)] + [
+                ("", (1, 9, 0), names[1], (1, 4, 0), "Distance"), ("-1", (2, 9, 0), names[2], (4, 5, 0), "Distance")])
+        else:
+            pieces, names = packed_boxes(f"sop_fastcon_{tag}_pieces", [
+                {"size": (1, 1, 1), "center": (x, 3 + x, 0), "rotate": (20 * x, 30, 10),
+                 "attrs": {"v": (1.0 - x, 0.0, 0.5), "w": (2.0, 3.0 * x, 1.0)}} for x in (0, 1, 2)])
+            lines = constraint_lines(f"sop_fastcon_{tag}_network", [
+                (names[0], (0, 3, 0), names[1], (1, 4, 0), "Distance"),
+                (names[1], (1, 4, 0), names[2], (2, 5, 0), "Distance"),
+                ("", (1, 7, 0), names[1], (1, 4, 0), "Distance"),
+                ("-1", (2, 8, 0), names[2], (2, 5, 0), "Distance")])
         net = hou.node(lines)
         extra = net.parent().createNode("attribwrangle", "quaternions")
         extra.setInput(0, net)
@@ -1063,7 +1237,7 @@ def test_solver_sop_fast_constraints():
         set_parm(extra, ["snippet"], snippet)
         display(extra)
         sop = solver_sop(f"sop_fastcon_{tag}_solver", geometry=pieces, constraints=extra.path(), collision=ground)
-        worst, problems, turned = {}, [], 0.0
+        worst, problems, turned, where = {}, [], 0.0, {}
 
         def sample(s_, f):
             nonlocal turned
@@ -1082,7 +1256,11 @@ def test_solver_sop_fast_constraints():
                 if ref.findPointAttrib(attrib) is None or fast.findPointAttrib(attrib) is None:
                     continue
                 a, b = ref.pointFloatAttribValues(attrib), fast.pointFloatAttribValues(attrib)
-                worst[attrib] = max(worst.get(attrib, 0.0), max(abs(x - y) for x, y in zip(a, b)))
+                scale = max(1.0, max(abs(x) for x in a))
+                diff, at = max((abs(x - y) / scale, i) for i, (x, y) in enumerate(zip(a, b)))
+                if diff > worst.get(attrib, 0.0):
+                    worst[attrib] = diff
+                    where[attrib] = (f, at // max(1, len(a) // max(1, len(ref.points()))), a[at], b[at])
             if fast.findPointAttrib("local_orient") is not None:
                 a, b = source.pointFloatAttribValues("local_orient"), fast.pointFloatAttribValues("local_orient")
                 turned = max(turned, max(abs(x - y) for x, y in zip(a, b)))
@@ -1099,6 +1277,7 @@ def test_solver_sop_fast_constraints():
         results.append(Result("solver_sop_fast_constraints", Result.PASS if ok else Result.FAIL,
                               f"{label}: path {path} (expected {want_path}); largest difference from Transform Pieces "
                               f"{ {k: f'{v:.1e}' for k, v in worst.items()} }, quaternions turned by up to {turned:.2f}"
+                              + ("" if ok else f"; worst at (frame, point, reference, fast) {where}")
                               + ("; " + "; ".join(problems[:4]) if problems else "")))
     return results
 
@@ -1291,10 +1470,11 @@ def _emit_sample(s, f):
             "proxy": len(s.geometry(2).prims())}
 
 
-def _emit_differences(box3d, bullet, names, frames):
+def _emit_differences(box3d, bullet, names, frames, per_frame=1):
     """(problems, summary) of two emitting runs played `frames` frames: the same point names, positions within 0.05, the
-    same constraint count, one Geometry piece per point in Box3D's, an emitted copy that keeps its `v` (x 30) and
-    `2 * frames + 1` points in the end."""
+    same constraint count, one Geometry piece per point in Box3D's, an emitted copy that keeps its `v` (x 30 times `per_frame`) and
+    `2 * (per_frame * (frames - 1) + 1) + 1` points in the end (per_frame: the emissions a frame, one per Global Substep, the
+    first frame having one)."""
     problems = []
     for f in range(1, frames + 1):
         a, b = box3d[f], bullet[f]
@@ -1303,7 +1483,10 @@ def _emit_differences(box3d, bullet, names, frames):
             continue
         far = [n for n in a["points"] if (a["points"][n][0] - b["points"][n][0]).length() > 0.05]
         if far:
-            problems.append(f"frame {f}: {far} more than 0.05 from Bullet's")
+            worst, at = max(((a["points"][n][0] - b["points"][n][0]).length(), n) for n in far)
+            problems.append(f"frame {f}: {len(far)} points more than 0.05 from Bullet's, the worst {at} by {worst:.2f} "
+                            f"(Box3D {tuple(round(c, 2) for c in a['points'][at][0])}, Bullet "
+                            f"{tuple(round(c, 2) for c in b['points'][at][0])})")
         if a["constraints"] != b["constraints"]:
             problems.append(f"frame {f} constraints Box3D {a['constraints']}, Bullet {b['constraints']}")
         if a["geometry"] != len(a["points"]):
@@ -1311,9 +1494,9 @@ def _emit_differences(box3d, bullet, names, frames):
     last = box3d[frames]["points"]
     emitted = f"{names[0]}_{frames * 100}"
     v = last.get(emitted, (None, None))[1]
-    if v is None or abs(v[0] - 30.0) > 1e-3:
-        problems.append(f"{emitted}'s v {v}, expected x 30")
-    want = 2 * frames + 1
+    if v is None or abs(v[0] - 30.0 * per_frame) > 1e-3:
+        problems.append(f"{emitted}'s v {v}, expected x {30.0 * per_frame:g}")
+    want = 2 * (per_frame * frames - per_frame + 1) + 1
     if len(last) != want:
         problems.append(f"{len(last)} points on frame {frames}, expected {want}")
     return problems, f"{len(last)} points and {box3d[frames]['constraints']} constraints on frame {frames}, as Bullet's"
@@ -1342,6 +1525,68 @@ def test_solver_sop_emit_scale_bullet():
         problems, summary = _emit_differences(got["box3d"], got["bullet"], names, frames)
         results.append(Result("solver_sop_emit_scale_bullet", Result.FAIL if problems else Result.PASS,
                               f"World Scale {k:g}: " + ("; ".join(problems) if problems else summary)))
+    return results
+
+
+def test_solver_sop_emit_combined_bullet():
+    """Emit RBDs with Global Substeps and with Replicate RBDs, against the RBD Bullet Solver SOP, in the scene of
+    solver_sop_emit_bullet (Solve on Creation Frame off, 5 frames). Global Substeps 2 and 4 (thrown 30 m/s times the
+    substeps, so that a copy a substep clears its spot): the same point names,
+    constraint counts and positions within 0.05 as Bullet's, an emitted copy that keeps its `v`. Replicate RBDs on as
+    well, with a SOP Solver in FORCES' POSTSOLVE copying a piece on frame 3 (3 units aside): the box that does not
+    emit, and the one that does. Both name the copy `<name>_r1` and the emitted copies as before, and each copy is
+    within 0.05 of Bullet's (the original stops moving once copied in Bullet's, so it is not compared); in Box3D every
+    point has a Geometry piece."""
+    def scene(tag, speed=30):
+        return packed_boxes(f"sop_emit_comb_{tag}_pieces", [
+            {"size": (1, 1, 1), "center": (0, 5, 0), "attrs": {"v": (speed, 0, 0), "rbdbullet_emit": 1}},
+            {"size": (1, 1, 1), "center": (0, 6, 0), "attrs": {"v": (speed, 0, 0), "rbdbullet_emit": 1}},
+            {"size": (1, 1, 1), "center": (0, 5, 5), "attrs": {"rbdbullet_emit": 0}}])
+
+    frames = 5
+    results = []
+    for substeps in (2, 4):
+        # Thrown 30 m/s times the substeps: a copy a substep clears its spot (1.25 m a substep) before the next appears.
+        pieces, names = scene(f"substeps{substeps}", 30 * substeps)
+        lines = constraint_lines(f"sop_emit_comb_substeps{substeps}_network",
+                                 [(names[0], (0, 5.5, 0), names[1], (0, 5.5, 0), "Glue")])
+        got = {}
+        for kind, sop in _both_sops(f"sop_emit_comb_sub{substeps}", geometry=pieces, constraints=lines).items():
+            set_parm(sop, ["useemission"], 1)
+            set_parm(sop, ["globalsubsteps" if kind == "box3d" else "substep"], substeps)
+            got[kind] = play(sop, frames, _emit_sample)
+        problems, summary = _emit_differences(got["box3d"], got["bullet"], names, frames, substeps)
+        results.append(Result("solver_sop_emit_combined_bullet", Result.FAIL if problems else Result.PASS,
+                              f"Global Substeps {substeps}: " + ("; ".join(problems) if problems else summary)))
+
+    for copied, label in ((2, "the box that does not emit"), (0, "an emitted copy")):
+        pieces, names = scene(f"replicate{copied}")
+        picked = names[copied] if copied == 2 else f"{names[copied]}_100"
+        got = {}
+        for kind, sop in _both_sops(f"sop_emit_comb_rep{copied}", geometry=pieces).items():
+            set_parm(sop, ["useemission"], 1)
+            set_parm(sop, ["replicate"], 1)
+            _duplicate_in_postsolve(sop, "FORCES" if kind == "box3d" else "forces", picked, 3, (0, 0, 3))
+            got[kind] = play(sop, frames, _emit_sample)
+        problems = []
+        copy = f"{picked}_r1"
+        for f in range(1, frames + 1):
+            a, b = got["box3d"][f], got["bullet"][f]
+            if sorted(a["points"]) != sorted(b["points"]):
+                problems.append(f"frame {f} names Box3D {sorted(a['points'])}, Bullet {sorted(b['points'])}")
+                continue
+            far = [n for n in a["points"] if n != picked and
+                   (a["points"][n][0] - b["points"][n][0]).length() > 0.05]
+            if far:
+                problems.append(f"frame {f}: {far} more than 0.05 from Bullet's")
+            if a["geometry"] != len(a["points"]):
+                problems.append(f"frame {f} Box3D geometry has {a['geometry']} pieces for {len(a['points'])} points")
+        if copy not in got["box3d"][frames]["points"]:
+            problems.append(f"no {copy} in Box3D's points {sorted(got['box3d'][frames]['points'])}")
+        results.append(Result("solver_sop_emit_combined_bullet", Result.FAIL if problems else Result.PASS,
+                              f"Replicate RBDs copying {label}: " + ("; ".join(problems[:5]) if problems else
+                              f"{len(got['box3d'][frames]['points'])} points on frame {frames}, as Bullet's, with "
+                              f"{copy} 3 aside")))
     return results
 
 
@@ -1667,6 +1912,7 @@ TESTS = {
     "solver_sop_emit_scale_bullet": test_solver_sop_emit_scale_bullet,
     "solver_sop_replicate_bullet": test_solver_sop_replicate_bullet,
     "solver_sop_emit_bullet": test_solver_sop_emit_bullet,
+    "solver_sop_emit_combined_bullet": test_solver_sop_emit_combined_bullet,
     "solver_sop_left_input_bullet": test_solver_sop_left_input_bullet,
     "solver_sop_quadrics": test_solver_sop_quadrics,
     "solver_sop_pieces": test_solver_sop_pieces,
@@ -1681,7 +1927,11 @@ TESTS = {
     "solver_sop_world_scale": test_solver_sop_world_scale,
     "solver_sop_world_scale_forces": test_solver_sop_world_scale_forces,
     "solver_sop_world_scale_speed_limit": test_solver_sop_world_scale_speed_limit,
+    "solver_sop_world_scale_drag": test_solver_sop_world_scale_drag,
+    "solver_sop_world_scale_attribs": test_solver_sop_world_scale_attribs,
+    "solver_sop_world_scale_outputs": test_solver_sop_world_scale_outputs,
     "solver_sop_moving_input": test_solver_sop_moving_input,
+    "solver_sop_moving_deforming": test_solver_sop_moving_deforming,
     "solver_sop_animated_scale": test_solver_sop_animated_scale,
     "solver_sop_animated_setting": test_solver_sop_animated_setting,
     "solver_sop_fast_transform": test_solver_sop_fast_transform,

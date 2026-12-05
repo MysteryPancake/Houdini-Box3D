@@ -63,8 +63,10 @@ Bullet solver does.
   rest position, `Box3DBodyMirror::restPos`), as Bullet maps anchors through restxform, so a joint made after its
   pieces moved (a new primitive, a remake after an upstream edit) lands where the anchor sits on the piece now. Live
   frames (`current_*`) and saved local frames are already current and skip it; the world, affectors, whole objects and
-  plain points are unchanged. A null BodyHandle is the world: one shapeless static body per world, made on first use
-  (`Impl::anchor`, not in `bodyCount`). Settings are clamped first (`sanitized`) to what Box3D asserts on:
+  plain points are unchanged. A null BodyHandle is the world: a shapeless static body made on first use for each
+  `Impl::kAnchorCell` cell a world frame is in (`Impl::anchorAt`, the origin's cell at the origin; not in `bodyCount`), so the
+  frame is a small float offset from it far from the origin. A world end's frames in this API stay world frames
+  (`jointLocalFrames` adds the anchor body's position back). Settings are clamped first (`sanitized`) to what Box3D asserts on:
   non-negative stiffness / damping / caps, ordered limits, cone angles 0..pi/2, revolute target -pi..pi, finite
   vectors, unit quaternions (the test checks `assertCount` does not move in a RelWithDebInfo build). Filter joints
   always have `collideConnected` off.

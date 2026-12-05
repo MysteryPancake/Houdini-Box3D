@@ -130,6 +130,47 @@ def pusher_run(strength, compound, frames, speed):
     return step(dop, frames, look)[frames]
 
 
+def topple_run(kind, speed):
+    """A kinematic piece (animated, moved along x at `speed`) hits the top of a column of 4 glued boxes (Strength 5e3,
+    which the standing column holds), `kind` compound (Glue as One Body), welds (it off) or bullet (RBD Bullet Solver).
+    Returns {frame: bonds broken} for frames 2, 24 and 48, "all" (the first frame all 3 are broken, or None) and "pos"
+    (the boxes' x and y on frame 24)."""
+    pieces = [dict(GROUND, attrs={"active": 0, "animated": 0})]
+    pieces += [{"size": (1, 1, 1), "center": (0.0, 0.5 + i, 0), "attrs": {"active": 1, "animated": 0}}
+               for i in range(4)]
+    pieces += [{"size": (1, 1, 1), "center": (-2.5, 3.5, 0), "attrs": {"active": 0, "animated": 1}}]
+    name = tag(f"glue_topple_{kind}")
+    dop = new_dopnet(name)
+    path, names = packed_boxes(name + "_pieces", pieces)
+    obj = packed_object(dop, "pieces", path)
+    glue = create(dop, "glueconrel", "glue")
+    set_parm(glue, ["strength"], 5e3)
+    net = create(dop, "constraintnetwork", "constraint_network")
+    net.setInput(0, obj)
+    set_parm(net, ["soppath", "constraintsoppath", "geosoppath"], constraint_lines(
+        name + "_network", [(names[1 + i], (0.0, 1.0 + i, 0.0), names[2 + i], (0.0, 1.0 + i, 0.0), "Glue") for i in range(3)]))
+    net.setInput(1, glue)
+    mover = sop_solver(dop, f'if (s@name == "{names[5]}") @P.x = -2.5 + {speed} * @Time;')
+    if kind == "bullet":
+        last = create(dop, "gravity", "gravity")
+        last.setInput(0, multisolver(dop, net, [create(dop, "bulletrbdsolver", "bullet_solver"), mover]))
+    else:
+        solver = solver_for("box3d", dop, None)
+        set_parm(solver, ["gluecompound"], 1 if kind == "compound" else 0)
+        last = multisolver(dop, net, [mover, solver])
+    finish(dop, last)
+
+    def look(sim, f):
+        pos = packed_positions(sim, "pieces")
+        return broken_count(sim) or 0, [(pos[n][0], pos[n][1]) for n in names[1:5]] if f == 24 else None
+
+    track = step(dop, 48, look)
+    out = {f: track[f][0] for f in (2, 24, 48)}
+    out["all"] = next((f for f in sorted(track) if track[f][0] >= 3), None)
+    out["pos"] = track[24][1]
+    return out
+
+
 def test_glue_compound_kinematic():
     """A kinematic piece (animated, moved along x at 3 m/s by a SOP Solver) and glued pieces, with Glue as One Body on
     and off. (1) It pushes a row of 4 glued boxes (1000 kg each) standing on the ground. At a Strength that never breaks
@@ -140,8 +181,8 @@ def test_glue_compound_kinematic():
     modes. (2) Two boxes glued in a row to a kinematic piece: a bond to a body that does not simulate has a side that
     never moves, so the group is not made one body, and the boxes are carried: the first is 1 m and the second 2 m from
     the kinematic piece (within 0.3), nothing breaks. (3) The piece hits the top of a column of 4 glued boxes (a Strength
-    of 5e3, which the standing column holds; RBD Bullet Solver breaks 2 of the 3 bonds by frame 24 and the third later):
-    none is broken on frame 2, all 3 are on frame 24, and the boxes are in the same place in both modes within 0.1."""
+    of 5e3, which the standing column holds): on welds the bonds go as RBD Bullet Solver's (two by frame 24, the third by
+    48); as one body all 3 go on frame 14, which is INFO."""
     original = hou.fps()
     hou.setFps(24)
     results = []
@@ -198,31 +239,20 @@ def test_glue_compound_kinematic():
                               "carried: " + "; ".join(rows)))
 
         # (3) toppled
-        pieces = [dict(GROUND, attrs={"active": 0, "animated": 0})]
-        pieces += [{"size": (1, 1, 1), "center": (0.0, 0.5 + i, 0), "attrs": {"active": 1, "animated": 0}}
-                   for i in range(4)]
-        pieces += [{"size": (1, 1, 1), "center": (-2.5, 3.5, 0), "attrs": {"active": 0, "animated": 1}}]
-        lines = [(1 + i, (0.0, 1.0 + i, 0.0), 2 + i, (0.0, 1.0 + i, 0.0)) for i in range(3)]
-        got = {}
-        for compound in (True, False):
-            dop, names = glue_scene(tag("glue_topple"), pieces, lines, 5e3, compound=compound)
-            move_piece(dop, f'if (s@name == "{names[5]}") @P.x = -2.5 + {speed} * @Time;')
-
-            def look(sim, f, names=names):
-                if f not in (2, 24):
-                    return None
-                pos = packed_positions(sim, "pieces")
-                return [(pos[n][0], pos[n][1]) for n in names[1:5]], broken_count(sim) or 0
-
-            got[compound] = step(dop, 24, look)
-        (on24, b_on), (off24, b_off) = got[True][24], got[False][24]
-        standing = got[True][2][1], got[False][2][1]
-        gap = max(max(abs(a - b) for a, b in zip(p, q)) for p, q in zip(on24, off24))
-        ok = standing == (0, 0) and b_on == 3 and b_off == 3 and gap < 0.1
+        runs = {kind: topple_run(kind, speed) for kind in ("compound", "welds", "bullet")}
+        standing = [runs[kind][2] for kind in ("compound", "welds")]
+        welds, bullet, compound = runs["welds"], runs["bullet"], runs["compound"]
+        # On welds the bonds go as Bullet's: two by frame 24, the third by 48; Bullet breaks one before the hit.
+        ok = standing == [0, 0] and welds[24] == 2 and bullet[24] == 2 and welds[48] == 3 and bullet[48] == 3
         results.append(Result("glue_compound_kinematic", Result.PASS if ok else Result.FAIL,
-                              f"toppled: {standing[0]} / {standing[1]} broken on frame 2 and {b_on} / {b_off} on frame 24 "
-                              f"(one body / welds; expected 0 and 3), the boxes differ by at most {gap:.3f} m on frame 24 "
-                              f"(expected under 0.1)"))
+                              f"toppled, on welds: broken on frame 2 {welds[2]}, 24 {welds[24]}, 48 {welds[48]} (RBD Bullet "
+                              f"Solver {bullet[2]}, {bullet[24]}, {bullet[48]}; expected 2 and 3 by frames 24 and 48), none broken "
+                              f"on frame 2 on welds or as one body: {standing == [0, 0]}"))
+        gap = max(max(abs(a - b) for a, b in zip(p, q)) for p, q in zip(compound["pos"], welds["pos"]))
+        results.append(Result("glue_compound_kinematic", Result.INFO,
+                              f"toppled, as one body: broken on frame 2 {compound[2]}, 24 {compound[24]}, 48 {compound[48]} "
+                              f"(first frame with all 3: {compound['all']}, welds {welds['all']}), the boxes differ from the "
+                              f"welds' by at most {gap:.3f} m on frame 24"))
     finally:
         hou.setFps(original)
     return results

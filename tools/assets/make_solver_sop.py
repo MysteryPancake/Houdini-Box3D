@@ -31,7 +31,7 @@ Inside:
               collision (Box3D Packed Object, convex hulls, Geometry Source: Third Context Geometry, only when Use External
                          Collisions is on and input 3 has points; Collision Type Animated / Deforming: Kinematic and re-imported every step, else Static)
                          merged in after the constraint network
-              -> multisolver (FORCES/PRESOLVE, scale_forces, box3d_solver, FORCES/POSTSOLVE) -> output
+              -> multisolver (FORCES/PRESOLVE, box3d_solver, FORCES/POSTSOLVE) -> output
               FORCES: DOP subnet, the asset's dive target, with subnet outputs PRESOLVE (output 0) and
                       POSTSOLVE (output 1) for POP forces and other microsolvers run before / after
                       the Box3D Solver
@@ -78,6 +78,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import b3d_hda  # noqa: E402  (beside this script)
 from b3d_hda import labels, pull, value_templates, without_parmops  # noqa: E402
 from b3d_solver_common import (  # noqa: E402
+    DOP_WORLD_SCALE,
     GLOBAL_SUBSTEPS,
     RELATIONSHIPS,
     CACHE_ENABLED,
@@ -173,6 +174,7 @@ from b3d_solver_network import (  # noqa: E402
     KEEP_BROKEN,
     scale_joint_settings,
     scale_settings,
+    scale_solver,
     SOLVE_FIRST,
     SOLVE_FIRST_PARM,
     COLLISION_SOLVE_FIRST,
@@ -341,7 +343,11 @@ def build(out_path, packed_hda=None):
         help="Splits each time step into this many smaller ones. Raise it for fast or fine motion.")
     links.append((sub.relativePathTo(dopnet), DOP_SUBSTEPS, GLOBAL_SUBSTEPS))
 
-    solver_tabs = solver_folders(without_parmops(solver.parmTemplateGroup().entries()))
+    # The solver's World Scale is the asset's (set when the asset is finished), so it is not promoted.
+    solver_parms = solver.parmTemplateGroup()
+    if solver_parms.find(DOP_WORLD_SCALE) is not None:
+        solver_parms.remove(DOP_WORLD_SCALE)
+    solver_tabs = solver_folders(without_parmops(solver_parms.entries()))
     if not solver_tabs:
         warn(f"no parameter folders found on {solver.path()}: the solver's parameters are not promoted")
     taken = {pt.name() for pt in top + solver_first + cache_items} | {USE_COLLISIONS, COLLISION_TYPE,
@@ -633,6 +639,7 @@ def build(out_path, packed_hda=None):
     finish_false_color(asset)
     scale_settings(asset)
     scale_joint_settings(asset)
+    scale_solver(asset)
     add_gravity_switch(asset)
     # Set Always, not Set Initial: the solver's settings are read every step, so an animated one (Gravity keyed
     # or driven by an expression) changes the simulation while it plays.

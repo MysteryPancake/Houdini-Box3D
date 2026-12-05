@@ -1,7 +1,7 @@
 # Box3D sample ports: the code
 
 The modules and helpers that build the sample ports. The plan, output layout and how a port is checked:
-[sample-port-plan.md](sample-port-plan.md). Index and rules: [CLAUDE.md](../../CLAUDE.md).
+[sample-ports.md](sample-ports.md). Index and rules: [CLAUDE.md](../../CLAUDE.md).
 
 * `tools/examples/scene_kit.py`: the helpers `make_examples.py` and the samples share (`Pieces`, `make_points`, `network_sop`,
   `tidy`, ...), with `sim_geo`, `solver_sop` and `apply_joint_settings`: the 9 numbered scenes and the samples are each one

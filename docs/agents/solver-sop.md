@@ -90,7 +90,7 @@ inputs (Geometry, Constraints, Proxy, Collision) and four outputs (Geometry, Con
   (`solver_sop_left_input_bullet`). As Bullet's, Overwrite with SOP, Enable Attribute Update and the breaks' Update from Input are
   greyed out while it is on, and their expressions in the network ignore them then (a value already on stays set).
   Override Attributes from SOP is off then too, unlike Bullet's: it matches the pieces by name, which emission
-  changes every frame. Not built: Emission Cache Memory. Tests `solver_sop_emit_bullet`, and with World Scale `solver_sop_emit_scale_bullet`.
+  changes every frame. Not built: Emission Cache Memory. Tests `solver_sop_emit_bullet`, and with World Scale `solver_sop_emit_scale_bullet`, with Global Substeps and Replicate RBDs `solver_sop_emit_combined_bullet`.
 * Replicate RBDs (`replicate`, on Emit RBDs' row; same module), as RBD Bullet Solver's, for pieces copied during the
   simulation: output side only. `set_sourcename` writes `__sourcename` before the DOP network; the simulation points
   keep it and `__restxform`, then `rename_copies` names the n-th point sharing a name `<name>_r<n>` (the Simulation
@@ -105,7 +105,7 @@ inputs (Geometry, Constraints, Proxy, Collision) and four outputs (Geometry, Con
   sections) with `subnetoutput` nodes `PRESOLVE` and `POSTSOLVE` (Output Index 0 and 1), nothing wired in, PRESOLVE
   left and POSTSOLVE right with a sticky note on each outer side (`FORCES_NOTES`), the subnet's inputs moved above.
   Not `output`: in DOPs that is the Output DOP that saves to disk. A DOP subnet always shows four outputs. A Multiple
-  Solver takes the objects and runs PRESOLVE, `scale_forces`, the Box3D Solver, POSTSOLVE. A POP Force on PRESOLVE
+  Solver takes the objects and runs PRESOLVE, the Box3D Solver, POSTSOLVE. A POP Force on PRESOLVE
   writes `force`, applied and cleared by the solver in the same step; on POSTSOLVE it is applied the next step (see
   [forces-affectors.md](forces-affectors.md)). Force DOPs (Gravity, Wind, ...) wired there do nothing, as in RBD Bullet
   Solver SOP: a Multiple Solver input attaches them under `Solver/Forces`, which neither solver reads, and Houdini warns

@@ -3,7 +3,7 @@ Bodies, the geometry object holding a sample's bodies.
 
 A sample builder is a function decorated with @sample(category, name, source, frames). It takes the
 Sample record, builds the scene into an empty file and returns (dopnet, frames), as make_examples.py's
-scenes do. The plan, and which samples are ported: docs/agents/sample-port-plan.md.
+scenes do. The plan, and which samples are ported: docs/agents/sample-ports.md.
 """
 
 import math

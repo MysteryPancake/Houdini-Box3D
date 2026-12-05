@@ -13,6 +13,7 @@
 #include "core/Box3DBreakRules.h"
 
 #include <GA/GA_Handle.h>
+#include <GOP/GOP_Manager.h>
 #include <GU/GU_Detail.h>
 #include <GU/GU_DetailHandle.h>
 #include <OP/OP_Context.h>
@@ -57,6 +58,7 @@ b3dop::BreakRule readRule( const UT_Options& o )
 {
 	b3dop::BreakRule r;
 	r.names = optionString( o, "names" );
+	r.group = optionString( o, "group" );
 	r.switchToNext = optionFlag( o, "mode" );
 	r.useAtFrame = optionFlag( o, "useatframe" );
 	r.atFrame = optionNumber( o, "atframe", 0.0 );
@@ -144,6 +146,10 @@ void refreshNetworkBreaks( const Box3DBreakClock& clock, Box3DJointNetwork& net 
 		if ( r.atFrameHits( clock.frame, clock.window ) || r.fromFrameReached( clock.frame, clock.stepFrames ) )
 			b.testAll = true;
 		update = update || r.anyUpdate();
+		// A group that reads an attribute can hold different constraints from one
+		// step to the next (the step may have written it), so every one is tested.
+		if ( r.groupIsDynamic() )
+			b.testAll = true;
 	}
 	if ( update )
 	{
@@ -252,6 +258,24 @@ void findThresholdBreaks( const Box3DNetworkBreaks& breaks, const Box3DBreakCloc
 				h.live = GA_ROHandleF( live, GA_ATTRIB_PRIMITIVE, t.attrib.c_str() );
 		}
 
+	// Each entry's Group, parsed on the constraints as they are now (a pattern or
+	// an @attribute expression): null takes every constraint. A group that
+	// parses to nothing takes none. The manager keeps the groups it makes.
+	GOP_Manager groupManager;
+	std::vector<const GA_PrimitiveGroup*> groupOf( ruleCount, nullptr );
+	std::vector<char> hasGroup( ruleCount, 0 );
+	for ( size_t r = 0; r < ruleCount; ++r )
+	{
+		if ( !breaks.rules[r].usesGroup() )
+			continue;
+		hasGroup[r] = 1;
+		groupOf[r] =
+			groupManager.parsePrimitiveGroups( breaks.rules[r].group.c_str(), GOP_Manager::GroupCreator( gdp ) );
+	}
+	const auto inGroup = [&]( size_t r, GA_Offset prim ) {
+		return !hasGroup[r] || ( groupOf[r] && groupOf[r]->containsOffset( prim ) );
+	};
+
 	// Which entries a constraint_name is taken by: true if any.
 	const auto takenBy = [&]( const char* name, std::vector<char>& m ) {
 		m.assign( ruleCount, 0 );
@@ -330,7 +354,8 @@ void findThresholdBreaks( const Box3DNetworkBreaks& breaks, const Box3DBreakCloc
 		bool switched = false;
 		for ( size_t r = 0; r < ruleCount; ++r )
 		{
-			if ( !( *takes )[r] || !( atHit[r] || ( thresholdsOn[r] && passes( r, prim, switched ) ) ) )
+			if ( !( *takes )[r] || !inGroup( r, prim ) ||
+				 !( atHit[r] || ( thresholdsOn[r] && passes( r, prim, switched ) ) ) )
 				continue;
 			if ( breaks.rules[r].switchToNext && !switched && nextH.isValid() )
 			{

@@ -32,7 +32,7 @@ SOLVER_LAYOUT = [
     [("Simulation Points", ["import_points", "points_only", "sim_points", "rename_copies", "drop_sourcename", "switch_rename_copies", "replica_attribs",
                             "replica_points", "unscale_points",
                             "switch_unscale_points", "OUT_points"], {"color": OUTPUT}),
-     ("Geometry Output", ["at_start_emit_flags", "switchif_deforming_emit_flags", "at_start_geometry", "switchif_deforming_geometry", "names_geometry", "names_now_geometry", "emit_flag_geometry", "emit_now_geometry", "emit_keep_geometry", "rename_emit_geometry", "emit_attrib_geometry", "EMIT_GEOMETRY", "emit_rest_geometry", "import_emitted_geometry", "merge_emitted_geometry", "emit_clean_geometry", "switch_emit_geometry", "replicate_geometry", "rename_replicas_geometry", "merge_replicas_geometry", "replica_clean_geometry", "switch_replicate_geometry", "simulated_render", "remove_deleted_geometry", "transform_geometry", "move_pieces_points", "move_pieces_geometry", "unscale_geometry", "switch_unscale_geometry",
+     ("Geometry Output", ["at_start_emit_flags", "switchif_deforming_emit_flags", "at_start_geometry", "switchif_deforming_geometry", "names_geometry", "names_now_geometry", "emit_flag_geometry", "emit_now_geometry", "emit_keep_geometry", "rename_emit_geometry", "emit_attrib_geometry", "EMIT_GEOMETRY", "emit_rest_geometry", "import_emitted_geometry", "merge_emitted_geometry", "emit_clean_geometry", "switch_emit_geometry", "replicate_geometry", "rename_replicas_geometry", "merge_replicas_geometry", "replica_clean_geometry", "switch_replicate_geometry", "simulated_render", "remove_deleted_geometry", "hold_sim_points", "switch_hold_sim_points", "transform_geometry", "move_pieces_points", "hold_move_points", "switch_hold_move_points", "move_pieces_geometry", "unscale_geometry", "switch_unscale_geometry",
                           "switchif_beforestart", "OUT_geometry"], {"color": OUTPUT}),
      ("Proxy Output", ["at_start_proxy", "switchif_deforming_proxy", "names_proxy", "names_now_proxy", "emit_flag_proxy", "emit_now_proxy", "emit_keep_proxy", "rename_emit_proxy", "emit_attrib_proxy", "EMIT_PROXY", "emit_rest_proxy", "import_emitted_proxy", "merge_emitted_proxy", "emit_clean_proxy", "switch_emit_proxy", "replicate_proxy", "rename_replicas_proxy", "merge_replicas_proxy", "replica_clean_proxy", "switch_replicate_proxy", "remove_deleted_proxy", "transform_proxy", "unscale_proxy", "switch_unscale_proxy",
                        "switchif_beforestart_proxy", "no_proxy", "switch_proxy_connected", "OUT_proxy"],
@@ -69,7 +69,7 @@ DOP_LAYOUT = [
                         "use_collision"], {"color": PREPARE}),
      ("Ground", ["ground_none", "groundplane", "ground_heightfield", "switch_ground", "ground_data"],
       {"color": GROUND}),
-     ("Forces", ["FORCES", "scale_forces", "enable_scale_forces"], {"color": EXTRA})],
+     ("Forces", ["FORCES"], {"color": EXTRA})],
     # Emit RBDs: four SOP Solvers, each behind an Enable Solver for before and for after the step.
     [("Emission", ["emit_pieces", "emit_constraints", "emit_geometry", "emit_proxy"]
                   + [f"enable_emit_{n}_{w}" for w in ("before", "after")
