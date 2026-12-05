@@ -1453,6 +1453,47 @@ bool collectNearBody( b3ShapeId shape, void* context )
 	return true;
 }
 
+// The pairs of body `h` whose no-collide numbers changed: their contacts are dropped, or Box3D looks for them
+// again. `now` is the table as it is; `groupBefore( body )` each body's number before the change.
+template <class Before>
+void refilterNoCollide( b3WorldId world, const NoCollideTable& now, BodyHandle h, const Before& groupBefore,
+						std::vector<BodyHandle>& near )
+{
+	const int before = groupBefore( h ), mine = noCollideGroupOf( now, h );
+	const b3BodyId id = b3LoadBodyId( h );
+	// A disabled body has no pairs, and one that had no number only loses
+	// contacts: none to lose (a new body) is nothing to do.
+	if ( before == mine || !b3Body_IsValid( id ) || !b3Body_IsEnabled( id ) || b3Body_GetShapeCount( id ) == 0 ||
+		 ( before == 0 && b3Body_GetContactCapacity( id ) == 0 ) )
+		return;
+	// Pairs are of the enlarged bounds Box3D keeps, made where the body was up
+	// to a margin ago.
+	const float margin = 2.0f * B3_MAX_AABB_MARGIN + B3_SPECULATIVE_DISTANCE;
+	const b3Vec3 grow = { margin, margin, margin };
+	b3AABB box = b3Body_ComputeAABB( id );
+	box.lowerBound = b3Sub( box.lowerBound, grow );
+	box.upperBound = b3Add( box.upperBound, grow );
+	near.clear();
+	b3World_OverlapAABB( world, box, b3DefaultQueryFilter(), collectNearBody, &near );
+	std::sort( near.begin(), near.end() );
+	near.erase( std::unique( near.begin(), near.end() ), near.end() );
+	for ( const BodyHandle other : near )
+	{
+		const int otherBefore = groupBefore( other );
+		const int otherNow = noCollideGroupOf( now, other );
+		const bool apartBefore = before != 0 && before == otherBefore;
+		const bool apartNow = mine != 0 && mine == otherNow;
+		const b3BodyId otherId = b3LoadBodyId( other );
+		if ( other == h || apartBefore == apartNow ||
+			 ( b3Body_GetType( id ) != b3_dynamicBody && b3Body_GetType( otherId ) != b3_dynamicBody ) )
+			continue;
+		// Both changed: once, from the lower handle, unless that one is skipped above.
+		if ( otherBefore != otherNow && other < h && ( otherBefore != 0 || b3Body_GetContactCapacity( otherId ) > 0 ) )
+			continue;
+		refilterPair( world, id, otherId, apartBefore );
+	}
+}
+
 } // namespace
 
 void Box3DWorld::setNoCollideGroups( const std::vector<std::pair<BodyHandle, int>>& bodies )
@@ -1470,8 +1511,12 @@ void Box3DWorld::setNoCollideGroups( const std::vector<std::pair<BodyHandle, int
 		if ( i >= table.size() )
 			table.resize( std::max( i + 1, myImpl->noCollide.size() ) );
 		if ( table[i].body != h )
+		{
+			table[i].listed = listed.size();
 			listed.push_back( h );
-		table[i] = { h, group };
+		}
+		table[i].body = h;
+		table[i].group = group;
 	}
 	// What each body had is read from the old table, which then goes.
 	table.swap( myImpl->noCollide );
@@ -1480,47 +1525,65 @@ void Box3DWorld::setNoCollideGroups( const std::vector<std::pair<BodyHandle, int
 									 &myImpl->noCollide );
 
 	std::vector<BodyHandle> near;
-	const auto refilter = [&]( BodyHandle h ) {
-		const int before = noCollideGroupOf( table, h ), now = noCollideGroupOf( myImpl->noCollide, h );
-		const b3BodyId id = b3LoadBodyId( h );
-		// A disabled body has no pairs, and one that had no number only loses
-		// contacts: none to lose (a new body) is nothing to do.
-		if ( before == now || !b3Body_IsValid( id ) || !b3Body_IsEnabled( id ) || b3Body_GetShapeCount( id ) == 0 ||
-			 ( before == 0 && b3Body_GetContactCapacity( id ) == 0 ) )
-			return;
-		// Pairs are of the enlarged bounds Box3D keeps, made where the body was up
-		// to a margin ago.
-		const float margin = 2.0f * B3_MAX_AABB_MARGIN + B3_SPECULATIVE_DISTANCE;
-		const b3Vec3 grow = { margin, margin, margin };
-		b3AABB box = b3Body_ComputeAABB( id );
-		box.lowerBound = b3Sub( box.lowerBound, grow );
-		box.upperBound = b3Add( box.upperBound, grow );
-		near.clear();
-		b3World_OverlapAABB( myImpl->worldId, box, b3DefaultQueryFilter(), collectNearBody, &near );
-		std::sort( near.begin(), near.end() );
-		near.erase( std::unique( near.begin(), near.end() ), near.end() );
-		for ( const BodyHandle other : near )
-		{
-			const int otherBefore = noCollideGroupOf( table, other );
-			const int otherNow = noCollideGroupOf( myImpl->noCollide, other );
-			const bool apartBefore = before != 0 && before == otherBefore;
-			const bool apartNow = now != 0 && now == otherNow;
-			const b3BodyId otherId = b3LoadBodyId( other );
-			if ( other == h || apartBefore == apartNow ||
-				 ( b3Body_GetType( id ) != b3_dynamicBody && b3Body_GetType( otherId ) != b3_dynamicBody ) )
-				continue;
-			// Both changed: once, from the lower handle, unless that one is skipped above.
-			if ( otherBefore != otherNow && other < h &&
-				 ( otherBefore != 0 || b3Body_GetContactCapacity( otherId ) > 0 ) )
-				continue;
-			refilterPair( myImpl->worldId, id, otherId, apartBefore );
-		}
-	};
+	const auto before = [&table]( BodyHandle b ) { return noCollideGroupOf( table, b ); };
 	for ( const BodyHandle h : listed ) // before: those left out now
 		if ( noCollideGroupOf( myImpl->noCollide, h ) == 0 )
-			refilter( h );
+			refilterNoCollide( myImpl->worldId, myImpl->noCollide, h, before, near );
 	for ( const BodyHandle h : myImpl->noCollideBodies )
-		refilter( h );
+		refilterNoCollide( myImpl->worldId, myImpl->noCollide, h, before, near );
+}
+
+void Box3DWorld::updateNoCollideGroups( const std::vector<std::pair<BodyHandle, int>>& bodies )
+{
+	if ( !isValid() )
+		return;
+	NoCollideTable& table = myImpl->noCollide;
+	std::vector<BodyHandle>& list = myImpl->noCollideBodies;
+	// The changed bodies' numbers before, by handle (in order, so the pairs are re-filtered the same way each run).
+	// A body listed twice is in it twice, the first with the number it had.
+	std::vector<std::pair<BodyHandle, int>> was;
+	for ( const auto& [h, group] : bodies )
+	{
+		if ( !h || group <= 0 || !b3Body_IsValid( b3LoadBodyId( h ) ) )
+			continue;
+		const int old = noCollideGroupOf( table, h );
+		if ( old == group )
+			continue;
+		was.emplace_back( h, old );
+		const size_t i = static_cast<size_t>( b3LoadBodyId( h ).index1 );
+		if ( i >= table.size() )
+			table.resize( i + 1 );
+		if ( table[i].body != h )
+		{
+			// A body gone from this index leaves its place in the list to the one that has it now.
+			const size_t at = table[i].listed;
+			if ( table[i].body && at < list.size() && list[at] == table[i].body )
+				list[at] = h;
+			else
+			{
+				table[i].listed = list.size();
+				list.push_back( h );
+			}
+		}
+		table[i].body = h;
+		table[i].group = group;
+	}
+	if ( was.empty() )
+		return;
+	// Stable, by handle alone: the first of a body's entries (the number it had) is the one kept.
+	std::stable_sort( was.begin(), was.end(), []( const auto& a, const auto& b ) { return a.first < b.first; } );
+	was.erase( std::unique( was.begin(), was.end(), []( const auto& a, const auto& b ) { return a.first == b.first; } ),
+			   was.end() );
+	b3World_SetCustomFilterCallback( myImpl->worldId, &filterNoCollide, &myImpl->noCollide );
+
+	std::vector<BodyHandle> near;
+	const auto before = [&]( BodyHandle b ) {
+		const auto it = std::lower_bound( was.begin(), was.end(), b,
+										  []( const auto& e, BodyHandle key ) { return e.first < key; } );
+		return it != was.end() && it->first == b ? it->second : noCollideGroupOf( table, b );
+	};
+	for ( const auto& kv : was )
+		refilterNoCollide( myImpl->worldId, table, kv.first, before, near );
 }
 
 int Box3DWorld::noCollideGroupByHandle( BodyHandle h ) const

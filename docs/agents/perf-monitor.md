@@ -13,25 +13,29 @@ was recorded and the Performance Monitor closed. The same holds at every level: 
 solver opens (a sub-stage's parent stage already is one), so a new nested event needs its parents opened too.
 Sub-stages are written out with their whole path (opening an event inside another does not nest them). In order:
 * Pre-Solve: Rebuilding World; Updating Animated Objects (`followSourceSops`: Finding Pieces, only when the list of
-  followers is made again, Reading Source SOPs, Writing Poses); Updating Bodies (`syncObject`: Checking
-  Changes, Reading Points, Planning Shapes, Checking Unchanged Points, Applying to Box3D); Updating Colliders
-  (Triangulating, Building Shapes); Removing Bodies; Updating Constraints (Reading Networks, which makes the joints,
-  Updating Glue Graph, Planning Groups, Merging Groups, Applying Glue Materials, Filtering Glue Contacts); Driving
-  Joints (motors, re-aimed joints, moving world anchors); Updating Motion Limits (the drag, wind and limit attributes).
-* Stepping Simulation: Applying Forces (per object: Reading Point Forces, Applying Point Forces for an object of
-  point forces alone, else Reading Bodies, Evaluating Forces, Applying to Box3D; Clearing Point Forces, Recording
-  Clears), Compound Motion, Glue Hits (`collectGlueHits`: Preparing, Contact Events,
-  Compound Pieces, Loose Pieces, Estimating), Reading Moves, Collecting Contacts
-  (the per-step contacts for Recording Impacts), Merging Moves (with Substeps above 1) and Box3D Step, the measured
-  `world.step` (`stepWorld`), so Box3D's time shows apart from the plugin's own stages. Each opens once per substep.
+  followers is made again, Reading Source SOPs, Writing Poses); Updating Bodies (`syncObject`: Checking Changes, Reading
+  Points, Planning Shapes, Checking Unchanged Points, Applying to Box3D); Updating Colliders (Triangulating, Building
+  Shapes); Removing Bodies; Updating Constraints (Reading Networks, which makes the joints, Updating Glue Graph,
+  Dropping Sticky Welds (only with welds to drop), Planning Groups, Merging Groups, Applying Glue Materials, Filtering
+  Glue Contacts); Driving Joints (motors, re-aimed joints, moving world anchors); Updating Motion Limits (the drag, wind
+  and limit attributes); Updating Sticky Collisions.
+* Stepping Simulation: Applying Forces (per object: Reading Point Forces, Applying Point Forces for an object of point
+  forces alone, else Reading Bodies, Evaluating Forces, Applying to Box3D; Clearing Point Forces, Recording Clears),
+  Compound Motion, Glue Hits (`collectGlueHits`: Preparing, Contact Events, Compound Pieces, Loose Pieces, Estimating),
+  Sticky Collisions (`collectSticky`, only while a point asks: Finding Contacts, Deciding, only for a step with hits,
+  and its Counting Lines), Reading Moves, Collecting Contacts (the per-step contacts for Recording Impacts), Merging
+  Moves (with Substeps above 1) and Box3D Step, the measured `world.step` (`stepWorld`), so Box3D's time shows apart
+  from the plugin's own stages. Each opens once per substep.
 * Post-Solve: Exporting Simulation Results (Compound Pieces, Writing Ids, Writing Back: Collecting Moves, Whole Objects
   (Taking Data, Setting Pivots, Setting Values), Copying Geometry (`box3dWritableGeometry`), Writing Points (Locking
   Geometry, Finding Points, Hardening Pages, Writing Attributes, Writing Packed Transforms, Releasing Geometry), Agents;
-  Writing Points opens per object, and Hardening Pages only for a parallel write); Updating Constraint States
-  (Advancing Glue, Writing Joints, `jointsAfterStep`: Checking Quiet Joints, Copying Geometry, Live Frames and
-  Feedback, Break Thresholds, Hashing Values); Recording Impacts (Writing Records); Recording Touches; Exporting
-  Contact Points; Updating Points (Writing Attributes, Aging, Deleting Dead Points); Exporting Collision Shapes;
-  Estimating Memory (`claimMemory`; most solves keep the last estimate). The two exports show with their toggles on.
+  Writing Points opens per object, and Hardening Pages only for a parallel write); Updating Constraint States (Advancing
+  Glue, Writing Joints, `jointsAfterStep`: Checking Quiet Joints, Listing Joints (`refreshNetworkEntries`, only after
+  the joints changed), Copying Geometry, Live Frames and Feedback, Break
+  Thresholds, Hashing Values; Writing Sticky Collisions); Recording Impacts (Writing Records); Recording Touches;
+  Exporting Contact Points; Updating Points (Writing Attributes, Aging, Deleting Dead Points); Exporting Collision
+  Shapes; Estimating Memory (`claimMemory`; most solves keep the last estimate). The two exports show with their toggles
+  on.
 * Copying Geometry and most of Hardening Pages are the simulation cache's: the DOP network's cache keeps the last
   frame's geometry, so a writable one is a copy. With Cache Simulation off both go to nearly nothing (17,328-box pile,
   falling: Copying Geometry 2.4 ms a frame on, 0.003 off; Hardening Pages 0.23 against 0.04).

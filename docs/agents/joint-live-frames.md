@@ -75,7 +75,8 @@ after-step write-back: [joint-networks.md](joint-networks.md). Index and rules: 
     joint has one. Primitives are found through the topology (`PrimExists`): asking for a `GA_Primitive` makes every
     primitive object of a network copied for writing. Each network's entries are kept in primitive order
     (`refreshNetworkEntries`), so each thread writes neighbouring primitives: a third of the pass on a 100,000-joint
-    fracture.
+    fracture. The lists are made again only after the sync erased joints or read a network whole; the joints of
+    appended lines alone (sticky collisions) are merged in (`addNetworkEntries`).
   * A Constraint Network with Overwrite with SOP re-imports the SOP every step, dropping `current_*`: the joints
     carry on (their signature leaves the frames out), but a world rebuilt from a cached frame other than the first
     makes them from the authored anchors there.

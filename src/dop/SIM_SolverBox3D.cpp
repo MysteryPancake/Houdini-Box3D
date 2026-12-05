@@ -594,10 +594,10 @@ SIM_Solver::SIM_Result SIM_SolverBox3D::solveStep( SIM_ObjectArray& allObjects, 
 	}
 	{
 		UT_PerfMonAutoSolveEvent perf( this, "Pre-Solve}/{Updating Sticky Collisions" );
-		beginSticky( *st );
+		refreshSticky( *st ); // the points that ask for sticky collisions
+		beginSticky( *st, objects );
 		st->stickyInternal = getStickyInternal();
 		st->stickyNetwork = getStickyNetwork().toStdString();
-		refreshSticky( *st ); // the points that ask for sticky collisions
 	}
 
 	// From here the step runs to the end (the write-back is quick), so the cached
@@ -638,7 +638,7 @@ SIM_Solver::SIM_Result SIM_SolverBox3D::solveStep( SIM_ObjectArray& allObjects, 
 			collectGlueHits( *st, this );
 		}
 		collectTouches( *st );
-		collectSticky( *st, objects, false ); // the frame's only step: the next sync makes the joints
+		collectSticky( *st, objects, false, this ); // the frame's only step: the next sync makes the joints
 		{
 			UT_PerfMonAutoSolveEvent e( this, "Stepping Simulation}/{Reading Moves" );
 			st->world.getMoveEvents( st->moves ); // read once: write-back and impacts
@@ -688,7 +688,7 @@ SIM_Solver::SIM_Result SIM_SolverBox3D::solveStep( SIM_ObjectArray& allObjects, 
 				}
 				collectTouches( *st ); // every step's events: Box3D clears them
 				// Every step's contacts (one step's impulse is what counts), welded at once before the last step.
-				collectSticky( *st, objects, i + 1 < n );
+				collectSticky( *st, objects, i + 1 < n, this );
 				{
 					UT_PerfMonAutoSolveEvent e( this, "Stepping Simulation}/{Reading Moves" );
 					st->world.getMoveEvents( events );
@@ -755,7 +755,10 @@ SIM_Solver::SIM_Result SIM_SolverBox3D::solveStep( SIM_ObjectArray& allObjects, 
 		{
 			UT_PerfMonAutoSolveEvent e( this, "Post-Solve}/{Updating Constraint States}/{Writing Joints" );
 			if ( const int broke = jointsAfterStep( *st, objects, this ) )
+			{
 				B3D_DEBUG_LOG( "  joints: %d broke", broke );
+				st->stickyCountsKnown = false; // a sticky line that broke no longer counts
+			}
 		}
 		{
 			UT_PerfMonAutoSolveEvent e( this, "Post-Solve}/{Updating Constraint States}/{Writing Sticky Collisions" );
@@ -974,7 +977,11 @@ bool SIM_SolverBox3D::syncFromGeometry( SIM_Box3DWorld& worldData, SIM_ObjectArr
 	{
 		UT_PerfMonAutoSolveEvent perf( this, "Pre-Solve}/{Updating Constraints" );
 		syncJoints( *st, objects, jointCounts, this );
-		dropStickyWelds( *st );		// the sticky lines' joints now hold what last frame's welds did
+		if ( !st->stickyWelds.empty() ) // the sticky lines' joints now hold what last frame's welds did
+		{
+			UT_PerfMonAutoSolveEvent e( this, "Pre-Solve}/{Updating Constraints}/{Dropping Sticky Welds" );
+			dropStickyWelds( *st );
+		}
 		syncCompounds( *st, this ); // glued groups as one body (off by default)
 		{
 			UT_PerfMonAutoSolveEvent e( this, "Pre-Solve}/{Updating Constraints}/{Applying Glue Materials" );

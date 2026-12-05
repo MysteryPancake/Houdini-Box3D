@@ -45,15 +45,27 @@ Index and rules: [CLAUDE.md](../../CLAUDE.md).
     would pass through each other (`glue_shared_ground`). A dynamic piece collides with a static one of its group
     unless bonded to it. `stableGroupNumbers` keeps the number with the largest part when a group splits, so the smaller
     parts are filtered again, whichever of them came loose. It runs when the bonds or a body's type changed, or a
-    compound's body has no number. A bond that breaks takes effect from the next frame. Test `glue_group_no_contacts`.
+    compound's body has no number. While bonds are only added (`glueCutVersion` and the body set unchanged), it joins
+    the numbers of each new bond's two dynamic pieces in place (`joinNoCollideGroups`: the larger group keeps its own,
+    from `glueNoCollideOf` / `glueNoCollideMembers`) and gives only the bodies that changed theirs
+    (`updateNoCollideGroups`). A bond that breaks takes effect from the next frame. Test `glue_group_no_contacts`.
   * Contacts inside a glue group are no hits either (`glueSameGroup`, `addCompoundGlueHits`, `collectGlueHits`; this group
     does join through static pieces). Bonds that break (`jointsAfterStep`) are taken out of
     the glue lists in place (`removeGlueBonds`: `glueRemoved` -> swapped out of `glueBonds`, the nodes' `partners` /
-    `bonds` and `glueSignature`), so a frame with a few breaks costs a few bonds, not the scene. Nodes left without
+    `bonds` and `glueSignature`), so a frame with a few breaks costs a few bonds, not the scene. Bonds of joints made
+    from appended lines alone (`jointsAppended`) are put in the same way (`addGlueBonds`: new nodes at the end, their
+    nodes into `glueTouched`, the bodies of a joint that is not a bond into `tiedBodies`), and `glueGrown` makes
+    `settledWithoutRegrouping` skip its shortcuts for breaks, since a new bond can join components. Nodes left without
     bonds stay until a quarter of them have, then the lists are rebuilt (`glueFull`, also set when a joint that is not
     a bond breaks). `syncCompounds` then works out again only the components the broken bonds were in (`reachFrom`
-    over the nodes' partners, from `glueTouched`), using `tiedBodies` and the body's user data in place of the
-    whole-scene tables; a rebuilt graph, a changed body set or a dissolved compound regroups everything. Bonds broken
+    over the nodes' bonds, from `glueTouched`), using `tiedBodies` and the body's user data (`compoundPiece`) in place
+    of the whole-scene tables; a rebuilt graph, a changed body set or a dissolved compound regroups everything.
+    The components are kept between frames (`Box3DGlueSets`, `Box3DCompoundSets.cpp`), each marked blocked when it can
+    never be one compound (a static, tied or ineligible piece, pieces unlike). A frame that only adds bonds
+    (`onlyBondsAdded`) joins their sets (`joinAddedBonds`) instead of walking the graph: a join into a blocked set ends
+    there (a compound in it is dissolved), and only a changed set that can be a compound is walked. So sticky lines
+    landing on a pile glued to the ground cost the new bonds, not the pile. Every way the components change keeps the
+    sets current; a scanned object clears them until the next full regrouping. Bonds broken
     inside a compound take `splitOffSmallPieces` first: searches from the broken bonds' nodes run in turn
     (`planSmallSplit`) until one is left growing, so the cost follows the pieces that came loose, not the compound's
     size. They leave through `shrink` and groups of two or more merge. It gives the nodes back to the way above when a

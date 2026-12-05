@@ -67,6 +67,30 @@ bool shrink( Box3DSharedState& st, Box3DCompound& c, const std::vector<int>& cid
 // compound's origin). False, with nothing changed, if Box3D refuses a shape.
 bool merge( Box3DSharedState& st, const std::vector<Box3DBodyMirror*>& group );
 
+// The piece of glue node `node` if it can be in a compound (a live, eligible
+// piece on no joint but its bonds), else null.
+Box3DBodyMirror* compoundPiece( Box3DSharedState& st, int node );
+
+// The glue sets (Box3DGlueSets, Box3DCompoundSets.cpp). resetGlueSets: made
+// again from every node's component (`of`, `count` of them), whether each is
+// blocked and its lead node. setGlueSet: `nodes` (one whole component) taken
+// out of their sets into a new one. noteGlueSetsCurrent: they hold for the
+// bonds and cuts as they are now.
+void resetGlueSets( Box3DSharedState& st, const std::vector<int>& of, int count, const std::vector<char>& blocked,
+					const std::vector<int>& leads );
+void setGlueSet( Box3DSharedState& st, const std::vector<int>& nodes, bool blocked, int lead );
+void noteGlueSetsCurrent( Box3DSharedState& st );
+
+// Whether this frame's glue changes are bonds added at the end of glueBonds
+// (and pieces tied by other new joints) since the sets were last current.
+bool onlyBondsAdded( const Box3DSharedState& st );
+
+// Joins the sets of the bonds added since they were current (onlyBondsAdded).
+// A set that changed and can still be one compound goes on to be worked out
+// (a node of it in `seeds`); a compound in a set that can no longer be one is
+// dissolved (`membership` set).
+void joinAddedBonds( Box3DSharedState& st, std::vector<int>& seeds, bool& membership );
+
 // Bonds broke inside compounds (st.glueTouched: their nodes). For each compound
 // that loses pieces, the pieces leave it (shrink) and groups of two or more
 // become compounds of their own, with work in proportion to the pieces that

@@ -58,11 +58,12 @@ struct MeshTag
 	std::vector<const ShapeOverrides*> slots;
 };
 
-// A body's number in setNoCollideGroups.
+// A body's number in setNoCollideGroups, and its place in Impl::noCollideBodies.
 struct NoCollideEntry
 {
 	BodyHandle body = 0;
 	int group = 0;
+	size_t listed = 0;
 };
 
 struct Box3DWorld::Impl

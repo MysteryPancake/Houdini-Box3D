@@ -365,6 +365,14 @@ struct Box3DSharedState
 	size_t glueNoCollideBodies = 0;
 	bool glueNoCollideKnown = false;
 	int glueNoCollideLast = 0;
+	// What it gave each node (parallel to glueNodes), the nodes of each number, and the bonds, cuts
+	// (glueCutVersion) and bodies (bodyVersion) that was for: while bonds are only added, their numbers join in
+	// place (joinNoCollideGroups).
+	std::vector<int> glueNoCollideOf;
+	std::unordered_map<int, std::vector<int>> glueNoCollideMembers;
+	size_t glueNoCollideBonds = 0;
+	uint64_t glueNoCollideCut = ~0ull;
+	uint64_t glueNoCollideBodyVersion = ~0ull;
 	// The glue groups that have their frame's break estimate (estimateGlueHits
 	// takes a group's from the first step that has one); cleared by advanceGlue.
 	std::unordered_set<int> glueEstimated;
@@ -376,9 +384,17 @@ struct Box3DSharedState
 	// again. glueFull: a change the lists cannot follow (a joint that is not a
 	// bond broke, many nodes lost all their bonds): rebuild them.
 	std::vector<Box3DJointEntry*> glueRemoved;
+	// The joints a sync made from a network's appended primitives alone (Box3DJointNetwork::appended): their bonds
+	// go into the lists in place (their nodes into glueTouched), and glueGrown has syncCompounds work out the
+	// touched components again, which only bonds that broke would not.
+	std::vector<Box3DJointEntry*> jointsAppended;
+	bool glueGrown = false;
 	std::vector<int> glueTouched;
 	bool glueFull = false;
 	size_t glueOrphans = 0; // nodes that lost every bond, kept until a rebuild
+	// Bumped whenever bonds leave the lists or the lists are made again: while it holds, bonds were only added, at
+	// the end of glueBonds, and the node indices stand.
+	uint64_t glueCutVersion = 0;
 	// The hash of the bond list (computeGlueSignature), kept up to date.
 	uint64_t glueSignature = 0;
 	// advanceGlue's copy of the glue bonds (their nodes, strength settings and
@@ -424,10 +440,12 @@ struct Box3DSharedState
 	uint64_t glueSlotsNodes = ~static_cast<uint64_t>( 0 );
 	// The last Box3DCompound::serial given out.
 	uint64_t compoundSerial = 0;
-	// The joint entries of each network (key: network key) for jointsAfterStep,
-	// rebuilt only after syncJoints changed the joints.
+	// The joint entries of each network (key: network key) for jointsAfterStep, in primitive order, rebuilt only
+	// after syncJoints erased joints or read a network whole (networkEntriesDirty). The entries a sync added from
+	// appended primitives alone (entriesAppended, made or not) are merged into them in place instead.
 	std::unordered_map<uint64_t, std::vector<Box3DJointEntry*>> networkEntries;
 	bool networkEntriesDirty = true;
+	std::vector<Box3DJointEntry*> entriesAppended;
 	// Glued groups as compound bodies (syncCompounds): the solver's switch, the
 	// live compounds, each piece's own body -> its compound and index, and what
 	// the groups were last worked out from (the graph and body versions), so an
@@ -452,6 +470,9 @@ struct Box3DSharedState
 	uint64_t groupsSignature = ~static_cast<uint64_t>( 0 ); // of the Glue graph, as grouped
 	uint64_t groupsBodyVersion = ~static_cast<uint64_t>( 0 );
 	bool groupsRecheck = true;
+	// The glue components as syncCompounds last worked them out, kept so that a frame that only adds bonds joins
+	// them in place (Box3DGlueSets).
+	Box3DGlueSets glueSets;
 	// Each compound's body -> the glue group its pieces are in, for contacts
 	// with a compound of the same group (collectGlueHits makes it).
 	std::unordered_map<b3dop::BodyHandle, int> compoundGroup;
@@ -502,12 +523,12 @@ struct Box3DSharedState
 	// The welds made between last frame's steps, which hold until this frame's joint sync has made their lines'
 	// joints (dropStickyWelds).
 	std::vector<b3dop::JointHandle> stickyWelds;
-	// The networks' lines as last counted, and the key of the networks' sticky state they were counted for; checked
-	// is whether that key was compared this frame (the networks do not change between the frame's steps).
+	// The networks' lines as counted (with the lines decided since added), and the key of the networks' sticky state
+	// they hold for: compared at the start of each frame (beginSticky), taken again after the solver's own writes at
+	// its end (writeSticky), and dropped when a joint breaks.
 	Box3DStickyCounts stickyCounts;
 	uint64_t stickyCountsKey = 0;
 	bool stickyCountsKnown = false;
-	bool stickyCountsChecked = false;
 	std::unordered_set<uint64_t> stickyNewNets;
 
 	double stampTime = 0.0; // SIM_Engine::getSimulationTime() at the last solve

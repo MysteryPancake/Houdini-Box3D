@@ -395,6 +395,7 @@ public:
 	{
 	}
 
+	// Every primitive: the network's joints as its geometry has them now.
 	void run()
 	{
 		myNet.needsBodies = false;
@@ -402,13 +403,40 @@ public:
 		// A network made all at once (a first frame, a rebuilt world) would
 		// otherwise rehash the entry index every time it doubles.
 		mySt.joints.reserve( mySt.joints.size() + static_cast<size_t>( myGdp->getNumPrimitives() ) );
-		// Read in blocks: what each joint is made from on many threads, then the
-		// joints one after the other (Box3D makes them one at a time). A parked
-		// piece's pose is set when it is read, so with compounds it is one thread.
+		readLines( static_cast<size_t>( myGdp->getNumPrimitives() ), [&]( const auto& add ) {
+			for ( GA_Iterator it( myGdp->getPrimitiveRange() ); !it.atEnd(); ++it )
+				add( *it );
+		} );
+	}
+
+	// Only the primitives added since the network was read (Box3DJointNetwork::appended), the others' joints left as
+	// they are; the entries of the ones made go in `made`, and the entries added to the joint table in `added`.
+	void runAppended( const std::vector<GA_Offset>& offsets, std::vector<Box3DJointEntry*>& made,
+					  std::vector<Box3DJointEntry*>& added )
+	{
+		mySt.joints.reserve( mySt.joints.size() + offsets.size() );
+		myMade = &made;
+		myAdded = &added;
+		const GA_IndexMap& map = myGdp->getPrimitiveMap();
+		readLines( offsets.size(), [&]( const auto& add ) {
+			for ( const GA_Offset off : offsets )
+				if ( map.isOffsetActive( off ) )
+					add( off );
+		} );
+		myMade = nullptr;
+		myAdded = nullptr;
+	}
+
+private:
+	// Reads the primitives `each` gives (at most `count`) in blocks: what each joint is made from on many threads,
+	// then the joints one after the other (Box3D makes them one at a time). A parked piece's pose is set when it is
+	// read, so with compounds it is one thread.
+	template <typename Each> void readLines( size_t count, Each&& each )
+	{
 		myAnchors.prepare();
 		const size_t minParallel = mySt.compounds.empty() ? kMinParallelLines : std::numeric_limits<size_t>::max();
 		std::vector<GA_Offset> lines;
-		std::vector<LineRead> read( std::min( kLineBlock, static_cast<size_t>( myGdp->getNumPrimitives() ) ) );
+		std::vector<LineRead> read( std::min( kLineBlock, count ) );
 		const auto flush = [&]() {
 			box3dParallelFor(
 				lines.size(),
@@ -421,16 +449,14 @@ public:
 				processPrimitive( lines[i], read[i] );
 			lines.clear();
 		};
-		for ( GA_Iterator it( myGdp->getPrimitiveRange() ); !it.atEnd(); ++it )
-		{
-			lines.push_back( *it );
+		each( [&]( GA_Offset off ) {
+			lines.push_back( off );
 			if ( lines.size() == kLineBlock )
 				flush();
-		}
+		} );
 		flush();
 	}
 
-private:
 	// Only reads: several threads run it at once, each with its own `out`.
 	void readLine( GA_Offset off, LineRead& out ) const
 	{
@@ -595,6 +621,8 @@ private:
 		{
 			e.network = myRef.key;
 			e.prim = off;
+			if ( myAdded )
+				myAdded->push_back( &e );
 		}
 		return e;
 	}
@@ -1054,6 +1082,8 @@ private:
 			e.authA = authA;
 			e.authB = authB;
 			e.made = true;
+			if ( myMade )
+				myMade->push_back( &e );
 		}
 		e.stamp = myNet.liveStamp;
 		if ( j.motor && e.handle )
@@ -1084,6 +1114,8 @@ private:
 	const bool myP64; // the network's P is 64-bit (asStored)
 	const std::vector<SettingReader> myReaders;
 	const std::vector<SideFXReader> mySfReaders;
+	std::vector<Box3DJointEntry*>* myMade = nullptr;  // runAppended's
+	std::vector<Box3DJointEntry*>* myAdded = nullptr; // runAppended's
 };
 
 // The settings of the network's motors (Box3DJointNetwork::motorEntries) as the
@@ -1131,6 +1163,7 @@ bool processNetwork( Box3DSharedState& st, const NetworkRef& ref, const Anchors&
 	const SIM_Geometry* geo = networkGeometry( *ref.object, ref.source );
 	// No geometry this step: its motors have no target, so they stop driving.
 	const auto stopMotors = [&net]() {
+		net.appended.clear();
 		for ( Box3DJointEntry* e : net.motorEntries )
 			if ( e->extra )
 				e->extra->motor.on = false;
@@ -1199,6 +1232,15 @@ bool processNetwork( Box3DSharedState& st, const NetworkRef& ref, const Anchors&
 		net.liveStamp = st.syncStamp;
 		NetworkPass( st, ref, net, anchors, gdp, counts ).run();
 	}
+	else if ( !net.appended.empty() )
+	{
+		// Only the solver's own new lines (writeSticky's) since the last read: those alone, their joints stamped as
+		// the others are. Break Thresholds test them as after any change.
+		net.breaks.edited = true;
+		NetworkPass( st, ref, net, anchors, gdp, counts )
+			.runAppended( net.appended, st.jointsAppended, st.entriesAppended );
+	}
+	net.appended.clear();
 	readJointMotors( net, gdp );
 	return reread;
 }
@@ -1247,8 +1289,96 @@ void removeGlueBonds( Box3DSharedState& st )
 	}
 	st.glueRemoved.clear();
 	st.touchGlueBonds();
+	++st.glueCutVersion;
 	if ( st.glueOrphans * 4 > st.glueNodes.size() )
 		st.glueFull = true;
+}
+
+// Puts the bonds of the joints made from appended primitives alone (st.jointsAppended) into the lists in place: new
+// nodes at the end, the signature, and their nodes in glueTouched for syncCompounds (glueGrown). The bodies of one
+// that is not a bond are tied (planAllGroups' tiedBodies): no compound takes them, so their nodes are touched too.
+void addGlueBonds( Box3DSharedState& st )
+{
+	const size_t nodesBefore = st.glueNodes.size();
+	const auto nodeOf = [&st]( b3dop::BodyHandle h ) {
+		const auto ins = st.glueNodeOf.try_emplace( h, static_cast<int>( st.glueNodes.size() ) );
+		if ( ins.second )
+		{
+			st.glueNodes.emplace_back();
+			st.glueNodes.back().body = h;
+		}
+		return ins.first->second;
+	};
+	const auto touch = [&st]( int node ) {
+		st.glueTouched.push_back( node );
+		st.glueGrown = true;
+	};
+	for ( Box3DJointEntry* e : st.jointsAppended )
+	{
+		if ( e->broken || !st.world.isJointValid( e->handle ) )
+			continue;
+		if ( e->massDependent )
+			++st.springEntries;
+		if ( inGlueGraph( *e ) && e->extra && e->glueIndex < 0 && e->bodyA && e->bodyB )
+		{
+			const int a = nodeOf( e->bodyA ), b = nodeOf( e->bodyB );
+			st.glueNodes[static_cast<size_t>( a )].partners.push_back( e->bodyB );
+			st.glueNodes[static_cast<size_t>( b )].partners.push_back( e->bodyA );
+			e->glueIndex = static_cast<int>( st.glueBonds.size() );
+			st.glueNodes[static_cast<size_t>( a )].bonds.push_back( e );
+			st.glueNodes[static_cast<size_t>( b )].bonds.push_back( e );
+			st.glueBonds.push_back( e );
+			st.glueBondNodes.emplace_back( a, b );
+			st.glueSignature += kGlueCountSalt + glueBondHash( e->bodyA, e->bodyB );
+			touch( a );
+			touch( b );
+			continue;
+		}
+		for ( const b3dop::BodyHandle h : { e->bodyA, e->bodyB } )
+		{
+			if ( !h )
+				continue;
+			if ( st.tiedKnown )
+				st.tiedBodies.insert( h );
+			const auto n = st.glueNodeOf.find( h );
+			if ( n != st.glueNodeOf.end() )
+				touch( n->second );
+		}
+	}
+	if ( st.glueNodes.size() != nodesBefore )
+		++st.glueNodesVersion;
+	st.touchGlueBonds();
+}
+
+// Puts the entries appended reads added (st.entriesAppended) into the network lists in place, which stay in
+// primitive order: a network's new lines mostly come after its others, else the new ones are sorted and merged in.
+// Lists that are to be made again anyway (networkEntriesDirty) are left to that.
+void addNetworkEntries( Box3DSharedState& st )
+{
+	if ( !st.networkEntriesDirty && !st.entriesAppended.empty() )
+	{
+		const auto byPrim = []( const Box3DJointEntry* a, const Box3DJointEntry* b ) { return a->prim < b->prim; };
+		std::vector<std::pair<std::vector<Box3DJointEntry*>*, size_t>> grown; // a list and its size before
+		for ( Box3DJointEntry* e : st.entriesAppended )
+		{
+			std::vector<Box3DJointEntry*>& list = st.networkEntries[e->network];
+			const auto seen =
+				std::find_if( grown.begin(), grown.end(), [&list]( const auto& g ) { return g.first == &list; } );
+			if ( seen == grown.end() )
+				grown.emplace_back( &list, list.size() );
+			list.push_back( e );
+		}
+		for ( const auto& g : grown )
+		{
+			std::vector<Box3DJointEntry*>& list = *g.first;
+			const auto mid = list.begin() + static_cast<std::ptrdiff_t>( g.second );
+			if ( !std::is_sorted( mid, list.end(), byPrim ) )
+				std::sort( mid, list.end(), byPrim );
+			if ( mid != list.begin() && byPrim( *mid, *( mid - 1 ) ) )
+				std::inplace_merge( list.begin(), mid, list.end(), byPrim );
+		}
+	}
+	st.entriesAppended.clear();
 }
 
 } // namespace
@@ -1345,15 +1475,20 @@ void syncJoints( Box3DSharedState& st, SIM_ObjectArray& objects, Box3DJointCount
 
 	// ---- remove: joints whose primitive or network went away; list the Glue
 	// bonds and count the Springs of the rest ----
-	// Bonds that only broke are taken out of the lists in place.
-	if ( !changed && !st.glueFull && st.glueDirty && !st.glueRemoved.empty() )
+	// Bonds that only broke are taken out of the lists in place, and those of
+	// joints made from appended lines alone are put in.
+	const bool rebuild = changed || st.glueFull || ( st.glueDirty && st.glueRemoved.empty() );
+	if ( !rebuild && ( st.glueDirty || !st.jointsAppended.empty() ) )
 	{
 		UT_PerfMonAutoSolveEvent perf( solver, "Pre-Solve}/{Updating Constraints}/{Updating Glue Graph" );
-		st.glueDirty = false;
-		st.networkEntriesDirty = true;
-		removeGlueBonds( st );
+		if ( st.glueDirty )
+		{
+			st.glueDirty = false;
+			removeGlueBonds( st );
+		}
+		addGlueBonds( st );
 	}
-	else if ( changed || st.glueDirty || st.glueFull )
+	else if ( rebuild )
 	{
 		UT_PerfMonAutoSolveEvent perf( solver, "Pre-Solve}/{Updating Constraints}/{Updating Glue Graph" );
 		st.glueDirty = false;
@@ -1368,6 +1503,7 @@ void syncJoints( Box3DSharedState& st, SIM_ObjectArray& objects, Box3DJointCount
 		st.glueNodes.clear();
 		st.glueNodeOf.clear();
 		++st.glueNodesVersion;
+		++st.glueCutVersion;
 		st.glueBonds.clear();
 		st.glueBondNodes.clear();
 		auto nodeOf = [&st]( b3dop::BodyHandle h ) {
@@ -1418,6 +1554,8 @@ void syncJoints( Box3DSharedState& st, SIM_ObjectArray& objects, Box3DJointCount
 		st.springEntries = springs;
 		st.glueSignature = st.computeGlueSignature();
 	}
+	st.jointsAppended.clear();
+	addNetworkEntries( st );
 	for ( auto it = st.jointNetworks.begin(); it != st.jointNetworks.end(); )
 		it = ( it->second.visited == st.syncStamp ) ? std::next( it ) : st.jointNetworks.erase( it );
 }

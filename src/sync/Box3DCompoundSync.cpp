@@ -132,17 +132,16 @@ namespace
 {
 
 // The glue nodes that can be reached from `seeds` through the live bonds
-// (their nodes' partners), grouped by component: `of` is a node's component
-// number, `nodes` the nodes of each component. Work in proportion to the
-// components, not to the scene.
+// (their nodes' bonds), grouped by component: `of` is a node's component
+// number (-1: not reached), `nodes` the nodes of each component. Work in
+// proportion to the components, not to the scene (but for clearing `of`).
 struct Reach
 {
-	std::unordered_map<int, int> of;
+	std::vector<int> of;
 	std::vector<std::vector<int>> nodes;
 	int componentOf( int node ) const
 	{
-		const auto it = of.find( node );
-		return it == of.end() ? -1 : it->second;
+		return static_cast<size_t>( node ) < of.size() ? of[static_cast<size_t>( node )] : -1;
 	}
 };
 
@@ -192,25 +191,33 @@ bool stillJoined( const Box3DSharedState& st, int a, int b )
 Reach reachFrom( const Box3DSharedState& st, const std::vector<int>& seeds )
 {
 	Reach r;
+	r.of.assign( st.glueNodes.size(), -1 );
 	std::vector<int> stack;
 	for ( const int seed : seeds )
 	{
-		if ( r.of.count( seed ) )
+		if ( r.of[static_cast<size_t>( seed )] >= 0 )
 			continue;
 		const int id = static_cast<int>( r.nodes.size() );
 		r.nodes.emplace_back();
-		r.of.emplace( seed, id );
+		r.of[static_cast<size_t>( seed )] = id;
 		stack.push_back( seed );
 		while ( !stack.empty() )
 		{
 			const int n = stack.back();
 			stack.pop_back();
 			r.nodes[static_cast<size_t>( id )].push_back( n );
-			for ( const BodyHandle h : st.glueNodes[static_cast<size_t>( n )].partners )
+			// The bond's other node, by its index in the bond list: no lookup by body.
+			for ( const Box3DJointEntry* e : st.glueNodes[static_cast<size_t>( n )].bonds )
 			{
-				const auto it = st.glueNodeOf.find( h );
-				if ( it != st.glueNodeOf.end() && r.of.emplace( it->second, id ).second )
-					stack.push_back( it->second );
+				if ( e->glueIndex < 0 || static_cast<size_t>( e->glueIndex ) >= st.glueBondNodes.size() )
+					continue;
+				const std::pair<int, int>& ab = st.glueBondNodes[static_cast<size_t>( e->glueIndex )];
+				const int other = ab.first == n ? ab.second : ab.first;
+				if ( r.of[static_cast<size_t>( other )] < 0 )
+				{
+					r.of[static_cast<size_t>( other )] = id;
+					stack.push_back( other );
+				}
 			}
 		}
 	}
@@ -701,6 +708,7 @@ struct GroupPlan
 	b3dop::GlueComponents comp; // all the nodes' components
 	Reach reach;				// or only those of the touched nodes
 	std::vector<std::vector<Box3DBodyMirror*>> groups;
+	std::vector<int> leads; // each group's first piece's node (-1: none)
 	std::vector<char> ok, covered;
 	int componentOf( int node ) const
 	{
@@ -738,11 +746,13 @@ bool dissolveChangedCompounds( Box3DSharedState& st, bool& membership )
 // 2. The groups again, only when the glue graph or the bodies changed. When
 // only bonds broke (the lists were taken apart in place), only the components
 // those bonds were in are worked out again. True when the compounds and groups
-// are settled without working them out.
+// are settled without working them out. Bonds put in in place (glueGrown) can
+// join components, which the shortcuts below, made for breaks, do not see: the
+// touched components are worked out again (planPartialGroups).
 bool settledWithoutRegrouping( Box3DSharedState& st, bool dissolved )
 {
-	const bool bodiesSame = st.bodyVersion == st.groupsBodyVersion;
-	if ( !dissolved && !st.groupsRecheck && bodiesSame && st.glueSignature == st.groupsSignature )
+	const bool settled = !dissolved && !st.groupsRecheck && st.bodyVersion == st.groupsBodyVersion && !st.glueGrown;
+	if ( settled && st.glueSignature == st.groupsSignature )
 	{
 		st.glueTouched.clear();
 		return true;
@@ -752,8 +762,7 @@ bool settledWithoutRegrouping( Box3DSharedState& st, bool dissolved )
 	// way: the components are as they were, so the compounds and the groups need
 	// no work. (A bond that cuts a group in two, or one between pieces that are
 	// not in a compound, takes the full way below.)
-	if ( !dissolved && !st.groupsRecheck && bodiesSame && st.tiedKnown && !st.glueTouched.empty() &&
-		 st.glueTouched.size() % 2 == 0 )
+	if ( settled && st.tiedKnown && !st.glueTouched.empty() && st.glueTouched.size() % 2 == 0 )
 	{
 		bool unchanged = true;
 		for ( size_t k = 0; unchanged && k + 1 < st.glueTouched.size(); k += 2 )
@@ -768,17 +777,19 @@ bool settledWithoutRegrouping( Box3DSharedState& st, bool dissolved )
 		{
 			st.groupsSignature = st.glueSignature;
 			st.glueTouched.clear();
+			noteGlueSetsCurrent( st ); // the components are as they were
 			return true;
 		}
 	}
 	// Bonds that cut pieces off a compound: those pieces leave it, with the work
 	// in proportion to them. Whatever that cannot do stays in glueTouched.
-	if ( !dissolved && !st.groupsRecheck && bodiesSame && st.tiedKnown && !st.glueTouched.empty() )
+	if ( settled && st.tiedKnown && !st.glueTouched.empty() )
 	{
 		splitOffSmallPieces( st );
 		if ( st.glueTouched.empty() && !st.groupsRecheck )
 		{
 			st.groupsSignature = st.glueSignature;
+			noteGlueSetsCurrent( st ); // the pieces that left have sets of their own
 			return true;
 		}
 	}
@@ -788,20 +799,22 @@ bool settledWithoutRegrouping( Box3DSharedState& st, bool dissolved )
 // The pieces of the components the touched nodes are in.
 void planPartialGroups( Box3DSharedState& st, GroupPlan& plan )
 {
-	b3dop::Box3DWorld& w = st.world;
 	plan.reach = reachFrom( st, st.glueTouched );
 	plan.groups.resize( plan.reach.nodes.size() );
+	plan.leads.assign( plan.reach.nodes.size(), -1 );
 	plan.ok.assign( plan.reach.nodes.size(), 1 );
 	for ( size_t g = 0; g < plan.reach.nodes.size(); ++g )
 		for ( const int n : plan.reach.nodes[g] )
 		{
-			const BodyHandle h = st.glueNodes[static_cast<size_t>( n )].body;
-			Box3DBodyMirror* e = static_cast<Box3DBodyMirror*>( w.bodyUserDataByHandle( h ) );
-			if ( !e || e->handle != h || e->wholeObject || !st.isLive( *e ) || !eligible( *e ) ||
-				 st.tiedBodies.count( h ) )
+			Box3DBodyMirror* e = compoundPiece( st, n );
+			if ( !e )
+			{
 				plan.ok[g] = 0;
-			else
-				plan.groups[g].push_back( e );
+				continue;
+			}
+			if ( plan.groups[g].empty() )
+				plan.leads[g] = n;
+			plan.groups[g].push_back( e );
 		}
 }
 
@@ -835,6 +848,7 @@ void planAllGroups( Box3DSharedState& st, GroupPlan& plan )
 
 	const size_t groupCount = static_cast<size_t>( plan.comp.count );
 	plan.groups.resize( groupCount );
+	plan.leads.assign( groupCount, -1 );
 	plan.ok.assign( groupCount, 1 );
 	for ( size_t i = 0; i < st.glueNodes.size(); ++i )
 	{
@@ -842,9 +856,13 @@ void planAllGroups( Box3DSharedState& st, GroupPlan& plan )
 		const BodyHandle h = st.glueNodes[i].body;
 		const auto it = byHandle.find( h );
 		if ( it == byHandle.end() || !eligible( *it->second ) || st.tiedBodies.count( h ) )
+		{
 			plan.ok[g] = 0;
-		else
-			plan.groups[g].push_back( it->second );
+			continue;
+		}
+		if ( plan.groups[g].empty() )
+			plan.leads[g] = static_cast<int>( i );
+		plan.groups[g].push_back( it->second );
 	}
 }
 
@@ -957,14 +975,40 @@ void syncCompounds( Box3DSharedState& st, const SIM_Solver* solver )
 			dissolveAll( st );
 			markCompoundBonds( st );
 		}
-		st.groupsRecheck = true;
+		st.groupsRecheck = true; // so the touched nodes are not needed
+		st.glueSets.known = false;
+		st.glueTouched.clear();
+		st.glueGrown = false;
 		return;
 	}
 
+	// A scanned object's bodies may have new settings: a set kept as blocked may
+	// not be any more, so the sets wait for the next full regrouping.
+	if ( st.fullScans > 0 )
+		st.glueSets.known = false;
 	bool membership = false; // a compound was dissolved or made
 	const bool dissolved = dissolveChangedCompounds( st, membership );
-	if ( settledWithoutRegrouping( st, dissolved ) )
+	// Bonds only added: their sets join, and only the joins that can make a
+	// compound are worked out (the partial way, from their nodes).
+	if ( !dissolved && onlyBondsAdded( st ) )
+	{
+		std::vector<int> seeds;
+		{
+			UT_PerfMonAutoSolveEvent perf( solver, "Pre-Solve}/{Updating Constraints}/{Planning Groups" );
+			joinAddedBonds( st, seeds, membership );
+		}
+		st.glueTouched = std::move( seeds );
+		st.glueGrown = false;
+		if ( st.glueTouched.empty() )
+		{
+			st.groupsSignature = st.glueSignature;
+			return;
+		}
+	}
+	else if ( settledWithoutRegrouping( st, dissolved ) )
+	{
 		return;
+	}
 
 	GroupPlan plan;
 	plan.partial = !dissolved && !st.groupsRecheck && st.bodyVersion == st.groupsBodyVersion &&
@@ -987,17 +1031,34 @@ void syncCompounds( Box3DSharedState& st, const SIM_Solver* solver )
 	std::unordered_set<const Box3DCompound*> affected;
 	std::vector<int> affectedNodes;
 	if ( plan.partial )
-		for ( const auto& kv : plan.reach.of )
-		{
-			affectedNodes.push_back( kv.first );
-			const auto it = st.compoundOf.find( st.glueNodes[static_cast<size_t>( kv.first )].body );
-			if ( it != st.compoundOf.end() )
-				affected.insert( it->second.first );
-		}
+		for ( const std::vector<int>& nodes : plan.reach.nodes )
+			for ( const int n : nodes )
+			{
+				affectedNodes.push_back( n );
+				const auto it = st.compoundOf.find( st.glueNodes[static_cast<size_t>( n )].body );
+				if ( it != st.compoundOf.end() )
+					affected.insert( it->second.first );
+			}
 
 	keepShrinkOrDissolve( st, plan, affected, membership );
 	mergeNewGroups( st, plan, membership );
 	st.glueTouched.clear();
+	st.glueGrown = false;
 	if ( membership )
 		markCompoundBonds( st, plan.partial ? &affectedNodes : nullptr );
+
+	// The sets as worked out: the components walked, or all of them.
+	std::vector<char> blocked( plan.ok.size() );
+	for ( size_t g = 0; g < plan.ok.size(); ++g )
+		blocked[g] = !plan.ok[g];
+	if ( plan.partial )
+	{
+		for ( size_t g = 0; g < plan.reach.nodes.size(); ++g )
+			setGlueSet( st, plan.reach.nodes[g], blocked[g] != 0, plan.leads[g] );
+		noteGlueSetsCurrent( st );
+	}
+	else
+	{
+		resetGlueSets( st, plan.comp.of, plan.comp.count, blocked, plan.leads );
+	}
 }

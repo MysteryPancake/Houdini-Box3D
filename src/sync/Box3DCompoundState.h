@@ -42,6 +42,33 @@ struct Box3DCompoundMember
 	int glueNode = -1;
 };
 
+// One glue component as syncCompounds last worked it out, with what bonds added since joined to it. `nodes` may
+// hold nodes that have left it (their Box3DGlueSets::of is another set): `size` counts those still in it.
+struct Box3DGlueSet
+{
+	std::vector<int> nodes;
+	size_t size = 0;
+	// It can never be one compound while the bodies stay as they are: a piece that cannot be in one (static,
+	// animated, ...), a piece on another joint, or pieces whose body settings differ.
+	bool blocked = false;
+	int lead = -1; // the node whose piece the others' body settings must match (-1: none yet)
+};
+
+// The glue components (Box3DGlueSet), kept between frames: bonds that are only added (syncJoints'
+// addGlueBonds) join their sets, and only a join that can make a compound is walked (joinAddedBonds). Good while
+// `known`, for the bonds up to `bonds` and the glueCutVersion `cut`: every way syncCompounds changes the
+// components keeps them up to date, and a scanned object (whose bodies' settings may have changed) clears `known`
+// until the next full regrouping.
+struct Box3DGlueSets
+{
+	std::vector<int> of; // each glue node's set (-1: a node added since)
+	std::vector<Box3DGlueSet> sets;
+	std::vector<int> unused; // sets with no node, to reuse
+	size_t bonds = 0;
+	uint64_t cut = 0;
+	bool known = false;
+};
+
 // A glued group run as one Box3D body (core/Box3DCompound.h).
 struct Box3DCompound
 {

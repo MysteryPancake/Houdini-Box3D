@@ -116,32 +116,34 @@ def panel(rows, top):
     """(SVG for one panel starting at y = `top`, its height)."""
     plot_w = WIDTH - LEFT - RIGHT
     bars = [k for k in KIND_NAMES if any(r.get(k) is not None for r in rows)]
-    pitch = len(bars) * (BAR + GAP) + ROW_GAP
+    # A row is as tall as the bars it has, so a scenario that did not run every form leaves no gap
+    shown = [[k for k in bars if r.get(k) is not None] for r in rows]
+    total = sum(len(s) * (BAR + GAP) + ROW_GAP for s in shown)
     biggest = max(r[k] for r in rows for k in bars if r.get(k) is not None)
     step = nice_step(biggest)
     axis_max = biggest  # the plot ends at the longest bar
-    height = len(rows) * pitch + 36
+    height = total + 36
     body = []
     t = 0.0
     while t <= axis_max + step * 1e-6:
         x = LEFT + plot_w * t / axis_max
-        body.append(f'<line class="grid" x1="{x:.1f}" y1="{top}" x2="{x:.1f}" y2="{top + len(rows) * pitch}"/>')
-        body.append(f'<text class="mu" x="{x:.1f}" y="{top + len(rows) * pitch + 16}" text-anchor="middle">'
+        body.append(f'<line class="grid" x1="{x:.1f}" y1="{top}" x2="{x:.1f}" y2="{top + total}"/>')
+        body.append(f'<text class="mu" x="{x:.1f}" y="{top + total + 16}" text-anchor="middle">'
                     f"{escape(tick_text(t))}</text>")
         t += step
-    for i, row in enumerate(rows):
-        y = top + i * pitch + 6
+    row_top = top
+    for row, kinds in zip(rows, shown):
+        y = row_top + 6
+        row_top += len(kinds) * (BAR + GAP) + ROW_GAP
         label = row["name"][:1].upper() + row["name"][1:] + ("*" if row["truncated"] else "")
         body.append(f'<text class="tx" x="{LEFT - 10}" y="{y + BAR + 2}" text-anchor="end">{escape(label)}</text>')
-        for j, kind in enumerate(bars):
-            if row.get(kind) is None:
-                continue
+        for j, kind in enumerate(kinds):
             by = y + j * (BAR + GAP)
             w = max(plot_w * row[kind] / axis_max, 1.0)
             body.append(f'<rect class="{kind}" x="{LEFT}" y="{by}" width="{w:.1f}" height="{BAR}" rx="4"/>')
             body.append(f'<text class="mu" x="{LEFT + w + 6:.1f}" y="{by + BAR - 3}">{fmt(row[kind])}</text>')
-    body.append(f'<line class="axis" x1="{LEFT}" y1="{top}" x2="{LEFT}" y2="{top + len(rows) * pitch}"/>')
-    body.append(f'<text class="mu" x="{LEFT + plot_w / 2}" y="{top + len(rows) * pitch + 32}" text-anchor="middle">'
+    body.append(f'<line class="axis" x1="{LEFT}" y1="{top}" x2="{LEFT}" y2="{top + total}"/>')
+    body.append(f'<text class="mu" x="{LEFT + plot_w / 2}" y="{top + total + 32}" text-anchor="middle">'
                 "Median seconds per frame</text>")
     return "\n".join(body), height + 4
 

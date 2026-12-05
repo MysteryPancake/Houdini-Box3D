@@ -400,6 +400,9 @@ struct Box3DJointNetwork
 	// Some constraint waits for the next step (a ragdoll made fresh this step):
 	// read the network again then.
 	bool retryNextStep = false;
+	// The primitives the solver added after its last read (writeSticky's lines) with nothing else changed, its
+	// fingerprint taken after: the next sync reads only these, unless something calls for a full read.
+	std::vector<GA_Offset> appended;
 	// Its live joints with a motor driven every step (SideFX Cone Twist with
 	// motor_enabled), listed by each full read of the network: entries are only
 	// erased when a read did not stamp them, so the pointers hold.

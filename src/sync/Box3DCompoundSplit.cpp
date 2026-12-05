@@ -167,6 +167,7 @@ int planSmallSplit( const Box3DSharedState& st, Box3DCompound& c, const std::vec
 struct LeavingGroup
 {
 	std::vector<Box3DBodyMirror*> pieces;
+	int lead = -1; // the first piece's node
 	bool ok = true;
 };
 
@@ -175,13 +176,14 @@ LeavingGroup leavingGroupOf( Box3DSharedState& st, const std::vector<int>& nodes
 	LeavingGroup g;
 	for ( const int node : nodes )
 	{
-		const BodyHandle h = st.glueNodes[static_cast<size_t>( node )].body;
-		Box3DBodyMirror* e = static_cast<Box3DBodyMirror*>( st.world.bodyUserDataByHandle( h ) );
-		if ( !e || e->handle != h || e->wholeObject || !st.isLive( *e ) || !eligible( *e ) || st.tiedBodies.count( h ) )
+		Box3DBodyMirror* e = compoundPiece( st, node );
+		if ( !e )
 		{
 			g.ok = false;
 			continue;
 		}
+		if ( g.pieces.empty() )
+			g.lead = node;
 		g.pieces.push_back( e );
 	}
 	for ( const Box3DBodyMirror* e : g.pieces )
@@ -278,6 +280,9 @@ void splitOffSmallPieces( Box3DSharedState& st )
 			st.groupsRecheck = true;
 			continue;
 		}
+		// Each group that left is a component of its own (the glue sets follow).
+		for ( size_t k = 0; k < groups.size(); ++k )
+			setGlueSet( st, plan.leaving[k], !groups[k].ok, groups[k].lead );
 		for ( LeavingGroup& g : groups )
 		{
 			if ( !g.ok || g.pieces.size() < 2 )

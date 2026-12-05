@@ -306,7 +306,8 @@ std::vector<b3dop::GlueBond> glueBondList( const Box3DSharedState& st, bool with
 namespace
 {
 // The joints of each network, again when the joints changed (syncJoints erases
-// and adds entries, so the lists must not be read before this).
+// and adds entries, so the lists must not be read before this). Entries added
+// by appended reads alone are already in them (addNetworkEntries).
 void refreshNetworkEntries( Box3DSharedState& st )
 {
 	if ( !st.networkEntriesDirty )
@@ -1206,6 +1207,12 @@ int jointsAfterStep( Box3DSharedState& st, SIM_ObjectArray& objects, const SIM_S
 			solver, "Post-Solve}/{Updating Constraint States}/{Writing Joints}/{Checking Quiet Joints" );
 		markMovedBodies( st );
 	}
+	if ( st.networkEntriesDirty && !st.jointNetworks.empty() )
+	{
+		UT_PerfMonAutoSolveEvent perf( solver,
+									   "Post-Solve}/{Updating Constraint States}/{Writing Joints}/{Listing Joints" );
+		refreshNetworkEntries( st );
+	}
 	std::vector<ThresholdHit> hits;
 
 	// ---- write-back: broken group / next_constraint_name, live frames, feedback
@@ -1226,7 +1233,6 @@ int jointsAfterStep( Box3DSharedState& st, SIM_ObjectArray& objects, const SIM_S
 		}
 		const bool thresholds = !net.breaks.rules.empty();
 		const bool testAll = thresholds && net.breaks.testAll;
-		refreshNetworkEntries( st );
 		const auto ents = entriesOf.find( kv.first );
 		if ( ents == entriesOf.end() && !anyBroken && !testAll )
 			continue; // no joints to keep live, nothing broke
