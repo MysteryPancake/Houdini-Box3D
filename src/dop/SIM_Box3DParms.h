@@ -92,6 +92,15 @@ public:
 		return add( PRM_INT_J, name, label, { static_cast<double>( def ) }, 1, range( r ), nullptr, help, disableWhen );
 	}
 
+	// A text field.
+	Box3DParms& string( const char* name, const char* label, const char* def, const char* help,
+						const char* disableWhen = nullptr )
+	{
+		myStrings.emplace_back( def );
+		return add( PRM_STRING, name, label, { 0.0 }, 1, nullptr, nullptr, help, disableWhen,
+					myStrings.back().c_str() );
+	}
+
 	// Three floats (PRM_XYZ_J lays them out as x / y / z).
 	Box3DParms& vector( const char* name, const char* label, std::array<double, 3> def, const char* help,
 						const PRM_Type& type = PRM_FLT_J, const char* disableWhen = nullptr )
@@ -197,14 +206,15 @@ private:
 	}
 
 	Box3DParms& add( const PRM_Type& type, const char* name, const char* label, std::initializer_list<double> defs,
-					 int size, PRM_Range* r, PRM_ChoiceList* menu, const char* help, const char* disableWhen )
+					 int size, PRM_Range* r, PRM_ChoiceList* menu, const char* help, const char* disableWhen,
+					 const char* stringDefault = nullptr )
 	{
 		myNames.emplace_back( name, label );
 		myDefaults.emplace_back();
 		std::array<PRM_Default, 3>& d = myDefaults.back();
 		size_t i = 0;
 		for ( double v : defs )
-			d[i++] = PRM_Default( v );
+			d[i++] = stringDefault ? PRM_Default( v, stringDefault ) : PRM_Default( v );
 		// disableWhen: a Houdini disable-when string ("{ toggle == 0 }"), copied so
 		// callers can pass a temporary. Null or empty: always enabled.
 		PRM_Conditional* cond = nullptr;

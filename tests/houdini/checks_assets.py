@@ -455,6 +455,31 @@ def test_configure_units():
                    f"(expected the same densities, scaled by unitlength / unitmass, and a finite one at 0)")]
 
 
+def test_configure_sticky():
+    """Box3D Configure's Sticky Collisions write `minstickycollisionimpulse`, `maxstickycollisionpoints` and
+    `stickycollisionignore` on the group's piece, and leave the others off (an impulse of -1, one point, no ignore)."""
+    pieces, names = packed_boxes("cfg_sticky_pieces", [{"size": (1, 1, 1), "center": (3.0 * i, 1, 0)} for i in range(2)])
+    geo = new_geo("cfg_sticky")
+    src = create(geo, "object_merge", "pieces")
+    set_parm(src, ["objpath1"], pieces)
+    cfg = create(geo, "box3d_configure", "configure")
+    cfg.setInput(0, src)
+    set_parm(cfg, ["group1"], f"@name={names[0]}")
+    for name, value in (("minstickycollisionimpulse", 12.0), ("maxstickycollisionpoints", 3),
+                        ("stickycollisionignore", "ground*")):
+        set_parm(cfg, [f"add{name}1"], 1)
+        set_parm(cfg, [f"{name}1"], value)
+    display(cfg)
+    got = {}
+    for pt in cfg.geometry(0).points():
+        got[pt.attribValue("name")] = (round(pt.attribValue("minstickycollisionimpulse"), 3),
+                                       pt.attribValue("maxstickycollisionpoints"),
+                                       pt.attribValue("stickycollisionignore"))
+    want = {names[0]: (12.0, 3, "ground*"), names[1]: (-1.0, 1, "")}
+    return [Result("configure_sticky", Result.PASS if got == want else Result.FAIL,
+                   f"got {got} (expected {want})")]
+
+
 def test_configure_packs():
     """Box3D Configure packs unpacked input as RBD Configure does: two polygon boxes with no name come
     out as two packed pieces named on their points, with the ticked setting on the group's piece; the
@@ -1089,6 +1114,7 @@ TESTS = {
     "configure_material_preset": test_configure_material_preset,
     "configure_var": test_configure_var,
     "configure_units": test_configure_units,
+    "configure_sticky": test_configure_sticky,
     "packed_object_geometry_source": test_packed_object_geometry_source,
     "configure": test_configure,
     "configure_group_patterns": test_configure_group_patterns,

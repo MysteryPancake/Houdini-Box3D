@@ -544,6 +544,17 @@ struct Box3DMotionEntry
 	b3dop::MotionParams params;
 };
 
+// One point's sticky collision settings (Box3DSticky.cpp), kept for the points that ask for them
+// (`minstickycollisionimpulse` of 0 or more).
+struct Box3DStickyEntry
+{
+	GA_Offset off = 0;
+	float minImpulse = 0.0f; // the least impulse of a contact point that makes it stick
+	int maxObjects = 0;		 // the most other pieces it sticks to, 0 or less for any number
+	int maxPoints = 1;		 // the most constraints between it and one other piece
+	std::string ignore;		 // `stickycollisionignore`: object names it never sticks to
+};
+
 // A body with accelmax / angaccelmax (Box3DMotion.cpp), for one frame: its
 // limits, and for the Box3D step being taken its velocity before it and the
 // forces and torques put on it (about its centre of mass), which the clamp
@@ -696,6 +707,9 @@ struct Box3DObjectSync
 	// Some point has a speed or spin limit (applySpeedLimits looks at it): an
 	// object with only drag or wind skips the clamp.
 	bool motionLimits = false;
+	// The points that ask for sticky collisions, sorted by offset, read again when the attributes' data ids change.
+	std::vector<Box3DStickyEntry> sticky;
+	uint64_t stickySig = 0;
 
 	// Bodies by their point's `name` (first point wins), for joint anchors.
 	// Rebuilt by each full scan while some object has a joint network

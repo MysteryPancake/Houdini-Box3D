@@ -80,6 +80,10 @@ public:
 						 ExportShapes ); // every body's collision shapes as data
 	GETSET_DATA_FUNCS_B( "exportcontacts",
 						 ExportContacts ); // the last step's contact points as data
+	// Sticky collisions (Box3DSticky.cpp): the relationship the lines go to (empty: the first found), and whether a
+	// pair in one object with its own internal network uses that.
+	GETSET_DATA_FUNCS_S( "stickynetwork", StickyNetwork );
+	GETSET_DATA_FUNCS_B( "stickyinternal", StickyInternal );
 	GETSET_DATA_FUNCS_B( "compoundids",
 						 CompoundIds ); // compound_id on the glued pieces
 	GETSET_DATA_FUNCS_B( "gluecompound",

@@ -79,6 +79,44 @@ struct Box3DTouchState
 	bool transient = false; // touchbegan or touchended is not empty, so the next frame clears them
 };
 
+// One contact point that may stick two pieces together (Box3DSticky.cpp), found after a Box3D step.
+struct Box3DStickyHit
+{
+	uint64_t keyA = 0, keyB = 0;		// who it is between: a piece's makeBodyKey, or a collider's / the ground's
+	const Box3DBodyMirror* a = nullptr; // the piece that asked for it (always a piece)
+	const Box3DBodyMirror* b = nullptr; // the other side if it is a piece, else null
+	const std::string* colliderName = nullptr; // the other side if it is a static collider object
+	double pos[3] = { 0, 0, 0 };
+	float normal[3] = { 0, 1, 0 }; // from a into the other side
+	float depth = 0.0f;			   // how far the point is inside, 0 or more
+	float impulse = 0.0f;
+};
+
+// What the networks' sticky lines say, per pair of parties (key: pairKey) and per party: how many lines, and how many
+// others it is stuck to (Box3DSticky.cpp).
+struct Box3DStickyCounts
+{
+	std::unordered_map<uint64_t, int> lines;
+	std::unordered_map<uint64_t, int> stuck;
+
+	static uint64_t pairKey( uint64_t a, uint64_t b )
+	{
+		if ( a > b )
+			std::swap( a, b );
+		return b3dop::mixHash( b3dop::mixHash( b3dop::kHashSeed, a ), b );
+	}
+
+	// A line between a and b (the stuck counts once per pair).
+	void add( uint64_t a, uint64_t b )
+	{
+		if ( ++lines[pairKey( a, b )] == 1 )
+		{
+			++stuck[a];
+			++stuck[b];
+		}
+	}
+};
+
 // Export Collision Shapes: one body's outline in body space (xyz per point;
 // `idx` the points of every polyline, `ends` the cumulative count of it after
 // each) and where its points and polylines sit in the object's exported
@@ -432,6 +470,21 @@ struct Box3DSharedState
 	std::vector<uint64_t> touchFresh, touchTransient;
 	std::vector<int> touchTracked;
 	uint64_t touchBodyVersion = ~static_cast<uint64_t>( 0 );
+	// Sticky collisions (Box3DSticky.cpp): some solved object has a point that asks for them (set by refreshSticky),
+	// the solver's External Constraint Network and Use Internal Constraint Networks, the contact points found this
+	// frame, and the networks that hold a `newstickycollisions` group, which the next frame clears.
+	bool anySticky = false;
+	std::string stickyNetwork;
+	bool stickyInternal = true;
+	std::vector<Box3DStickyHit> stickyHits;
+	// Where a contact point's hit is in stickyHits (by contact, point and asking piece), so a later step's reading of
+	// it replaces the earlier one.
+	std::unordered_map<uint64_t, size_t> stickySlots;
+	// The networks' lines as last counted, and the key of the networks' sticky state they were counted for.
+	Box3DStickyCounts stickyCounts;
+	uint64_t stickyCountsKey = 0;
+	bool stickyCountsKnown = false;
+	std::unordered_set<uint64_t> stickyNewNets;
 
 	double stampTime = 0.0; // SIM_Engine::getSimulationTime() at the last solve
 	bool stamped = false;

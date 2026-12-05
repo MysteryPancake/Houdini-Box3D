@@ -224,6 +224,14 @@ const SIM_DopDescription* SIM_SolverBox3D::getDescription()
 					 "along z, centred on its position. Nothing collides past "
 					 "the edge.",
 					 PRM_XYZ_J )
+			.subfolder( "Sticky Collisions" )
+			.string( "stickynetwork", "External Constraint Network", "",
+					 "The Constraint Network relationship that sticky collisions add their Glue constraints to, "
+					 "for points with Min Sticky Collision Impulse (Box3D Configure). Empty uses the first "
+					 "network found. The network needs Glue data and the pieces a point name." )
+			.toggle( "stickyinternal", "Use Internal Constraint Networks", true,
+					 "Add the constraints between two pieces of one object to that object's own constraint "
+					 "network (Attach Internal Constraints to Object), when it has one with Glue data." )
 			.subfolder( "Performance" )
 			.toggle( "autothreads", "Use All Threads", false, autoThreadsHelp.c_str() )
 			.integer( "threads", "Threads", b3dop::defaultWorkerCount(),
@@ -584,6 +592,14 @@ SIM_Solver::SIM_Result SIM_SolverBox3D::solveStep( SIM_ObjectArray& allObjects, 
 		refreshCompoundMotion( *st );  // ... combined for Glue as One Body
 		refreshAccelLimits( *st );	   // the bodies with accelmax / angaccelmax
 	}
+	{
+		UT_PerfMonAutoSolveEvent perf( this, "Pre-Solve}/{Updating Sticky Collisions" );
+		st->stickyHits.clear();
+		st->stickySlots.clear();
+		st->stickyInternal = getStickyInternal();
+		st->stickyNetwork = getStickyNetwork().toStdString();
+		refreshSticky( *st ); // the points that ask for sticky collisions
+	}
 
 	// From here the step runs to the end (the write-back is quick), so the cached
 	// result is always a whole step.
@@ -623,6 +639,7 @@ SIM_Solver::SIM_Result SIM_SolverBox3D::solveStep( SIM_ObjectArray& allObjects, 
 			collectGlueHits( *st, this );
 		}
 		collectTouches( *st );
+		collectSticky( *st );
 		{
 			UT_PerfMonAutoSolveEvent e( this, "Stepping Simulation}/{Reading Moves" );
 			st->world.getMoveEvents( st->moves ); // read once: write-back and impacts
@@ -671,6 +688,7 @@ SIM_Solver::SIM_Result SIM_SolverBox3D::solveStep( SIM_ObjectArray& allObjects, 
 					collectGlueHits( *st, this );
 				}
 				collectTouches( *st ); // every step's events: Box3D clears them
+				collectSticky( *st );  // every step's contacts: one step's impulse is what counts
 				{
 					UT_PerfMonAutoSolveEvent e( this, "Stepping Simulation}/{Reading Moves" );
 					st->world.getMoveEvents( events );
@@ -738,6 +756,14 @@ SIM_Solver::SIM_Result SIM_SolverBox3D::solveStep( SIM_ObjectArray& allObjects, 
 			UT_PerfMonAutoSolveEvent e( this, "Post-Solve}/{Updating Constraint States}/{Writing Joints" );
 			if ( const int broke = jointsAfterStep( *st, objects, this ) )
 				B3D_DEBUG_LOG( "  joints: %d broke", broke );
+		}
+		{
+			UT_PerfMonAutoSolveEvent e( this, "Post-Solve}/{Updating Constraint States}/{Writing Sticky Collisions" );
+			// New Glue lines, made into joints by the next step's sync.
+			const StickyStats stats = writeSticky( *st, objects );
+			warnCount( objects, stats.noName,
+					   "sticky collision(s) not made: a piece has no point `name` (or shares one)" );
+			warnCount( objects, stats.noNetwork, "sticky collision(s) not made: no constraint network with Glue data" );
 		}
 	}
 	// Contacts are read before the queued point writes, aging and deletions.

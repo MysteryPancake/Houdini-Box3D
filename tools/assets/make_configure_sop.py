@@ -371,6 +371,22 @@ def extra_folders():
                help="Off simulates the pieces once instead of adding them again every step. Only used by Emit "
                     "RBDs on the Box3D Solver SOP."), "i"),
         ]),
+        # RBD Configure's Sticky Collisions: a piece sticks to what it hits when a contact pushes with at least the
+        # minimum impulse (the solver adds a Glue constraint to a constraint network; Box3DSticky.cpp). Last, so the
+        # folders before it keep their numbers.
+        ("Sticky Collisions", [
+            (F("minstickycollisionimpulse", "Min Sticky Collision Impulse", 1, default_value=(0.0,), min=0.0, max=100.0,
+               help="The least impulse of a collision that makes the pieces stick to what they hit. Pieces "
+                    "without it never stick."), "f"),
+            (I("maxstickycollisionobjects", "Max Sticky Collision Objects", 1, default_value=(0,), min=0, max=10,
+               help="The most other pieces each piece can be stuck to. 0 or less is any number."), "i"),
+            (I("maxstickycollisionpoints", "Max Sticky Collision Points", 1, default_value=(1,), min=1, max=10,
+               help="The most constraints between a piece and one other piece, at its strongest contact points."),
+             "i"),
+            (S("stickycollisionignore", "Sticky Collision Ignore", 1, default_value=("",),
+               help="Name patterns of the objects the pieces never stick to, separated by spaces, as Collision "
+                    "Ignore's."), "s"),
+        ]),
     ]
 
 
@@ -392,6 +408,10 @@ def on_off_slider(value):
 # (Box3D Data's is off).
 ON_BY_DEFAULT = ("density", "bounce")
 SETTING_DEFAULTS = {"bounce": 0.25, "hullperconnected": 1}
+
+# The value of a setting's attribute on the points outside an entry's group, where it is not the parameter's default
+# (the setting's off value: below 0 a piece does not stick).
+OFF_VALUES = {"minstickycollisionimpulse": "-1.0"}
 
 # Settings with a Var: each piece's value is scattered up and down by up to that fraction (RBD Configure's Var).
 VAR_SETTINGS = ("density", "bounce", "friction", "inertialtensorstiffness")
@@ -478,7 +498,7 @@ def setting_vex(pt, kind):
         units = " * unitlength / unitmass" if n == "density" else ""
         body = put(n, literal(pt, kind), f'{ch("chf")} * {scatter}{units}')
     elif kind == "f":
-        body = put(n, literal(pt, kind), ch("chf"))
+        body = put(n, OFF_VALUES.get(n, literal(pt, kind)), ch("chf"))
     elif kind == "s":
         body = put(n, '""', ch("chs"))
     else:

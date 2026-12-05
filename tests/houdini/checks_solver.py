@@ -204,6 +204,7 @@ def test_ui():
            [("Stability", True, ["enablecontinuous", "enablewarmstarting", "maxlinearspeed"]),
             ("Mass & Inertia", True, ["boundsinertia", "isotropicinertia"]),
             ("Ground", True, ["groundsize"]),
+            ("Sticky Collisions", True, ["stickyinternal", "stickynetwork"]),
             ("Performance", True, ["autothreads", "threads"])])
     expect("Output tab folders", tab_folders("Output"), [("Impact Data", True, ["impactminspeed"])])
     expect("Solver Contact Stiffness default", solver.parm("contactstiffness").parmTemplate().defaultValue()[0], 30.0)

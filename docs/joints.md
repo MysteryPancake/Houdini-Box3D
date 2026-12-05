@@ -26,6 +26,8 @@ What the solver reads from the constraint network and writes back onto it.
 | `force`, `torque`, `distance`, `angle` | primitive | Written each step. `angle` is in radians, the pieces' rotation relative to each other since the start. As in Bullet, `torque` is the force's moment about the first piece's centre |
 | `broken` | primitive group | Written: the joints that broke (with Breakable, past their Break Force or Torque, or Glue past its Strength) |
 | `impact` | primitive | Written, SideFX Glue: the impulse the bond's hits have built up, fading over time |
+| `stickycollisions`, `newstickycollisions` | primitive group | Written by sticky collisions: all their Glue lines, and those made this frame |
+| `collision_depth`, `collision_impulse`, `collision_pos`, `collision_normal` | primitive | Written on a sticky collision's line: the contact's depth, impulse, position and normal. `strength` is -1, so it never breaks |
 | `age` | primitive | Written with the solver's Enable Aging: grows by the time step |
 | `current_P`, `current_orient`, `local_P`, `local_orient` | point | Written: where each end is now, in the world and on its piece |
 | `auto_restlength` | primitive | Written: the length a distance joint with a negative Rest Length started at |

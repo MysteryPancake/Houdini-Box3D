@@ -782,6 +782,29 @@ inline constexpr const char* kTouchEndedName = "touchended";
 bool wantsTouches( const Box3DSharedState& st );
 void collectTouches( Box3DSharedState& st );
 void recordTouches( Box3DSharedState& st, SIM_ObjectArray& objects );
+// Sticky collisions (Box3DSticky.cpp): the point attributes that ask for them, and what the solver writes on the
+// constraint lines it makes. readStickyOf reads the attributes (when their data ids changed), collectSticky finds the
+// contact points that carried enough impulse after a Box3D step (appended: the frame's steps), writeSticky makes the
+// frame's lines in a constraint network and clears `newstickycollisions` of the one before.
+inline constexpr const char* kStickyMinImpulseName = "minstickycollisionimpulse";
+inline constexpr const char* kStickyMaxObjectsName = "maxstickycollisionobjects";
+inline constexpr const char* kStickyMaxPointsName = "maxstickycollisionpoints";
+inline constexpr const char* kStickyIgnoreName = "stickycollisionignore";
+inline constexpr const char* kStickyGroup = "stickycollisions";
+inline constexpr const char* kNewStickyGroup = "newstickycollisions";
+inline constexpr const char* kStickyKindName = "Glue"; // the constraint_name of the lines
+// Reads one object's attributes (called by refreshMotion with the geometry it has locked); refreshSticky then sets
+// `anySticky`.
+void readStickyOf( Box3DObjectSync& os, const GU_Detail* gdp );
+void refreshSticky( Box3DSharedState& st );
+void collectSticky( Box3DSharedState& st );
+// What a frame could not make into lines, for the node's warnings.
+struct StickyStats
+{
+	int noName = 0;	   // a piece with no point `name`, or sharing it
+	int noNetwork = 0; // no network with Glue data
+};
+StickyStats writeSticky( Box3DSharedState& st, SIM_ObjectArray& objects );
 void writePointAttrs( Box3DSharedState& st, SIM_ObjectArray& objects );
 // The detail attribute (the next unused id) that marks an object's `id` as made by the solver.
 inline constexpr const char* kAutoIdName = "box3d_autoid";

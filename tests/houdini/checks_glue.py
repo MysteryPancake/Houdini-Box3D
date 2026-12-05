@@ -698,7 +698,68 @@ def test_sidefx_hard_untyped():
     return results
 
 
+def sticky_run(minimum, frames=60, substeps=None, **attrs):
+    """A box thrown sideways onto the ground whose points ask for sticky collisions (`minstickycollisionimpulse` of
+    `minimum`, off below 0), in a scene with a Glue network that holds two far-off pieces. Returns the box's x on the
+    last frame and the sticky lines in the network then: (constraint_name, collision_impulse, strength,
+    collision_pos) each. `substeps` sets the solver's."""
+    def piece(center, active, **extra):
+        return {"size": (1, 1, 1), "center": center,
+                "attrs": dict({"active": active, "minstickycollisionimpulse": -1.0, "maxstickycollisionpoints": 1,
+                               "stickycollisionignore": ""}, **extra)}
+
+    pieces = [piece((0, 0.5, 8), 0), piece((1, 0.5, 8), 1),
+              piece((0, 1.5, 0), 1, v=(4.0, 0.0, 0.0), minstickycollisionimpulse=minimum, **attrs),
+              dict(GROUND, attrs={"active": 0, "minstickycollisionimpulse": -1.0, "maxstickycollisionpoints": 1,
+                                  "stickycollisionignore": ""})]
+    tag = f"sticky_{next(_GLUE_RUNS)}"
+    dop, names = hanging_pair(tag, None, conrels=[("glueconrel", {"strength": 1e7})], pieces=pieces,
+                              anchors=((0, 0.5, 8), (1, 0.5, 8)), keep_velocity=True)
+    if substeps is not None:
+        solver = next(n for n in dop.children() if n.type().name() in ("box3d_solver", "box3dsolver"))
+        set_parm(solver, ["substeps"], substeps)
+
+    def sample(sim, f):
+        if f != frames:
+            return None
+        geo = find_network_geometry(sim)
+        grp = geo.findPrimGroup("stickycollisions") if geo is not None else None
+        lines = [(p.attribValue("constraint_name"), p.attribValue("collision_impulse"), p.attribValue("strength"),
+                  tuple(p.attribValue("collision_pos")))
+                 for p in grp.prims()] if grp is not None else []
+        return packed_positions(sim, "pieces")[names[2]][0], lines
+
+    return step(dop, frames, sample)[frames]
+
+
+def test_sticky_collisions():
+    """A box thrown onto the ground sticks where it lands when its point has `minstickycollisionimpulse` of 0 or more
+    (a Glue line between the two pieces, in `stickycollisions`, with the contact's `collision_impulse` and a `strength`
+    that never breaks), and slides on as usual when it is off or the minimum is more than the landing's impulse.
+    `maxstickycollisionpoints` 4 gives a flat landing more than one line, and `stickycollisionignore` naming the
+    object (the ground is in it) none."""
+    off_x, off_lines = sticky_run(-1.0)
+    on_x, on_lines = sticky_run(0.0)
+    high_x, high_lines = sticky_run(1e6)
+    many_x, many_lines = sticky_run(0.0, maxstickycollisionpoints=4)
+    sub_x, sub_lines = sticky_run(0.0, substeps=4, maxstickycollisionpoints=4)
+    ignored_x, ignored_lines = sticky_run(0.0, stickycollisionignore="pieces")
+    stuck = (on_x < off_x - 0.5 and len(on_lines) >= 1 and all(k == "Glue" and imp > 0.0 and st < 0.0
+                                                               for k, imp, st, _ in on_lines))
+    plain = len(off_lines) == 0 and len(high_lines) == 0 and abs(high_x - off_x) < 0.05
+    limits = len(on_lines) == 1 and 1 < len(many_lines) <= 4 and len(ignored_lines) == 0 and abs(ignored_x - off_x) < 0.05
+    # The same contact point over the steps of a frame is one line: the lines are at distinct places.
+    spots = {tuple(round(c, 3) for c in pos) for _, _, _, pos in sub_lines}
+    substepped = 1 <= len(sub_lines) <= 4 and len(spots) == len(sub_lines)
+    return [Result("sticky_collisions", Result.PASS if stuck and plain and limits and substepped else Result.FAIL,
+                   f"off: x {off_x:.2f}, {len(off_lines)} line(s); minimum 0: x {on_x:.2f}, lines {on_lines}; "
+                   f"minimum 1e6: x {high_x:.2f}, {len(high_lines)} line(s); 4 points: {len(many_lines)} line(s); 4 substeps: {len(sub_lines)} line(s) at {len(spots)} place(s); "
+                   f"ignored: {len(ignored_lines)} line(s), x {ignored_x:.2f} (expected sticking only at 0, one "
+                   f"line by default, 2 to 4 with 4 points, and the same slide as off otherwise)")]
+
+
 TESTS = {
+    "sticky_collisions": test_sticky_collisions,
     "sidefx_glue": test_sidefx_glue,
     "glue_impact": test_glue_impact,
     "glue_strength_attribute": test_glue_strength_attribute,
