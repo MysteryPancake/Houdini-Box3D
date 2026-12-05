@@ -121,10 +121,11 @@ unverified: [status.md](status.md), [status-areas.md](status-areas.md). Index an
   ([piece-settings.md](piece-settings.md)).
 * Force DOPs: Circle and Sphere of Drag, Fan and Impulse on the thread pool (their own circle formulas, not in the
   HDK headers), and Reference Frame's (the default by its header, no check: it needs a moving frame object).
-* Sticky collisions ([sticky.md](sticky.md)): the weld is made a frame after the hit, not in the substep; `collision_vel`,
-  `collision_relvel` and `numstickycollisionobjects` are not written; pieces of a Glue as One Body compound and agents
+* Sticky collisions ([sticky.md](sticky.md)): `collision_vel`, `collision_relvel` and `numstickycollisionobjects` are
+  not written; pieces of a Glue as One Body compound and agents
   cannot stick; a network that reimports its SOP every step overwrites the lines; `stickycollisionignore` matches
-  object names only; the Solver SOP does not expose External Constraint Network and Use Internal Constraint Networks.
+  object names only; Box3D also sticks side contacts (mostly speculative, no penetration) that Bullet does not,
+  about a tenth more lines on the `sticky` benchmark's pile.
   Add Touch Data is object-level, so Box3D Configure has no per-group switch for it.
 * Box3D Solver SOP:
   * Emit RBDs (`b3d_solver_emit.py`): untested with

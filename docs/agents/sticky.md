@@ -11,27 +11,47 @@ sticky collisions. Index and rules: [CLAUDE.md](../../CLAUDE.md).
   (`OFF_VALUES` gives the points outside an entry's group -1).
 * **Finding contacts.** `collectSticky` runs after every Box3D step, only while `anySticky`: for each asking piece
   `manifoldPointsByHandle` gives its contact points, and a point whose `impulse` (Box3D's total normal impulse of that
-  step) reaches the piece's minimum becomes a `Box3DStickyHit` in `st.stickyHits`. One contact point seen again in a
-  later step of the frame (`stickySlots`: contact, manifold, point and asking piece) keeps its strongest reading. The
-  impulse of one step counts, so Substeps make the same landing a smaller impulse per step. The other side is a piece
+  step) reaches the piece's minimum becomes a `Box3DStickyHit` in `st.stickyHits`, decided in that step (below). A
+  contact point is decided once a frame (`stickySlots`: contact, manifold, point and asking piece), in the first step
+  that reaches the minimum. The impulse of one step counts, so Substeps make the same landing a smaller impulse per
+  step. The other side is a piece
   (its body user data), a static collider (an affector body, named) or the ground (any other static body: the world).
   A glued compound's body has no user data to tell its pieces by, so contacts with it are skipped.
-* **Making the lines.** `writeSticky`, after `jointsAfterStep`, sorts the hits by pair and impulse, drops the same
-  point seen from both sides, and counts what the networks already hold (`countExistingLines`: the lines of
+* **Deciding.** `decideHits`, in `collectSticky` after each step, sorts the step's hits by pair and impulse, drops the
+  same point seen from both sides, and counts what the networks already hold (`countExistingLines`: the lines of
   `stickycollisions` not in `broken`, their anchors resolved as the joint sync does, so a rebuilt or scrubbed world
   counts the same). The count is kept in `st.stickyCounts` and made again only when `stickyStateKey` (the data ids of
-  the networks' sticky lines, `broken` group and `name`, and the body version) changes; the lines written here are added
-  to it. Per pair, the asking piece's rules decide: an ignore pattern (`multiMatch`, against the other's object name),
+  the networks' sticky lines, `broken` group and `name`, and the body version) changes, compared once a frame
+  (`stickyCountsChecked`: the networks are only written after the steps); the frame's lines are added to it as they are
+  decided. Per pair, the asking piece's rules decide: an ignore pattern (`multiMatch`, against the other's object name),
   the most other pieces (a new pair needs each side's count, where it asks, below its maximum) and the most lines per
-  pair. Each line is a two-point primitive of `GU_PrimPoly` with `constraint_name` Glue, `strength` -1 (a negative
-  attribute wins in `combineGlueStrength`: it never breaks) and `collision_depth` / `impulse` / `pos` / `normal`, in
-  `stickycollisions` and `newstickycollisions` (which the next frame's write, or a clear, destroys).
+  pair. A pair whose network writeSticky cannot write to (`writableNetworkGeometry`) is `StickyStats::noNetwork`, so
+  every line taken is written and counted. Each line taken is a `Box3DStickyLine` in `st.stickyLines`. The object
+  and piece names (`PieceNames`) are made on the frame's first hit and kept for its later steps
+  (`stickyObjectNames`, `stickyPieceNames`).
+* **Welding in the step.** A line decided before the frame's last step is welded at once (`Box3DStickyLine::weld`: a
+  rigid Box3D weld of `defaultJointSettings`, no user data, frames at the contact point), so the pieces hold through
+  the frame's later steps. One from the last step needs none: no step runs before the next sync. Body A is the line's
+  first anchor, so the weld's frames are its anchors'. A weld does not collide connected, so Box3D drops the pair's
+  other contacts: the pair sticks at the points that touch in the step it is welded in, and a later corner of a tilted
+  landing makes no line (`maxstickycollisionpoints` counts points touching together). After the frame the welds move
+  to `st.stickyWelds`, and `dropStickyWelds` destroys them, without waking their bodies, right after the next
+  `syncJoints`, whose joints from the lines hold the pieces from then on. Each frame `beginSticky` clears the frame's
+  hits, slots, lines and the names below.
+* **Writing the lines.** `writeSticky`, after `jointsAfterStep`, writes the frame's lines. Each is a two-point primitive
+  of `GU_PrimPoly` with `constraint_name` Glue, `strength` -1 (a negative attribute wins in `combineGlueStrength`: it
+  never breaks) and `collision_depth` / `impulse` / `pos` / `normal`, in `stickycollisions` and `newstickycollisions`
+  (which the next frame's write, or a clear, destroys).
 * **Anchors.** Each point holds the piece's `name` from `Box3DObjectSync::byName` reversed (`PieceNames`; a piece that
   is not the first with its name, or has none, makes no line: `StickyStats::noName`; a whole object body uses its
-  object's name), the collider's object name, or "" for the world, and `P` / `current_P` at the contact point with an
-  identity `orient` / `current_orient`. `current_*` makes the joint sync take the frames as they are rather than move
-  them from rest (joint-live-frames.md). The weld is then Glue's, made by the next step's sync from the line, so
-  nothing is kept in the world: a scrub or reload sticks the same pieces.
+  object's name), the collider's object name, or "" for the world. A name is looked up across every object, so pieces
+  in different objects that share one (a ground and another piece both named `piece0`) are one anchor: a line to one
+  resolves to the other, and its pair is not the one counted, so `maxstickycollisionpoints` stops limiting it.
+  `P` is at the contact point with an identity `orient`. `current_P` / `current_orient` are the weld's two frames
+  after the steps (`jointWorldFrames`), or the contact point with an identity rotation for a line with no weld.
+  `current_*` makes the joint sync take the frames as they are rather than move them from rest
+  (joint-live-frames.md), so the Glue joint made from the line holds the pieces exactly as the weld did, and nothing
+  is kept in the world: a scrub or reload sticks the same pieces.
 * **Network.** `pickNetwork`: with Use Internal Constraint Networks (`stickyinternal`) and both pieces in one object,
   that object's internal network; else the relationship named by External Constraint Network (`stickynetwork`, empty:
   the lowest key found); else the asking piece's internal one. It needs a Glue kind (`kinds`, by data name `Glue`),

@@ -1,12 +1,13 @@
 """The scenes bench.py times, in Box3D and (where there is an equivalent) in RBD Bullet Solver.
 
 Each scenario is a function `build(kind, p) -> Scene` that builds one scene in a fresh hip file, `kind` being
-"box3d" (the Box3D Solver DOP), "box3dsop" (the Box3D Solver SOP asset) or "bullet" (RBD Bullet Solver, a DOP) and `p`
-its parameters (the scenario's DEFAULTS, overridden from the command line). The same DOP graph is built for the
-DOP solvers wherever the node types exist in both, so the numbers compare. The SOP kind feeds the same geometry to the
-asset's inputs instead, with the settings the DOP scenes put on DOP nodes set by the asset's own companions (Box3D
-Configure for the pieces' settings, Box3D Constraint Properties for the joints') or on the asset's parameters, so
-the difference between "box3d" and "box3dsop" is what the SOP adds.
+"box3d" (the Box3D Solver DOP), "box3dsop" (the Box3D Solver SOP asset), "bullet" (RBD Bullet Solver, a DOP) or
+"bulletsop" (RBD Bullet Solver SOP) and `p` its parameters (the scenario's DEFAULTS, overridden from the command line).
+The same DOP graph is built for the DOP solvers wherever the node types exist in both, so the numbers compare. The SOP
+kinds feed the same geometry to the SOP's inputs instead (they take the same four), with the settings the DOP scenes put
+on DOP nodes set by the Box3D asset's own companions (Box3D Configure for the pieces' settings, Box3D Constraint
+Properties for the joints'), by attributes on the geometry where Bullet reads them, or on the SOP's parameters, so the
+difference between a solver's DOP and SOP kind is what the SOP adds.
 
 A scene reports its frame count and phases (frame ranges timed apart, so a settled pile is not averaged with
 its fall). `SCENARIOS` is the registry bench.py reads: name -> Scenario."""
@@ -48,11 +49,13 @@ class Scene:
         self.sop = sop
 
 
-# Every solver a scenario can run in. "bulletsop" (RBD Bullet Solver SOP) is only built where a scenario names it.
+# Every solver a scenario can run in: the Box3D Solver DOP and SOP, RBD Bullet Solver (a DOP) and its SOP.
 SOP = "box3dsop"
-ALL_KINDS = ("box3d", SOP, "bullet")
-DOP_KINDS = ("box3d", "bullet")  # a scene the SOP asset cannot take: it has no DOP network of its own to edit
-SOP_KINDS = (SOP, "bulletsop")
+BULLET_SOP = "bulletsop"
+ALL_KINDS = ("box3d", SOP, "bullet", BULLET_SOP)
+DOP_KINDS = ("box3d", "bullet")  # a scene the SOPs cannot take: they have no DOP network of their own to edit
+SOP_KINDS = (SOP, BULLET_SOP)
+BOX3D_KINDS = ("box3d", SOP)  # a setting Bullet has no equivalent of
 
 
 # Every sweep is sized so that Bullet takes about 0.1 s a frame in each variant (the chart's figure: the median frame,
@@ -96,7 +99,8 @@ def copy_packed(geo, shape, points):
     set_parm(copy, ["pack", "packgeo"], 1)
     set_parm(copy, ["targetattribs"], 1)
     set_parm(copy, ["applyattribs1"], "name active animated v w orient pscale life age id "
-             "bullet_georep bullet_groupconnected rbdbullet_emit")
+             "bullet_georep bullet_groupconnected rbdbullet_emit minstickycollisionimpulse maxstickycollisionobjects "
+             "maxstickycollisionpoints stickycollisionignore")
     display(copy)
     return copy
 
@@ -138,12 +142,19 @@ def make_solver(kind, dop, upstream, p):
     return last, solver
 
 
-# Scenario parameter -> Box3D Solver SOP parameter: the settings solver_opts gives the DOP solver (the SOP names are its
-# own, promoted from the inner solver), and `breaks` for the SOP's Break Thresholds (Enable Break Thresholds,
-# default on: it is part of what the asset does, so it stays on unless a scene asks).
-SOP_OPTIONS = (("substeps", "substeps"), ("passes", "solverpasses"), ("sleep", "enablesleep"),
-               ("exportshapes", "exportshapes"), ("compound", "gluecompound"), ("compoundids", "compoundids"),
-               ("impacts", "addimpact"), ("breaks", "enable_constraintbreaks"))
+# Scenario parameter -> Solver SOP parameter, per SOP kind: the settings solver_opts gives the DOP solver (the Box3D
+# SOP's names are its own, promoted from the inner solver; Bullet has only substeps there), and `breaks` for the SOP's
+# Break Thresholds (Enable Break Thresholds, default on: it is part of what the asset does, so it stays on unless a
+# scene asks).
+SOP_OPTIONS = {
+    SOP: (("substeps", "substeps"), ("passes", "solverpasses"), ("sleep", "enablesleep"),
+          ("exportshapes", "exportshapes"), ("compound", "gluecompound"), ("compoundids", "compoundids"),
+          ("impacts", "addimpact"), ("breaks", "enable_constraintbreaks")),
+    BULLET_SOP: (("substeps", "substeps"), ("breaks", "enable_constraintbreaks")),
+}
+SOLVER_SOPS = {SOP: "box3d_solver", BULLET_SOP: "rbdbulletsolver"}  # SOP kind -> its node type
+# Collision Type of the Collision input (0 static, 1 animated, 2 deforming) in each SOP
+COLLISION_TYPE_PARMS = {SOP: "collisiontype", BULLET_SOP: "collision_initialstate"}
 
 # Box3D Constraint Properties' Constraint Type menu, by the joint type's name in JOINT_TYPES
 CONSTRAINT_TYPE_MENU = {"weld": 0, "spherical": 1, "revolute": 2, "prismatic": 3, "distance": 4}
@@ -165,20 +176,22 @@ def configure_node(geo, upstream, entries, name="configure"):
     return cfg
 
 
-def sop_scene(tag, p, frames, phases, geometry=None, constraints=None, collision=None, configure=None, joint=None,
-              edits=None, settings=None, optional=None):
-    """The scene through the Box3D Solver SOP, in a geo object of its own: its inputs are Object Merges of SOP paths
-    (geometry, constraints, collision; None leaves one unconnected). The result's `sop` is the solver, `dop` its inner
-    DOP network.
-    configure: {input number: entries} puts a Box3D Configure on that input (configure_node).
+def sop_scene(kind, tag, p, frames, phases, geometry=None, constraints=None, collision=None, configure=None,
+              joint=None, edits=None, collision_type=None, settings=None, box3d=None, bullet=None, optional=None):
+    """The scene through a Solver SOP (`kind` SOP, the Box3D Solver SOP, or BULLET_SOP, RBD Bullet Solver SOP), in a geo
+    object of its own: its inputs are Object Merges of SOP paths (geometry, constraints, collision; None leaves one
+    unconnected). The result's `sop` is the solver, `dop` its inner DOP network.
+    configure: {input number: entries} puts a Box3D Configure on that input (configure_node). Box3D only: Bullet gets
+    the same settings from attributes on the geometry, or from `bullet`.
     joint: (a joint type of CONSTRAINT_TYPE_MENU, {Constraint Properties parameter: value}) puts a Box3D Constraint
     Properties on the constraints, which writes the joint's type and settings; SideFX's joints have no Constraint
-    Properties, so their settings go to the solver (`settings`).
+    Properties, so their settings go to the solver (`settings`). Box3D's joints only (Bullet has none).
     edits: {input number: VEX}, a point wrangle run over that input every frame.
-    settings: {solver parameter: value}, set after the scenario parameters that SOP_OPTIONS maps; optional: the same,
-    but only the parameters the solver has."""
+    collision_type: the Collision input's type, 0 static, 1 animated, 2 deforming (COLLISION_TYPE_PARMS).
+    settings: {solver parameter: value} for either SOP, set after the scenario parameters that SOP_OPTIONS maps; box3d
+    and bullet: the same, only for that solver's SOP; optional: like settings, but only the parameters the solver has."""
     geo = new_geo(tag + "_sop")
-    solver = create(geo, "box3d_solver", "box3d_solver")
+    solver = create(geo, SOLVER_SOPS[kind], SOLVER_SOPS[kind])
     for i, path in enumerate((geometry, constraints, None, collision)):
         if path is None:
             continue
@@ -190,10 +203,10 @@ def sop_scene(tag, p, frames, phases, geometry=None, constraints=None, collision
             set_parm(wrangle, ["class"], 2)
             set_parm(wrangle, ["snippet"], edits[i])
             node = wrangle
-        if configure and configure.get(i):
+        if configure and configure.get(i) and kind == SOP:
             node = configure_node(geo, node, configure[i], f"configure_input{i}")
         output = 0
-        if i == 1 and joint is not None:
+        if i == 1 and joint is not None and kind == SOP:
             props = create(geo, "box3d_constraint_properties", "constraint_properties")
             props.setInput(1, node)
             set_parm(props, ["constrainttype"], CONSTRAINT_TYPE_MENU[joint[0]])
@@ -201,10 +214,12 @@ def sop_scene(tag, p, frames, phases, geometry=None, constraints=None, collision
                 set_parm(props, [name], value)
             node, output = props, 1  # its second output is the constraints
         solver.setInput(i, node, output)
-    for key, parm in SOP_OPTIONS:
+    for key, parm in SOP_OPTIONS[kind]:
         if p.get(key) is not None:
             set_parm(solver, [parm], p[key])
-    for parm, value in (settings or {}).items():
+    if collision_type is not None:
+        set_parm(solver, [COLLISION_TYPE_PARMS[kind]], collision_type)
+    for parm, value in {**(settings or {}), **((box3d if kind == SOP else bullet) or {})}.items():
         set_parm(solver, [parm], value)
     for parm, value in (optional or {}).items():
         if solver.parm(parm) is not None:
@@ -289,9 +304,9 @@ def scene_pile(kind, p):
     n = int(p["n"])
     nx, ny, nz = pile_dims(n, int(p.get("layers", 12)))
     path, _ = lattice_geo("pile_pieces", nx, ny, nz, p["shape"], 0.8 if p["shape"] == "box" else 0.9)
-    if kind == SOP:  # the ground on the Collision input, Static: it never moves
-        return sop_scene("pile", p, int(p["frames"]), phases_for(int(p["frames"])), geometry=path,
-                         collision=ground_for("pile_ground", nx, nz), settings={"collisiontype": 0})
+    if kind in SOP_KINDS:  # the ground on the Collision input, Static: it never moves
+        return sop_scene(kind, "pile", p, int(p["frames"]), phases_for(int(p["frames"])), geometry=path,
+                         collision=ground_for("pile_ground", nx, nz), collision_type=0)
     dop = new_dopnet("pile")
     pieces = packed_object(dop, "pieces", path)
     if p.get("impacts") and kind == "box3d":
@@ -363,17 +378,18 @@ def collider_mover():
 COLLIDER_SWEEP = 'if (s@name == "{name}") @P.x = sin(@Time * 2.0) * 3.0;'
 
 
-def collider_sop(p, pieces, nx, nz):
-    """The collider scene through the Solver SOP: the collider is the Collision input. The mesh is static, a concave
-    shape made by Box3D Configure (Body Type Static, Default Shape Concave); the mover shares the input with the
-    ground, Collision Type Animated, a wrangle on the input moving it every frame."""
+def collider_sop(kind, p, pieces, nx, nz):
+    """The collider scene through a Solver SOP: the collider is the Collision input. The mesh is static, a concave
+    shape made by Box3D Configure (Body Type Static, Default Shape Concave) or by Bullet's Collision Geometry
+    Representation; the mover shares the input with the ground, Collision Type Animated, a wrangle on the input moving
+    it every frame."""
     frames = int(p["frames"])
     phases = [("fall", 2, 48), ("after", 49, frames)]
     if p["type"] == "mesh":
         mesh = collider_mesh(nx, nz, int(p["res"]), 's@name = "mesh";')
-        return sop_scene("collider", p, frames, phases, geometry=pieces, collision=mesh,
+        return sop_scene(kind, "collider", p, frames, phases, geometry=pieces, collision=mesh,
                          configure={3: [{"settings": {"bodytype": 0, "defaultshape": 3}}]},
-                         settings={"collisiontype": 0})
+                         collision_type=0, bullet={"collision_bullet_georep": "concave"})
     mover, mover_name = collider_mover()
     both = new_geo("collider_both")
     joined = create(both, "merge", "ground_and_mover")
@@ -382,9 +398,8 @@ def collider_sop(p, pieces, nx, nz):
         set_parm(node, ["objpath1"], source)
         joined.setInput(i, node)
     display(joined)
-    return sop_scene("collider", p, frames, phases, geometry=pieces, collision=joined.path(),
-                     edits={3: COLLIDER_SWEEP.format(name=mover_name)},
-                     settings={"collisiontype": 1})
+    return sop_scene(kind, "collider", p, frames, phases, geometry=pieces, collision=joined.path(),
+                     edits={3: COLLIDER_SWEEP.format(name=mover_name)}, collision_type=1)
 
 
 @scenario("collider", "A pile dropped onto a big static triangle mesh (bullet_georep concave, R x R grid with "
@@ -399,8 +414,8 @@ def scene_collider(kind, p):
     n = int(p["n"])
     nx, ny, nz = pile_dims(n, 6)
     path, _ = lattice_geo("collider_pieces", nx, ny, nz)
-    if kind == SOP:
-        return collider_sop(p, path, nx, nz)
+    if kind in SOP_KINDS:
+        return collider_sop(kind, p, path, nx, nz)
     dop = new_dopnet("collider")
     objs = [packed_object(dop, "pieces", path)]
     if p["type"] == "mesh":
@@ -447,10 +462,9 @@ def scene_animated(kind, p):
     copy = copy_packed(geo, box, pts)
     drops_path, _ = lattice_geo("animated_drops", 14, 15, 1, size=0.5)
     move = "if (i@animated == 1) @P.y = 1.0 + 0.3 * sin(@Time * 3.0 + @ptnum * 0.1);"
-    if kind == SOP:
-        return sop_scene("animated", p, int(p["frames"]), [("fall", 2, 48), ("after", 49, int(p["frames"]))],
-                         geometry=drops_path, collision=copy.path(), edits={3: move},
-                         settings={"collisiontype": 1})
+    if kind in SOP_KINDS:
+        return sop_scene(kind, "animated", p, int(p["frames"]), [("fall", 2, 48), ("after", 49, int(p["frames"]))],
+                         geometry=drops_path, collision=copy.path(), edits={3: move}, collision_type=1)
     dop = new_dopnet("animated")
     objs = merge(dop, [packed_object(dop, "movers", copy.path()),
                        packed_object(dop, "drops", drops_path)])
@@ -482,13 +496,13 @@ JOINT_TYPES = {
     "spring": ("springconrel", {}, {}, ALL_KINDS),
     "soft": ("bulletsoftconrel", {}, {}, ALL_KINDS),
     "conetwist": ("conetwistconrel", {}, {}, ALL_KINDS),
-    "weld": ("box3d_weldconrel", {}, {}, ("box3d", SOP)),
+    "weld": ("box3d_weldconrel", {}, {}, BOX3D_KINDS),
     "weld_breakable": ("box3d_weldconrel", {"breakable": 1, "force_threshold": 1e9, "torque_threshold": 1e9}, {},
-                       ("box3d", SOP)),
-    "spherical": ("box3d_sphericalconrel", {}, {}, ("box3d", SOP)),
-    "revolute": ("box3d_revoluteconrel", {}, {}, ("box3d", SOP)),
-    "prismatic": ("box3d_prismaticconrel", {}, {}, ("box3d", SOP)),
-    "distance": ("box3d_distanceconrel", {}, {}, ("box3d", SOP)),
+                       BOX3D_KINDS),
+    "spherical": ("box3d_sphericalconrel", {}, {}, BOX3D_KINDS),
+    "revolute": ("box3d_revoluteconrel", {}, {}, BOX3D_KINDS),
+    "prismatic": ("box3d_prismaticconrel", {}, {}, BOX3D_KINDS),
+    "distance": ("box3d_distanceconrel", {}, {}, BOX3D_KINDS),
 }
 
 # type -> (the joint's name in the Solver SOP's parameters (`<name>_strength`, `<name>_dataname`), its Data Name, which
@@ -576,11 +590,11 @@ def joint_kinds(p):
     return JOINT_TYPES[p["type"]][3]
 
 
-def joints_sop(p, parms, line_attrs):
-    """The joints scene through the Solver SOP: the same bodies and lines (named for the joint's Data Name), the joint
+def joints_sop(kind, p, parms, line_attrs):
+    """The joints scene through a Solver SOP: the same bodies and lines (named for the joint's Data Name), the joint
     written by Box3D Constraint Properties (Box3D's joints: its Constraint Type and the settings the DOP node is
-    given) or the solver's own parameters (SideFX's, which Constraint Properties does not have), Rest Length 0 as
-    the DOP scene sets it."""
+    given) or the solver's own parameters (SideFX's, which Constraint Properties does not have; Bullet's SOP has them
+    all, Spring and Slider behind a toggle), Rest Length 0 as the DOP scene sets it."""
     name, data_name = SOP_JOINTS[p["type"]]
     bodies, network = joint_scene_geo("joints", p["layout"], int(p["n"]), line_attrs, data_name, int(p["dynamic"]),
                                       int(p["length"]))
@@ -588,8 +602,9 @@ def joints_sop(p, parms, line_attrs):
     # the solver's parameters carry the joint's name: its Rest Length where it has one, and a SideFX joint's settings
     settings = {} if joint else {f"{name}_{k}": v for k, v in parms.items()}
     frames = int(p["frames"])
-    return sop_scene("joints", p, frames, [("moving", 2, 24), ("settling", 25, 100), ("settled", 101, frames)],
+    return sop_scene(kind, "joints", p, frames, [("moving", 2, 24), ("settling", 25, 100), ("settled", 101, frames)],
                      geometry=bodies, constraints=network, joint=joint, settings=settings,
+                     bullet={"usespring": 1} if name == "spring" else None,
                      optional={f"{name}_restlength": float(p["restlength"])})
 
 
@@ -604,8 +619,8 @@ def joints_sop(p, parms, line_attrs):
           kinds_for=joint_kinds)
 def scene_joints(kind, p):
     node_type, parms, line_attrs, _ = JOINT_TYPES[p["type"]]
-    if kind == SOP:
-        return joints_sop(p, parms, line_attrs)
+    if kind in SOP_KINDS:
+        return joints_sop(kind, p, parms, line_attrs)
     dop = new_dopnet("joints")
     conrel = create(dop, node_type, "joint0")
     for name, value in parms.items():
@@ -646,7 +661,7 @@ def scene_wall(kind, p):
 def build_wall(kind, p):
     """The brick wall of `wall`: bricks glued to each neighbour (SideFX Glue)."""
     w, h, group = int(p["w"]), int(p["h"]), int(p["group"])
-    sop = kind == SOP
+    sop = kind in SOP_KINDS
     dop = None if sop else new_dopnet("wall")
     geo = new_geo("wall_bricks")
     pts = create(geo, "attribwrangle", "points")
@@ -685,9 +700,9 @@ def build_wall(kind, p):
     phases = ([("rest", 2, 15), ("stand", 16, 15 + wait), ("hit", 16 + wait, 40 + wait),
                ("debris", 41 + wait, frames)] if wait else [("rest", 2, 15), ("hit", 16, 40), ("debris", 41, frames)])
     # The ball joins the bricks in one object in every kind, as the Solver SOP has a single pieces object: written
-    # back alone, the ball still makes the cache copy the whole wall's geometry. In the SOP Box3D Configure gives it
-    # its velocity.
-    ball_attrs = {"active": 1} if sop else {"active": 1, "v": (0.0, 0.0, -30.0)}
+    # back alone, the ball still makes the cache copy the whole wall's geometry. In the Box3D SOP Box3D Configure gives
+    # it its velocity, in the others it is the ball's v.
+    ball_attrs = {"active": 1} if kind == SOP else {"active": 1, "v": (0.0, 0.0, -30.0)}
     ball_path, ball_names = packed_boxes("wall_ball", [{"size": (2, 2, 2), "center": ball_center,
                                                         "attrs": ball_attrs}])
     pieces = new_geo("wall_pieces")
@@ -698,10 +713,10 @@ def build_wall(kind, p):
         joined.setInput(i, node)
     display(joined)
     if sop:  # the ground collides
-        return sop_scene("wall", p, frames, phases, geometry=joined.path(), constraints=net.path(),
+        return sop_scene(kind, "wall", p, frames, phases, geometry=joined.path(), constraints=net.path(),
                          collision=ground_for("wall_ground", w, w),
                          configure={0: [{"group": f"@name={ball_names[0]}", "settings": {"v": (0.0, 0.0, -30.0)}}]},
-                         settings={"collisiontype": 0, "glue_strength": float(p["strength"])})
+                         collision_type=0, settings={"glue_strength": float(p["strength"])})
     bricks = packed_object(dop, "bricks", joined.path(), keep_velocity=True)
     ground = packed_object(dop, "ground", ground_for("wall_ground", w, w))
     cnet = create(dop, "constraintnetwork", "constraint_network")
@@ -716,14 +731,12 @@ def build_wall(kind, p):
 @scenario("fracture", "A cube fractured by Voronoi Fracture (Points from Volume, Particle Separation `sep`), every piece glued to "
           "its neighbours by the fracture's own constraints, dropped on the ground: the pieces go through the Box3D "
           "Solver DOP or RBD Bullet Solver (packed by Assemble, a Constraint Network with a Glue node) or through the "
-          "Solver SOPs (box3dsop; bulletsop is RBD Bullet Solver SOP, left out of the default kinds), whose Break "
-          "Thresholds are in their frame time. Options: sep (smaller = more pieces), strength (Glue; the default holds "
+          "Solver SOPs (box3dsop, bulletsop), whose Break Thresholds are in their frame time. Options: sep (smaller = more pieces), strength (Glue; the default holds "
           "the cube whole), compound 0|1 (Box3D's Glue as One Body), breaknames (the Solver SOP's Break Thresholds' "
           "Constraint Names; `Glue` makes the break check look at every constraint), updates 1 (the Solver SOPs' Enable "
           "Attribute Update from SOPs, copying `strength` onto every constraint each step).",
           {"sep": 0.1, "strength": 1e9, "compound": 1, "frames": 60, "breaknames": ""},
-          sweep=[{"sep": 0.0415, "compound": 1}, {"sep": 0.0415, "compound": 0}],
-          kinds=ALL_KINDS + ("bulletsop",))
+          sweep=[{"sep": 0.0415, "compound": 1}, {"sep": 0.0415, "compound": 0}])
 def scene_fracture(kind, p):
     geo = new_geo("fracture")
     box = create(geo, "box", "box")
@@ -788,10 +801,84 @@ def scene_fracture(kind, p):
           "Glue as One Body splitting up, the broken lines written back. At Strength 100 it breaks partly (Bullet breaks "
           "more of it than Box3D), at 1 every piece comes loose in both.",
           {"sep": 0.085, "strength": 100.0, "compound": 1, "frames": 60, "breaknames": ""},
-          sweep=[{"compound": 1}, {"compound": 0}, {"strength": 1.0, "sep": 0.108}],
-          kinds=ALL_KINDS + ("bulletsop",))
+          sweep=[{"compound": 1}, {"compound": 0}, {"strength": 1.0, "sep": 0.108}])
 def scene_breaking(kind, p):
     return scene_fracture(kind, p)
+
+
+def merge_sops(tag, paths):
+    """A SOP object that merges the SOPs at `paths`: its merge's path."""
+    geo = new_geo(tag)
+    joined = create(geo, "merge", "merged")
+    for i, source in enumerate(paths):
+        node = create(geo, "object_merge", f"source{i}")
+        set_parm(node, ["objpath1"], source)
+        joined.setInput(i, node)
+    display(joined)
+    return joined.path()
+
+
+@scenario("sticky", "A pile of N boxes dropped onto the ground whose pieces stick to what they hit "
+          "(minstickycollisionimpulse): each landing makes Glue lines in the solver's constraint network. Options: "
+          "impulse (the least impulse that sticks; -1 is off, the baseline), points (the most lines per pair), "
+          "objects (the most other pieces a piece sticks to; 0 is any number). The network holds one Glue line between "
+          "two boxes far from the pile, so it has a Glue kind to write to. Bullet's sticking is its Sticky Collisions "
+          "toggle, which the scene turns on where the impulse is 0 or more. Box3D also sticks some side contacts that "
+          "Bullet does not (about a tenth more lines), so the work is close, not equal. `impulse=-1` is the baseline without sticking, in which Bullet is "
+          "several times slower (the pile keeps churning), so it wants a smaller n.",
+          {"n": 24000, "frames": 80, "impulse": 0.0, "points": 1, "objects": 0},
+          sweep=[{}, {"n": 19000, "points": 4}])
+def scene_sticky(kind, p):
+    n, frames = int(p["n"]), int(p["frames"])
+    impulse, points, objects = float(p["impulse"]), int(p["points"]), int(p["objects"])
+    nx, ny, nz = pile_dims(n)
+    # What every piece carries (the box pieces' own, as Box3D Configure writes them); the ground and the two boxes of the
+    # Glue line never ask
+    never = {"minstickycollisionimpulse": -1.0, "maxstickycollisionpoints": 1, "stickycollisionignore": ""}
+    # (`active` is set: merged with the anchors, which have it, a piece without it would be 0)
+    path, _ = lattice_geo("sticky_pieces", nx, ny, nz, extra=(
+        'setpointattrib(0, "active", pt, 1); '
+        f'setpointattrib(0, "minstickycollisionimpulse", pt, {impulse!r}); '
+        f'setpointattrib(0, "maxstickycollisionpoints", pt, {points}); '
+        f'setpointattrib(0, "maxstickycollisionobjects", pt, {objects}); '
+        'setpointattrib(0, "stickycollisionignore", pt, "");'))
+    width = max(40.0, 2.0 * max(nx, nz) + 6.0)
+    ax, az = -(width / 2 - 2.0), -(width / 2 - 2.0)
+    anchors, names = packed_boxes("sticky_anchors", [
+        {"size": (1, 1, 1), "center": (ax, 0.5, az), "attrs": dict(never, active=0, name="anchor0")},
+        {"size": (1, 1, 1), "center": (ax + 1, 0.5, az), "attrs": dict(never, active=1, name="anchor1")}])
+    net_geo = new_geo("sticky_network")
+    net = create(net_geo, "attribwrangle", "network")
+    set_parm(net, ["class"], 0)
+    where = f"set({ax + 0.5!r}, 0.5, {az!r})"
+    set_parm(net, ["snippet"], (
+        'addpointattrib(0, "name", ""); addprimattrib(0, "constraint_name", "");\n'
+        f"int p0 = addpoint(0, {where}); int p1 = addpoint(0, {where});\n"
+        f'setpointattrib(0, "name", p0, "{names[0]}"); setpointattrib(0, "name", p1, "{names[1]}");\n'
+        'int pr = addprim(0, "polyline", p0, p1); setprimattrib(0, "constraint_name", pr, "Glue");'))
+    display(net)
+    pieces = merge_sops("sticky_all", [path, anchors])
+    # (named: two pieces with one name are one anchor, and a line to the ground would end at the other)
+    ground = ground_for("sticky_ground", nx, nz, name="ground", **never)
+    phases = [("fall", 2, 48), ("pile", 49, frames)]
+    if kind in SOP_KINDS:
+        scene = sop_scene(kind, "sticky", p, frames, phases, geometry=pieces, constraints=net.path(),
+                          collision=ground, collision_type=0)
+        if kind == BULLET_SOP and impulse >= 0:  # the toggle is on the solver inside the SOP
+            set_parm(scene.dop.node("bulletrbdsolver1"), ["stickycollisions"], 1)
+        return scene
+    dop = new_dopnet("sticky")
+    cnet = create(dop, "constraintnetwork", "constraint_network")
+    cnet.setInput(0, merge(dop, [packed_object(dop, "pieces", pieces), packed_object(dop, "ground", ground)]))
+    set_parm(cnet, ["soppath", "constraintsoppath", "geosoppath"], net.path())
+    glue = create(dop, "glueconrel", "glue")
+    set_parm(glue, ["strength"], 1e7)
+    cnet.setInput(1, glue)
+    last, solver = make_solver(kind, dop, cnet, p)
+    if kind == "bullet" and impulse >= 0:
+        set_parm(solver, ["stickycollisions"], 1)
+    finish(dop, last)
+    return Scene(dop, frames, phases)
 
 
 # ---------------------------------------------------------------------------
@@ -846,18 +933,18 @@ def scene_objects(kind, p):
 @scenario("static", "A pile of N boxes dropped onto a Static Object made of SOP geometry (a noisy grid, res x res): "
           "motion none (still), move (the object's transform moves each frame) or deform (the geometry itself "
           "changes each frame, Animate Geometry on). Box3D builds the collider again when its shape changes (a rigid "
-          "move is followed). In the Solver SOP the grid is the Collision input, Collide As Static Object: Collision "
-          "Type Static for none and "
-          "Deforming for the others (a Transform SOP moves it for move).",
+          "move is followed). In the Solver SOPs the grid is the Collision input (Box3D: Collide As Static Object; "
+          "Bullet: a concave shape): Collision Type Static for none and Deforming for the others (a Transform SOP "
+          "moves it for move).",
           {"n": 8000, "res": 200, "motion": "none", "frames": 120},
           sweep=[{"motion": "none", "n": 3468, "frames": 80}, {"motion": "move", "n": 3468, "frames": 80},
                  {"motion": "deform", "n": 5292, "frames": 80}])
 def scene_static(kind, p):
     n, res, motion = int(p["n"]), int(p["res"]), p["motion"]
     nx, ny, nz = pile_dims(n)
-    dop = None if kind == SOP else new_dopnet("static")
+    dop = None if kind in SOP_KINDS else new_dopnet("static")
     path, _ = lattice_geo("static_pieces", nx, ny, nz)
-    pieces = None if kind == SOP else packed_object(dop, "pieces", path)
+    pieces = None if kind in SOP_KINDS else packed_object(dop, "pieces", path)
     width = max(40.0, 2.0 * max(nx, nz) + 6.0)
     geo = new_geo("static_collider")
     grid = create(geo, "grid")
@@ -871,16 +958,16 @@ def scene_static(kind, p):
     set_parm(wr, ["snippet"], f"@P.y += 0.3 * (noise(@P * 0.4) - 0.3){ripple};")
     wr.setInput(0, grid)
     display(wr)
-    if kind == SOP:
+    if kind in SOP_KINDS:
         collider = wr
         if motion == "move":
             collider = create(geo, "xform", "move")
             collider.setInput(0, wr)
             set_expression(collider, ["ty"], "0.4 * sin($FF * 0.2)")
             display(collider)
-        return sop_scene("static", p, int(p["frames"]), phases_for(int(p["frames"])), geometry=path,
-                         collision=collider.path(),
-                         settings={"collisionsource": 1, "collisiontype": 0 if motion == "none" else 2})
+        return sop_scene(kind, "static", p, int(p["frames"]), phases_for(int(p["frames"])), geometry=path,
+                         collision=collider.path(), collision_type=0 if motion == "none" else 2,
+                         box3d={"collisionsource": 1}, bullet={"collision_bullet_georep": "concave"})
     ground = create(dop, "staticobject", "collider")
     set_parm(ground, ["soppath"], wr.path())
     if motion == "move":
@@ -973,7 +1060,7 @@ def feature_kinds(p):
     if p.get("forcedop"):
         return DOP_KINDS
     # Bullet has no such setting
-    return ("box3d", SOP) if any(p.get(k) is not None for k in ("impacts", "exportshapes", "sleep")) else ALL_KINDS
+    return BOX3D_KINDS if any(p.get(k) is not None for k in ("impacts", "exportshapes", "sleep")) else ALL_KINDS
 
 
 @scenario("features", "The pile with one setting changed: Add Impact Data, Export Collision Shapes, gravity as a "
@@ -997,9 +1084,9 @@ def scene_concave(kind, p):
     nx, ny, nz = pile_dims(n)
     path, _ = lattice_geo("concave_pieces", nx, ny, nz, "jack", 0.9, extra=(
         f'setpointattrib(0, "bullet_georep", pt, "{p["georep"]}"); setpointattrib(0, "bullet_groupconnected", pt, 1);'))
-    if kind == SOP:
-        return sop_scene("concave", p, frames, phases_for(frames), geometry=path,
-                         collision=ground_for("concave_ground", nx, nz), settings={"collisiontype": 0})
+    if kind in SOP_KINDS:
+        return sop_scene(kind, "concave", p, frames, phases_for(frames), geometry=path,
+                         collision=ground_for("concave_ground", nx, nz), collision_type=0)
     dop = new_dopnet("concave")
     ground = packed_object(dop, "ground", ground_for("concave_ground", nx, nz))
     last, _ = make_solver(kind, dop, merge(dop, [packed_object(dop, "pieces", path), ground]), p)
@@ -1008,7 +1095,8 @@ def scene_concave(kind, p):
 
 
 @scenario("heightfield", "A pile of N boxes dropped onto a HeightField (hills, one voxel per `spacing`), a Static Object in the "
-          "DOP solvers and the Collision input (Collide As Static Object) in the Solver SOP.",
+          "DOP solvers, the Collision input (Collide As Static Object) in the Box3D Solver SOP and the Ground (Height "
+          "Field) in RBD Bullet Solver SOP.",
           {"n": 2700, "spacing": 0.25, "frames": 80})
 def scene_heightfield(kind, p):
     n, frames = int(p["n"]), int(p["frames"])
@@ -1024,8 +1112,11 @@ def scene_heightfield(kind, p):
     set_parm(hills, ["snippet"], "@height = 0.5 * (sin(@P.x * 0.5) * cos(@P.z * 0.5) - 1);")
     display(hills)
     if kind == SOP:
-        return sop_scene("heightfield", p, frames, phases_for(frames), geometry=path, collision=hills.path(),
-                         settings={"collisionsource": 1, "collisiontype": 0})
+        return sop_scene(kind, "heightfield", p, frames, phases_for(frames), geometry=path, collision=hills.path(),
+                         collision_type=0, box3d={"collisionsource": 1})
+    if kind == BULLET_SOP:  # Bullet's SOP takes a height field as its ground, not on the Collision input
+        return sop_scene(kind, "heightfield", p, frames, phases_for(frames), geometry=path,
+                         bullet={"useground": 2, "heighfield": hills.path()})
     dop = new_dopnet("heightfield")
     ground = create(dop, "staticobject", "ground")
     set_parm(ground, ["soppath"], hills.path())
@@ -1048,7 +1139,7 @@ POPS = {
 }
 
 
-@scenario("forces", "A pile of N boxes with POP nodes before the solver (the Solver SOP's are in its FORCES, wired to "
+@scenario("forces", "A pile of N boxes with POP nodes before the solver (the Solver SOPs' are in their FORCES, wired to "
           "PRESOLVE): `pops` force (POP Force with noise), wind (POP Wind with noise) or drag (POP Drag and POP Drag "
           "Spin).",
           {"n": 3468, "pops": "force", "frames": 80},
@@ -1068,10 +1159,10 @@ def scene_forces(kind, p):
         return nodes
 
     ground = ground_for("forces_ground", nx, nz)
-    if kind == SOP:
-        scene = sop_scene("forces", p, frames, phases_for(frames), geometry=path, collision=ground,
-                          settings={"collisiontype": 0})
-        forces = scene.sop.node("dopnet/FORCES")
+    if kind in SOP_KINDS:
+        scene = sop_scene(kind, "forces", p, frames, phases_for(frames), geometry=path, collision=ground,
+                          collision_type=0)
+        forces = scene.sop.node("dopnet/FORCES" if kind == SOP else "dopnet/forces")
         last = None
         for node in pop_nodes(forces):
             if last is not None:

@@ -940,7 +940,8 @@ public:
 	JointHandle createJoint( JointType type, BodyHandle a, BodyHandle b, const JointFrame& frameA,
 							 const JointFrame& frameB, const JointSettings& in, void* userData = nullptr,
 							 bool framesAreLocal = false );
-	void destroyJoint( JointHandle h ); // harmless on a joint already gone with its body
+	// Harmless on a joint already gone with its body. wake: wake its bodies (Box3D's wakeAttached).
+	void destroyJoint( JointHandle h, bool wake = true );
 	bool isJointValid( JointHandle h ) const;
 	// Push every setting of the type into a live joint (frames and bodies stay);
 	// wakes its bodies.

@@ -44,6 +44,7 @@ TAB_GROUPS = {
     # Solver has no folders (World Scale, Time Scale, Substeps ... loose), and Gravity is a folder in Forces with Add Gravity as its header checkbox.
     "Advanced": [("Stability", ["enablewarmstarting", "enablecontinuous", "maxlinearspeed"]),
                  ("Mass & Inertia", ["boundsinertia", "isotropicinertia"]),
+                 ("Sticky Collisions", ["stickynetwork", "stickyinternal"]),
                  # Cache Simulation / Cache Memory (MB) join this folder first (make_solver_sop.py).
                  ("Performance", ["autothreads", "threads"])],
 }

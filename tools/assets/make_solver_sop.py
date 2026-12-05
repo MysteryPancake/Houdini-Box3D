@@ -57,7 +57,7 @@ Material, CCD & Contacts, Sleep, with Override Attributes from SOP), Collision (
 Geometry folder whose header toggle is Enable Collision Geometry, holding Collision Type and the
 collider's Shape, Material and Contacts settings, collision_* names), Forces (a Gravity folder with Add Gravity as its header checkbox;
 Force DOPs and Bounce / Friction folders), Constraints (Break Thresholds and Export Broken Constraints), Visualization (Show Collision Shape and Shape Color; the collider's Show Geometry,
-Show Collision Shape and Color), Advanced (Stability, Performance and Collision folders, and Constraints with a folder per joint type), and Output, always last (Impact Data with
+Show Collision Shape and Color), Advanced (Stability, Sticky Collisions, Performance and Collision folders, and Constraints with a folder per joint type), and Output, always last (Impact Data with
 Fetch Impacts, Attributes with Aging, Transfer Attributes and Transfer to Geometry / Proxy Geometry). Every folder is open
 except Impact Data and Sleeping and the joint folders. Each inner parameter is a channel reference to the outer
 one.

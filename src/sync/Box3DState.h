@@ -86,10 +86,21 @@ struct Box3DStickyHit
 	const Box3DBodyMirror* a = nullptr; // the piece that asked for it (always a piece)
 	const Box3DBodyMirror* b = nullptr; // the other side if it is a piece, else null
 	const std::string* colliderName = nullptr; // the other side if it is a static collider object
+	b3dop::BodyHandle other = 0;			   // the other side's body (a static one for a collider or the ground)
 	double pos[3] = { 0, 0, 0 };
 	float normal[3] = { 0, 1, 0 }; // from a into the other side
 	float depth = 0.0f;			   // how far the point is inside, 0 or more
 	float impulse = 0.0f;
+};
+
+// A hit that makes a sticky line (Box3DSticky.cpp): the anchors' names (B's is empty for the world), the network
+// it goes in, and the weld made for it between the frame's steps (0: none, the hit was in the frame's last step).
+struct Box3DStickyLine
+{
+	Box3DStickyHit hit;
+	std::string nameA, nameB;
+	uint64_t network = 0;
+	b3dop::JointHandle weld = 0;
 };
 
 // What the networks' sticky lines say, per pair of parties (key: pairKey) and per party: how many lines, and how many
@@ -471,19 +482,32 @@ struct Box3DSharedState
 	std::vector<int> touchTracked;
 	uint64_t touchBodyVersion = ~static_cast<uint64_t>( 0 );
 	// Sticky collisions (Box3DSticky.cpp): some solved object has a point that asks for them (set by refreshSticky),
-	// the solver's External Constraint Network and Use Internal Constraint Networks, the contact points found this
-	// frame, and the networks that hold a `newstickycollisions` group, which the next frame clears.
+	// the solver's External Constraint Network and Use Internal Constraint Networks, one step's contact points
+	// (scratch), the frame's lines and what it could not make, and the networks that hold a `newstickycollisions`
+	// group, which the next frame clears.
 	bool anySticky = false;
 	std::string stickyNetwork;
 	bool stickyInternal = true;
 	std::vector<Box3DStickyHit> stickyHits;
-	// Where a contact point's hit is in stickyHits (by contact, point and asking piece), so a later step's reading of
-	// it replaces the earlier one.
-	std::unordered_map<uint64_t, size_t> stickySlots;
-	// The networks' lines as last counted, and the key of the networks' sticky state they were counted for.
+	std::vector<Box3DStickyLine> stickyLines;
+	int stickyNoName = 0, stickyNoNetwork = 0;
+	// The frame's object names (by object id) and its pieces' names by object (the reverse of byName), made on the
+	// frame's first hit: no sync runs between its steps.
+	std::unordered_map<int, std::string> stickyObjectNames;
+	std::unordered_map<const Box3DObjectSync*, std::unordered_map<const Box3DBodyMirror*, const std::string*>>
+		stickyPieceNames;
+	// The contact points already decided this frame (by contact, point and asking piece): a later step's reading of
+	// one makes no second line.
+	std::unordered_set<uint64_t> stickySlots;
+	// The welds made between last frame's steps, which hold until this frame's joint sync has made their lines'
+	// joints (dropStickyWelds).
+	std::vector<b3dop::JointHandle> stickyWelds;
+	// The networks' lines as last counted, and the key of the networks' sticky state they were counted for; checked
+	// is whether that key was compared this frame (the networks do not change between the frame's steps).
 	Box3DStickyCounts stickyCounts;
 	uint64_t stickyCountsKey = 0;
 	bool stickyCountsKnown = false;
+	bool stickyCountsChecked = false;
 	std::unordered_set<uint64_t> stickyNewNets;
 
 	double stampTime = 0.0; // SIM_Engine::getSimulationTime() at the last solve

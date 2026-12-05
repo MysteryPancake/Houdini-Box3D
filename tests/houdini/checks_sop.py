@@ -925,7 +925,10 @@ def test_solver_sop_layout():
     expect("Add Impact Data on Output", sop.parm("addimpact") is not None, True)
     advanced = by_path.get(("Advanced",))
     expect("Advanced tab folders", [pt.label() for pt in advanced.parmTemplates()] if advanced else None,
-           ["Stability", "Mass & Inertia", "Performance", "Collision", "Constraints"])
+           ["Stability", "Mass & Inertia", "Sticky Collisions", "Performance", "Collision", "Constraints"])
+    advanced_sticky = by_path.get(("Advanced", "Sticky Collisions"))
+    expect("Advanced / Sticky Collisions", sorted(pt.name() for pt in advanced_sticky.parmTemplates())
+           if advanced_sticky else None, ["stickyinternal", "stickynetwork"])
     advanced_collision = by_path.get(("Advanced", "Collision"))
     expect("Advanced / Collision", [pt.name() for pt in advanced_collision.parmTemplates()] if advanced_collision
            else None, ["collision_solvefirstframe"])

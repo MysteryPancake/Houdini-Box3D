@@ -1,17 +1,18 @@
-"""Bar chart (SVG) of Box3D against RBD Bullet Solver, from the JSON that bench.py saves: the Box3D Solver DOP, and the
-Box3D Solver SOP when the scenario was run in it too.
+"""Bar chart (SVG) of Box3D against RBD Bullet Solver, from the JSON that bench.py saves: each solver as a DOP (the
+Box3D Solver DOP, RBD Bullet Solver) and as a SOP (the Box3D Solver SOP, RBD Bullet Solver SOP) when the scenario was
+run in it. Every solver is named with its form after it: Bullet (DOP), Bullet (SOP), Box3D (DOP), Box3D (SOP).
 
 bench.py redraws out/bench/latest.svg from every scenario's results file on every run. To draw one from saved results (a
 file, or a folder of them), with plain Python (no Houdini needed):
 
     python tests/houdini/bench_chart.py tests/houdini/out/bench/results chart.svg "optional title"
 
-One group of horizontal bars per scenario (Bullet, Box3D, Box3D SOP), in seconds per frame (lower is better). The
-figure is the median of the frames after frame 1 (frame 1 is the scene's build, not stepping), averaged over the
-scenario's variants that the solvers ran (when the SOP ran in some of them, only those, so the bars average the same
-variants). A scenario that is far slower than the rest (more than OUTLIER_RATIO times the next one, in Bullet) gets a
-panel of its own, so it does not flatten the other bars. Scenarios without Bullet are left out. A scenario that runs in
-the Solver SOPs only is marked (SOP): its Bullet is the RBD Bullet Solver SOP.
+One group of horizontal bars per scenario (one bar per solver form it ran in), in seconds per frame (lower is better).
+The figure is the median of the frames after frame 1 (frame 1 is the scene's build, not stepping), averaged over the
+scenario's variants that the solvers ran (the bars average the same variants: those that ran every form the scenario
+was run in at all). A scenario that is far slower than the rest (more than OUTLIER_RATIO times the next one, in Bullet)
+gets a panel of its own, so it does not flatten the other bars. A scenario without a run of Box3D and one of Bullet is
+left out.
 """
 
 import json
@@ -20,16 +21,17 @@ import statistics
 import sys
 from xml.sax.saxutils import escape
 
-BULLET = "#eb6834"
-BOX3D = "#2a78d6"
-BOX3D_SOP = "#2b9a73"
+COLORS = {"bullet": "#eb6834", "bulletsop": "#e8b02e", "box3d": "#2a78d6", "box3dsop": "#2b9a73"}
 OUTLIER_RATIO = 5.0
 TITLE = "Bullet vs Box3D"
 
-# The bars of a group, top to bottom: (record kind, CSS class, legend text)
-BARS = (("bullet", "bullet", "Bullet"), ("box3d", "box", "Box3D"), ("box3dsop", "sop", "Box3D SOP"))
+# The bars of a group, top to bottom: record kind -> its name in the chart and in bench.py's output
+KIND_NAMES = {"bullet": "Bullet (DOP)", "bulletsop": "Bullet (SOP)", "box3d": "Box3D (DOP)", "box3dsop": "Box3D (SOP)"}
+BULLET_KINDS = ("bullet", "bulletsop")
+BOX3D_KINDS = ("box3d", "box3dsop")
 
 WIDTH, LEFT, RIGHT = 1280, 110, 90
+KEY_PITCH = 124  # the legend's items: a swatch, "Bullet (DOP)" and a gap
 BAR, GAP, ROW_GAP = 14, 3, 17
 
 
@@ -51,8 +53,9 @@ def seconds_per_frame(record):
 
 
 def collect(records):
-    """[{name, bullet, box3d or None, box3dsop or None, truncated}] for every scenario with runs of Box3D and Bullet, in
-    seconds per frame. Records of variants outside the sweep (`sweep` false, see bench.store) are left out."""
+    """[{name, truncated, and a time per kind of KIND_NAMES (None where the scenario has no run of it)}] for every
+    scenario with a run of Box3D and one of Bullet, in seconds per frame. Records of variants outside the sweep (`sweep`
+    false, see bench.store) are left out."""
     variants_of = {}
     for r in records:
         if "error" in r or not r.get("frames_ms") or not r.get("sweep", True):
@@ -61,35 +64,34 @@ def collect(records):
         variants_of.setdefault(r["scenario"], {}).setdefault(key, {})[r["kind"]] = r
     rows = []
     for name, by_key in variants_of.items():
-        variants = list(by_key.values())
-        sop_only = not any("bullet" in v for v in variants)
-        bullet = "bulletsop" if sop_only else "bullet"
-        variants = [v for v in variants if bullet in v and ("box3dsop" if sop_only else "box3d") in v]
-        with_sop = [v for v in variants if "box3dsop" in v]
-        variants = with_sop or variants
-        if not variants:
+        usable = [v for v in by_key.values()
+                  if any(k in v for k in BULLET_KINDS) and any(k in v for k in BOX3D_KINDS)]
+        if not usable:
             continue
-
-        def mean(kind, of=variants):
-            return statistics.fmean(seconds_per_frame(v[kind]) for v in of)
-
-        rows.append({
-            "name": name + (" (SOP)" if sop_only else ""),
-            "box3d": None if sop_only else mean("box3d"),
-            "bullet": mean(bullet),
-            "box3dsop": mean("box3dsop") if with_sop else None,
-            "truncated": any(r.get("truncated") for v in variants for r in v.values()),
-        })
+        # The forms charted: the most any variant ran (then the most variants that ran them), and only the variants
+        # that ran all of them, so every bar averages the same variants.
+        forms = max((frozenset(v) & set(KIND_NAMES) for v in usable),
+                    key=lambda s: (len(s), sum(1 for v in usable if s <= set(v))))
+        variants = [v for v in usable if forms <= set(v)]
+        row = {"name": name, "truncated": any(r.get("truncated") for v in variants for r in v.values())}
+        for kind in KIND_NAMES:
+            row[kind] = statistics.fmean(seconds_per_frame(v[kind]) for v in variants) if kind in forms else None
+        rows.append(row)
     return rows
+
+
+def bullet_time(row):
+    """A row's Bullet time, the reference its bars are sized by: its slowest Bullet form."""
+    return max(row[k] for k in BULLET_KINDS if row[k] is not None)
 
 
 def split_outliers(rows):
     """(the rows for the main panel, the rows far slower than the rest)."""
-    rest = sorted(rows, key=lambda r: -r["bullet"])
+    rest = sorted(rows, key=lambda r: -bullet_time(r))
     outliers = []
-    while len(rest) > 2 and rest[0]["bullet"] > OUTLIER_RATIO * rest[1]["bullet"]:
+    while len(rest) > 2 and bullet_time(rest[0]) > OUTLIER_RATIO * bullet_time(rest[1]):
         outliers.append(rest.pop(0))
-    return sorted(rest, key=lambda r: r["box3d"] if r["box3d"] is not None else r["box3dsop"]), outliers
+    return sorted(rest, key=lambda r: next(r[k] for k in BOX3D_KINDS if r[k] is not None)), outliers
 
 
 def nice_step(top):
@@ -113,9 +115,9 @@ def tick_text(value):
 def panel(rows, top):
     """(SVG for one panel starting at y = `top`, its height)."""
     plot_w = WIDTH - LEFT - RIGHT
-    bars = [b for b in BARS if any(r.get(b[0]) is not None for r in rows)]
+    bars = [k for k in KIND_NAMES if any(r.get(k) is not None for r in rows)]
     pitch = len(bars) * (BAR + GAP) + ROW_GAP
-    biggest = max(r[b[0]] for r in rows for b in bars if r.get(b[0]) is not None)
+    biggest = max(r[k] for r in rows for k in bars if r.get(k) is not None)
     step = nice_step(biggest)
     axis_max = biggest  # the plot ends at the longest bar
     height = len(rows) * pitch + 36
@@ -131,12 +133,12 @@ def panel(rows, top):
         y = top + i * pitch + 6
         label = row["name"][:1].upper() + row["name"][1:] + ("*" if row["truncated"] else "")
         body.append(f'<text class="tx" x="{LEFT - 10}" y="{y + BAR + 2}" text-anchor="end">{escape(label)}</text>')
-        for j, (kind, cls, _) in enumerate(bars):
+        for j, kind in enumerate(bars):
             if row.get(kind) is None:
                 continue
             by = y + j * (BAR + GAP)
             w = max(plot_w * row[kind] / axis_max, 1.0)
-            body.append(f'<rect class="{cls}" x="{LEFT}" y="{by}" width="{w:.1f}" height="{BAR}" rx="4"/>')
+            body.append(f'<rect class="{kind}" x="{LEFT}" y="{by}" width="{w:.1f}" height="{BAR}" rx="4"/>')
             body.append(f'<text class="mu" x="{LEFT + w + 6:.1f}" y="{by + BAR - 3}">{fmt(row[kind])}</text>')
     body.append(f'<line class="axis" x1="{LEFT}" y1="{top}" x2="{LEFT}" y2="{top + len(rows) * pitch}"/>')
     body.append(f'<text class="mu" x="{LEFT + plot_w / 2}" y="{top + len(rows) * pitch + 32}" text-anchor="middle">'
@@ -163,12 +165,12 @@ def render(records, title=TITLE):
         parts.append(f'<text class="mu" x="{centre}" y="{y}" text-anchor="middle">* A run stopped early (time budget): '
                      "the figure covers the frames it finished</text>")
         y += 28
-    shown = [b for b in BARS if any(r.get(b[0]) is not None for r in rows)]
-    key = centre - 50 * len(shown) - 10 * (len(shown) - 1)  # items of about 80 px with a 24 px gap between them
-    for kind, cls, text in shown:
-        parts.append(f'<rect class="{cls}" x="{key}" y="{y}" width="10" height="10" rx="2"/>'
-                     f'<text class="mu" x="{key + 16}" y="{y + 10}">{escape(text)}</text>')
-        key += 104
+    shown = [k for k in KIND_NAMES if any(r.get(k) is not None for r in rows)]
+    key = centre - (KEY_PITCH * len(shown) - 24) / 2  # items of KEY_PITCH px, 24 of them a gap
+    for kind in shown:
+        parts.append(f'<rect class="{kind}" x="{key}" y="{y}" width="10" height="10" rx="2"/>'
+                     f'<text class="mu" x="{key + 16}" y="{y + 10}">{escape(KIND_NAMES[kind])}</text>')
+        key += KEY_PITCH
     y += 44
     head = (
         f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {WIDTH} {y}" width="{WIDTH}" height="{y}" '
@@ -176,7 +178,7 @@ def render(records, title=TITLE):
         'aria-label="Bar chart of median seconds per frame, Bullet and Box3D (DOP and SOP), by scenario">\n'
         "<style>\n"
         ".bg{fill:#fcfcfb}.tx{fill:#0b0b0b}.mu{fill:#52514e}.grid{stroke:#e1e0d9}.axis{stroke:#c3c2b7}\n"
-        f".bullet{{fill:{BULLET}}}.box{{fill:{BOX3D}}}.sop{{fill:{BOX3D_SOP}}}\n"
+        + "".join(f".{kind}{{fill:{color}}}" for kind, color in COLORS.items()) + "\n"
         "@media (prefers-color-scheme: dark){.bg{fill:#151515}.tx{fill:#f0efec}.mu{fill:#c3c2b7}"
         ".grid{stroke:#2c2c2a}.axis{stroke:#383835}}\n"
         "</style>\n"

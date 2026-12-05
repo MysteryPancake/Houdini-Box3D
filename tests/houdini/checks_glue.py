@@ -737,12 +737,16 @@ def test_sticky_collisions():
     (a Glue line between the two pieces, in `stickycollisions`, with the contact's `collision_impulse` and a `strength`
     that never breaks), and slides on as usual when it is off or the minimum is more than the landing's impulse.
     `maxstickycollisionpoints` 4 gives a flat landing more than one line, and `stickycollisionignore` naming the
-    object (the ground is in it) none."""
+    object (the ground is in it) none. The box is welded in the Box3D step it lands in, so with 4 points it stays where
+    its landing's contact points put it (their mean x, the box's centre then) instead of sliding on through the
+    frame's later steps. The default Substeps 2 and Substeps 3 land before the frame's last step (Substeps 4 lands in
+    it), so they would see a weld made a frame late."""
     off_x, off_lines = sticky_run(-1.0)
     on_x, on_lines = sticky_run(0.0)
     high_x, high_lines = sticky_run(1e6)
     many_x, many_lines = sticky_run(0.0, maxstickycollisionpoints=4)
     sub_x, sub_lines = sticky_run(0.0, substeps=4, maxstickycollisionpoints=4)
+    third_x, third_lines = sticky_run(0.0, substeps=3, maxstickycollisionpoints=4)
     ignored_x, ignored_lines = sticky_run(0.0, stickycollisionignore="pieces")
     stuck = (on_x < off_x - 0.5 and len(on_lines) >= 1 and all(k == "Glue" and imp > 0.0 and st < 0.0
                                                                for k, imp, st, _ in on_lines))
@@ -751,11 +755,22 @@ def test_sticky_collisions():
     # The same contact point over the steps of a frame is one line: the lines are at distinct places.
     spots = {tuple(round(c, 3) for c in pos) for _, _, _, pos in sub_lines}
     substepped = 1 <= len(sub_lines) <= 4 and len(spots) == len(sub_lines)
-    return [Result("sticky_collisions", Result.PASS if stuck and plain and limits and substepped else Result.FAIL,
+
+    def drift(x, lines):
+        return abs(x - sum(pos[0] for _, _, _, pos in lines) / len(lines)) if lines else float("inf")
+
+    sub_drift, many_drift = drift(sub_x, sub_lines), drift(many_x, many_lines)
+    third_drift = drift(third_x, third_lines)
+    in_step = sub_drift < 0.02 and many_drift < 0.02 and third_drift < 0.02
+    return [Result("sticky_collisions",
+                   Result.PASS if stuck and plain and limits and substepped and in_step else Result.FAIL,
                    f"off: x {off_x:.2f}, {len(off_lines)} line(s); minimum 0: x {on_x:.2f}, lines {on_lines}; "
-                   f"minimum 1e6: x {high_x:.2f}, {len(high_lines)} line(s); 4 points: {len(many_lines)} line(s); 4 substeps: {len(sub_lines)} line(s) at {len(spots)} place(s); "
-                   f"ignored: {len(ignored_lines)} line(s), x {ignored_x:.2f} (expected sticking only at 0, one "
-                   f"line by default, 2 to 4 with 4 points, and the same slide as off otherwise)")]
+                   f"minimum 1e6: x {high_x:.2f}, {len(high_lines)} line(s); 4 points: {len(many_lines)} line(s), "
+                   f"{many_drift:.3f} from the landing; 4 substeps: {len(sub_lines)} line(s) at {len(spots)} place(s), "
+                   f"{sub_drift:.3f} from the landing; 3 substeps: {third_drift:.3f} from the landing; "
+                   f"ignored: {len(ignored_lines)} line(s), x {ignored_x:.2f} "
+                   f"(expected sticking only at 0, one line by default, 2 to 4 with 4 points, the box within 0.02 of "
+                   f"its landing, and the same slide as off otherwise)")]
 
 
 TESTS = {

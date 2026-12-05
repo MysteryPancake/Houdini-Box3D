@@ -1,10 +1,10 @@
-"""Timing runs of the Box3D Solver DOP, the Box3D Solver SOP and RBD Bullet Solver on the scenes in bench_scenes.py.
+"""Timing runs of the Box3D Solver DOP and SOP and of RBD Bullet Solver and its SOP on the scenes in bench_scenes.py.
 Not part of run_tests.py: nothing here passes or fails, and a run can take many minutes.
 
 Run from the repository root, with the plugin built:
 
     hython tests/houdini/bench.py --list
-    hython tests/houdini/bench.py pile                       # a scenario's default sweep, all three solvers
+    hython tests/houdini/bench.py pile                       # a scenario's default sweep, all four solvers
     hython tests/houdini/bench.py pile:n=20000,frames=100    # one variant (any scenario parameter)
     hython tests/houdini/bench.py joints:type=hard_all,layout=grid --kinds box3d,box3dsop --repeat 3
     hython tests/houdini/bench.py pile --threads 1           # HOUDINI_MAXTHREADS=1, Box3D on all of them
@@ -15,13 +15,14 @@ Each scenario has its own results file, tests/houdini/out/bench/results/<scenari
 README), is redrawn from all of them, so one scenario can be run again on its own. Results are saved after every run of
 a solver, so stopping a run keeps the rest.
 
-The solvers (--kinds): box3d is the Box3D Solver DOP in a DOP network, box3dsop the Box3D Solver SOP asset (the
-same geometry on its inputs, with Box3D Configure and Box3D Constraint Properties for the settings the DOP scenes put
-on DOP nodes), bullet RBD Bullet Solver in a DOP network. box3dsop against box3d is what the SOP adds, printed after
-the runs ("SOP against DOP"). bulletsop (RBD Bullet Solver SOP) is in `fracture` and
-`breaking`, where it is not run unless named, and is what `emission` compares with (both emit in their SOPs).
-A scenario is run in the kinds it has (`--list`): the SOP asset has no equivalent of a Force DOP or a SOP Solver
-between the objects and the solver, so `edit`, `objects`, `churn` and `forcedop` are DOP only, and so is `agents`.
+The solvers (--kinds), shown as Box3D (DOP), Box3D (SOP), Bullet (DOP) and Bullet (SOP): box3d is the Box3D Solver
+DOP in a DOP network, box3dsop the Box3D Solver SOP asset (the same geometry on its inputs, with Box3D Configure and
+Box3D Constraint Properties for the settings the DOP scenes put on DOP nodes), bullet RBD Bullet Solver in a DOP
+network and bulletsop RBD Bullet Solver SOP (the same inputs, its settings on its parameters or as attributes on the
+geometry). A solver's SOP against its DOP is what the SOP adds, printed after the runs ("SOP against DOP").
+A scenario is run in the kinds it has (`--list`): the SOPs have no equivalent of a Force DOP or a SOP Solver
+between the objects and the solver, so `edit`, `objects`, `churn` and `forcedop` are DOP only, and so is `agents`;
+`emission` is SOP only.
 
 Each run is its own hython process (a fresh hip file, a cold start). It plays frames 1..N, timing every frame
 (setFrame and the DOP cook, or the SOP cook for the SOP asset, as a user waits for it), then resets the simulation and
@@ -69,8 +70,8 @@ OUT_DIR = os.path.join(HERE, "out", "bench")
 HIP_DIR = os.path.normpath(os.path.join(HERE, "..", "..", "examples", "bench"))
 # The README's chart: every latest.svg drawn is copied over it
 README_CHART = os.path.normpath(os.path.join(HERE, "..", "..", "images", "benchmark.svg"))
-KIND_LABELS = {"box3d": "Box3D Solver DOP", "box3dsop": "Box3D Solver SOP", "bullet": "RBD Bullet Solver",
-               "bulletsop": "RBD Bullet Solver SOP"}
+KIND_NAMES = bench_chart.KIND_NAMES  # box3d -> "Box3D (DOP)", ...
+SOP_OF = {"box3d": "box3dsop", "bullet": "bulletsop"}  # a solver's DOP kind -> its SOP kind
 RESULTS_DIR = os.path.join(OUT_DIR, "results")  # <scenario>.json: the latest record of each variant and solver
 
 
@@ -265,7 +266,7 @@ def write_hip(spec, result_file):
             for col, node in enumerate(made):
                 node.setPosition(hou.Vector2(col * 3.0, -row * 2.5))
             netbox = obj.createNetworkBox(kind)
-            netbox.setComment(KIND_LABELS.get(kind, kind))
+            netbox.setComment(KIND_NAMES.get(kind, kind))
             for node in made:
                 netbox.addItem(node)
             netbox.fitAroundContents()
@@ -369,7 +370,7 @@ def ms(value):
 
 
 def print_record(record, show_stages):
-    head = f"  {record['kind']:9}"
+    head = f"  {KIND_NAMES.get(record['kind'], record['kind']):12}"
     if "error" in record:
         print(f"{head} ERROR {record['error'].strip().splitlines()[-1] if record['error'].strip() else ''}")
         print("        " + record["error"].strip().replace("\n", "\n        "))
@@ -436,23 +437,25 @@ def print_comparison(records, old, label):
 
 
 def sop_overhead(records):
-    """[(label, [(phase, dop ms, sop ms)])] for every variant that ran in both the Box3D Solver DOP and the Box3D Solver
-    SOP, per phase (frame 1, the scene's phases) in median ms per frame, and `rewind` (the world rebuild)."""
+    """[(label, [(phase, dop ms, sop ms)])] for every variant that ran in both a solver's DOP and its SOP (Box3D, Bullet),
+    per phase (frame 1, the scene's phases) in median ms per frame, and `rewind` (the world rebuild)."""
     pairs = {}
     for r in records:
-        if "phase_stats" in r and r["kind"] in ("box3d", "box3dsop"):
-            pairs.setdefault((r["scenario"], json.dumps(r["params"], sort_keys=True), r.get("threads")), {})[r["kind"]] = r
+        for dop_kind, sop_kind in SOP_OF.items():
+            if "phase_stats" in r and r["kind"] in (dop_kind, sop_kind):
+                key = (r["scenario"], json.dumps(r["params"], sort_keys=True), r.get("threads"), dop_kind)
+                pairs.setdefault(key, {})[r["kind"]] = r
     rows = []
-    for (name, _, _), kinds in pairs.items():
+    for (name, _, _, dop_kind), kinds in pairs.items():
         if len(kinds) != 2:
             continue
-        dop, sop = kinds["box3d"], kinds["box3dsop"]
+        dop, sop = kinds[dop_kind], kinds[SOP_OF[dop_kind]]
         cells = [(label, dop["phase_stats"][label]["median"], s["median"])
                  for label, s in sop["phase_stats"].items() if label in dop["phase_stats"]]
         if dop.get("rewind_ms") is not None and sop.get("rewind_ms") is not None:
             cells.append(("rewind", dop["rewind_ms"], sop["rewind_ms"]))
         shown = ",".join(f"{k}={v}" for k, v in sop["params"].items())
-        rows.append((f"{name}:{shown}", cells))
+        rows.append((f"{name}:{shown}  [{KIND_NAMES[SOP_OF[dop_kind]]} / {KIND_NAMES[dop_kind]}]", cells))
     return rows
 
 
@@ -460,7 +463,7 @@ def print_sop_overhead(records):
     rows = sop_overhead(records)
     if not rows:
         return
-    print("\nSOP against DOP: Box3D Solver SOP / Box3D Solver DOP, median ms per frame (above 1 is what the SOP adds)")
+    print("\nSOP against DOP: a solver's (SOP) / its (DOP), median ms per frame (above 1 is what the SOP adds)")
     for label, cells in rows:
         print(f"  {label}")
         print("    " + " | ".join(f"{phase} {dop:.1f} -> {sop:.1f} ms (x{sop / dop:.2f})" if dop > 0 else f"{phase} -"
@@ -471,8 +474,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("scenarios", nargs="*", help="scenario names, or name:key=value,... for one variant")
     parser.add_argument("--list", action="store_true")
-    parser.add_argument("--kinds", help="solvers to run: box3d (DOP), box3dsop, bullet, bulletsop (default: the ones the "
-                        "scenario has, without bulletsop where it has bullet)")
+    parser.add_argument("--kinds", help="solvers to run: box3d (Box3D DOP), box3dsop (Box3D SOP), bullet (Bullet DOP), "
+                        "bulletsop (Bullet SOP) (default: the ones the scenario has)")
     parser.add_argument("--repeat", type=int, default=1, help="runs per variant; the median-total run is kept")
     parser.add_argument("--budget", type=float, default=600.0, help="seconds of stepping before a run stops early")
     parser.add_argument("--threads", type=int, help="HOUDINI_MAXTHREADS for the runs, Box3D on all of them")
@@ -510,7 +513,7 @@ def main():
             shown = sorted(set(variant) | ({"n"} & set(params)))
             print(f"\n{label_of(name, params, shown)}", flush=True)
             available = sc.kinds_for(params) if sc.kinds_for else sc.kinds
-            kinds = asked or [k for k in available if k != "bulletsop" or "bullet" not in available]
+            kinds = asked or list(available)
             if args.hip or args.hip_only:
                 hip_kinds = [k for k in kinds if k in available]
                 path = os.path.join(HIP_DIR, hip_name(name, params, shown))

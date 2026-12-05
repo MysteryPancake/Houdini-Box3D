@@ -587,10 +587,10 @@ JointHandle Box3DWorld::createJoint( JointType type, BodyHandle a, BodyHandle b,
 	return B3_IS_NULL( id ) ? 0 : b3StoreJointId( id );
 }
 
-void Box3DWorld::destroyJoint( JointHandle h )
+void Box3DWorld::destroyJoint( JointHandle h, bool wake )
 {
 	if ( isJointValid( h ) )
-		b3DestroyJoint( b3LoadJointId( h ), true );
+		b3DestroyJoint( b3LoadJointId( h ), wake );
 }
 
 bool Box3DWorld::isJointValid( JointHandle h ) const

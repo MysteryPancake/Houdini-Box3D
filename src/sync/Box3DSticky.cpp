@@ -2,9 +2,11 @@
 //
 // Sticky collisions, as RBD Bullet Solver has them: a piece whose point has `minstickycollisionimpulse` of 0 or more
 // sticks to what it hits when a contact point pushes with at least that impulse. The solver finds those contact points
-// after every Box3D step (collectSticky) and, when the frame is over, adds a Glue line for each to a constraint network
-// (writeSticky) with the contact's `collision_*` readings. The next step's joint sync makes the weld from the line like
-// any other, so a scrubbed or reloaded scene sticks the same pieces: nothing is kept in the world.
+// after every Box3D step and decides which make lines (collectSticky); one found before the frame's last step is
+// welded at once, so the pieces hold through the frame's later steps. When the frame is over each becomes a Glue line
+// in a constraint network (writeSticky) with the contact's `collision_*` readings and, for a welded one, the weld's
+// frames as its anchors' `current_*`. The next step's joint sync makes the joint from the line like any other, exactly
+// where the weld held, and the weld is dropped (dropStickyWelds): a scrubbed or reloaded scene sticks the same pieces.
 #include "Box3DJointSyncInternal.h"
 #include "Box3DSolverInternal.h"
 
@@ -228,12 +230,17 @@ Box3DJointNetwork* pickNetwork( Box3DSharedState& st, const Box3DStickyHit& h, u
 }
 
 // A piece's `name` as the joint sync finds it again: its point's, if it is the first with it. The reverse of
-// Box3DObjectSync::byName, made once per object.
+// Box3DObjectSync::byName, made once per object into `byObject` (kept for the frame:
+// Box3DSharedState::stickyPieceNames).
 class PieceNames
 {
 public:
-	explicit PieceNames( const std::unordered_map<int, std::string>& objectNames )
+	using ByObject =
+		std::unordered_map<const Box3DObjectSync*, std::unordered_map<const Box3DBodyMirror*, const std::string*>>;
+
+	PieceNames( const std::unordered_map<int, std::string>& objectNames, ByObject& byObject )
 		: myObjectNames( objectNames )
+		, myByObject( byObject )
 	{
 	}
 
@@ -264,8 +271,7 @@ public:
 
 private:
 	const std::unordered_map<int, std::string>& myObjectNames;
-	std::unordered_map<const Box3DObjectSync*, std::unordered_map<const Box3DBodyMirror*, const std::string*>>
-		myByObject;
+	ByObject& myByObject;
 };
 
 // `ignore` is a list of object name patterns (the syntax of `collisionignore`): true if `name` matches one.
@@ -276,15 +282,11 @@ bool ignored( const std::string& ignore, const std::string& name )
 	return UT_String( name.c_str() ).multiMatch( ignore.c_str(), true, " 	" ) != 0;
 }
 
-struct StickyLine
-{
-	const Box3DStickyHit* hit = nullptr;
-	std::string nameA, nameB; // the anchors' names; B's is empty for the world
-};
-
-// Appends the lines to `gdp` and puts them in the sticky groups. P and current_P both get the contact point (an
-// anchor at its place now: the joint sync does not move current_* with the piece since rest, as it does P).
-void writeLines( GU_Detail* gdp, const std::vector<StickyLine>& lines )
+// Appends the lines to `gdp` and puts them in the sticky groups. P gets the contact point; current_P /
+// current_orient the weld's frames now, or for a line with no weld the contact point (the hit was in the frame's last
+// step: the pieces are where it found them). The joint sync takes current_* as the anchors' place now, not moved with
+// the piece since rest as P is, so the joint holds the pieces as the weld did.
+void writeLines( GU_Detail* gdp, const std::vector<const Box3DStickyLine*>& lines, const b3dop::Box3DWorld& world )
 {
 	const auto ensureStringPoint = [&]( const char* name ) {
 		if ( !gdp->findPointAttribute( name ) )
@@ -335,22 +337,29 @@ void writeLines( GU_Detail* gdp, const std::vector<StickyLine>& lines )
 	GA_PrimitiveGroup* fresh = gdp->newPrimitiveGroup( kNewStickyGroup );
 
 	const UT_QuaternionD identity( 0.0, 0.0, 0.0, 1.0 );
-	for ( const StickyLine& line : lines )
+	for ( const Box3DStickyLine* line : lines )
 	{
-		const Box3DStickyHit& h = *line.hit;
+		const Box3DStickyHit& h = line->hit;
 		GU_PrimPoly* poly = GU_PrimPoly::build( gdp, 2, GU_POLY_OPEN, 1 );
 		if ( !poly )
 			continue;
 		const UT_Vector3D pos( h.pos[0], h.pos[1], h.pos[2] );
+		b3dop::JointFrame now[2];
+		for ( b3dop::JointFrame& f : now )
+			for ( int k = 0; k < 3; ++k )
+				f.pos[k] = h.pos[k];
+		if ( line->weld )
+			world.jointWorldFrames( line->weld, now[0], now[1] ); // leaves them be if the weld is gone
 		for ( int k = 0; k < 2; ++k )
 		{
 			const GA_Offset pt = poly->getPointOffset( k );
+			const b3dop::JointFrame& f = now[k];
 			pH.set( pt, pos );
-			currentPH.set( pt, pos );
-			currentQH.set( pt, identity );
+			currentPH.set( pt, UT_Vector3D( f.pos[0], f.pos[1], f.pos[2] ) );
+			currentQH.set( pt, UT_QuaternionD( f.rot[0], f.rot[1], f.rot[2], f.rot[3] ) );
 			if ( orientH.isValid() )
 				orientH.set( pt, identity );
-			nameH.set( pt, k == 0 ? line.nameA.c_str() : line.nameB.c_str() );
+			nameH.set( pt, k == 0 ? line->nameA.c_str() : line->nameB.c_str() );
 		}
 		const GA_Offset prim = poly->getMapOffset();
 		kindH.set( prim, kStickyKindName );
@@ -375,6 +384,130 @@ void writeLines( GU_Detail* gdp, const std::vector<StickyLine>& lines )
 	fresh->bumpDataId();
 }
 
+// Decides which of one step's hits (st.stickyHits) make lines, under the asking pieces' rules and the lines the
+// networks and the frame's earlier steps hold, and appends them to st.stickyLines; with `weld`, each is welded now.
+void decideHits( Box3DSharedState& st, SIM_ObjectArray& objects, bool weld )
+{
+	std::vector<Box3DStickyHit>& hits = st.stickyHits;
+	// The strongest first, so a pair's limited lines are its hardest hits, and the same contact point seen from both
+	// pieces (each asks) is the one line.
+	std::stable_sort( hits.begin(), hits.end(), []( const Box3DStickyHit& x, const Box3DStickyHit& y ) {
+		const uint64_t kx = pairKeyOf( x.keyA, x.keyB ), ky = pairKeyOf( y.keyA, y.keyB );
+		return kx != ky ? kx < ky : x.impulse > y.impulse;
+	} );
+	StickyCounts& counts = st.stickyCounts;
+	if ( !st.stickyCountsChecked )
+	{
+		if ( !st.stickyCountsKnown || st.stickyCountsKey != stickyStateKey( st, objects ) )
+		{
+			counts = StickyCounts();
+			countExistingLines( st, objects, counts );
+			st.stickyCountsKnown = true;
+		}
+		st.stickyCountsChecked = true;
+	}
+	// Made on the frame's first hit and kept for its later steps: no sync runs between them.
+	std::unordered_map<int, std::string>& objectNames = st.stickyObjectNames;
+	if ( objectNames.empty() )
+		for ( int i = 0; i < objects.entries(); ++i )
+		{
+			const UT_String& nm = objects( i )->getName();
+			objectNames[objects( i )->getObjectId()] = nm.isstring() ? nm.buffer() : "";
+		}
+	PieceNames names( objectNames, st.stickyPieceNames );
+	const auto allowedMore = [&]( const Box3DBodyMirror* m, uint64_t key, bool newPair ) {
+		const Box3DStickyEntry* e = m ? stickyOf( *m ) : nullptr;
+		if ( !e || !newPair || e->maxObjects <= 0 )
+			return true;
+		const auto it = counts.stuck.find( key );
+		return ( it == counts.stuck.end() ? 0 : it->second ) < e->maxObjects;
+	};
+	// Rigid, unbreakable and not colliding, as the Glue line with strength -1 that replaces it.
+	static const b3dop::JointSettings kWeld = b3dop::Box3DWorld::defaultJointSettings( b3dop::JointType::Weld );
+	size_t i = 0;
+	while ( i < hits.size() )
+	{
+		const uint64_t pair = pairKeyOf( hits[i].keyA, hits[i].keyB );
+		size_t end = i;
+		while ( end < hits.size() && pairKeyOf( hits[end].keyA, hits[end].keyB ) == pair )
+			++end;
+		// The pair's contact points, strongest first, one line each.
+		std::vector<const Box3DStickyHit*> chosen;
+		for ( size_t k = i; k < end; ++k )
+		{
+			const Box3DStickyHit& h = hits[k];
+			bool same = false;
+			for ( const Box3DStickyHit* c : chosen )
+				same = same || ( std::abs( c->pos[0] - h.pos[0] ) < 1e-5 && std::abs( c->pos[1] - h.pos[1] ) < 1e-5 &&
+								 std::abs( c->pos[2] - h.pos[2] ) < 1e-5 );
+			if ( !same )
+				chosen.push_back( &h );
+		}
+		i = end;
+		const Box3DStickyHit& first = *chosen.front();
+		const Box3DStickyEntry* entry = stickyOf( *first.a );
+		const auto existing = counts.lines.find( pair );
+		const int have = existing == counts.lines.end() ? 0 : existing->second;
+		const bool newPair = have == 0;
+		const std::string otherName = first.b			   ? objectNames[first.b->objectId]
+									  : first.colliderName ? *first.colliderName
+														   : std::string();
+		if ( !entry || ignored( entry->ignore, otherName ) || !allowedMore( first.a, first.keyA, newPair ) ||
+			 ( first.b && !allowedMore( first.b, first.keyB, newPair ) ) )
+			continue;
+		const int room = std::max( 1, entry->maxPoints ) - have;
+		if ( room <= 0 )
+			continue;
+		uint64_t netKey = 0;
+		const Box3DJointNetwork* net = pickNetwork( st, first, netKey );
+		// One writeSticky cannot write to makes no line, so no weld that would let go next frame and no count.
+		SIM_Object* netObj = net ? box3dObjectById( objects, net->objectId, st.objectsSorted ) : nullptr;
+		NetworkSource src;
+		if ( net )
+		{
+			src.inGroup = net->inGroup;
+			src.relName = net->relName;
+		}
+		if ( !netObj || !writableNetworkGeometry( *netObj, src ) )
+		{
+			++st.stickyNoNetwork;
+			continue;
+		}
+		const std::string* nameA = names.of( *first.a );
+		const std::string* nameB = first.b ? names.of( *first.b ) : nullptr;
+		if ( !nameA || ( first.b && !nameB ) )
+		{
+			++st.stickyNoName;
+			continue;
+		}
+		const std::string colliderName = first.colliderName ? *first.colliderName : std::string();
+		int made = 0;
+		for ( const Box3DStickyHit* c : chosen )
+		{
+			if ( made >= room )
+				break;
+			Box3DStickyLine line;
+			line.hit = *c;
+			line.nameA = *nameA;
+			line.nameB = nameB ? *nameB : colliderName;
+			line.network = netKey;
+			if ( weld )
+			{
+				b3dop::JointFrame f;
+				for ( int k = 0; k < 3; ++k )
+					f.pos[k] = c->pos[k];
+				// Body A is the line's anchor A (first.a), whichever side read this point.
+				const b3dop::BodyHandle other = c->a == first.a ? c->other : c->a->handle;
+				line.weld = st.world.createJoint( b3dop::JointType::Weld, first.a->handle, other, f, f, kWeld );
+			}
+			st.stickyLines.push_back( std::move( line ) );
+			++made;
+		}
+		for ( int k = 0; k < made; ++k )
+			counts.add( first.keyA, first.keyB );
+	}
+}
+
 } // namespace
 
 void readStickyOf( Box3DObjectSync& os, const GU_Detail* gdp )
@@ -394,7 +527,26 @@ void refreshSticky( Box3DSharedState& st )
 	st.anySticky = any;
 }
 
-void collectSticky( Box3DSharedState& st )
+void beginSticky( Box3DSharedState& st )
+{
+	st.stickyHits.clear();
+	st.stickySlots.clear();
+	st.stickyLines.clear();
+	st.stickyNoName = 0;
+	st.stickyNoNetwork = 0;
+	st.stickyCountsChecked = false;
+	st.stickyObjectNames.clear();
+	st.stickyPieceNames.clear();
+}
+
+void dropStickyWelds( Box3DSharedState& st )
+{
+	for ( const b3dop::JointHandle h : st.stickyWelds )
+		st.world.destroyJoint( h, false ); // the line's joint holds the same pose: no need to wake its bodies
+	st.stickyWelds.clear();
+}
+
+void collectSticky( Box3DSharedState& st, SIM_ObjectArray& objects, bool weld )
 {
 	if ( !st.anySticky )
 		return;
@@ -407,6 +559,8 @@ void collectSticky( Box3DSharedState& st )
 		if ( kv.second.handle )
 			colliders.emplace( kv.second.handle, &kv.second.name );
 
+	st.stickyHits.clear();
+	std::vector<uint64_t> slotKeys; // this step's, parallel to stickyHits
 	thread_local std::vector<b3dop::ManifoldPointInfo> points;
 	for ( const auto& kv : st.objectSync )
 	{
@@ -435,6 +589,7 @@ void collectSticky( Box3DSharedState& st )
 				Box3DStickyHit h;
 				h.a = m;
 				h.keyA = pieceKeyOf( *m );
+				h.other = p.other;
 				if ( p.otherUserData )
 				{
 					const Box3DBodyMirror* o = static_cast<const Box3DBodyMirror*>( p.otherUserData );
@@ -453,6 +608,10 @@ void collectSticky( Box3DSharedState& st )
 					h.colliderName = c != colliders.end() ? c->second : nullptr;
 					h.keyB = colliderKey( c != colliders.end() ? p.other : 0 );
 				}
+				const uint64_t slotKey =
+					b3dop::mixHash( b3dop::mixHash( manifold, static_cast<uint64_t>( ordinal ) ), h.keyA );
+				if ( st.stickySlots.count( slotKey ) )
+					continue; // decided in an earlier step
 				for ( int k = 0; k < 3; ++k )
 				{
 					h.pos[k] = p.pos[k];
@@ -460,123 +619,28 @@ void collectSticky( Box3DSharedState& st )
 				}
 				h.depth = std::max( 0.0f, -p.separation );
 				h.impulse = p.impulse;
-				const uint64_t slotKey =
-					b3dop::mixHash( b3dop::mixHash( manifold, static_cast<uint64_t>( ordinal ) ), h.keyA );
-				const auto slot = st.stickySlots.emplace( slotKey, st.stickyHits.size() );
-				if ( slot.second )
-					st.stickyHits.push_back( h );
-				else if ( h.impulse > st.stickyHits[slot.first->second].impulse )
-					st.stickyHits[slot.first->second] = h; // the strongest reading of it
+				st.stickyHits.push_back( h );
+				slotKeys.push_back( slotKey );
 			}
 		}
 	}
+	if ( st.stickyHits.empty() )
+		return;
+	st.stickySlots.insert( slotKeys.begin(), slotKeys.end() );
+	decideHits( st, objects, weld );
+	st.stickyHits.clear();
 }
 
 StickyStats writeSticky( Box3DSharedState& st, SIM_ObjectArray& objects )
 {
-	std::vector<Box3DStickyHit> hits;
-	hits.swap( st.stickyHits );
-	std::unordered_map<uint64_t, std::vector<StickyLine>> byNetwork;
+	std::unordered_map<uint64_t, std::vector<const Box3DStickyLine*>> byNetwork;
 	std::vector<uint64_t> networkOrder;
-	int noName = 0, noNetwork = 0;
-
-	if ( !hits.empty() )
+	for ( const Box3DStickyLine& line : st.stickyLines )
 	{
-		// The strongest first, so a pair's limited lines are its hardest hits, and the same contact point seen from
-		// both pieces (each asks) is the one line.
-		std::stable_sort( hits.begin(), hits.end(), []( const Box3DStickyHit& x, const Box3DStickyHit& y ) {
-			const uint64_t kx = pairKeyOf( x.keyA, x.keyB ), ky = pairKeyOf( y.keyA, y.keyB );
-			return kx != ky ? kx < ky : x.impulse > y.impulse;
-		} );
-		StickyCounts& counts = st.stickyCounts;
-		if ( !st.stickyCountsKnown || st.stickyCountsKey != stickyStateKey( st, objects ) )
-		{
-			counts = StickyCounts();
-			countExistingLines( st, objects, counts );
-			st.stickyCountsKnown = true;
-		}
-		std::unordered_map<int, std::string> objectNames;
-		for ( int i = 0; i < objects.entries(); ++i )
-		{
-			const UT_String& nm = objects( i )->getName();
-			objectNames[objects( i )->getObjectId()] = nm.isstring() ? nm.buffer() : "";
-		}
-		PieceNames names( objectNames );
-		const auto allowedMore = [&]( const Box3DBodyMirror* m, uint64_t key, bool newPair ) {
-			const Box3DStickyEntry* e = m ? stickyOf( *m ) : nullptr;
-			if ( !e || !newPair || e->maxObjects <= 0 )
-				return true;
-			const auto it = counts.stuck.find( key );
-			return ( it == counts.stuck.end() ? 0 : it->second ) < e->maxObjects;
-		};
-		size_t i = 0;
-		while ( i < hits.size() )
-		{
-			const uint64_t pair = pairKeyOf( hits[i].keyA, hits[i].keyB );
-			size_t end = i;
-			while ( end < hits.size() && pairKeyOf( hits[end].keyA, hits[end].keyB ) == pair )
-				++end;
-			// The pair's contact points, strongest first, one line each.
-			std::vector<const Box3DStickyHit*> chosen;
-			for ( size_t k = i; k < end; ++k )
-			{
-				const Box3DStickyHit& h = hits[k];
-				bool same = false;
-				for ( const Box3DStickyHit* c : chosen )
-					same =
-						same || ( std::abs( c->pos[0] - h.pos[0] ) < 1e-5 && std::abs( c->pos[1] - h.pos[1] ) < 1e-5 &&
-								  std::abs( c->pos[2] - h.pos[2] ) < 1e-5 );
-				if ( !same )
-					chosen.push_back( &h );
-			}
-			i = end;
-			const Box3DStickyHit& first = *chosen.front();
-			const Box3DStickyEntry* entry = stickyOf( *first.a );
-			const auto existing = counts.lines.find( pair );
-			const int have = existing == counts.lines.end() ? 0 : existing->second;
-			const bool newPair = have == 0;
-			const std::string otherName = first.b			   ? objectNames[first.b->objectId]
-										  : first.colliderName ? *first.colliderName
-															   : std::string();
-			if ( !entry || ignored( entry->ignore, otherName ) || !allowedMore( first.a, first.keyA, newPair ) ||
-				 ( first.b && !allowedMore( first.b, first.keyB, newPair ) ) )
-				continue;
-			const int room = std::max( 1, entry->maxPoints ) - have;
-			if ( room <= 0 )
-				continue;
-			uint64_t netKey = 0;
-			Box3DJointNetwork* net = pickNetwork( st, first, netKey );
-			if ( !net )
-			{
-				++noNetwork;
-				continue;
-			}
-			const std::string* nameA = names.of( *first.a );
-			const std::string* nameB = first.b ? names.of( *first.b ) : nullptr;
-			const std::string colliderName = first.colliderName ? *first.colliderName : std::string();
-			if ( !nameA || ( first.b && !nameB ) )
-			{
-				++noName;
-				continue;
-			}
-			std::vector<StickyLine>& lines = byNetwork[netKey];
-			if ( lines.empty() )
-				networkOrder.push_back( netKey );
-			int made = 0;
-			for ( const Box3DStickyHit* c : chosen )
-			{
-				if ( made >= room )
-					break;
-				StickyLine line;
-				line.hit = c;
-				line.nameA = *nameA;
-				line.nameB = nameB ? *nameB : colliderName;
-				lines.push_back( std::move( line ) );
-				++made;
-			}
-			for ( int k = 0; k < made; ++k )
-				counts.add( first.keyA, first.keyB );
-		}
+		std::vector<const Box3DStickyLine*>& lines = byNetwork[line.network];
+		if ( lines.empty() )
+			networkOrder.push_back( line.network );
+		lines.push_back( &line );
 	}
 
 	// Last frame's new lines stop being new in the networks nothing is added to this frame.
@@ -585,7 +649,7 @@ StickyStats writeSticky( Box3DSharedState& st, SIM_ObjectArray& objects )
 		if ( !byNetwork.count( key ) )
 			toClear.push_back( key );
 
-	const auto writeNetwork = [&]( uint64_t key, const std::vector<StickyLine>* lines ) {
+	const auto writeNetwork = [&]( uint64_t key, const std::vector<const Box3DStickyLine*>* lines ) {
 		const auto netIt = st.jointNetworks.find( key );
 		if ( netIt == st.jointNetworks.end() || netIt->second.visited != st.syncStamp )
 		{
@@ -604,7 +668,7 @@ StickyStats writeSticky( Box3DSharedState& st, SIM_ObjectArray& objects )
 			SIM_GeometryAutoWriteLock lock( geo );
 			GU_Detail* gdp = &lock.getGdp();
 			if ( lines )
-				writeLines( gdp, *lines );
+				writeLines( gdp, *lines, st.world );
 			else if ( GA_PrimitiveGroup* old = gdp->findPrimitiveGroup( kNewStickyGroup ) )
 				gdp->destroyPrimitiveGroup( old );
 		}
@@ -639,12 +703,17 @@ StickyStats writeSticky( Box3DSharedState& st, SIM_ObjectArray& objects )
 	for ( const uint64_t key : toClear )
 		writeNetwork( key, nullptr );
 
-	if ( !hits.empty() )
+	// The welds hold until the next joint sync has made the lines' joints.
+	for ( const Box3DStickyLine& line : st.stickyLines )
+		if ( line.weld )
+			st.stickyWelds.push_back( line.weld );
+	if ( st.stickyCountsChecked )
 		st.stickyCountsKey = stickyStateKey( st, objects ); // the counts already include what was just written
 
 	StickyStats stats;
-	stats.noName = noName;
-	stats.noNetwork = noNetwork;
+	stats.noName = st.stickyNoName;
+	stats.noNetwork = st.stickyNoNetwork;
+	st.stickyLines.clear();
 	return stats;
 }
 
