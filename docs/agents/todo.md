@@ -34,8 +34,10 @@ unverified: [status.md](status.md), [status-areas.md](status-areas.md). Index an
   Collide Relationship the box affects), which Box3D does not, and its box ends slower than ours after a row of moving
   particles hits it (`point_affectors`: 5.1 m against 7.5 m): Bullet's particles are not infinite mass. Cost
   (`bench.py particles`, 3468 boxes, 2026-12-04): 9 ms a frame on 5929 still particles against Bullet's 170, 20 to 31
-  on 23409 against 361. The pile on still particles stays dear after it lands (Box3D Step 3.3 ms against 0.19 for
-  the same pile on a ground box, `features`): not traced, whether it is the bumpy floor or bodies kept awake.
+  on 23409 against 361. The pile on still particles stays dear after it lands
+  (`bench.py particles:n=3468,frames=160`, box3d: 948 of 3468 boxes still moving at frame 160 with kinematic particles,
+  396 with static ones, the pile not asleep in either): the bumpy floor keeps some columns rocking awake. Not looked at
+  further.
 * Glue's break timing against Bullet's (breaks before the step, Box3D after it; `glue_row_scene`, Glue as One Body on).
   A pair landing from 1, 3 or 6 breaks on the same frame in both, at every Strength tried, and its pose shows nothing of
   the late break (two free boxes sink into the ground just as far). A box dropped 4 on a pair or a row of 4 breaks one

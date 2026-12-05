@@ -2,10 +2,13 @@
 //
 // An affector with points and no primitives (POP particles, as RBD Bullet
 // Solver takes them): every point is a sphere of radius `pscale` at its
-// position, followed as a kinematic body so a moving particle pushes what it
-// touches. Particles are told apart by `id` (else the point number); a body is
-// made when a particle is first seen, moved by a target pose each step and
-// destroyed when the particle is gone.
+// position. A still particle is a static body (a kinematic one links every body
+// it touches into one island, which keeps a pile on a floor of them awake long
+// after it has settled); a particle that moves is retyped kinematic and followed
+// by a target pose each step, so it pushes what it touches, and goes back to
+// static once it has stayed put. Particles are told apart by `id` (else the
+// point number); a body is made when a particle is first seen and destroyed when
+// the particle is gone.
 #include "Box3DAffectors.h"
 #include "Box3DHoudiniUtil.h" // box3dPos
 #include "core/Box3DDebug.h"
@@ -40,7 +43,7 @@ void syncPointSpheres( Box3DSharedState& st, Box3DAffectorBody& ab, const GU_Det
 {
 	const uint64_t stamp = ++ab.sphereStamp;
 	b3dop::BodySettings body = material;
-	body.type = b3dop::BodySettings::Type::Kinematic;
+	body.type = b3dop::BodySettings::Type::Static;
 
 	const GA_ROHandleF pscale( gdp, GA_ATTRIB_POINT, "pscale" );
 	const GA_ROHandleID ids( gdp, GA_ATTRIB_POINT, "id" );
@@ -89,6 +92,7 @@ void syncPointSpheres( Box3DSharedState& st, Box3DAffectorBody& ab, const GU_Det
 			s.radius = radius;
 			b3dop::copy3( s.pos, pos );
 			s.driven = false;
+			s.kinematic = false;
 			++counts.spheres;
 			continue;
 		}
@@ -97,17 +101,34 @@ void syncPointSpheres( Box3DSharedState& st, Box3DAffectorBody& ab, const GU_Det
 		if ( moved )
 		{
 			if ( st.stepDt > 0.0f )
-				st.world.setTargetTransformByHandle( s.handle, pos, rot, st.stepDt );
+			{
+				if ( !s.kinematic )
+				{
+					st.world.setTypeByHandle( s.handle, b3dop::BodySettings::Type::Kinematic );
+					// Box3D refuses silently, so read the type back
+					s.kinematic = st.world.typeByHandle( s.handle ) == b3dop::BodySettings::Type::Kinematic;
+				}
+				if ( s.kinematic )
+					st.world.setTargetTransformByHandle( s.handle, pos, rot, st.stepDt );
+				else
+					st.world.setTransformByHandle( s.handle, pos, rot );
+			}
 			else
 				st.world.setTransformByHandle( s.handle, pos, rot );
 			b3dop::copy3( s.pos, pos );
-			s.driven = st.stepDt > 0.0f;
+			s.driven = s.kinematic && st.stepDt > 0.0f;
 			++counts.moved;
 		}
 		else if ( s.driven )
 		{
 			st.world.setVelocityByHandle( s.handle, zero, zero ); // it stopped
 			s.driven = false;
+		}
+		else if ( s.kinematic )
+		{
+			// Still for a whole step: static again.
+			st.world.setTypeByHandle( s.handle, b3dop::BodySettings::Type::Static );
+			s.kinematic = st.world.typeByHandle( s.handle ) != b3dop::BodySettings::Type::Static;
 		}
 	}
 

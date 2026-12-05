@@ -713,15 +713,16 @@ struct Box3DObjectSync
 // A static collider made from an affector object (an object that is not solved
 // by us but affects our objects through a collision relationship, e.g. a Static
 // Object DOP). One body, one triangle mesh.
-// One particle of a point affector (Box3DPointAffectors.cpp): a kinematic
-// sphere at its position.
+// One particle of a point affector (Box3DPointAffectors.cpp): a sphere at its
+// position, static while it is still and kinematic while it moves.
 struct Box3DPointSphere
 {
 	b3dop::BodyHandle handle = 0;
 	uint64_t stamp = 0;			 // Box3DAffectorBody::sphereStamp that last saw the point
 	double pos[3] = { 0, 0, 0 }; // as last given to Box3D
 	float radius = 0.0f;
-	bool driven = false; // given a target last step (velocity to clear)
+	bool driven = false;	// given a target last step (velocity to clear)
+	bool kinematic = false; // retyped kinematic by its first move, until it has stayed put
 };
 
 struct Box3DAffectorBody

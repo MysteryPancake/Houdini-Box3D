@@ -680,11 +680,11 @@ def test_affector_relationships():
                    "Make Mutual, else both to fall)")]
 
 
-def particle_scene(kind, tag, points, gravity, life=100.0, box_y=3.0):
+def particle_scene(kind, tag, points, gravity, life=100.0, box_y=3.0, wrangle=None):
     """A packed box (`box`, at `box_y`) and a POP object (`particles`) born on the first frame from `points` (a SOP
     path), in a Merge whose default Left Inputs Affect Right Inputs makes the particles affect the box: the box is
     solved by the Box3D Solver (`kind` box3d) or RBD Bullet Solver (with Gravity when `gravity`; the Box3D solver's
-    gravity is off otherwise). Returns (dop, the box's name)."""
+    gravity is off otherwise). `wrangle` is VEX for a POP Wrangle after the source. Returns (dop, the box's name)."""
     path, names = packed_boxes(f"particle_box_{kind}_{tag}", [{"size": (1, 1, 1), "center": (0, box_y, 0)}])
     dop = new_dopnet(f"particle_{kind}_{tag}")
     if kind == "bullet":
@@ -713,7 +713,12 @@ def particle_scene(kind, tag, points, gravity, life=100.0, box_y=3.0):
     set_parm(source, ["constantactivate"], 0)
     set_expression(source, ["impulseactiveate"], "$SF == 1")
     set_parm(source, ["inheritattrib"], "v pscale")
-    pop.setInput(1, source)
+    last = source
+    if wrangle:
+        last = create(dop, "popwrangle", "wrangle")
+        last.setInput(0, source)
+        set_parm(last, ["snippet"], wrangle)
+    pop.setInput(1, last)
     finish(dop, merge(dop, [pop, solved], "both"))
     return dop, names[0]
 
@@ -759,6 +764,15 @@ def test_point_affectors():
                           f"particles moving at 6 m/s: box x after 30 frames Box3D {pushed['box3d']:.2f}, Bullet "
                           f"{pushed['bullet']:.2f} (expected more than 0.5 in both: Box3D's moving spheres carry it at "
                           f"their speed, Bullet's end slower)"))
+    # Still until frame 24, then moving: the particles change from static to kinematic bodies and carry the box
+    row = [{"P": (-1.5, 0.1 * i - 0.3, 0.0), "pscale": 0.1} for i in range(7)]
+    dop, name = particle_scene("box3d", "starts", plain_points("particle_starts_box3d", row), False, box_y=0.0,
+                               wrangle="if (@Frame >= 25) v@v = {6, 0, 0};")
+    xs = step(dop, 48, lambda sim, f: packed_positions(sim, "box")[name][0])
+    ok = abs(xs[20]) < 0.01 and xs[48] > 0.5
+    results.append(Result("point_affectors", Result.PASS if ok else Result.FAIL,
+                          f"particles still until frame 24, then 6 m/s: box x {xs[20]:.3f} on frame 20 (expected 0), "
+                          f"{xs[48]:.2f} on frame 48 (expected more than 0.5)"))
     return results
 
 

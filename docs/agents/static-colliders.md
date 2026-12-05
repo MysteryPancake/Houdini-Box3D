@@ -60,10 +60,13 @@ named `height` that is one voxel thick (with no `name` attribute, the first such
   but is unused here.
 
 **Point affectors** (`syncPointSpheres`, Box3DPointAffectors.cpp). An affector with points and no primitives (POP
-particles) is a kinematic sphere per point, keyed by `id` (else the point number) in `Box3DAffectorBody::spheres`: at the
-point's position through the object's transform, radius `pscale` (`kMinPointRadius` when it has none or less; `scale` is
-ignored), as RBD Bullet Solver sizes them. A moved particle gets `setTargetTransformByHandle` over the step, so it pushes
-what it touches, a stopped one its velocity cleared; a new `pscale` rebuilds the sphere, and a dead particle (`dead`, or
+particles) is a sphere per point, keyed by `id` (else the point number) in `Box3DAffectorBody::spheres`: at the point's
+position through the object's transform, radius `pscale` (`kMinPointRadius` when it has none or less; `scale` is
+ignored), as RBD Bullet Solver sizes them. A still particle is a static body: a kinematic one links every body it
+touches into one island, so a pile on a floor of them stays awake long after it settles (in `bench.py
+particles:n=3468,frames=160` 948 boxes still move at frame 160 with kinematic spheres, 396 with static ones). A moved particle is retyped kinematic and gets
+`setTargetTransformByHandle` over the step, so it pushes what it touches; a stopped one has its velocity cleared, and
+the next step it has not moved it is static again. A new `pscale` rebuilds the sphere, and a dead particle (`dead`, or
 gone from the geometry) loses its body. Material as for any affector. One way: the particles are infinite mass, so a box
 they hit is carried at their speed (Bullet's ends slower: 7.5 m against 5.1 m in `point_affectors`), and nothing is
 written back to them (Bullet writes `Feedback` impacts onto them). Test `point_affectors`.
