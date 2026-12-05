@@ -1,6 +1,6 @@
 """Bar chart (SVG) of Box3D against RBD Bullet Solver, from the JSON that bench.py saves: each solver as a DOP (the
 Box3D Solver DOP, RBD Bullet Solver) and as a SOP (the Box3D Solver SOP, RBD Bullet Solver SOP) when the scenario was
-run in it. Every solver is named with its form after it: Bullet (DOP), Bullet (SOP), Box3D (DOP), Box3D (SOP).
+run in it. Every solver is named with its form after it: Bullet (SOP), Bullet (DOP), Box3D (SOP), Box3D (DOP).
 
 bench.py redraws out/bench/latest.svg from every scenario's results file on every run. To draw one from saved results (a
 file, or a folder of them), with plain Python (no Houdini needed):
@@ -21,12 +21,12 @@ import statistics
 import sys
 from xml.sax.saxutils import escape
 
-COLORS = {"bullet": "#eb6834", "bulletsop": "#e8b02e", "box3d": "#2a78d6", "box3dsop": "#2b9a73"}
+COLORS = {"bulletsop": "#e8b02e", "bullet": "#eb6834", "box3dsop": "#2b9a73", "box3d": "#2a78d6"}
 OUTLIER_RATIO = 5.0
 TITLE = "Bullet vs Box3D"
 
 # The bars of a group, top to bottom: record kind -> its name in the chart and in bench.py's output
-KIND_NAMES = {"bullet": "Bullet (DOP)", "bulletsop": "Bullet (SOP)", "box3d": "Box3D (DOP)", "box3dsop": "Box3D (SOP)"}
+KIND_NAMES = {"bulletsop": "Bullet (SOP)", "bullet": "Bullet (DOP)", "box3dsop": "Box3D (SOP)", "box3d": "Box3D (DOP)"}
 BULLET_KINDS = ("bullet", "bulletsop")
 BOX3D_KINDS = ("box3d", "box3dsop")
 

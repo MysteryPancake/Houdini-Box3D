@@ -1,136 +1,172 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 1392" width="1280" height="1392" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="12" role="img" aria-label="Bar chart of median seconds per frame, Bullet and Box3D (DOP and SOP), by scenario">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 1783" width="1280" height="1783" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="12" role="img" aria-label="Bar chart of median seconds per frame, Bullet and Box3D (DOP and SOP), by scenario">
 <style>
 .bg{fill:#fcfcfb}.tx{fill:#0b0b0b}.mu{fill:#52514e}.grid{stroke:#e1e0d9}.axis{stroke:#c3c2b7}
-.bullet{fill:#eb6834}.box{fill:#2a78d6}.sop{fill:#2b9a73}
+.bulletsop{fill:#e8b02e}.bullet{fill:#eb6834}.box3dsop{fill:#2b9a73}.box3d{fill:#2a78d6}
 @media (prefers-color-scheme: dark){.bg{fill:#151515}.tx{fill:#f0efec}.mu{fill:#c3c2b7}.grid{stroke:#2c2c2a}.axis{stroke:#383835}}
 </style>
-<rect class="bg" width="1280" height="1392"/>
+<rect class="bg" width="1280" height="1783"/>
 <text class="tx" x="650.0" y="36" font-size="18" font-weight="500" text-anchor="middle">Bullet vs Box3D</text>
-<line class="grid" x1="110.0" y1="64" x2="110.0" y2="1288"/>
-<text class="mu" x="110.0" y="1304" text-anchor="middle">0 s</text>
-<line class="grid" x1="595.2" y1="64" x2="595.2" y2="1288"/>
-<text class="mu" x="595.2" y="1304" text-anchor="middle">0.05 s</text>
-<line class="grid" x1="1080.4" y1="64" x2="1080.4" y2="1288"/>
-<text class="mu" x="1080.4" y="1304" text-anchor="middle">0.1 s</text>
+<line class="grid" x1="110.0" y1="64" x2="110.0" y2="1679"/>
+<text class="mu" x="110.0" y="1695" text-anchor="middle">0 s</text>
+<line class="grid" x1="536.2" y1="64" x2="536.2" y2="1679"/>
+<text class="mu" x="536.2" y="1695" text-anchor="middle">0.1 s</text>
+<line class="grid" x1="962.5" y1="64" x2="962.5" y2="1679"/>
+<text class="mu" x="962.5" y="1695" text-anchor="middle">0.2 s</text>
 <text class="tx" x="100" y="86" text-anchor="end">Pile</text>
-<rect class="bullet" x="110" y="70" width="1058.6" height="14" rx="4"/>
-<text class="mu" x="1174.6" y="81">0.109 s</text>
-<rect class="box" x="110" y="87" width="14.3" height="14" rx="4"/>
-<text class="mu" x="130.3" y="98">0.0015 s</text>
-<rect class="sop" x="110" y="104" width="27.6" height="14" rx="4"/>
-<text class="mu" x="143.6" y="115">0.0028 s</text>
-<text class="tx" x="100" y="154" text-anchor="end">Joints</text>
-<rect class="bullet" x="110" y="138" width="972.3" height="14" rx="4"/>
-<text class="mu" x="1088.3" y="149">0.100 s</text>
-<rect class="box" x="110" y="155" width="22.6" height="14" rx="4"/>
-<text class="mu" x="138.6" y="166">0.0023 s</text>
-<rect class="sop" x="110" y="172" width="40.8" height="14" rx="4"/>
-<text class="mu" x="156.8" y="183">0.0042 s</text>
-<text class="tx" x="100" y="222" text-anchor="end">Hulls</text>
-<rect class="bullet" x="110" y="206" width="1030.3" height="14" rx="4"/>
-<text class="mu" x="1146.3" y="217">0.106 s</text>
-<rect class="box" x="110" y="223" width="23.7" height="14" rx="4"/>
-<text class="mu" x="139.7" y="234">0.0024 s</text>
-<rect class="sop" x="110" y="240" width="32.7" height="14" rx="4"/>
-<text class="mu" x="148.7" y="251">0.0034 s</text>
-<text class="tx" x="100" y="290" text-anchor="end">Concave</text>
-<rect class="bullet" x="110" y="274" width="967.5" height="14" rx="4"/>
-<text class="mu" x="1083.5" y="285">0.100 s</text>
-<rect class="box" x="110" y="291" width="27.7" height="14" rx="4"/>
-<text class="mu" x="143.7" y="302">0.0029 s</text>
-<rect class="sop" x="110" y="308" width="36.2" height="14" rx="4"/>
-<text class="mu" x="152.2" y="319">0.0037 s</text>
-<text class="tx" x="100" y="358" text-anchor="end">Features</text>
-<rect class="bullet" x="110" y="342" width="925.3" height="14" rx="4"/>
-<text class="mu" x="1041.3" y="353">0.095 s</text>
-<rect class="box" x="110" y="359" width="38.4" height="14" rx="4"/>
-<text class="mu" x="154.4" y="370">0.0040 s</text>
-<rect class="sop" x="110" y="376" width="53.2" height="14" rx="4"/>
-<text class="mu" x="169.2" y="387">0.0055 s</text>
-<text class="tx" x="100" y="426" text-anchor="end">Heightfield</text>
-<rect class="bullet" x="110" y="410" width="920.7" height="14" rx="4"/>
-<text class="mu" x="1036.7" y="421">0.095 s</text>
-<rect class="box" x="110" y="427" width="38.9" height="14" rx="4"/>
-<text class="mu" x="154.9" y="438">0.0040 s</text>
-<rect class="sop" x="110" y="444" width="51.6" height="14" rx="4"/>
-<text class="mu" x="167.6" y="455">0.0053 s</text>
-<text class="tx" x="100" y="494" text-anchor="end">Collider</text>
-<rect class="bullet" x="110" y="478" width="1013.4" height="14" rx="4"/>
-<text class="mu" x="1129.4" y="489">0.104 s</text>
-<rect class="box" x="110" y="495" width="40.1" height="14" rx="4"/>
-<text class="mu" x="156.1" y="506">0.0041 s</text>
-<rect class="sop" x="110" y="512" width="44.3" height="14" rx="4"/>
-<text class="mu" x="160.3" y="523">0.0046 s</text>
-<text class="tx" x="100" y="562" text-anchor="end">Edit</text>
-<rect class="bullet" x="110" y="546" width="1002.8" height="14" rx="4"/>
-<text class="mu" x="1118.8" y="557">0.103 s</text>
-<rect class="box" x="110" y="563" width="44.5" height="14" rx="4"/>
-<text class="mu" x="160.5" y="574">0.0046 s</text>
-<text class="tx" x="100" y="630" text-anchor="end">Breaking</text>
-<rect class="bullet" x="110" y="614" width="980.0" height="14" rx="4"/>
-<text class="mu" x="1096.0" y="625">0.101 s</text>
-<rect class="box" x="110" y="631" width="60.4" height="14" rx="4"/>
-<text class="mu" x="176.4" y="642">0.0062 s</text>
-<rect class="sop" x="110" y="648" width="93.3" height="14" rx="4"/>
-<text class="mu" x="209.3" y="659">0.0096 s</text>
-<text class="tx" x="100" y="698" text-anchor="end">Particles</text>
-<rect class="bullet" x="110" y="682" width="906.8" height="14" rx="4"/>
-<text class="mu" x="1022.8" y="693">0.093 s</text>
-<rect class="box" x="110" y="699" width="70.4" height="14" rx="4"/>
-<text class="mu" x="186.4" y="710">0.0072 s</text>
-<text class="tx" x="100" y="766" text-anchor="end">Static</text>
-<rect class="bullet" x="110" y="750" width="1026.6" height="14" rx="4"/>
-<text class="mu" x="1142.6" y="761">0.106 s</text>
-<rect class="box" x="110" y="767" width="89.5" height="14" rx="4"/>
-<text class="mu" x="205.5" y="778">0.0092 s</text>
-<rect class="sop" x="110" y="784" width="114.4" height="14" rx="4"/>
-<text class="mu" x="230.4" y="795">0.012 s</text>
-<text class="tx" x="100" y="834" text-anchor="end">Forces</text>
-<rect class="bullet" x="110" y="818" width="959.8" height="14" rx="4"/>
-<text class="mu" x="1075.8" y="829">0.099 s</text>
-<rect class="box" x="110" y="835" width="95.7" height="14" rx="4"/>
-<text class="mu" x="211.7" y="846">0.0099 s</text>
-<rect class="sop" x="110" y="852" width="112.0" height="14" rx="4"/>
-<text class="mu" x="228.0" y="863">0.012 s</text>
-<text class="tx" x="100" y="902" text-anchor="end">Wall</text>
-<rect class="bullet" x="110" y="886" width="1000.8" height="14" rx="4"/>
-<text class="mu" x="1116.8" y="897">0.103 s</text>
-<rect class="box" x="110" y="903" width="241.3" height="14" rx="4"/>
-<text class="mu" x="357.3" y="914">0.025 s</text>
-<rect class="sop" x="110" y="920" width="285.7" height="14" rx="4"/>
-<text class="mu" x="401.7" y="931">0.029 s</text>
-<text class="tx" x="100" y="970" text-anchor="end">Objects</text>
-<rect class="bullet" x="110" y="954" width="953.7" height="14" rx="4"/>
-<text class="mu" x="1069.7" y="965">0.098 s</text>
-<rect class="box" x="110" y="971" width="267.2" height="14" rx="4"/>
-<text class="mu" x="383.2" y="982">0.028 s</text>
-<text class="tx" x="100" y="1038" text-anchor="end">Animated</text>
-<rect class="bullet" x="110" y="1022" width="1080.0" height="14" rx="4"/>
-<text class="mu" x="1196.0" y="1033">0.111 s</text>
-<rect class="box" x="110" y="1039" width="296.6" height="14" rx="4"/>
-<text class="mu" x="412.6" y="1050">0.031 s</text>
-<rect class="sop" x="110" y="1056" width="263.8" height="14" rx="4"/>
-<text class="mu" x="379.8" y="1067">0.027 s</text>
-<text class="tx" x="100" y="1106" text-anchor="end">Agents</text>
-<rect class="bullet" x="110" y="1090" width="971.3" height="14" rx="4"/>
-<text class="mu" x="1087.3" y="1101">0.100 s</text>
-<rect class="box" x="110" y="1107" width="298.7" height="14" rx="4"/>
-<text class="mu" x="414.7" y="1118">0.031 s</text>
-<text class="tx" x="100" y="1174" text-anchor="end">Emission (SOP)</text>
-<rect class="bullet" x="110" y="1158" width="1047.5" height="14" rx="4"/>
-<text class="mu" x="1163.5" y="1169">0.108 s</text>
-<rect class="sop" x="110" y="1192" width="358.1" height="14" rx="4"/>
-<text class="mu" x="474.1" y="1203">0.037 s</text>
-<text class="tx" x="100" y="1242" text-anchor="end">Fracture</text>
-<rect class="bullet" x="110" y="1226" width="961.7" height="14" rx="4"/>
-<text class="mu" x="1077.7" y="1237">0.099 s</text>
-<rect class="box" x="110" y="1243" width="367.2" height="14" rx="4"/>
-<text class="mu" x="483.2" y="1254">0.038 s</text>
-<rect class="sop" x="110" y="1260" width="459.2" height="14" rx="4"/>
-<text class="mu" x="575.2" y="1271">0.047 s</text>
-<line class="axis" x1="110" y1="64" x2="110" y2="1288"/>
-<text class="mu" x="650.0" y="1320" text-anchor="middle">Median seconds per frame</text>
-<rect class="bullet" x="480.0" y="1348" width="10" height="10" rx="2"/><text class="mu" x="496.0" y="1358">Bullet</text>
-<rect class="box" x="584.0" y="1348" width="10" height="10" rx="2"/><text class="mu" x="600.0" y="1358">Box3D</text>
-<rect class="sop" x="688.0" y="1348" width="10" height="10" rx="2"/><text class="mu" x="704.0" y="1358">Box3D SOP</text>
+<rect class="bulletsop" x="110" y="70" width="804.0" height="14" rx="4"/>
+<text class="mu" x="920.0" y="81">0.189 s</text>
+<rect class="bullet" x="110" y="87" width="453.6" height="14" rx="4"/>
+<text class="mu" x="569.6" y="98">0.106 s</text>
+<rect class="box3dsop" x="110" y="104" width="12.0" height="14" rx="4"/>
+<text class="mu" x="128.0" y="115">0.0028 s</text>
+<rect class="box3d" x="110" y="121" width="6.1" height="14" rx="4"/>
+<text class="mu" x="122.1" y="132">0.0014 s</text>
+<text class="tx" x="100" y="171" text-anchor="end">Joints</text>
+<rect class="bulletsop" x="110" y="155" width="643.5" height="14" rx="4"/>
+<text class="mu" x="759.5" y="166">0.151 s</text>
+<rect class="bullet" x="110" y="172" width="431.4" height="14" rx="4"/>
+<text class="mu" x="547.4" y="183">0.101 s</text>
+<rect class="box3dsop" x="110" y="189" width="17.5" height="14" rx="4"/>
+<text class="mu" x="133.5" y="200">0.0041 s</text>
+<rect class="box3d" x="110" y="206" width="10.0" height="14" rx="4"/>
+<text class="mu" x="126.0" y="217">0.0023 s</text>
+<text class="tx" x="100" y="256" text-anchor="end">Hulls</text>
+<rect class="bulletsop" x="110" y="240" width="513.5" height="14" rx="4"/>
+<text class="mu" x="629.5" y="251">0.120 s</text>
+<rect class="bullet" x="110" y="257" width="483.4" height="14" rx="4"/>
+<text class="mu" x="599.4" y="268">0.113 s</text>
+<rect class="box3dsop" x="110" y="274" width="14.5" height="14" rx="4"/>
+<text class="mu" x="130.5" y="285">0.0034 s</text>
+<rect class="box3d" x="110" y="291" width="10.5" height="14" rx="4"/>
+<text class="mu" x="126.5" y="302">0.0025 s</text>
+<text class="tx" x="100" y="341" text-anchor="end">Concave</text>
+<rect class="bulletsop" x="110" y="325" width="580.3" height="14" rx="4"/>
+<text class="mu" x="696.3" y="336">0.136 s</text>
+<rect class="bullet" x="110" y="342" width="408.3" height="14" rx="4"/>
+<text class="mu" x="524.3" y="353">0.096 s</text>
+<rect class="box3dsop" x="110" y="359" width="15.9" height="14" rx="4"/>
+<text class="mu" x="131.9" y="370">0.0037 s</text>
+<rect class="box3d" x="110" y="376" width="15.2" height="14" rx="4"/>
+<text class="mu" x="131.2" y="387">0.0036 s</text>
+<text class="tx" x="100" y="426" text-anchor="end">Features</text>
+<rect class="bulletsop" x="110" y="410" width="349.4" height="14" rx="4"/>
+<text class="mu" x="465.4" y="421">0.082 s</text>
+<rect class="bullet" x="110" y="427" width="398.7" height="14" rx="4"/>
+<text class="mu" x="514.7" y="438">0.094 s</text>
+<rect class="box3dsop" x="110" y="444" width="21.2" height="14" rx="4"/>
+<text class="mu" x="137.2" y="455">0.0050 s</text>
+<rect class="box3d" x="110" y="461" width="16.5" height="14" rx="4"/>
+<text class="mu" x="132.5" y="472">0.0039 s</text>
+<text class="tx" x="100" y="511" text-anchor="end">Collider</text>
+<rect class="bulletsop" x="110" y="495" width="435.7" height="14" rx="4"/>
+<text class="mu" x="551.7" y="506">0.102 s</text>
+<rect class="bullet" x="110" y="512" width="449.6" height="14" rx="4"/>
+<text class="mu" x="565.6" y="523">0.105 s</text>
+<rect class="box3dsop" x="110" y="529" width="19.2" height="14" rx="4"/>
+<text class="mu" x="135.2" y="540">0.0045 s</text>
+<rect class="box3d" x="110" y="546" width="17.7" height="14" rx="4"/>
+<text class="mu" x="133.7" y="557">0.0042 s</text>
+<text class="tx" x="100" y="596" text-anchor="end">Heightfield</text>
+<rect class="bulletsop" x="110" y="580" width="377.6" height="14" rx="4"/>
+<text class="mu" x="493.6" y="591">0.089 s</text>
+<rect class="bullet" x="110" y="597" width="410.1" height="14" rx="4"/>
+<text class="mu" x="526.1" y="608">0.096 s</text>
+<rect class="box3dsop" x="110" y="614" width="25.8" height="14" rx="4"/>
+<text class="mu" x="141.8" y="625">0.0061 s</text>
+<rect class="box3d" x="110" y="631" width="18.4" height="14" rx="4"/>
+<text class="mu" x="134.4" y="642">0.0043 s</text>
+<text class="tx" x="100" y="681" text-anchor="end">Edit</text>
+<rect class="bullet" x="110" y="682" width="476.6" height="14" rx="4"/>
+<text class="mu" x="592.6" y="693">0.112 s</text>
+<rect class="box3d" x="110" y="716" width="20.7" height="14" rx="4"/>
+<text class="mu" x="136.7" y="727">0.0049 s</text>
+<text class="tx" x="100" y="766" text-anchor="end">Breaking</text>
+<rect class="bulletsop" x="110" y="750" width="524.3" height="14" rx="4"/>
+<text class="mu" x="640.3" y="761">0.123 s</text>
+<rect class="bullet" x="110" y="767" width="440.4" height="14" rx="4"/>
+<text class="mu" x="556.4" y="778">0.103 s</text>
+<rect class="box3dsop" x="110" y="784" width="40.5" height="14" rx="4"/>
+<text class="mu" x="156.5" y="795">0.0095 s</text>
+<rect class="box3d" x="110" y="801" width="25.3" height="14" rx="4"/>
+<text class="mu" x="141.3" y="812">0.0059 s</text>
+<text class="tx" x="100" y="851" text-anchor="end">Particles</text>
+<rect class="bullet" x="110" y="852" width="423.2" height="14" rx="4"/>
+<text class="mu" x="539.2" y="863">0.099 s</text>
+<rect class="box3d" x="110" y="886" width="28.2" height="14" rx="4"/>
+<text class="mu" x="144.2" y="897">0.0066 s</text>
+<text class="tx" x="100" y="936" text-anchor="end">Static</text>
+<rect class="bulletsop" x="110" y="920" width="648.7" height="14" rx="4"/>
+<text class="mu" x="764.7" y="931">0.152 s</text>
+<rect class="bullet" x="110" y="937" width="441.3" height="14" rx="4"/>
+<text class="mu" x="557.3" y="948">0.104 s</text>
+<rect class="box3dsop" x="110" y="954" width="49.2" height="14" rx="4"/>
+<text class="mu" x="165.2" y="965">0.012 s</text>
+<rect class="box3d" x="110" y="971" width="38.0" height="14" rx="4"/>
+<text class="mu" x="154.0" y="982">0.0089 s</text>
+<text class="tx" x="100" y="1021" text-anchor="end">Forces</text>
+<rect class="bulletsop" x="110" y="1005" width="415.0" height="14" rx="4"/>
+<text class="mu" x="531.0" y="1016">0.097 s</text>
+<rect class="bullet" x="110" y="1022" width="435.2" height="14" rx="4"/>
+<text class="mu" x="551.2" y="1033">0.102 s</text>
+<rect class="box3dsop" x="110" y="1039" width="49.0" height="14" rx="4"/>
+<text class="mu" x="165.0" y="1050">0.012 s</text>
+<rect class="box3d" x="110" y="1056" width="41.6" height="14" rx="4"/>
+<text class="mu" x="157.6" y="1067">0.0098 s</text>
+<text class="tx" x="100" y="1106" text-anchor="end">Wall</text>
+<rect class="bulletsop" x="110" y="1090" width="709.2" height="14" rx="4"/>
+<text class="mu" x="825.2" y="1101">0.166 s</text>
+<rect class="bullet" x="110" y="1107" width="439.1" height="14" rx="4"/>
+<text class="mu" x="555.1" y="1118">0.103 s</text>
+<rect class="box3dsop" x="110" y="1124" width="123.9" height="14" rx="4"/>
+<text class="mu" x="239.9" y="1135">0.029 s</text>
+<rect class="box3d" x="110" y="1141" width="106.8" height="14" rx="4"/>
+<text class="mu" x="222.8" y="1152">0.025 s</text>
+<text class="tx" x="100" y="1191" text-anchor="end">Objects</text>
+<rect class="bullet" x="110" y="1192" width="418.1" height="14" rx="4"/>
+<text class="mu" x="534.1" y="1203">0.098 s</text>
+<rect class="box3d" x="110" y="1226" width="117.1" height="14" rx="4"/>
+<text class="mu" x="233.1" y="1237">0.027 s</text>
+<text class="tx" x="100" y="1276" text-anchor="end">Animated</text>
+<rect class="bulletsop" x="110" y="1260" width="686.5" height="14" rx="4"/>
+<text class="mu" x="802.5" y="1271">0.161 s</text>
+<rect class="bullet" x="110" y="1277" width="426.5" height="14" rx="4"/>
+<text class="mu" x="542.5" y="1288">0.100 s</text>
+<rect class="box3dsop" x="110" y="1294" width="105.6" height="14" rx="4"/>
+<text class="mu" x="221.6" y="1305">0.025 s</text>
+<rect class="box3d" x="110" y="1311" width="121.4" height="14" rx="4"/>
+<text class="mu" x="237.4" y="1322">0.028 s</text>
+<text class="tx" x="100" y="1361" text-anchor="end">Agents</text>
+<rect class="bullet" x="110" y="1362" width="437.0" height="14" rx="4"/>
+<text class="mu" x="553.0" y="1373">0.103 s</text>
+<rect class="box3d" x="110" y="1396" width="132.5" height="14" rx="4"/>
+<text class="mu" x="248.5" y="1407">0.031 s</text>
+<text class="tx" x="100" y="1446" text-anchor="end">Fracture</text>
+<rect class="bulletsop" x="110" y="1430" width="801.0" height="14" rx="4"/>
+<text class="mu" x="917.0" y="1441">0.188 s</text>
+<rect class="bullet" x="110" y="1447" width="444.6" height="14" rx="4"/>
+<text class="mu" x="560.6" y="1458">0.104 s</text>
+<rect class="box3dsop" x="110" y="1464" width="197.0" height="14" rx="4"/>
+<text class="mu" x="313.0" y="1475">0.046 s</text>
+<rect class="box3d" x="110" y="1481" width="154.4" height="14" rx="4"/>
+<text class="mu" x="270.4" y="1492">0.036 s</text>
+<text class="tx" x="100" y="1531" text-anchor="end">Emission</text>
+<rect class="bulletsop" x="110" y="1515" width="387.2" height="14" rx="4"/>
+<text class="mu" x="503.2" y="1526">0.091 s</text>
+<rect class="box3dsop" x="110" y="1549" width="185.7" height="14" rx="4"/>
+<text class="mu" x="301.7" y="1560">0.044 s</text>
+<text class="tx" x="100" y="1616" text-anchor="end">Sticky</text>
+<rect class="bulletsop" x="110" y="1600" width="1080.0" height="14" rx="4"/>
+<text class="mu" x="1196.0" y="1611">0.253 s</text>
+<rect class="bullet" x="110" y="1617" width="432.6" height="14" rx="4"/>
+<text class="mu" x="548.6" y="1628">0.101 s</text>
+<rect class="box3dsop" x="110" y="1634" width="409.2" height="14" rx="4"/>
+<text class="mu" x="525.2" y="1645">0.096 s</text>
+<rect class="box3d" x="110" y="1651" width="428.5" height="14" rx="4"/>
+<text class="mu" x="544.5" y="1662">0.101 s</text>
+<line class="axis" x1="110" y1="64" x2="110" y2="1679"/>
+<text class="mu" x="650.0" y="1711" text-anchor="middle">Median seconds per frame</text>
+<rect class="bulletsop" x="414.0" y="1739" width="10" height="10" rx="2"/><text class="mu" x="430.0" y="1749">Bullet (SOP)</text>
+<rect class="bullet" x="538.0" y="1739" width="10" height="10" rx="2"/><text class="mu" x="554.0" y="1749">Bullet (DOP)</text>
+<rect class="box3dsop" x="662.0" y="1739" width="10" height="10" rx="2"/><text class="mu" x="678.0" y="1749">Box3D (SOP)</text>
+<rect class="box3d" x="786.0" y="1739" width="10" height="10" rx="2"/><text class="mu" x="802.0" y="1749">Box3D (DOP)</text>
 </svg>
