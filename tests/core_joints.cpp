@@ -830,9 +830,9 @@ int main()
 		steps( w, 5 );
 	}
 
-	// jointState gives what jointWorldFrames, jointFeedback (bar the
-	// separations) and the bodies' transforms give, for every type, between two
-	// bodies and on the world.
+	// jointForces gives jointFeedback's force, torque and per-type readings, and
+	// a body's pose times its jointLocalFrames (placedFrame) gives the
+	// jointWorldFrames, for every type, between two bodies and on the world.
 	{
 		Box3DWorld w;
 		CHECK( w.create( ws ) );
@@ -859,38 +859,34 @@ int main()
 		for ( const Made& m : made )
 		{
 			CHECK( m.j != 0 );
-			JointState js;
-			JointFrame fa, fb;
-			JointFeedback rd;
-			CHECK( w.jointState( m.j, m.type, true, js ) && w.jointWorldFrames( m.j, fa, fb ) &&
-				   w.jointFeedback( m.j, m.type, rd ) );
+			JointFeedback forces, rd;
+			JointFrame fa, fb, la, lb;
+			CHECK( w.jointForces( m.j, m.type, forces ) && w.jointFeedback( m.j, m.type, rd ) &&
+				   w.jointWorldFrames( m.j, fa, fb ) && w.jointLocalFrames( m.j, la, lb ) );
 			for ( int k = 0; k < 3; ++k )
-				CHECK( near( js.a.pos[k], fa.pos[k] ) && near( js.b.pos[k], fb.pos[k] ) &&
-					   near( js.feedback.force[k], rd.force[k] ) && near( js.feedback.torque[k], rd.torque[k] ) &&
-					   near( js.feedback.forceMoment[k], rd.forceMoment[k] ) );
-			for ( int k = 0; k < 4; ++k )
-				CHECK( near( js.a.rot[k], fa.rot[k] ) && near( js.b.rot[k], fb.rot[k] ) );
-			CHECK( js.feedback.extraCount == rd.extraCount );
+				CHECK( near( forces.force[k], rd.force[k] ) && near( forces.torque[k], rd.torque[k] ) );
+			CHECK( forces.extraCount == rd.extraCount );
 			for ( int k = 0; k < rd.extraCount; ++k )
-				CHECK( std::string( js.feedback.extraName[k] ) == rd.extraName[k] &&
-					   near( js.feedback.extra[k], rd.extra[k] ) && js.feedback.extraIsAngle[k] == rd.extraIsAngle[k] );
+				CHECK( std::string( forces.extraName[k] ) == rd.extraName[k] && near( forces.extra[k], rd.extra[k] ) &&
+					   forces.extraIsAngle[k] == rd.extraIsAngle[k] );
 			const BodyHandle bodies[2] = { m.a, m.b };
-			const float* rots[2] = { js.rotA, js.rotB };
+			const JointFrame* local[2] = { &la, &lb };
+			const JointFrame* world[2] = { &fa, &fb };
 			for ( int i = 0; i < 2; ++i )
 			{
-				double pos[3];
-				float q[4] = { 0, 0, 0, 1 };
-				if ( bodies[i] )
-					CHECK( w.getTransformByHandle( bodies[i], pos, q ) );
+				if ( !bodies[i] )
+					continue; // a world end's local frame is on Box3D's anchor body
+				BodyPose pose;
+				CHECK( w.getTransformByHandle( bodies[i], pose.p, pose.q ) );
+				const JointFrame placed = placedFrame( pose, *local[i] );
+				for ( int k = 0; k < 3; ++k )
+					CHECK( std::fabs( placed.pos[k] - world[i]->pos[k] ) <= 1e-5 );
 				for ( int k = 0; k < 4; ++k )
-					CHECK( near( rots[i][k], q[k] ) );
+					CHECK( std::fabs( placed.rot[k] - world[i]->rot[k] ) <= 1e-6f );
 			}
-			JointState framesOnly;
-			CHECK( w.jointState( m.j, m.type, false, framesOnly ) && framesOnly.feedback.extraCount == 0 &&
-				   near( framesOnly.a.pos[0], fa.pos[0] ) );
 		}
-		JointState none;
-		CHECK( !w.jointState( 0, JointType::Weld, true, none ) );
+		JointFeedback none;
+		CHECK( !w.jointForces( 0, JointType::Weld, none ) );
 	}
 
 	// Settings that hold NaN compare equal to themselves: the sync updates a

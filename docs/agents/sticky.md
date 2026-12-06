@@ -13,15 +13,17 @@ sticky collisions. Index and rules: [CLAUDE.md](../../CLAUDE.md).
   `manifoldPointsByHandle` gives its contact points, and a point whose `impulse` (Box3D's total normal impulse of that
   step) reaches the piece's minimum becomes a `Box3DStickyHit` in `st.stickyHits`, decided in that step (below). A
   contact point is decided once a frame (`stickySlots`: contact, manifold, point and asking piece), in the first step
-  that reaches the minimum. The impulse of one step counts, so Substeps make the same landing a smaller impulse per
-  step, and a sleeping piece, not solved in the step, has none. `findStickyHits` reads the pieces in blocks of
+  that reaches the minimum (the last step's slots are not kept: no later step reads them). The impulse of one step
+  counts, so Substeps make the same landing a smaller impulse per step, and a sleeping piece, not solved in the step,
+  has none. `findStickyHits` reads the pieces in blocks of
   `kStickyBlock` on many threads, each block its own hit list, joined in block order, so the hits come in the same
   order on any number of threads. The Box3D fork's contact impulse events would visit each contact once, but carry no
   contact id, manifold, point index or separation for the slot and `collision_depth`. The other side is a piece
   (its body user data), a static collider (an affector body, named) or the ground (any other static body: the world).
   A glued compound's body has no user data to tell its pieces by, so contacts with it are skipped.
-* **Deciding.** `decideHits`, in `collectSticky` after each step, sorts the step's hits by pair and impulse, drops the
-  same point seen from both sides, and counts what the networks already hold (`countExistingLines`: the lines of
+* **Deciding.** `decideHits`, in `collectSticky` after each step, sorts the step's hits by pair and impulse (a parallel
+  sort, ties by the hit's place, so the order is the same on any number of threads), drops the same point seen from
+  both sides, and counts what the networks already hold (`countExistingLines`: the lines of
   `stickycollisions` not in `broken`, their anchors resolved as the joint sync does, so a rebuilt or scrubbed world
   counts the same). The count is kept in `st.stickyCounts`, the frame's lines added to it as they are decided, and
   made again only after an edit: `beginSticky` compares `stickyStateKey` (the data ids of the networks' sticky lines,
@@ -32,8 +34,12 @@ sticky collisions. Index and rules: [CLAUDE.md](../../CLAUDE.md).
   other's object name), the most other pieces (a new pair needs each side's count, where it asks, below its maximum)
   and the most lines per pair. A pair whose network writeSticky cannot write to (`writableNetworkGeometry`) is
   `StickyStats::noNetwork`, so every line taken is written and counted. Each line taken is a `Box3DStickyLine` in
-  `st.stickyLines`. The object and piece names (`PieceNames`) are made on the frame's first hit and kept for its later
-  steps (`stickyObjectNames`, `stickyPieceNames`).
+  `st.stickyLines`. Everything a pair needs that the counts do not change (its distinct points, rules, ignore, lines
+  so far, network and names) is read on many threads (`StickyPair`, above `kMinParallelStickyPairs` pairs); the
+  counts, `writableNetworkGeometry` (asked once per network in the step), the welds and the lines are then taken in
+  pair order on the solve thread, so the lines are the same on any number of threads. The object names are made on the
+  frame's first hit and kept for its later steps (`stickyObjectNames`); a piece's name is `Box3DObjectSync::byName`
+  reversed (`preparePieceNames` into `stickyNames`, made again only when `nameSig` changes).
 * **Welding in the step.** A line decided before the frame's last step is welded at once (`Box3DStickyLine::weld`: a
   rigid Box3D weld of `defaultJointSettings`, no user data, frames at the contact point), so the pieces hold through
   the frame's later steps. One from the last step needs none: no step runs before the next sync. Body A is the line's
@@ -53,7 +59,7 @@ sticky collisions. Index and rules: [CLAUDE.md](../../CLAUDE.md).
   (`NetworkPass::runAppended`), their joints stamped with the network's `liveStamp`, and Break Thresholds test every
   line as after any change. Their Glue bonds go into the glue lists in place (`addGlueBonds`,
   [glue-compound.md](glue-compound.md)). Otherwise the whole network is read, the appended lines with it.
-* **Anchors.** Each point holds the piece's `name` from `Box3DObjectSync::byName` reversed (`PieceNames`; a piece that
+* **Anchors.** Each point holds the piece's `name` from `Box3DObjectSync::byName` reversed (`pieceName`; a piece that
   is not the first with its name, or has none, makes no line: `StickyStats::noName`; a whole object body uses its
   object's name), the collider's object name, or "" for the world. A name is looked up across every object, so pieces
   in different objects that share one (a ground and another piece both named `piece0`) are one anchor: a line to one

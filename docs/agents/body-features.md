@@ -46,7 +46,8 @@ is updated: [bodies.md](bodies.md). Index and rules: [CLAUDE.md](../../CLAUDE.md
   to its mask. A group whose pieces have different patterns lets all of them in. Ignoring one piece by name (rather
   than a group) and ignoring a DOP object by name are not representable.
 * **Animated** (`animated` with `active = 0`): kinematic; a pose edit becomes
-  `setTargetTransformByHandle(cur, stepDt)` and a step without one zeroes the velocity. Not written back. An object
+  `setTargetTransformByHandle(cur, stepDt)` and a step without one zeroes the velocity, on the thread pool for awake
+  bodies with nothing else to apply (solver-sync.md, pass 1c). Not written back. An object
   with `SourceObject` data follows its source SOP (`followSourceSops`, Box3DSourceSync.cpp, as RBD Bullet Solver):
   before the sync, each such piece (or every piece of a Kinematic Box3D Data) whose pose in that SOP at the step's end
   changed since it was last read (`Box3DSourcePiece::pose`; the first read compares with a step earlier, for
@@ -64,7 +65,9 @@ is updated: [bodies.md](bodies.md). Index and rules: [CLAUDE.md](../../CLAUDE.md
   `pscale` goes to 1, as Bullet writes it (`animated_follows_source` compares the 3x3, `pscale` and the collider's
   size). A changed source scale (`animated_scale_follows_source`) is also written to the point's `scale`
   (against its `restxform`, added at 1 on every point when the first one changes), as Bullet's. A static SOP leaves
-  other edits (a SOP Solver) alone.
+  other edits (a SOP Solver) alone. Each call finds a SOP path once (`FoundSops`: an RBD Point Object's objects all
+  name one SOP), and an object whose geometry has no `restxform` (an RBD Object's) is passed over before the rest is
+  read (0.35 ms a step for the 1536 objects of `bench.py objects`).
 * **Drag and speed limits** (`airresist` ... `angaccelmax`): [motion-limits.md](motion-limits.md).
 * **Fast object** (`fastobject`): Box3D's `isBullet`, renamed (Houdini's `isbullet` means something else).
 * **Sleep and enable** (`enablesleep`, `awake`, `enabled`, Box3D's own model):

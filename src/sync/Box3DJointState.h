@@ -114,13 +114,16 @@ struct alignas( 64 ) Box3DJointEntry
 	// ---- read or written when the joint is written (writeJointResults)
 
 	GA_Offset prim = GA_INVALID_OFFSET;
-	// A bond inside a compound (inCompound): its two anchors in the compound
-	// body's space, which hold while the compound and the joint last, and the
-	// compound (Box3DCompound::serial, 0: none) and joint they were read for.
-	// writeJointResults places them with the compound's pose each frame.
-	uint64_t compoundSerial = 0;
-	b3dop::JointHandle compoundJoint = 0;
-	b3dop::JointFrame compoundA, compoundB;
+	// What writeJointResults places with a pose each frame, read from Box3D once
+	// per joint (keptJoint: the joint they were read for). A bond inside a
+	// compound (inCompound) keeps its two anchors in the compound body's space,
+	// which hold while the compound lasts (keptSerial: its Box3DCompound::serial).
+	// Any other joint (keptSerial 0) keeps its local frames, each in the space of
+	// the body at that end (a moving world anchor's body too), or a still world
+	// end's frame in world space.
+	uint64_t keptSerial = 0;
+	b3dop::JointHandle keptJoint = 0;
+	b3dop::JointFrame keptA, keptB;
 	// Live frames: after each step the anchors' current_P / current_orient are
 	// set to where the joint's frames are (written networks only). What was
 	// written, to tell our writes from edits upstream. A bond inside a compound
@@ -412,8 +415,8 @@ struct Box3DJointNetwork
 	int creatorId = -1;
 	Box3DNetworkBreaks breaks;
 	// The current_P / current_orient last written to each point (by point
-	// offset), what a joint with Box3DJointEntry::wroteAtPoint compares its
-	// anchors with to tell an edit upstream.
+	// offset) by a joint with Box3DJointEntry::wroteAtPoint, what it compares
+	// its anchors with to tell an edit upstream. Only those joints write it.
 	std::vector<b3dop::JointFrame> pointWritten;
 };
 

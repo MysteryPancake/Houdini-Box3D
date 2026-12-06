@@ -78,8 +78,9 @@ Bullet solver does.
   Bodies, frames and type cannot change live: the caller recreates the joint.
 * `jointFeedback`: constraint force / torque (vectors), linear / angular separation, and per-type readings named
   `current_*` (plus `motor_torque`, `motor_force`, `spin_torque`; `jointFeedbackExtras` in `Box3DJoints.h` names them
-  per type) so no reading shares a name with a setting (a test checks). `jointState` reads the world frames, the
-  bodies' rotations and the readings without the separations in one call, for the write-back. Box3D's
+  per type) so no reading shares a name with a setting (a test checks). `jointForces` reads only what the joint holds
+  (force, torque and the per-type readings) for the write-back, which places the frames itself from the bodies' poses
+  (`placedFrame`, [joint-live-frames.md](joint-live-frames.md)). Box3D's
   `b3Joint_GetAngularSeparation` compares the bodies' rotations, not the joint frames
   (`relQ = inv(qA) * qB` in joint.c), so a held joint between bodies that started rotated reports a non-zero angle.
   The `angle` attribute is therefore the plugin's own (`angleSinceRest`): the bodies' relative rotation since rest

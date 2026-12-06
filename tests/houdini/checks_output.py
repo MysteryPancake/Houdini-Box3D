@@ -403,9 +403,7 @@ def _point_forces_run(count, tag):
     for i in range(count):
         force = (24.0 * (1 + i % 5), 0.0, 0.0) if i % 3 else (0.0, 0.0, 0.0)
         torque = (0.0, 0.0, 1.0) if i % 7 == 0 else (0.0, 0.0, 0.0)
-        attrs = {"force": force, "torque": torque}
-        if i % 11 == 0:
-            attrs["awake"] = 0
+        attrs = {"force": force, "torque": torque, "awake": 0 if i % 11 == 0 else 1}
         pieces.append({"size": (1, 1, 1), "center": (3.0 * i, 50, 0), "attrs": attrs})
     path, names = packed_boxes(f"force_points_{tag}", pieces)
     dop = new_dopnet(f"force_points_{tag}")

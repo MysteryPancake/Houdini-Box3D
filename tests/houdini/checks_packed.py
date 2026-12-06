@@ -890,7 +890,7 @@ def follow_source_poses(kind, tag, count, source_vex="", start=None, moving_sop=
 
 def test_animated_follows_source():
     """Kinematic pieces follow their source SOP as RBD Bullet Solver's do, in every frame: with source `orient` /
-    `pscale` attributes on the pieces (fixed, and changing each frame), 200 pieces, and a DOP Start Frame of 5
+    `pscale` attributes on the pieces (fixed, and changing each frame), 1000 pieces (past `kMinParallelReadPacked`, so the sync sets their targets on the thread pool), and a DOP Start Frame of 5
     (nothing exists before it). The pieces rise 0.1 and turn 3 degrees a frame in the source; each case is
     compared point by point with Bullet (largest position / orient difference, and of the packed primitive's 3x3 and
     `pscale`: from the second frame both are the source primitive's, which drops the `pscale` 2 the packed object
@@ -902,7 +902,7 @@ def test_animated_follows_source():
         ("changing orient / pscale", "changing", 2, dict(
             source_vex="p@orient = quaternion(radians((@Frame - 1) * 3), {0,1,0}); f@pscale = 1 + 0.1 * (@Frame - 1);",
             moving_sop=False)),
-        ("200 pieces", "many", 200, {}),
+        ("1000 pieces", "many", 1000, {}),
         ("Start Frame 5", "start", 2, dict(start=5, frames=17)),
     )
     results = []

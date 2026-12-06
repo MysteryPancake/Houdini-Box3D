@@ -655,7 +655,11 @@ void updateExistingBody( ScanContext& ctx, Box3DSharedState& st, Box3DPointSlot&
 
 using SlotList = std::vector<Box3DPointSlot>;
 
-// ---- syncObject, step 1 (serial): collect the slots
+// Points before the slot and id passes run in parallel: each point's work is a
+// few stores, so a smaller scan costs more in tasks than it saves.
+constexpr size_t kMinParallelCollect = 2048;
+
+// ---- syncObject, step 1: collect the slots
 // One slot per point, in point order, with its offset and point number. A slot
 // forgets its cached entry when its offset changed. Without `id` the body id is
 // the point number, i.e. the position in this walk.
@@ -673,6 +677,28 @@ void collectSlots( const GU_Detail* gdp, SlotList& snaps )
 		char* base = reinterpret_cast<char*>( snaps.data() ) + snaps.size() * sizeof( Box3DPointSlot );
 		const size_t bytes = ( points - snaps.size() ) * sizeof( Box3DPointSlot );
 		parallelForEach( ( bytes + kPage - 1 ) / kPage, [base]( size_t i ) { base[i * kPage] = 0; }, 64, 16 );
+	}
+	// No deleted points in between (the usual case): a point's offset is its
+	// number, so the slots are filled in parallel.
+	if ( gdp->getPointMap().isTrivialMap() )
+	{
+		snaps.resize( points );
+		box3dParallelFor(
+			points,
+			[&]( size_t i ) {
+				Box3DPointSlot& s = snaps[i];
+				const GA_Offset off = static_cast<GA_Offset>( i );
+				if ( s.off != off )
+				{
+					s.entry = nullptr;
+					s.rest.known = false;
+				}
+				s.off = off;
+				s.bid = static_cast<int64_t>( i );
+				s.index = static_cast<int64_t>( i );
+			},
+			kMinParallelCollect, 1024 );
+		return;
 	}
 	size_t n = 0;
 	for ( GA_Iterator it( gdp->getPointRange() ); !it.atEnd(); ++it, ++n )
@@ -692,7 +718,7 @@ void collectSlots( const GU_Detail* gdp, SlotList& snaps )
 	snaps.resize( n );
 }
 
-// ---- step 1b (serial): the ids of an object whose ids are the solver's own
+// ---- step 1b: the ids of an object whose ids are the solver's own
 // Without an `id` the body ids are the point numbers (as collectSlots made them) and the geometry is given an `id`
 // of those numbers after the step, so deleting points does not renumber the bodies after them. The detail attribute
 // `kAutoIdName` (the next unused id) marks the ids as ours: a point of such an object at -1, or repeating an id (a
@@ -712,12 +738,22 @@ void resolveAutoIds( const GU_Detail* gdp, const PointAttrs& a, Box3DObjectSync&
 		return; // the user's own ids
 	resolved = true;
 	os.nextAutoId = std::max( os.nextAutoId, static_cast<int64_t>( marker.get( static_cast<GA_Offset>( 0 ) ) ) );
+	// The ids are read in parallel into the slots and a compact list, which the
+	// serial checks below walk instead of the slots.
+	thread_local std::vector<int64_t> idStore; // scratch kept between scans
+	std::vector<int64_t>& ids = idStore;
+	ids.resize( snaps.size() );
+	box3dParallelFor(
+		snaps.size(),
+		[&]( size_t i ) {
+			Box3DPointSlot& s = snaps[i];
+			s.bid = static_cast<int64_t>( a.id.get( s.off ) );
+			ids[i] = s.bid;
+		},
+		kMinParallelCollect, 1024 );
 	int64_t maxId = -1;
-	for ( Box3DPointSlot& s : snaps )
-	{
-		s.bid = static_cast<int64_t>( a.id.get( s.off ) );
-		maxId = std::max( maxId, s.bid );
-	}
+	for ( const int64_t id : ids )
+		maxId = std::max( maxId, id );
 	os.nextAutoId = std::max( os.nextAutoId, maxId + 1 );
 	// Seen ids: a bitmap while they are not far apart, else a set.
 	const bool dense = static_cast<size_t>( maxId + 1 ) <= 8 * snaps.size() + 4096;
@@ -725,23 +761,25 @@ void resolveAutoIds( const GU_Detail* gdp, const PointAttrs& a, Box3DObjectSync&
 	std::unordered_set<int64_t> seenIds;
 	if ( !dense )
 		seenIds.reserve( snaps.size() );
-	for ( Box3DPointSlot& s : snaps )
+	for ( size_t i = 0; i < ids.size(); ++i )
 	{
-		bool repeated = s.bid < 0;
+		const int64_t id = ids[i];
+		bool repeated = id < 0;
 		if ( !repeated )
 		{
 			if ( dense )
 			{
-				repeated = seenBits[static_cast<size_t>( s.bid )] != 0;
-				seenBits[static_cast<size_t>( s.bid )] = 1;
+				repeated = seenBits[static_cast<size_t>( id )] != 0;
+				seenBits[static_cast<size_t>( id )] = 1;
 			}
 			else
 			{
-				repeated = !seenIds.insert( s.bid ).second;
+				repeated = !seenIds.insert( id ).second;
 			}
 		}
 		if ( repeated )
 		{
+			Box3DPointSlot& s = snaps[i];
 			s.bid = os.nextAutoId++;
 			os.idWrites.emplace_back( s.off, s.bid );
 		}
@@ -783,6 +821,7 @@ void readSlot( const ScanContext& ctx, int objectId, Box3DPointSlot& s )
 	s.plan = -1;
 	s.props = -1;
 	s.quiet = false;
+	s.targetSet = false;
 	s.deforming = a.deforming.isValid() && a.deforming.get( s.off ) != 0;
 	s.refitWanted = a.autofitValid.isValid() && a.autofitValid.get( s.off ) == 0;
 	s.rebuild = false;
@@ -900,24 +939,25 @@ void reserveMirror( Box3DSharedState& st, const SlotList& snaps )
 // the mirror holds has nothing to apply: its entry is stamped here (each point
 // writes only its own entry) and the apply pass only lists it. Only the point
 // that last owned the entry qualifies (same offset and id), so a duplicate `id`
-// never races and the owner keeps the body. Kinematic bodies, edits, rebuilds,
-// deforming and problem points stay with the apply pass.
-bool quietSlot( const ScanContext& ctx, const Box3DPointSlot& s, const b3dop::BodyProps* props )
+// never races and the owner keeps the body. An animated kinematic body with
+// nothing else to apply has its target set here too (driveSlot). Edits,
+// rebuilds, deforming and problem points stay with the apply pass.
+
+// The point owns its body's entry, and nothing but the pose may need applying:
+// type, `animated` and settings are the mirror's, no rebuild, no problem.
+bool settledSlot( const ScanContext& ctx, const Box3DPointSlot& s, const b3dop::BodyProps* props )
 {
 	const Box3DBodyMirror* e = s.entry;
 	// The owner first: a point that does not own the entry reads nothing the
-	// owner writes here (only its stamp, point index and packed data).
+	// owner writes here (only its stamp, point index, pose and packed data).
 	if ( !e || e->pointOff != static_cast<int64_t>( s.off ) || e->pointId != s.bid )
 		return false;
 	if ( !e->handle || !s.ok || s.dead || s.unpackedPrim || s.agent || s.badVelocity || s.rebuild || s.deforming ||
-		 s.refitWanted || e->driven || e->wholeObject )
+		 s.refitWanted || e->wholeObject )
 		return false;
 	const b3dop::BodySettings::Type want =
 		e->meshShapes ? b3dop::BodySettings::Type::Static : wantedType( ctx.node, s.active, s.animated, e->shapeless );
-	if ( e->type != want || e->animated != s.animated ||
-		 ( s.animated && e->type == b3dop::BodySettings::Type::Kinematic ) )
-		return false;
-	if ( poseDiffers( s.cur, *e ) )
+	if ( e->type != want || e->animated != s.animated )
 		return false;
 	if ( props )
 	{
@@ -926,6 +966,44 @@ bool quietSlot( const ScanContext& ctx, const Box3DPointSlot& s, const b3dop::Bo
 			return false;
 		if ( ctx.a.awake.isValid() && props->enabled && ( ctx.a.awake.get( s.off ) != 0 ) != e->awake )
 			return false;
+	}
+	return true;
+}
+
+bool quietSlot( const ScanContext& ctx, const Box3DPointSlot& s, const b3dop::BodyProps* props )
+{
+	if ( !settledSlot( ctx, s, props ) )
+		return false;
+	const Box3DBodyMirror& e = *s.entry;
+	if ( e.driven || ( s.animated && e.type == b3dop::BodySettings::Type::Kinematic ) )
+		return false;
+	return !poseDiffers( s.cur, e );
+}
+
+// updateExistingBody's animated target for a settled kinematic body, done here
+// so the points run in parallel. Box3D's target call on an awake body reads
+// only that body and writes its velocity (setAwakeTargetTransformByHandle). An
+// asleep body would have to wake, which moves bodies between Box3D's solver
+// sets, so it stays with the apply pass. True if done.
+bool driveSlot( const ScanContext& ctx, Box3DPointSlot& s, const b3dop::BodyProps* props )
+{
+	if ( !s.animated || !settledSlot( ctx, s, props ) )
+		return false;
+	Box3DBodyMirror& e = *s.entry;
+	if ( e.type != b3dop::BodySettings::Type::Kinematic )
+		return false;
+	if ( poseDiffers( s.cur, e ) )
+	{
+		if ( !ctx.world.setAwakeTargetTransformByHandle( e.handle, s.cur.pos, s.cur.rot, ctx.st.stepDt ) )
+			return false;
+		e.setPose( s.cur );
+		e.driven = true;
+		s.targetSet = true;
+	}
+	else if ( e.driven )
+	{
+		ctx.world.clearVelocityByHandle( e.handle ); // the target stopped
+		e.driven = false;
 	}
 	return true;
 }
@@ -952,7 +1030,7 @@ void stampQuietSlots( ScanContext& ctx, Box3DObjectSync& os, int objectId, SlotL
 			// With settings to compare they must have been read for this point.
 			if ( checkProps && !p && s.entry )
 				return;
-			if ( !quietSlot( ctx, s, p ) )
+			if ( !quietSlot( ctx, s, p ) && !driveSlot( ctx, s, p ) )
 				return;
 			Box3DBodyMirror& e = *s.entry;
 			// pointOff and pointId already are this point's (it owns the entry).
@@ -1238,9 +1316,14 @@ private:
 		}
 
 		if ( s.quiet )
-		{ // stamped by stampQuietSlots
+		{ // stamped (and its target set) by stampQuietSlots
 			++mySt.stampedCount;
 			++stamped;
+			if ( s.targetSet )
+			{
+				++myC.edited;
+				anyDriven = true;
+			}
 			myOs.bodies.push_back( s.entry );
 			myNames.add( myOs, off, s.entry );
 			return;
@@ -1406,8 +1489,17 @@ void syncObject( Box3DSharedState& st, const SIM_Object& obj, SyncCounts& c, Ste
 	SlotList& snaps = st.slots[objectId];
 	{
 		UT_PerfMonAutoSolveEvent perf( progress.solver, "Pre-Solve}/{Updating Bodies}/{Reading Points" );
-		collectSlots( gdp, snaps );
-		resolveAutoIds( gdp, a, os, snaps, ctx.idsResolved );
+		{
+			UT_PerfMonAutoSolveEvent sub( progress.solver,
+										  "Pre-Solve}/{Updating Bodies}/{Reading Points}/{Collecting Slots" );
+			collectSlots( gdp, snaps );
+		}
+		{
+			UT_PerfMonAutoSolveEvent sub( progress.solver,
+										  "Pre-Solve}/{Updating Bodies}/{Reading Points}/{Resolving Ids" );
+			resolveAutoIds( gdp, a, os, snaps, ctx.idsResolved );
+		}
+		UT_PerfMonAutoSolveEvent sub( progress.solver, "Pre-Solve}/{Updating Bodies}/{Reading Points}/{Reading Slots" );
 		readSlots( ctx, objectId, snaps );
 	}
 	// Unpacked primitives: their points get no body. With no packed point at all

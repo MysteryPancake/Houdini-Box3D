@@ -11,6 +11,7 @@
 #include "Box3DSolverInternal.h"
 
 #include <GU/GU_PrimPoly.h>
+#include <UT/UT_ParallelUtil.h>
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -187,12 +188,12 @@ void countExistingLines( Box3DSharedState& st, SIM_ObjectArray& objects, StickyC
 
 // Where a pair's lines go. The pair's own object's internal network when both are in one object (Use Internal
 // Constraint Networks), else the named network (empty: the first found), else the asking piece's object's internal
-// one. Null: there is none.
-Box3DJointNetwork* pickNetwork( Box3DSharedState& st, const Box3DStickyHit& h, uint64_t& keyOut )
+// one. Null: there is none. Only reads: decideHits calls it on many threads.
+const Box3DJointNetwork* pickNetwork( const Box3DSharedState& st, const Box3DStickyHit& h, uint64_t& keyOut )
 {
-	Box3DJointNetwork* best = nullptr;
+	const Box3DJointNetwork* best = nullptr;
 	uint64_t bestKey = 0;
-	const auto consider = [&]( uint64_t key, Box3DJointNetwork& net ) {
+	const auto consider = [&]( uint64_t key, const Box3DJointNetwork& net ) {
 		if ( !best || key < bestKey )
 		{
 			best = &net;
@@ -229,57 +230,44 @@ Box3DJointNetwork* pickNetwork( Box3DSharedState& st, const Box3DStickyHit& h, u
 	return best;
 }
 
-// A piece's `name` as the joint sync finds it again: its point's, if it is the first with it. The reverse of
-// Box3DObjectSync::byName, made once per object into `byObject` (kept for the frame:
-// Box3DSharedState::stickyPieceNames).
-class PieceNames
+// Box3DObjectSync::byName reversed into stickyNames, again only when byName changed. On the solve thread, before
+// pieceName reads it.
+void preparePieceNames( Box3DObjectSync* os )
 {
-public:
-	using ByObject =
-		std::unordered_map<const Box3DObjectSync*, std::unordered_map<const Box3DBodyMirror*, const std::string*>>;
+	if ( !os || os->wholeObject || !os->namesKnown || os->stickyNamesSig == os->nameSig )
+		return;
+	os->stickyNames.clear();
+	os->stickyNames.reserve( os->byName.size() );
+	for ( const auto& kv : os->byName )
+		os->stickyNames.emplace( kv.second, kv.first );
+	os->stickyNamesSig = os->nameSig;
+}
 
-	PieceNames( const std::unordered_map<int, std::string>& objectNames, ByObject& byObject )
-		: myObjectNames( objectNames )
-		, myByObject( byObject )
+// A piece's `name` as the joint sync finds it again: its point's, if it is the first with it (preparePieceNames
+// made its object's names). Only reads.
+const std::string* pieceName( const std::unordered_map<int, std::string>& objectNames, const Box3DBodyMirror& m )
+{
+	const Box3DObjectSync* os = m.sync;
+	if ( !os )
+		return nullptr;
+	// An RBD Object style body is its object, which the joint sync finds by the object's name.
+	if ( os->wholeObject )
 	{
+		const auto it = objectNames.find( m.objectId );
+		return it != objectNames.end() && !it->second.empty() ? &it->second : nullptr;
 	}
-
-	const std::string* of( const Box3DBodyMirror& m )
-	{
-		Box3DObjectSync* os = m.sync;
-		if ( !os )
-			return nullptr;
-		// An RBD Object style body is its object, which the joint sync finds by the object's name.
-		if ( os->wholeObject )
-		{
-			const auto it = myObjectNames.find( m.objectId );
-			return it != myObjectNames.end() && !it->second.empty() ? &it->second : nullptr;
-		}
-		if ( !os->namesKnown )
-			return nullptr;
-		auto it = myByObject.find( os );
-		if ( it == myByObject.end() )
-		{
-			auto& rev = myByObject[os];
-			for ( const auto& kv : os->byName )
-				rev.emplace( kv.second, &kv.first );
-			it = myByObject.find( os );
-		}
-		const auto found = it->second.find( &m );
-		return found == it->second.end() ? nullptr : found->second;
-	}
-
-private:
-	const std::unordered_map<int, std::string>& myObjectNames;
-	ByObject& myByObject;
-};
+	if ( !os->namesKnown )
+		return nullptr;
+	const auto it = os->stickyNames.find( &m );
+	return it == os->stickyNames.end() ? nullptr : &it->second;
+}
 
 // `ignore` is a list of object name patterns (the syntax of `collisionignore`): true if `name` matches one.
-bool ignored( const std::string& ignore, const std::string& name )
+bool ignored( const std::string& ignore, const char* name )
 {
 	if ( ignore.empty() )
 		return false;
-	return UT_String( name.c_str() ).multiMatch( ignore.c_str(), true, " 	" ) != 0;
+	return UT_String( name ).multiMatch( ignore.c_str(), true, " 	" ) != 0;
 }
 
 // Appends the lines to `gdp` and puts them in the sticky groups. P gets the contact point; current_P /
@@ -397,17 +385,42 @@ bool writeLines( GU_Detail* gdp, const std::vector<const Box3DStickyLine*>& line
 	return added;
 }
 
+// Pairs below which decideHits reads them on this thread, and the pairs one task reads.
+constexpr size_t kMinParallelStickyPairs = 256;
+constexpr size_t kStickyPairGrain = 64;
+
+// A hit's place in decideHits' order: by pair, the strongest first, then as found. A total order, so the parallel sort
+// gives the same order on any number of threads.
+struct StickyOrder
+{
+	uint64_t pair = 0;
+	float impulse = 0.0f;
+	uint32_t hit = 0; // in st.stickyHits
+};
+
+// One pair's hits as decideHits reads them on many threads: all that the counts it adds to as it goes do not change.
+struct StickyPair
+{
+	uint32_t begin = 0, end = 0; // its hits: order[begin, end)
+	uint32_t chosen = 0;		 // its distinct contact points, strongest first: picks[begin, begin + chosen)
+	// The asking piece's rules; null when the pair makes no line whatever the counts (no rules, the other side
+	// ignored, or the most lines per pair already there).
+	const Box3DStickyEntry* entry = nullptr;
+	int have = 0; // the lines the pair has (counts.lines)
+	const Box3DJointNetwork* net = nullptr;
+	uint64_t netKey = 0;
+	const std::string* nameA = nullptr;
+	const std::string* nameB = nullptr; // the other piece's or collider's name; null for the world ("")
+	bool named = false;					// both anchors have names
+};
+
 // Decides which of one step's hits (st.stickyHits) make lines, under the asking pieces' rules and the lines the
 // networks and the frame's earlier steps hold, and appends them to st.stickyLines; with `weld`, each is welded now.
+// The hits are sorted and their pairs read on many threads; the counts the rules test, which each pair's lines add
+// to, are taken in pair order on this thread, so the lines are the same on any number of threads.
 void decideHits( Box3DSharedState& st, SIM_ObjectArray& objects, bool weld, const SIM_Solver* solver )
 {
-	std::vector<Box3DStickyHit>& hits = st.stickyHits;
-	// The strongest first, so a pair's limited lines are its hardest hits, and the same contact point seen from both
-	// pieces (each asks) is the one line.
-	std::stable_sort( hits.begin(), hits.end(), []( const Box3DStickyHit& x, const Box3DStickyHit& y ) {
-		const uint64_t kx = pairKeyOf( x.keyA, x.keyB ), ky = pairKeyOf( y.keyA, y.keyB );
-		return kx != ky ? kx < ky : x.impulse > y.impulse;
-	} );
+	const std::vector<Box3DStickyHit>& hits = st.stickyHits;
 	StickyCounts& counts = st.stickyCounts;
 	if ( !st.stickyCountsKnown )
 	{
@@ -424,7 +437,102 @@ void decideHits( Box3DSharedState& st, SIM_ObjectArray& objects, bool weld, cons
 			const UT_String& nm = objects( i )->getName();
 			objectNames[objects( i )->getObjectId()] = nm.isstring() ? nm.buffer() : "";
 		}
-	PieceNames names( objectNames, st.stickyPieceNames );
+	for ( const Box3DStickyHit& h : hits )
+	{
+		preparePieceNames( h.a->sync );
+		if ( h.b )
+			preparePieceNames( h.b->sync );
+	}
+
+	// Kept between steps; bound here, as the pairs are read on other threads.
+	thread_local std::vector<StickyOrder> orderStore;
+	thread_local std::vector<uint32_t> pickStore;
+	thread_local std::vector<StickyPair> pairStore;
+	std::vector<StickyOrder>& order = orderStore;
+	std::vector<uint32_t>& picks = pickStore;
+	std::vector<StickyPair>& pairs = pairStore;
+	{
+		UT_PerfMonAutoSolveEvent perf( solver, "Stepping Simulation}/{Sticky Collisions}/{Deciding}/{Sorting Hits" );
+		// The strongest first, so a pair's limited lines are its hardest hits, and the same contact point seen from
+		// both pieces (each asks) is the one line.
+		order.resize( hits.size() );
+		for ( size_t i = 0; i < hits.size(); ++i )
+			order[i] = { pairKeyOf( hits[i].keyA, hits[i].keyB ), hits[i].impulse, static_cast<uint32_t>( i ) };
+		UTparallelSort( order.begin(), order.end(), []( const StickyOrder& x, const StickyOrder& y ) {
+			if ( x.pair != y.pair )
+				return x.pair < y.pair;
+			if ( x.impulse != y.impulse )
+				return x.impulse > y.impulse;
+			return x.hit < y.hit;
+		} );
+		pairs.clear();
+		for ( size_t i = 0; i < order.size(); )
+		{
+			size_t end = i + 1;
+			while ( end < order.size() && order[end].pair == order[i].pair )
+				++end;
+			StickyPair p;
+			p.begin = static_cast<uint32_t>( i );
+			p.end = static_cast<uint32_t>( end );
+			pairs.push_back( p );
+			i = end;
+		}
+		picks.resize( hits.size() );
+	}
+
+	{
+		UT_PerfMonAutoSolveEvent perf( solver, "Stepping Simulation}/{Sticky Collisions}/{Deciding}/{Reading Pairs" );
+		const Box3DSharedState& cst = st;
+		const StickyOrder* const ord = order.data();
+		uint32_t* const pick = picks.data();
+		StickyPair* const pair = pairs.data();
+		box3dParallelFor(
+			pairs.size(),
+			[&]( size_t i ) {
+				StickyPair& p = pair[i];
+				// The pair's contact points, strongest first, one line each.
+				for ( uint32_t k = p.begin; k < p.end; ++k )
+				{
+					const Box3DStickyHit& h = hits[ord[k].hit];
+					bool same = false;
+					for ( uint32_t c = p.begin; c < p.begin + p.chosen && !same; ++c )
+					{
+						const Box3DStickyHit& o = hits[pick[c]];
+						same = std::abs( o.pos[0] - h.pos[0] ) < 1e-5 && std::abs( o.pos[1] - h.pos[1] ) < 1e-5 &&
+							   std::abs( o.pos[2] - h.pos[2] ) < 1e-5;
+					}
+					if ( !same )
+						pick[p.begin + p.chosen++] = ord[k].hit;
+				}
+				const Box3DStickyHit& first = hits[pick[p.begin]];
+				const Box3DStickyEntry* entry = stickyOf( *first.a );
+				if ( !entry )
+					return;
+				const char* otherName = "";
+				if ( first.b )
+				{
+					const auto it = objectNames.find( first.b->objectId );
+					otherName = it != objectNames.end() ? it->second.c_str() : "";
+				}
+				else if ( first.colliderName )
+					otherName = first.colliderName->c_str();
+				if ( ignored( entry->ignore, otherName ) )
+					return;
+				const auto existing = cst.stickyCounts.lines.find( ord[p.begin].pair );
+				p.have = existing == cst.stickyCounts.lines.end() ? 0 : existing->second;
+				if ( std::max( 1, entry->maxPoints ) - p.have <= 0 )
+					return;
+				p.entry = entry;
+				p.net = pickNetwork( cst, first, p.netKey );
+				p.nameA = pieceName( objectNames, *first.a );
+				const std::string* pieceB = first.b ? pieceName( objectNames, *first.b ) : nullptr;
+				p.named = p.nameA && ( !first.b || pieceB );
+				p.nameB = first.b ? pieceB : first.colliderName;
+			},
+			kMinParallelStickyPairs, kStickyPairGrain );
+	}
+
+	UT_PerfMonAutoSolveEvent perf( solver, "Stepping Simulation}/{Sticky Collisions}/{Deciding}/{Making Lines" );
 	const auto allowedMore = [&]( const Box3DBodyMirror* m, uint64_t key, bool newPair ) {
 		const Box3DStickyEntry* e = m ? stickyOf( *m ) : nullptr;
 		if ( !e || !newPair || e->maxObjects <= 0 )
@@ -432,89 +540,68 @@ void decideHits( Box3DSharedState& st, SIM_ObjectArray& objects, bool weld, cons
 		const auto it = counts.stuck.find( key );
 		return ( it == counts.stuck.end() ? 0 : it->second ) < e->maxObjects;
 	};
+	// A network writeSticky cannot write to makes no line, so no weld that would let go next frame and no count.
+	// Asked once per network a pair goes to in the step.
+	std::vector<std::pair<const Box3DJointNetwork*, bool>> writable;
+	const auto canWrite = [&]( const Box3DJointNetwork* net ) {
+		if ( !net )
+			return false;
+		for ( const auto& w : writable )
+			if ( w.first == net )
+				return w.second;
+		// The frame's first ask copies the network's geometry for writing (the simulation cache keeps last frame's).
+		UT_PerfMonAutoSolveEvent copy(
+			solver, "Stepping Simulation}/{Sticky Collisions}/{Deciding}/{Making Lines}/{Copying Geometry" );
+		SIM_Object* obj = box3dObjectById( objects, net->objectId, st.objectsSorted );
+		NetworkSource src;
+		src.inGroup = net->inGroup;
+		src.relName = net->relName;
+		const bool ok = obj && writableNetworkGeometry( *obj, src );
+		writable.emplace_back( net, ok );
+		return ok;
+	};
 	// Rigid, unbreakable and not colliding, as the Glue line with strength -1 that replaces it.
 	static const b3dop::JointSettings kWeld = b3dop::Box3DWorld::defaultJointSettings( b3dop::JointType::Weld );
-	size_t i = 0;
-	while ( i < hits.size() )
+	for ( const StickyPair& p : pairs )
 	{
-		const uint64_t pair = pairKeyOf( hits[i].keyA, hits[i].keyB );
-		size_t end = i;
-		while ( end < hits.size() && pairKeyOf( hits[end].keyA, hits[end].keyB ) == pair )
-			++end;
-		// The pair's contact points, strongest first, one line each.
-		std::vector<const Box3DStickyHit*> chosen;
-		for ( size_t k = i; k < end; ++k )
-		{
-			const Box3DStickyHit& h = hits[k];
-			bool same = false;
-			for ( const Box3DStickyHit* c : chosen )
-				same = same || ( std::abs( c->pos[0] - h.pos[0] ) < 1e-5 && std::abs( c->pos[1] - h.pos[1] ) < 1e-5 &&
-								 std::abs( c->pos[2] - h.pos[2] ) < 1e-5 );
-			if ( !same )
-				chosen.push_back( &h );
-		}
-		i = end;
-		const Box3DStickyHit& first = *chosen.front();
-		const Box3DStickyEntry* entry = stickyOf( *first.a );
-		const auto existing = counts.lines.find( pair );
-		const int have = existing == counts.lines.end() ? 0 : existing->second;
-		const bool newPair = have == 0;
-		const std::string otherName = first.b			   ? objectNames[first.b->objectId]
-									  : first.colliderName ? *first.colliderName
-														   : std::string();
-		if ( !entry || ignored( entry->ignore, otherName ) || !allowedMore( first.a, first.keyA, newPair ) ||
+		if ( !p.entry )
+			continue;
+		const Box3DStickyHit& first = hits[picks[p.begin]];
+		const bool newPair = p.have == 0;
+		if ( !allowedMore( first.a, first.keyA, newPair ) ||
 			 ( first.b && !allowedMore( first.b, first.keyB, newPair ) ) )
 			continue;
-		const int room = std::max( 1, entry->maxPoints ) - have;
-		if ( room <= 0 )
-			continue;
-		uint64_t netKey = 0;
-		const Box3DJointNetwork* net = pickNetwork( st, first, netKey );
-		// One writeSticky cannot write to makes no line, so no weld that would let go next frame and no count.
-		SIM_Object* netObj = net ? box3dObjectById( objects, net->objectId, st.objectsSorted ) : nullptr;
-		NetworkSource src;
-		if ( net )
-		{
-			src.inGroup = net->inGroup;
-			src.relName = net->relName;
-		}
-		if ( !netObj || !writableNetworkGeometry( *netObj, src ) )
+		if ( !canWrite( p.net ) )
 		{
 			++st.stickyNoNetwork;
 			continue;
 		}
-		const std::string* nameA = names.of( *first.a );
-		const std::string* nameB = first.b ? names.of( *first.b ) : nullptr;
-		if ( !nameA || ( first.b && !nameB ) )
+		if ( !p.named )
 		{
 			++st.stickyNoName;
 			continue;
 		}
-		const std::string colliderName = first.colliderName ? *first.colliderName : std::string();
-		int made = 0;
-		for ( const Box3DStickyHit* c : chosen )
+		const int made = std::min( std::max( 1, p.entry->maxPoints ) - p.have, static_cast<int>( p.chosen ) );
+		for ( int k = 0; k < made; ++k )
 		{
-			if ( made >= room )
-				break;
+			const Box3DStickyHit& c = hits[picks[p.begin + static_cast<uint32_t>( k )]];
 			Box3DStickyLine line;
-			line.hit = *c;
-			line.nameA = *nameA;
-			line.nameB = nameB ? *nameB : colliderName;
-			line.network = netKey;
+			line.hit = c;
+			line.nameA = *p.nameA;
+			line.nameB = p.nameB ? *p.nameB : std::string();
+			line.network = p.netKey;
 			if ( weld )
 			{
 				b3dop::JointFrame f;
-				for ( int k = 0; k < 3; ++k )
-					f.pos[k] = c->pos[k];
+				for ( int j = 0; j < 3; ++j )
+					f.pos[j] = c.pos[j];
 				// Body A is the line's anchor A (first.a), whichever side read this point.
-				const b3dop::BodyHandle other = c->a == first.a ? c->other : c->a->handle;
+				const b3dop::BodyHandle other = c.a == first.a ? c.other : c.a->handle;
 				line.weld = st.world.createJoint( b3dop::JointType::Weld, first.a->handle, other, f, f, kWeld );
 			}
 			st.stickyLines.push_back( std::move( line ) );
-			++made;
-		}
-		for ( int k = 0; k < made; ++k )
 			counts.add( first.keyA, first.keyB );
+		}
 	}
 }
 
@@ -552,7 +639,6 @@ void beginSticky( Box3DSharedState& st, SIM_ObjectArray& objects )
 	st.stickyNoName = 0;
 	st.stickyNoNetwork = 0;
 	st.stickyObjectNames.clear();
-	st.stickyPieceNames.clear();
 }
 
 void dropStickyWelds( Box3DSharedState& st )
@@ -717,7 +803,9 @@ void collectSticky( Box3DSharedState& st, SIM_ObjectArray& objects, bool weld, c
 	if ( st.stickyHits.empty() )
 		return;
 	UT_PerfMonAutoSolveEvent decide( solver, "Stepping Simulation}/{Sticky Collisions}/{Deciding" );
-	st.stickySlots.insert( slotKeys.begin(), slotKeys.end() );
+	// Only a later step of the frame looks the slots up: the last step's (no `weld`) are not kept.
+	if ( weld )
+		st.stickySlots.insert( slotKeys.begin(), slotKeys.end() );
 	decideHits( st, objects, weld, solver );
 	st.stickyHits.clear();
 }

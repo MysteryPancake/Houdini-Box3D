@@ -427,6 +427,11 @@ struct Box3DSharedState
 	// (markMovedBodies): the joint write-back's quiet check reads it in place of
 	// asking Box3D per joint.
 	std::vector<uint8_t> movedBodies;
+	// Each body's move event in `moves` this frame, by b3dop::bodySlot
+	// (markMovedBodies; kNoMove: none): the joint write-back places its joints'
+	// frames with the pose the event holds instead of asking Box3D per joint end.
+	static constexpr uint32_t kNoMove = UINT32_MAX;
+	std::vector<uint32_t> movePose;
 	// What each body is to the glue, by b3dop::bodySlot (refreshGlueSlots): its
 	// glue node, and a parked piece's compound and member. Glue Hits and the
 	// joint write-back read it in place of glueNodeOf / compoundOf lookups. Made
@@ -512,11 +517,8 @@ struct Box3DSharedState
 	std::vector<Box3DStickyHit> stickyHits;
 	std::vector<Box3DStickyLine> stickyLines;
 	int stickyNoName = 0, stickyNoNetwork = 0;
-	// The frame's object names (by object id) and its pieces' names by object (the reverse of byName), made on the
-	// frame's first hit: no sync runs between its steps.
+	// The frame's object names (by object id), made on the frame's first hit: no sync runs between its steps.
 	std::unordered_map<int, std::string> stickyObjectNames;
-	std::unordered_map<const Box3DObjectSync*, std::unordered_map<const Box3DBodyMirror*, const std::string*>>
-		stickyPieceNames;
 	// The contact points already decided this frame (by contact, point and asking piece): a later step's reading of
 	// one makes no second line.
 	std::unordered_set<uint64_t> stickySlots;
@@ -578,14 +580,14 @@ struct Box3DSharedState
 		{
 			const Box3DObjectSync& os = kv.second;
 			n += os.bodies.capacity() * sizeof( Box3DBodyMirror* ) + mapBytes( os.byName ) +
-				 os.overridesReported.capacity();
+				 mapBytes( os.stickyNames ) + os.overridesReported.capacity();
 		}
 		for ( const auto& kv : slots )
 			n += kv.second.capacity() * sizeof( Box3DPointSlot );
 		return n + writeItems.capacity() * sizeof( Box3DWriteItem ) + moves.capacity() * sizeof( b3dop::BodyMove ) +
 			   stepEvents.capacity() * sizeof( b3dop::BodyMove ) + movedBodies.capacity() +
-			   glueSlots.capacity() * sizeof( Box3DGlueSlot ) + looseGlueNodes.capacity() * sizeof( int ) +
-			   impulseEvents.capacity() * sizeof( b3dop::ContactImpulse ) +
+			   movePose.capacity() * sizeof( uint32_t ) + glueSlots.capacity() * sizeof( Box3DGlueSlot ) +
+			   looseGlueNodes.capacity() * sizeof( int ) + impulseEvents.capacity() * sizeof( b3dop::ContactImpulse ) +
 			   impactGroups.capacity() * sizeof( Box3DImpactGroup ) +
 			   touchEvents.capacity() * sizeof( b3dop::TouchEvent ) + mapBytes( touchStates ) +
 			   ( touchFresh.capacity() + touchTransient.capacity() ) * sizeof( uint64_t ) +

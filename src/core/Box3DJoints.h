@@ -924,6 +924,20 @@ struct JointFrame
 	float rot[4] = { 0, 0, 0, 1 }; // x, y, z, w
 };
 
+// `f`, in the space of a body at `pose`, in world space: a joint's world frame
+// from its body's pose and its local frame (Box3DWorld::jointLocalFrames).
+inline JointFrame placedFrame( const BodyPose& pose, const JointFrame& f )
+{
+	JointFrame out;
+	double r[3];
+	quatRotate( pose.q, f.pos, r );
+	for ( int k = 0; k < 3; ++k )
+		out.pos[k] = pose.p[k] + r[k];
+	quatMul( pose.q, f.rot, out.rot );
+	sanitizeQuat( out.rot );
+	return out;
+}
+
 // What a joint reports after a step (Box3DWorld::jointFeedback).
 struct JointFeedback
 {
@@ -987,10 +1001,10 @@ inline int jointFeedbackExtras( JointType type, const char* names[JointFeedback:
 	}
 }
 
-// A joint after a step, read in one call (Box3DWorld::jointState): its world
-// frames (as jointWorldFrames), its bodies' rotations (identity for the
-// world), and with feedback asked for, its readings (as jointFeedback, except
-// that linearSeparation and angularSeparation are left 0).
+// A joint after a step: its world frames (as jointWorldFrames), its bodies'
+// rotations (identity for the world), and with feedback asked for, its
+// readings (as jointFeedback, except that linearSeparation and
+// angularSeparation are left 0).
 struct JointState
 {
 	JointFrame a, b;

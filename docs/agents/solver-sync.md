@@ -16,23 +16,29 @@ The per-object sync pass, the skip fingerprint and threading. The step order:
 3. **Skip check** (see below). On a skip, the object's entries are counted and nothing per point runs.
 4. Otherwise binds the remaining attributes and builds the `ScanContext` (world, geometry, attributes, node settings,
    shape sources, georep lookup) that the per-point helpers take.
-5. **Pass 1** (`collectSlots`: serial offsets; `readSlots`: parallel above `kMinParallelReadPlain` points,
-   `kMinParallelReadPacked` with primitives): per point body id (`id`, else the point number = its position in the
-   walk), key, `getPackedInfo` (with the 3x3's row scale, kept for the write-back), `readPointState` (a packed point's
-   `restxform` rotation is split once and kept on its slot, `Box3DRestCache`, until the attribute's data id changes),
-   `active`, the mirror entry (read only), and whether it needs shapes built: new body, or a rebuild (`deforming`,
-   `bullet_autofit_valid == 0`, convex / concave scale change). **Pass 1b** (`planSlots`; parallel, chunks of
-   `kPlanChunk` with an Escape check between): `planShapes` for those points, into a per-scan plan list
+5. **Pass 1** (`collectSlots`: offsets, parallel above `kMinParallelCollect` points when the point map is trivial,
+   offset = point number, else a serial walk; `resolveAutoIds`: the solver's own ids read in parallel from the same
+   count into a compact list, which the serial repeat check walks; `readSlots`: parallel above `kMinParallelReadPlain`
+   points, `kMinParallelReadPacked` with primitives): per point body id (`id`, else the point number = its position in
+   the walk), key, `getPackedInfo` (with the 3x3's row scale, kept for the write-back), `readPointState` (a packed
+   point's `restxform` rotation is split once and kept on its slot, `Box3DRestCache`, until the attribute's data id
+   changes), `active`, the mirror entry (read only), and whether it needs shapes built: new body, or a rebuild
+   (`deforming`, `bullet_autofit_valid == 0`, convex / concave scale change). **Pass 1b** (`planSlots`; parallel, chunks
+   of `kPlanChunk` with an Escape check between): `planShapes` for those points, into a per-scan plan list
    (`Box3DPointSlot::plan`). Hull building, the slow part of a rebuild, happens here; `ShapeSources`, `GeorepLookup`
    (mutexes) and Box3DWorld's hull calls are thread-safe. Bodies planned from one source share their `BuiltShapes`
-   (`ShapePlan::built`, a reference count, not a copy), and a new packed body's rest is worked out here too
-   (`RestInit`, `computeRestInit`; the array is not cleared first, so the threads that fill it first touch its pages)
-   so pass 2 only copies it. The slots that need a plan are found in parallel (`slotsNeedingPlans`). Pass 2 takes the
-   plans (`takePlan`). **Pass 1c** (`stampQuietSlots`; parallel): reads the settings (`SlotPlans::props`) of the
-   points that need them (new, rebuilt, every one when a settings marker changed), and stamps the entry of every point
-   with nothing to apply (it owns the entry: same offset and id; pose, type and settings equal the mirror's; not
-   kinematic, deforming, dead or a problem point), so pass 2 only lists it. A duplicate `id` never qualifies, so the
-   entry stays with the point that last owned it.
+   (`ShapePlan::built`, a reference count, not a copy), and a new packed body's rest is worked out here too (`RestInit`,
+   `computeRestInit`; the array is not cleared first, so the threads that fill it first touch its pages) so pass 2 only
+   copies it. The slots that need a plan are found in parallel (`slotsNeedingPlans`). Pass 2 takes the plans
+   (`takePlan`). **Pass 1c** (`stampQuietSlots`; parallel): reads the settings (`SlotPlans::props`) of the points that
+   need them (new, rebuilt, every one when a settings marker changed), and stamps the entry of every point with nothing
+   to apply (it owns the entry: same offset and id; pose, type and settings equal the mirror's; not kinematic,
+   deforming, dead or a problem point), so pass 2 only lists it. A duplicate `id` never qualifies, so the entry stays
+   with the point that last owned it. An animated kinematic body that is settled the same way except for its pose gets
+   its target set here (`driveSlot`: the target, or the velocity cleared when it stops), and is listed by pass 2 the
+   same way. Box3D's target call takes no lock: on an awake body it reads that body and writes its velocity, so distinct
+   bodies run in parallel (`setAwakeTargetTransformByHandle`, `clearVelocityByHandle`, which never wakes a body). An
+   asleep or disabled body would have to wake, which moves bodies between Box3D's solver sets, so it stays with pass 2.
 6. **Pass 2** (`ApplyPass`; serial, in body id order, point order for equal ids, so the bodies are created in the same
    order whatever order the points are in and the result does not depend on it, test `point_order`; the `name` index
    still takes the first point in point order, sorted in `NameIndex::finish`, test `duplicate_name_point_order`):

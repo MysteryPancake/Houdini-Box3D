@@ -40,7 +40,9 @@ velocities in one call) / `applyForceByHandle` (external forces, per step, see b
 (Box3D's single threshold on `|v| + |w * maxExtent|`; negative = default), `setBulletByHandle`, `setEnabledByHandle`
 (`b3Body_Disable`: no motion, no collisions, shapes kept), `destroyShapesByHandle` (releases the body's hulls; the
 caller re-adds shapes and applies the mass), `wakeByHandle`, `setTargetTransformByHandle` (kinematic: Box3D sets the
-velocity that reaches the pose in `timeStep`; it remains until cleared) and `getContactsByHandle` (one `ContactPoint`
+velocity that reaches the pose in `timeStep`; it remains until cleared; `setAwakeTargetTransformByHandle` does the
+same only for an awake body and `clearVelocityByHandle` never wakes one, so both may run on several threads for
+distinct bodies) and `getContactsByHandle` (one `ContactPoint`
 per manifold point with `totalNormalImpulse > 0`; position = A's world centre of mass + `anchorA`; normal flipped to
 point from this body into the other). `manifoldPointsByHandle` gives every manifold point of the body's contacts,
 speculative ones too (`ManifoldPointInfo`: separation, impulse 0 when it did not push, manifold, triangle and feature,

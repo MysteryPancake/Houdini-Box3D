@@ -19,6 +19,7 @@
 #include <OP/OP_Node.h>
 #include <SOP/SOP_Node.h>
 #include <UT/UT_StringHolder.h>
+#include <UT/UT_StringMap.h>
 #include <array>
 #include <atomic>
 #include <cmath>
@@ -32,21 +33,31 @@ namespace
 
 constexpr const char* kSourceDataName = "SourceObject";
 
+// The SOPs one followSourceSops call has found, by path: an RBD Point Object's
+// objects all name one SOP, which is looked up once.
+using FoundSops = UT_StringMap<SOP_Node*>;
+
 // The source SOP of `obj`, or null; `useTransform` is whether the SOP's object
 // transform applies (the data's `usetransform`, written by the Box3D Packed
 // Object).
-SOP_Node* findSourceSop( const SIM_Object& obj, bool& useTransform )
+SOP_Node* findSourceSop( const SIM_Object& obj, FoundSops& found, bool& useTransform )
 {
 	const SIM_Data* source = obj.getConstNamedSubData( kSourceDataName );
 	if ( !source )
 		return nullptr;
+	const SIM_Options* opts = box3dDataOptions( *source );
 	UT_StringHolder path;
-	if ( !box3dDataOption( *source, "objpath", path ) || !path.isstring() )
+	if ( !box3dDataOption( *source, opts, "objpath", path ) || !path.isstring() )
 		return nullptr;
 	fpreal64 use = 0.0;
-	useTransform = box3dDataOption( *source, "usetransform", use ) && use != 0.0;
+	useTransform = box3dDataOption( *source, opts, "usetransform", use ) && use != 0.0;
+	const auto it = found.find( path );
+	if ( it != found.end() )
+		return it->second;
 	OP_Node* node = OPgetDirector()->findNode( path.c_str() );
-	return node ? node->castToSOPNode() : nullptr;
+	SOP_Node* sop = node ? node->castToSOPNode() : nullptr;
+	found.emplace( path, sop );
+	return sop;
 }
 
 // The pose a source piece has: its position and rotation through `xf` (the
@@ -357,32 +368,38 @@ void forgetFollowers( Box3DSharedState& st, int objectId )
 
 void followSourceSops( Box3DSharedState& st, SIM_ObjectArray& objects, double now, double dt, const SIM_Solver* solver )
 {
+	FoundSops found;
 	for ( int i = 0; i < objects.entries(); ++i )
 	{
 		SIM_Object& obj = *objects( i );
 		bool useTransform = false;
-		SOP_Node* sop = findSourceSop( obj, useTransform );
+		SOP_Node* sop = findSourceSop( obj, found, useTransform );
 		if ( !sop )
 			continue;
 
-		// The pieces that move: with `animated`, or all of a Kinematic Box3D Data.
-		const bool allKinematic = isAllKinematic( obj );
-		Box3DSourceCache& cache = st.sourceCaches[obj.getObjectId()];
+		bool allKinematic = false;
+		Box3DSourceCache* cacheOf = nullptr;
 		{
 			const SIM_Geometry* geo = SIM_DATA_GETCONST( obj, SIM_GEOMETRY_DATANAME, SIM_Geometry );
 			if ( !geo )
 				continue;
 			SIM_GeometryAutoReadLock lock( geo );
 			const GU_Detail* gdp = lock.getGdp();
-			if ( !gdp )
+			// Packed pieces have a `restxform`: an RBD Object's geometry is passed over here.
+			if ( !gdp || !gdp->findPointAttribute( "restxform" ) )
 				continue;
 			GA_ROHandleS names( gdp, GA_ATTRIB_POINT, "name" );
 			GA_ROHandleI animated( gdp, GA_ATTRIB_POINT, "animated" );
 			GA_ROHandleM4 restxform( gdp, GA_ATTRIB_POINT, "restxform" );
 			GA_ROHandleQ orient( gdp, GA_ATTRIB_POINT, "orient" );
-			if ( !names.isValid() || !restxform.isValid() || !orient.isValid() ||
-				 ( !allKinematic && !animated.isValid() ) )
+			if ( !names.isValid() || !restxform.isValid() || !orient.isValid() )
 				continue;
+			// The pieces that move: with `animated`, or all of a Kinematic Box3D Data.
+			allKinematic = isAllKinematic( obj );
+			if ( !allKinematic && !animated.isValid() )
+				continue;
+			cacheOf = &st.sourceCaches[obj.getObjectId()];
+			Box3DSourceCache& cache = *cacheOf;
 			const uint64_t key = followersKeyOf( gdp, names, animated, restxform, allKinematic );
 			if ( !cache.followersKnown || cache.followersKey != key )
 			{
@@ -395,6 +412,7 @@ void followSourceSops( Box3DSharedState& st, SIM_ObjectArray& objects, double no
 				cache.followersKnown = true;
 			}
 		}
+		Box3DSourceCache& cache = *cacheOf;
 		if ( cache.followers.empty() )
 			continue;
 

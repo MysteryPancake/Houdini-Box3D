@@ -37,6 +37,8 @@
 #include <functional>
 #include <initializer_list>
 #include <iterator>
+#include <mutex>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -70,8 +72,8 @@ void ensurePointFloat( GU_Detail* gdp, const char* name, int size, bool quat, GA
 // pieces are), and a distance joint made with a negative rest length gets its
 // starting distance written to `auto_restlength` (not `restlength`, which
 // multiplies the node's value), so a world rebuilt mid-simulation keeps it.
-// Serial, and only called when markQuietJoints found such a joint. The live
-// frames and readings are writeJointResults'.
+// Serial, over the joints markQuietJoints listed (JointsToWrite::made). The
+// live frames and readings are writeJointResults'.
 template <class PrimOk>
 void writeMadeJoints( const b3dop::Box3DWorld& world, GU_Detail* gdp, const std::vector<Box3DJointEntry*>& entries,
 					  const PrimOk& primOk )
@@ -635,19 +637,31 @@ float angleSinceRest( const b3dop::Box3DWorld& world, const Box3DJointEntry& e, 
 // a compound whose body is. Once per frame, so the quiet check reads a flag per
 // joint end instead of asking Box3D. A body woken after the steps (by a joint
 // breaking) has not moved, so what its joints wrote still holds. Also brings
-// st.glueSlots up to date, which compoundAnchors reads.
+// st.glueSlots up to date, which compoundAnchors reads, and indexes each move
+// event by its body's slot (st.movePose), where writeJointResults finds the
+// bodies' poses. `moves` holds one event per body (merged over the substeps,
+// the parked pieces of moved compounds added), so the pose is the last step's.
 void markMovedBodies( Box3DSharedState& st )
 {
 	refreshGlueSlots( st );
 	std::vector<uint8_t>& moved = st.movedBodies;
+	std::vector<uint32_t>& pose = st.movePose;
 	// glueSlots reaches every piece's slot.
 	int64_t top = static_cast<int64_t>( st.glueSlots.size() ) - 1;
 	for ( const b3dop::BodyMove& mv : st.moves )
 		top = std::max( top, b3dop::bodySlot( mv.handle ) );
 	moved.assign( static_cast<size_t>( top + 1 ), 0 );
-	for ( const b3dop::BodyMove& mv : st.moves )
-		if ( !mv.fellAsleep && mv.handle )
-			moved[static_cast<size_t>( b3dop::bodySlot( mv.handle ) )] = 1;
+	pose.assign( static_cast<size_t>( top + 1 ), Box3DSharedState::kNoMove );
+	for ( size_t i = 0; i < st.moves.size(); ++i )
+	{
+		const b3dop::BodyMove& mv = st.moves[i];
+		if ( !mv.handle )
+			continue;
+		const size_t s = static_cast<size_t>( b3dop::bodySlot( mv.handle ) );
+		pose[s] = static_cast<uint32_t>( i );
+		if ( !mv.fellAsleep )
+			moved[s] = 1;
+	}
 	for ( const auto& c : st.compounds )
 	{
 		const int64_t s = b3dop::bodySlot( c->body );
@@ -670,25 +684,91 @@ bool bodyMoved( const std::vector<uint8_t>& moved, b3dop::BodyHandle h )
 	return s >= 0 && s < static_cast<int64_t>( moved.size() ) && moved[static_cast<size_t>( s )];
 }
 
-// `f`, in the space of a body at `pose`, in world space.
-b3dop::JointFrame placedFrame( const b3dop::BodyPose& pose, const b3dop::JointFrame& f )
+// A body's pose after this frame's steps: its move event's (st.movePose), else
+// asked of Box3D (a body at rest, a static one). The world (0) is the identity.
+bool bodyPoseNow( const b3dop::Box3DWorld& world, const Box3DSharedState& st, b3dop::BodyHandle h,
+				  b3dop::BodyPose& out )
 {
-	b3dop::JointFrame out;
-	double r[3];
-	b3dop::quatRotate( pose.q, f.pos, r );
-	for ( int k = 0; k < 3; ++k )
-		out.pos[k] = pose.p[k] + r[k];
-	b3dop::quatMul( pose.q, f.rot, out.rot );
-	b3dop::sanitizeQuat( out.rot );
-	return out;
+	if ( !h )
+	{
+		out = b3dop::BodyPose();
+		return true;
+	}
+	const int64_t s = b3dop::bodySlot( h );
+	if ( s >= 0 && static_cast<size_t>( s ) < st.movePose.size() )
+	{
+		const uint32_t i = st.movePose[static_cast<size_t>( s )];
+		if ( i < st.moves.size() && st.moves[i].handle == h )
+		{
+			const b3dop::BodyMove& mv = st.moves[i];
+			std::copy( std::begin( mv.pos ), std::end( mv.pos ), out.p );
+			std::copy( std::begin( mv.rot ), std::end( mv.rot ), out.q );
+			return true;
+		}
+	}
+	return world.getTransformByHandle( h, out.p, out.q );
+}
+
+// A live joint's frames, its bodies' rotations (identity for the world) and,
+// with withFeedback, its readings, as Box3D's would be: each end's kept local
+// frame (Box3DJointEntry::keptA / keptB, read from Box3D once per joint, every
+// time for a re-aimed one, whose frame A moves) placed with its body's pose
+// after the steps (bodyPoseNow). So the pass asks Box3D only for the readings,
+// and a body's pose is not looked up again for each of its joints. A still
+// world end is Box3D's static anchor body, which never moves: its frame is kept
+// in world space. False if the joint is gone.
+bool liveJointState( const b3dop::Box3DWorld& world, const Box3DSharedState& st, Box3DJointEntry& e, bool withFeedback,
+					 b3dop::JointState& out )
+{
+	if ( !e.handle )
+		return false;
+	// A moving world anchor's end is held by its kinematic body
+	// (followWorldAnchor).
+	const b3dop::BodyHandle bodyA = e.anchorBody && e.anchorOnA ? e.anchorBody : e.bodyA;
+	const b3dop::BodyHandle bodyB = e.anchorBody && !e.anchorOnA ? e.anchorBody : e.bodyB;
+	const bool readFrames = e.keptSerial != 0 || e.keptJoint != e.handle || e.reaim;
+	if ( readFrames )
+	{
+		b3dop::JointFrame la, lb, wa, wb;
+		if ( !world.jointLocalFrames( e.handle, la, lb ) || !world.jointWorldFrames( e.handle, wa, wb ) )
+			return false;
+		e.keptA = bodyA ? la : wa;
+		e.keptB = bodyB ? lb : wb;
+		e.keptSerial = 0;
+		e.keptJoint = e.handle;
+	}
+	// (jointForces asks too)
+	else if ( !withFeedback && !world.isJointValid( e.handle ) )
+		return false;
+	b3dop::BodyPose pa, pb;
+	if ( !bodyPoseNow( world, st, bodyA, pa ) || !bodyPoseNow( world, st, bodyB, pb ) )
+		return false;
+	out.a = b3dop::placedFrame( pa, e.keptA );
+	out.b = b3dop::placedFrame( pb, e.keptB );
+	std::copy( std::begin( pa.q ), std::end( pa.q ), out.rotA );
+	std::copy( std::begin( pb.q ), std::end( pb.q ), out.rotB );
+	out.feedback = b3dop::JointFeedback();
+	if ( !withFeedback )
+		return true;
+	b3dop::JointFeedback& fb = out.feedback;
+	if ( !world.jointForces( e.handle, e.type, fb ) )
+		return false;
+	if ( bodyA )
+	{
+		// As Box3DWorld::jointFeedback: (frame A - A's position) x force.
+		const float r[3] = { static_cast<float>( out.a.pos[0] - pa.p[0] ), static_cast<float>( out.a.pos[1] - pa.p[1] ),
+							 static_cast<float>( out.a.pos[2] - pa.p[2] ) };
+		b3dop::cross3( r, fb.force, fb.forceMoment );
+	}
+	return true;
 }
 
 // The anchors of a bond inside a compound, which joins two parked bodies that
 // are not kept where their pieces are: from the compound's pose. Its anchors
 // sit still in the compound body's space while the compound and the joint last
 // (the pieces' placement, the local frames and the SideFX offsets), so they are
-// read in that space once and kept on the bond (Box3DJointEntry::compoundA /
-// compoundB); writeJointResults places them with the compound's pose, once per
+// read in that space once and kept on the bond (Box3DJointEntry::keptA /
+// keptB); writeJointResults places them with the compound's pose, once per
 // anchor point. A re-aimed joint's frame A changes every frame: read each time.
 // False if the bond's two pieces are not in one compound with a known pose, or
 // it has no joint.
@@ -700,7 +780,7 @@ bool compoundBondReady( const b3dop::Box3DWorld& world, const Box3DSharedState& 
 	if ( !ca || ca != cb || !ca->livePoseOk || !e.handle )
 		return false;
 	const Box3DCompound& c = *ca;
-	if ( e.compoundSerial != c.serial || e.compoundJoint != e.handle || e.reaim )
+	if ( e.keptSerial != c.serial || e.keptJoint != e.handle || e.reaim )
 	{
 		const Box3DCompoundMember& ma = c.members[static_cast<size_t>( memberA )];
 		const Box3DCompoundMember& mb = c.members[static_cast<size_t>( memberB )];
@@ -709,10 +789,10 @@ bool compoundBondReady( const b3dop::Box3DWorld& world, const Box3DSharedState& 
 		b3dop::JointFrame fa, fb;
 		if ( !world.jointWorldFramesAt( e.handle, pa, ma.lq, pb, mb.lq, fa, fb ) )
 			return false;
-		e.compoundA = anchorFrameOf( fa, e.adjA );
-		e.compoundB = anchorFrameOf( fb, e.adjB );
-		e.compoundSerial = c.serial;
-		e.compoundJoint = e.handle;
+		e.keptA = anchorFrameOf( fa, e.adjA );
+		e.keptB = anchorFrameOf( fb, e.adjB );
+		e.keptSerial = c.serial;
+		e.keptJoint = e.handle;
 	}
 	return true;
 }
@@ -724,9 +804,9 @@ bool compoundAnchorNow( const Box3DSharedState& st, const Box3DJointEntry& e, bo
 {
 	int member = -1;
 	const Box3DCompound* c = compoundOfPiece( st, second ? e.bodyB : e.bodyA, member );
-	if ( !c || !c->livePoseOk || c->serial != e.compoundSerial || e.compoundJoint != e.handle || !e.handle )
+	if ( !c || !c->livePoseOk || c->serial != e.keptSerial || e.keptJoint != e.handle || !e.handle )
 		return false;
-	out = asStored( placedFrame( c->livePose, second ? e.compoundB : e.compoundA ), p64 );
+	out = asStored( b3dop::placedFrame( c->livePose, second ? e.keptB : e.keptA ), p64 );
 	return true;
 }
 
@@ -736,8 +816,10 @@ namespace
 // What markQuietJoints found among a network's joints this step.
 struct JointsToWrite
 {
-	size_t active = 0;	 // joints not quiet
-	bool made = false;	 // some have a rest length or local frames to write (writeMadeJoints)
+	size_t active = 0; // joints not quiet
+	// those with a rest length or local frames to write (writeMadeJoints), in
+	// primitive order
+	std::vector<Box3DJointEntry*> made;
 	bool impact = false; // some write a Glue's `impact`
 	uint32_t types = 0;	 // a bit per JointType of the live joints with readings
 };
@@ -751,13 +833,18 @@ JointsToWrite markQuietJoints( const Box3DSharedState& st, const std::vector<Box
 	const std::vector<uint8_t>& moved = st.movedBodies;
 	std::atomic<size_t> active{ 0 };
 	std::atomic<uint32_t> types{ 0 };
-	std::atomic<bool> made{ false }, impact{ false };
+	std::atomic<bool> impact{ false };
+	// New joints are few (sticky lines come a few a frame among thousands), so
+	// they are listed here rather than found by a second walk of every entry.
+	std::vector<size_t> made;
+	std::mutex madeMutex;
 	// One entry per iteration: the world is only read and each iteration writes
 	// its own entry; the sums are kept per block.
 	auto block = [&]( size_t begin, size_t end ) {
 		size_t n = 0;
 		uint32_t t = 0;
-		bool m = false, g = false;
+		bool g = false;
+		std::vector<size_t> m;
 		for ( size_t i = begin; i < end; ++i )
 		{
 			Box3DJointEntry* e = entries[i];
@@ -781,7 +868,8 @@ JointsToWrite markQuietJoints( const Box3DSharedState& st, const std::vector<Box
 			if ( e->quiet )
 				continue;
 			++n;
-			m = m || madePending;
+			if ( madePending )
+				m.push_back( i );
 			if ( e->glue && e->inCompound )
 			{
 				// Its readings are zeros; only a changed impact is written.
@@ -796,8 +884,11 @@ JointsToWrite markQuietJoints( const Box3DSharedState& st, const std::vector<Box
 			active.fetch_add( n, std::memory_order_relaxed );
 		if ( t )
 			types.fetch_or( t, std::memory_order_relaxed );
-		if ( m )
-			made.store( true, std::memory_order_relaxed );
+		if ( !m.empty() )
+		{
+			const std::lock_guard<std::mutex> lock( madeMutex );
+			made.insert( made.end(), m.begin(), m.end() );
+		}
 		if ( g )
 			impact.store( true, std::memory_order_relaxed );
 	};
@@ -810,10 +901,33 @@ JointsToWrite markQuietJoints( const Box3DSharedState& st, const std::vector<Box
 	JointsToWrite out;
 	out.active = active.load();
 	out.types = types.load();
-	out.made = made.load();
+	std::sort( made.begin(), made.end() );
+	out.made.reserve( made.size() );
+	for ( size_t i : made )
+		out.made.push_back( entries[i] );
 	out.impact = impact.load();
 	return out;
 }
+
+// A sub-stage of Live Frames and Feedback, opened only with a solver: the joints
+// a threshold switch writes (applyThresholdBreaks) are outside that stage, where a
+// nested event would have no parent event (perf-monitor.md).
+struct LiveFramesStage
+{
+	const SIM_Solver* solver;
+	std::optional<UT_PerfMonAutoSolveEvent> event;
+	// Ends the open sub-stage and opens `name`.
+	void start( const char* name )
+	{
+		event.reset();
+		if ( solver )
+			event.emplace( solver, name );
+	}
+	void stop()
+	{
+		event.reset();
+	}
+};
 
 // After the step, for a written network, every joint that is not quiet in one
 // parallel pass: the live frames, its anchors' current_P / current_orient set
@@ -825,10 +939,14 @@ JointsToWrite markQuietJoints( const Box3DSharedState& st, const std::vector<Box
 // primitive, whose pages are hardened first; every attribute is made before.
 void writeJointResults( const b3dop::Box3DWorld& world, const Box3DSharedState& st, GU_Detail* gdp,
 						const std::vector<Box3DJointEntry*>& entries, const PrimExists& primOk,
-						const JointsToWrite& todo, std::vector<b3dop::JointFrame>& pointWritten )
+						const JointsToWrite& todo, std::vector<b3dop::JointFrame>& pointWritten,
+						const SIM_Solver* solver )
 {
 	if ( todo.active == 0 )
 		return;
+	LiveFramesStage stage{ solver, {} };
+	stage.start(
+		"Post-Solve}/{Updating Constraint States}/{Writing Joints}/{Live Frames and Feedback}/{Making Attributes" );
 	const bool p64 = box3dP64( gdp );
 	// A new current_orient is 0,0,0,0 on every point: "not written" for the
 	// points of joints that are not live (see NetworkReader::live).
@@ -882,6 +1000,8 @@ void writeJointResults( const b3dop::Box3DWorld& world, const Box3DSharedState& 
 	const bool parallel = todo.active >= kMinParallelJoints;
 	if ( parallel )
 	{
+		stage.start(
+			"Post-Solve}/{Updating Constraint States}/{Writing Joints}/{Live Frames and Feedback}/{Hardening Pages" );
 		if ( framesOk )
 		{
 			pH.getAttribute()->hardenAllPages();
@@ -897,6 +1017,8 @@ void writeJointResults( const b3dop::Box3DWorld& world, const Box3DSharedState& 
 	// value index * 2 + end), so no two threads write one point and which joint's
 	// anchor is kept does not depend on timing.
 	constexpr uint32_t kNoWriter = UINT32_MAX;
+	stage.start(
+		"Post-Solve}/{Updating Constraint States}/{Writing Joints}/{Live Frames and Feedback}/{Placing Joints" );
 	std::vector<std::atomic<uint32_t>> writer( framesOk ? static_cast<size_t>( gdp->getNumPointOffsets() ) : 0 );
 	for ( auto& w : writer )
 		w.store( kNoWriter, std::memory_order_relaxed );
@@ -907,6 +1029,8 @@ void writeJointResults( const b3dop::Box3DWorld& world, const Box3DSharedState& 
 		{
 		}
 	};
+	// Some bond was placed per point (pointWritten is then needed).
+	std::atomic<bool> anyAtPoint{ false };
 	auto writeOne = [&]( size_t i ) {
 		Box3DJointEntry* e = entries[i];
 		if ( e->quiet || !primOk( e->prim ) )
@@ -927,7 +1051,7 @@ void writeJointResults( const b3dop::Box3DWorld& world, const Box3DSharedState& 
 			bool found = atPoint;
 			if ( !found )
 			{
-				found = haveState = world.jointState( e->handle, e->type, !compoundGlue, js );
+				found = haveState = liveJointState( world, st, *e, !compoundGlue, js );
 				// The anchors, not the frames (SideFX data may offset the frames from
 				// them).
 				if ( found )
@@ -941,6 +1065,8 @@ void writeJointResults( const b3dop::Box3DWorld& world, const Box3DSharedState& 
 			{
 				e->wrote = true;
 				e->wroteAtPoint = atPoint;
+				if ( atPoint && !anyAtPoint.load( std::memory_order_relaxed ) )
+					anyAtPoint.store( true, std::memory_order_relaxed );
 			}
 			else if ( !e->switchFrames )
 				write = false; // broken, or never made
@@ -1019,8 +1145,15 @@ void writeJointResults( const b3dop::Box3DWorld& world, const Box3DSharedState& 
 				h->set( primOff, rd.extraIsAngle[k] ? rd.extra[k] * b3dop::kRadToDeg : rd.extra[k] );
 	};
 	box3dParallelFor( entries.size(), writeOne, parallel ? 0 : entries.size() + 1, 64 );
+	stage.start(
+		"Post-Solve}/{Updating Constraint States}/{Writing Joints}/{Live Frames and Feedback}/{Writing Anchors" );
 	std::atomic<bool> wroteFrames{ false };
-	if ( pointWritten.size() < writer.size() )
+	// Only a bond placed per point reads pointWritten back (an upstream edit is told
+	// from it, Box3DJointSync's liveEdited), so the other joints' anchors are not
+	// copied there: on a network of unshared points that was a write per point. A
+	// point a bond no longer writes keeps its old value, which liveEdited checks
+	// against the bond's own anchor anyway.
+	if ( anyAtPoint.load() && pointWritten.size() < writer.size() )
 		pointWritten.resize( writer.size() );
 	box3dParallelFor(
 		writer.size(),
@@ -1030,22 +1163,24 @@ void writeJointResults( const b3dop::Box3DWorld& world, const Box3DSharedState& 
 				return;
 			const Box3DJointEntry* e = entries[v / 2];
 			const bool second = ( v & 1 ) != 0;
-			b3dop::JointFrame& f = pointWritten[p];
+			b3dop::JointFrame placed;
+			const b3dop::JointFrame* f = second ? &e->wroteB : &e->wroteA;
 			if ( e->wroteAtPoint )
 			{
 				// (compoundBondReady found its compound this pass)
-				if ( !compoundAnchorNow( st, *e, second, p64, f ) )
+				if ( !compoundAnchorNow( st, *e, second, p64, placed ) )
 					return;
+				pointWritten[p] = placed;
+				f = &placed;
 			}
-			else
-				f = second ? e->wroteB : e->wroteA;
 			const GA_Offset pt = static_cast<GA_Offset>( p );
-			pH.set( pt, box3dVec3D( f.pos ) );
-			orientH.set( pt, UT_QuaternionF( f.rot[0], f.rot[1], f.rot[2], f.rot[3] ) );
+			pH.set( pt, box3dVec3D( f->pos ) );
+			orientH.set( pt, UT_QuaternionF( f->rot[0], f->rot[1], f->rot[2], f->rot[3] ) );
 			if ( !wroteFrames.load( std::memory_order_relaxed ) ) // (one store, not one per point)
 				wroteFrames.store( true, std::memory_order_relaxed );
 		},
 		parallel ? 0 : writer.size() + 1, 256 );
+	stage.stop();
 
 	// Only what was written changes its data id (anything watching these
 	// attributes sees a change only when there is one).
@@ -1137,7 +1272,7 @@ int applyThresholdBreaks( Box3DSharedState& st, GU_Detail* gdp, const std::vecto
 		todo.active = moved.size();
 		for ( Box3DJointEntry* e : moved )
 			e->quiet = false;
-		writeJointResults( world, st, gdp, moved, primOk, todo, pointWritten );
+		writeJointResults( world, st, gdp, moved, primOk, todo, pointWritten, nullptr );
 	}
 	return broke;
 }
@@ -1168,9 +1303,14 @@ bool writeNetworkResults( const b3dop::Box3DWorld& world, const Box3DSharedState
 	{
 		UT_PerfMonAutoSolveEvent perf(
 			solver, "Post-Solve}/{Updating Constraint States}/{Writing Joints}/{Live Frames and Feedback" );
-		if ( todo.made )
-			writeMadeJoints( world, gdp, entries, primOk );
-		writeJointResults( world, st, gdp, entries, primOk, todo, pointWritten );
+		if ( !todo.made.empty() )
+		{
+			LiveFramesStage made{ solver, {} };
+			made.start( "Post-Solve}/{Updating Constraint States}/{Writing Joints}/{Live Frames and Feedback}/{Saving "
+						"Local Frames" );
+			writeMadeJoints( world, gdp, todo.made, primOk );
+		}
+		writeJointResults( world, st, gdp, entries, primOk, todo, pointWritten, solver );
 	}
 	if ( ageDt > 0.0f )
 		ageConstraints( gdp, ageDt );

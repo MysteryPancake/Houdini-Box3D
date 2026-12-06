@@ -1004,6 +1004,8 @@ ForceStats applyExternalForces( Box3DSharedState& st, SIM_ObjectArray& objects, 
 			const auto kept = carry->byObject.find( obj->getObjectId() );
 			applied = kept != carry->byObject.end() ? &kept->second : &noForces;
 		}
+		else if ( os.wholeObject )
+			pointForces.clear(); // one body, no point forces; no event per RBD Object (perf-monitor.md)
 		else
 		{
 			{

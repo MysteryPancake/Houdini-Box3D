@@ -478,6 +478,24 @@ void testMassSleepKinematic()
 	float q[4], lin[3], ang[3];
 	CHECK( mw.getTransformByHandle( k, p, q ) && std::fabs( p[1] - 1.0 ) < 1e-3 );
 	CHECK( mw.getVelocityByHandle( k, lin, ang ) && std::fabs( lin[1] - 60.0f ) < 0.1f );
+
+	// The calls the sync makes from several threads: a target on an awake body
+	// sets its velocity as setTargetTransformByHandle does; an asleep body is
+	// refused and stays asleep; clearing a velocity never wakes a body.
+	const double k2[3] = { 5, 2, 0 };
+	CHECK( mw.setAwakeTargetTransformByHandle( k, k2, qid, 1.0f / 60.0f ) );
+	CHECK( mw.getVelocityByHandle( k, lin, ang ) && std::fabs( lin[1] - 60.0f ) < 0.1f );
+	mw.clearVelocityByHandle( k );
+	CHECK( mw.getVelocityByHandle( k, lin, ang ) && lin[1] == 0.0f && mw.isAwakeByHandle( k ) );
+	BodySettings kinAsleep = kin;
+	kinAsleep.startAwake = false;
+	const double s0[3] = { 8, 0, 0 };
+	const BodyHandle ks = mw.createBody( kinAsleep, s0, qid );
+	CHECK( ks && mw.createShape( ks, kinAsleep, cube ) && !mw.isAwakeByHandle( ks ) );
+	const double s1[3] = { 8, 1, 0 };
+	CHECK( !mw.setAwakeTargetTransformByHandle( ks, s1, qid, 1.0f / 60.0f ) && !mw.isAwakeByHandle( ks ) );
+	mw.clearVelocityByHandle( ks );
+	CHECK( !mw.isAwakeByHandle( ks ) );
 	std::printf( "mass / sleep / kinematic checks done\n" );
 }
 

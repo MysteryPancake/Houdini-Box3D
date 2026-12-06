@@ -787,6 +787,37 @@ void Box3DWorld::setTargetTransformByHandle( BodyHandle h, const double pos[3], 
 	b3Body_SetTargetTransform( b3LoadBodyId( h ), t, timeStep, true );
 }
 
+bool Box3DWorld::setAwakeTargetTransformByHandle( BodyHandle h, const double pos[3], const float rotXYZW[4],
+												  float timeStep )
+{
+	if ( !h )
+		return false;
+	const b3BodyId id = b3LoadBodyId( h );
+	if ( !b3Body_IsAwake( id ) )
+		return false;
+	if ( timeStep > 0.0f )
+	{
+		b3WorldTransform t;
+		t.p = makePos( pos );
+		t.q = cleanQuat( rotXYZW );
+		// Awake already, so `wake` false changes nothing but keeps the call from
+		// touching the solver sets.
+		b3Body_SetTargetTransform( id, t, timeStep, false );
+	}
+	return true;
+}
+
+void Box3DWorld::clearVelocityByHandle( BodyHandle h )
+{
+	if ( !h )
+		return;
+	// A zero velocity is the one b3Body_SetLinearVelocity / AngularVelocity set
+	// without waking the body.
+	const b3BodyId id = b3LoadBodyId( h );
+	b3Body_SetLinearVelocity( id, b3Vec3_zero );
+	b3Body_SetAngularVelocity( id, b3Vec3_zero );
+}
+
 void Box3DWorld::beginBulkCreate()
 {
 	if ( isValid() )

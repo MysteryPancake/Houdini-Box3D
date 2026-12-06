@@ -806,47 +806,23 @@ bool Box3DWorld::jointWorldFrames( JointHandle h, JointFrame& a, JointFrame& b )
 	return true;
 }
 
-bool Box3DWorld::jointState( JointHandle h, JointType type, bool withFeedback, JointState& out ) const
+bool Box3DWorld::jointForces( JointHandle h, JointType type, JointFeedback& out ) const
 {
+	out = JointFeedback();
 	if ( !isJointValid( h ) )
 		return false;
 	const b3JointId id = b3LoadJointId( h );
-	const b3BodyId bodies[2] = { b3Joint_GetBodyA( id ), b3Joint_GetBodyB( id ) };
-	b3WorldTransform xf[2];
-	for ( int i = 0; i < 2; ++i )
+	storeVec3( b3Joint_GetConstraintForce( id ), out.force );
+	storeVec3( b3Joint_GetConstraintTorque( id ), out.torque );
+	// The per-type readings read the bodies' transforms (a weld has none).
+	const char* names[JointFeedback::kMaxExtra];
+	bool isAngle[JointFeedback::kMaxExtra];
+	if ( jointFeedbackExtras( type, names, isAngle ) > 0 )
 	{
-		freshenPose( b3StoreBodyId( bodies[i] ) );
-		xf[i] = b3Body_GetTransform( bodies[i] );
+		freshenPose( b3StoreBodyId( b3Joint_GetBodyA( id ) ) );
+		freshenPose( b3StoreBodyId( b3Joint_GetBodyB( id ) ) );
 	}
-	frameToWorld( xf[0], b3Joint_GetLocalFrameA( id ), out.a );
-	frameToWorld( xf[1], b3Joint_GetLocalFrameB( id ), out.b );
-	const bool worldEnd[2] = { myImpl->isAnchor( bodies[0] ), myImpl->isAnchor( bodies[1] ) };
-	float* rots[2] = { out.rotA, out.rotB };
-	for ( int i = 0; i < 2; ++i )
-	{
-		if ( worldEnd[i] )
-		{
-			rots[i][0] = rots[i][1] = rots[i][2] = 0.0f;
-			rots[i][3] = 1.0f;
-		}
-		else
-			storeQuat( xf[i].q, rots[i] );
-	}
-	out.feedback = JointFeedback();
-	if ( !withFeedback )
-		return true;
-	JointFeedback& fb = out.feedback;
-	storeVec3( b3Joint_GetConstraintForce( id ), fb.force );
-	storeVec3( b3Joint_GetConstraintTorque( id ), fb.torque );
-	if ( !worldEnd[0] )
-	{
-		// As jointFeedback: (anchor A - A's position) x force.
-		const float r[3] = { static_cast<float>( out.a.pos[0] - static_cast<double>( xf[0].p.x ) ),
-							 static_cast<float>( out.a.pos[1] - static_cast<double>( xf[0].p.y ) ),
-							 static_cast<float>( out.a.pos[2] - static_cast<double>( xf[0].p.z ) ) };
-		cross3( r, fb.force, fb.forceMoment );
-	}
-	readFeedbackExtras( id, type, fb );
+	readFeedbackExtras( id, type, out );
 	return true;
 }
 

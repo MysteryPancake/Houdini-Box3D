@@ -450,6 +450,9 @@ struct Box3DPointSlot
 	// The parallel pass found nothing to do for the point and has stamped its
 	// entry already (stampQuietSlots): the apply pass only lists it.
 	bool quiet = false;
+	// A quiet animated body whose target the parallel pass set (driveSlot): an
+	// edit, and the body is driven.
+	bool targetSet = false;
 };
 
 // One awake body's result on its way to the geometry. Its pose is the move
@@ -719,6 +722,11 @@ struct Box3DObjectSync
 	// Order-sensitive hash of the (name, entry) pairs byName was built from; 0:
 	// byName is not built. A scan that hashes the same leaves byName untouched.
 	uint64_t nameSig = 0;
+	// byName reversed, for sticky lines (Box3DSticky.cpp): a body's name if it is the first with it, made again when
+	// nameSig differs from stickyNamesSig (byName changed). Names by value: byName may be made again from the same
+	// pairs, which hash the same.
+	std::unordered_map<const Box3DBodyMirror*, std::string> stickyNames;
+	uint64_t stickyNamesSig = 0;
 	// Scratch of the scan in progress: its named points (sorted by finish).
 	std::vector<std::pair<GA_Offset, Box3DBodyMirror*>> namedPoints;
 	Box3DSyncFingerprint fp;

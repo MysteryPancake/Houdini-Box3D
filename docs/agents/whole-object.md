@@ -90,8 +90,8 @@ its state in the object's `Position` data instead of point attributes.
   is rewritten as the pivot's world position. The mirror takes the data read back as the next scan reads it (float
   storage, with the mirror's pivot), so a node that touches the data without moving it is not an edit, and
   `positionMark` the data's id. Double-precision setters (`setPosition(UT_Vector3D)`). Cost on `objects` (1536 RBD
-  Objects): Taking Data about 4 to 5 ms a frame, the two other passes 0.5 together. That is Houdini's copy-on-write of
-  the data shared with the previous frame.
+  Objects): Taking Data 4.8 ms a frame, Houdini's copy-on-write of the data the simulation cache shares with the
+  previous frame (0.28 with Cache Simulation off); Setting Values 1.3, Houdini's option setters and the read-back.
 * HDK, from the reference: `SIM_ColliderLabel::getColliderLabel` (`GETSET_DATA_FUNCS_S`), `SIM_COLLIDERS_DATANAME`,
   `SIM_COLLIDERLABEL_PACKEDOBJECT`, `SIM_POSITION_DATANAME`; `SIM_Position::getPivot` / `getOrientation` /
   `getTransform`; `SIM_PositionSimple` `Position` / `Pivot` (V3) and `Orientation` (Q) GETSET; `SIM_Motion` (a

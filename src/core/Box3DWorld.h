@@ -837,6 +837,16 @@ public:
 	// pushes what it touches). The velocity remains afterwards; zero it when the
 	// target stops.
 	void setTargetTransformByHandle( BodyHandle h, const double pos[3], const float rotXYZW[4], float timeStep );
+	// As setTargetTransformByHandle for a body in Box3D's awake set; false, with
+	// nothing done, for any other (asleep or disabled: the target would wake it,
+	// which moves the body between Box3D's solver sets). Without the wake the
+	// call only reads the body and writes its velocity, so calls for distinct
+	// bodies may run on several threads while nothing else changes the world.
+	bool setAwakeTargetTransformByHandle( BodyHandle h, const double pos[3], const float rotXYZW[4], float timeStep );
+	// Zero a body's velocity. Never wakes it (a body outside the awake set has no
+	// velocity to clear), so, as above, calls for distinct bodies may run on
+	// several threads.
+	void clearVelocityByHandle( BodyHandle h );
 
 	// Report the contact points that carry impulse after every step
 	// (getContactImpulseEvents), for the contacts in the awake set. Off by
@@ -956,11 +966,12 @@ public:
 	// these on bodies at the same poses gives the same joint, so a world rebuilt
 	// mid-simulation can remake its joints from them.
 	bool jointWorldFrames( JointHandle h, JointFrame& a, JointFrame& b ) const;
-	// The joint's world frames, its bodies' rotations and, with withFeedback,
-	// its readings (JointState), from one look at the joint and its bodies:
-	// what jointWorldFrames and jointFeedback give, without the separations.
-	bool jointState( JointHandle h, JointType type, bool withFeedback, JointState& out ) const;
-	// The same with the two bodies' poses given (the joint's own local frames
+	// The readings jointFeedback gives that only the joint holds: force, torque
+	// and the per-type ones (forceMoment and the separations are left 0). The
+	// frames come from the bodies' poses times jointLocalFrames, which a caller
+	// that has the poses already works out without asking Box3D per joint end.
+	bool jointForces( JointHandle h, JointType type, JointFeedback& out ) const;
+	// The joint's world frames with the two bodies' poses given (the joint's own local frames
 	// are all it reads), so a joint on bodies whose transform is not kept
 	// current (setLazyPose) can be asked without making it current.
 	bool jointWorldFramesAt( JointHandle h, const double posA[3], const float rotA[4], const double posB[3],
