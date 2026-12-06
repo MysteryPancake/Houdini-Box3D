@@ -76,7 +76,7 @@ const SIM_DopDescription* SIM_SolverBox3D::getDescription()
 					 "fast motion." )
 			// Outer loop: whole Box3D steps, each with its own collision
 			// detection. Slider 1 to 100; minimum 1, more can be typed.
-			.integer( "substeps", "Substeps", 2, R{ 1, 100 },
+			.integer( "substeps", "Substeps", 3, R{ 1, 100 },
 					  "Box3D steps per time step. 1 steps once per frame (the "
 					  "scene FPS), 2 twice, and so on. Each step detects "
 					  "collisions again and runs its own Constraint Iterations, "

@@ -739,7 +739,7 @@ def test_sticky_collisions():
     `maxstickycollisionpoints` 4 gives a flat landing more than one line, and `stickycollisionignore` naming the
     object (the ground is in it) none. The box is welded in the Box3D step it lands in, so with 4 points it stays where
     its landing's contact points put it (their mean x, the box's centre then) instead of sliding on through the
-    frame's later steps. The default Substeps 2 and Substeps 3 land before the frame's last step (Substeps 4 lands in
+    frame's later steps. Substeps 2 and the default Substeps 3 land before the frame's last step (Substeps 4 lands in
     it), so they would see a weld made a frame late."""
     off_x, off_lines = sticky_run(-1.0)
     on_x, on_lines = sticky_run(0.0)

@@ -62,7 +62,7 @@ Here's some differences you might encounter:
 - Box3D has a simpler sleeping system than Bullet, so the attributes are different. Bullet uses way more attributes.
 - Box3D doesn't have a Glue constraint, so I built a Glue system around Box3D. It's still a work in progress.
 - Box3D collisions include a Contact Stiffness and Contact Damping Ratio. Lowering the stiffness can stop jittering.
-- Box3D is designed to run at 60 FPS, but Houdini runs at 24 by default, so the solver defaults to 2 substeps. Box3D's own substeps are named Constraint Iterations here.
+- Box3D is designed to run at 60 FPS, but Houdini runs at 24 by default, so the solver defaults to 3 substeps. Box3D's own substeps are named Constraint Iterations here.
 
 ## Documentation
 

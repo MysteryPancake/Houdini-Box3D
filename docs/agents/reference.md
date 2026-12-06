@@ -65,7 +65,7 @@ during the step (`Box3DWorld::assertCount()` delta, reported by a scope guard in
   being the frame time over Bullet's Substeps (measured: `bullet_spring_cap`; Strength 1000 on 1 kg sags 0.27 m at
   Substeps 1 and 0.017 at 4). `springToHertz` passes the full Hooke's constant: a Box3D spring is implicit and stable
   at any frequency (only the rigid joint constraint is clamped, to a quarter of the solver step rate), and a cap taken
-  from our own Substeps (default 2) would be about 25 times softer than Bullet's at its default of 10. So a Spring
+  from our own Substeps (default 3) would be about 25 times softer than Bullet's at its default of 10. So a Spring
   stiffer than that cap is stiffer here than in Bullet.
 * Bullet's restitution velocity threshold is 0 (any approach speed bounces); the solver's Bounce Threshold defaults to
   Box3D's, so slow collisions settle instead of jittering. The bounce itself is Bullet's: the two bounces multiplied

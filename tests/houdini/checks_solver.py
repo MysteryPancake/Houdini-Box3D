@@ -148,7 +148,7 @@ def test_ui():
            (t.minValue(), t.minIsStrict(), t.maxValue(), t.maxIsStrict()), (1, True, 100, False))
     t = solver.parm("substeps").parmTemplate()
     expect("Solver Substeps (parm substeps) label", t.label(), "Substeps")
-    expect("Solver Substeps default (2 = two Box3D steps per frame)", t.defaultValue()[0], 2)
+    expect("Solver Substeps default (3 = three Box3D steps per frame)", t.defaultValue()[0], 3)
     expect("Solver Substeps slider 1..100 (hard minimum only)",
            (t.minValue(), t.minIsStrict(), t.maxValue(), t.maxIsStrict()), (1, True, 100, False))
     # Threads defaults to the machine's physical performance cores (Box3DCpu.cpp), 1..32.
