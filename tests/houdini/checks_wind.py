@@ -18,7 +18,7 @@ from b3dtest import (
     step,
 )
 from checks_glue_compound import glue_scene
-from checks_sop_common import named_positions, play, solver_sop
+from checks_sop_common import named_positions, play, PORTED, set_solver, solver_sop
 
 RHO = 1.225  # Box3D's own air density (kg/m^3), what airdensity 1.225 matches
 EARLY, LATE = 6, 12  # the frames whose velocities give the acceleration
@@ -118,10 +118,9 @@ def glued_wind_run(tag, compound, density_b):
     pieces = [{"size": (1, 1, 1), "center": (-0.5, 10, 0), "attrs": {"active": 1, "airdensity": RHO}},
               {"size": (1, 1, 1), "center": (0.5, 10, 0), "attrs": {"active": 1, "airdensity": density_b}}]
     dop, names = glue_scene(tag, pieces, [(0, (0, 10, 0), 1, (0, 10, 0))], 1e12, compound=compound,
-                            packed_parms={"computemass": 0, "mass": 100.0})
-    solver = dop.node("box3d_solver")
-    set_parm(solver, ["gravity"], (0.0, 0.0, 0.0))
-    set_parm(solver, ["ambientwind"], (0.0, 0.0, 6.0))
+                            packed_parms={"computemass": 0, "mass": 100.0}, kind=PORTED)
+    set_solver(dop, "gravity", (0.0, 0.0, 0.0))
+    set_solver(dop, "ambientwind", (0.0, 0.0, 6.0))
     track = step(dop, LATE, lambda sim, f: tuple(
         sum(packed_positions(sim, "pieces")[n][i] for n in names) / 2.0 for i in range(3)))
     return acceleration(track, hou.fps())[2]

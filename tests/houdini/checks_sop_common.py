@@ -2,9 +2,15 @@
 run on either solver node: SopNet, a Solver SOP standing where a test has its DOP network."""
 
 import math
+import os
 
 import hou
-from b3dtest import append_sop, configure_node, create, display, new_geo, packed_boxes, set_parm, SetupError
+from b3dtest import (append_sop, configure_node, constraint_lines, create, display, find_network_geometry, new_geo,
+                     packed_boxes, set_parm, SetupError)
+
+# Which solver node a ported test's Box3D side runs on. BOX3D_TEST_KIND=dop reruns them on the DOP, to tell whether the
+# Solver SOP is the cause of a failure.
+PORTED = os.environ.get("BOX3D_TEST_KIND", "sop")
 
 # The Solver SOP's constraint folders (its parameters are <name>_<setting>): RELATIONSHIPS in
 # tools/assets/b3d_solver_common.py.
@@ -79,20 +85,22 @@ class OutputMismatch(Exception):
 class SopNet:
     """A Box3D Solver SOP where a test has its DOP network: b3dtest.step and the readers of a simulation (object
     "pieces") work on it unchanged, node(name) finds the nodes inside ("box3d_solver", "pieces", "weld"), and every
-    simulation() checks the SOP's outputs against it (check_outputs)."""
+    simulation() checks the SOP's outputs against it (check_outputs, check_constraints_output)."""
 
     def __init__(self, sop):
         self.sop = sop
         self.dopnet = sop.node("dopnet")
+        self.aliases = {}  # a DOP test's node names (sop_joints: "joint0")
 
     def node(self, name):
-        return self.dopnet.node(name)
+        return self.dopnet.node(self.aliases.get(name, name))
 
     def simulation(self):
         self.sop.cook(force=False)
         sim = self.dopnet.simulation()
         sim.objects()
         check_outputs(self.sop, sim)
+        check_constraints_output(self.sop, sim)
         return sim
 
 
@@ -185,6 +193,64 @@ def sop_net(name, pieces, constraints=None, gravity=None, parms=None, joints=Non
     for parm, value in (parms or {}).items():
         set_parm(sop, [parm], value)
     return SopNet(sop)
+
+
+# Relationship DOP node type: the Solver SOP's constraint folder for it.
+JOINT_NODES = {f"box3d_{name}conrel": name for name in BOX3D_JOINTS}
+JOINT_NODES.update(glueconrel="glue", hardconrel="hard", bulletsoftconrel="soft", springconrel="spring",
+                   conetwistconrel="conetwist")
+
+
+def data_name(node_type):
+    """The default Data Name of a relationship DOP node type, which a line's constraint_name matches."""
+    templates = hou.nodeType(hou.dopNodeTypeCategory(), node_type).parmTemplateGroup()
+    return templates.find("dataname").defaultValue()[0]
+
+
+def sop_joints(name, pieces, lines, conrels=(), line_attrs=None, gravity=None, parms=None, on_solver=False):
+    """sop_net for a test written with relationship DOP nodes. conrels: [(node type, {parm: value})], line_attrs: what the
+    test's lines carry. One joint type goes through its constraint properties node (sop_net's joints). The settings are
+    the Solver SOP's parameters instead where the lines' attributes are what the test checks (anything but a SideFX
+    line's constraint_type, or any with on_solver: a properties node writes over them), where several types are wired in,
+    and for Spring, which has no properties node. The
+    network's node("joint<i>") is the Solver SOP's relationship node for conrels[i]."""
+    joints = [(JOINT_NODES[type_name], dict(settings)) for type_name, settings in conrels]
+    line_attrs = line_attrs or {}
+    on_lines = None
+    if len(joints) == 1 and not on_solver:
+        kind, settings = joints[0]
+        sidefx = kind in RBD_JOINTS or kind == "conetwist"
+        checked = set(line_attrs) - ({"constraint_type"} if sidefx else set())
+        if kind != "spring" and not checked and "attributes_replace" not in settings:
+            if kind in RBD_JOINTS and "constraint_type" in line_attrs:
+                settings = dict(settings, constraint_type=line_attrs["constraint_type"])
+            on_lines = {kind: settings}
+    if on_lines is None:
+        asset_parms = {f"{kind}_{setting}": value for kind, settings in joints for setting, value in settings.items()}
+        parms = dict(asset_parms, **(parms or {}))
+    net = sop_net(name, pieces, lines, gravity=gravity, parms=parms, joints=on_lines)
+    net.aliases = {f"joint{i}": kind for i, (kind, _) in enumerate(joints)}
+    return net
+
+
+def sop_glue(name, pieces, lines, strength, settings=None, parms=None, piece_attrs=None, network_edit=None):
+    """A SopNet of packed boxes joined by Glue lines: the Solver SOP form of the Glue scenes. pieces: as packed_boxes,
+    set up by a Box3D Configure; piece_attrs go on every one of them, as an RBD Packed Object's parameters do. lines:
+    (piece index, point, piece index, point). The Glue's Strength and `settings` go through RBD Constraint Properties.
+    network_edit: called with the lines' SOP path, returns the path to use. parms: the Solver SOP's. Returns (net, piece
+    names)."""
+    pieces = [dict(piece, attrs=dict(piece.get("attrs", {}), **(piece_attrs or {}))) for piece in pieces]
+    path, names = configured_boxes(name + "_pieces", pieces)
+    network = constraint_lines(name + "_network", [(names[a], pa, names[b], pb, "Glue") for a, pa, b, pb in lines])
+    if network_edit:
+        network = network_edit(network)
+    glue = dict({"strength": strength}, **(settings or {}))
+    return sop_joints(name, path, network, [("glueconrel", glue)], parms=parms), names
+
+
+def set_solver(net, parm, value):
+    """Sets a Box3D Solver parameter of a test's network: on the Solver SOP for a SopNet, else on the DOP node."""
+    set_parm(net.sop if isinstance(net, SopNet) else net.node("box3d_solver"), [parm], value)
 
 
 def match_dop_defaults(sop):
@@ -362,3 +428,42 @@ def check_outputs(sop, sim, tolerance=1e-4):
         if a is None or b is None or _differs(a, b, tolerance):
             raise OutputMismatch(f"{where}: Geometry output piece '{name}' centred on {b and tuple(b)}, "
                                  f"the simulation's on {a and tuple(a)}")
+
+
+def check_constraints_output(sop, sim, tolerance=1e-3):
+    """Raises OutputMismatch unless, on this frame, the Constraints output holds the simulation's constraints: the broken
+    ones left out unless Export Broken Constraints is on, each with its constraint_name, force, torque and angle, and
+    each unbroken line's anchors on pieces (not anchor_id ones) at the simulation's current_P, which a broken line has
+    none of, nor one the solver has not written (current_orient all zero). Nothing is compared with World Scale."""
+    network = find_network_geometry(sim)
+    if network is None or sop.parm("scale").eval() != 1.0:
+        return
+    broken = network.findPrimGroup("broken")
+    gone = {prim.number() for prim in broken.prims()} if broken is not None else set()
+    keep = sop.parm("constraint_keepbroken").eval()
+    wanted = [prim for prim in network.prims() if keep or prim.number() not in gone]
+    out = sop.geometry(1)
+    where = f"frame {hou.frame():g}"
+    if len(out.prims()) != len(wanted):
+        raise OutputMismatch(f"{where}: {len(out.prims())} constraints on the Constraints output, "
+                             f"{len(wanted)} in the simulation")
+    names = [a for a in ("constraint_name", "force", "torque", "angle")
+             if network.findPrimAttrib(a) is not None and out.findPrimAttrib(a) is not None]
+    anchored = (network.findPointAttrib("current_P") is not None and network.findPointAttrib("anchor_id") is None
+                and network.findPointAttrib("current_orient") is not None
+                and network.findPointAttrib("name") is not None)
+    for i, (prim, other) in enumerate(zip(wanted, out.prims())):
+        for attr in names:
+            a, b = prim.attribValue(attr), other.attribValue(attr)
+            if a != b and (isinstance(a, str) or _differs((a,), (b,), tolerance)):
+                raise OutputMismatch(f"{where}: Constraints output line {i} has {attr} {b}, the simulation {a}")
+        if not anchored or prim.number() in gone:
+            continue
+        for vertex, moved in zip(prim.vertices(), other.vertices()):
+            point = vertex.point()
+            if point.attribValue("name") in ("", "-1") or not any(point.attribValue("current_orient")):
+                continue
+            a, b = point.attribValue("current_P"), moved.point().position()
+            if _differs(a, b, tolerance):
+                raise OutputMismatch(f"{where}: Constraints output line {i} anchor at {tuple(b)}, the simulation's "
+                                     f"current_P {a}")

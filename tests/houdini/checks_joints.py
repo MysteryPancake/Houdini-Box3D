@@ -8,6 +8,7 @@ import hou
 from b3dtest import (
     close,
     display,
+    find_network_geometry,
     packed_positions,
     point_attributes,
     Result,
@@ -15,6 +16,7 @@ from b3dtest import (
     step,
 )
 from checks_constraints import FACE, hanging_pair
+from checks_sop_common import PORTED
 
 
 # ---------------------------------------------------------------------------
@@ -33,7 +35,7 @@ def test_joint_revolute_limit():
     node's default limits (+-45) it stops swinging at 45 degrees; without, it swings down past 80."""
     rows, ok = [], True
     for limit in (0, 1):
-        dop, names = hanging_pair(f"revolute_limit{limit}", None,
+        dop, names = hanging_pair(f"revolute_limit{limit}", None, kind=PORTED,
                                   conrels=[("box3d_revoluteconrel", {"enable_limit": limit})])
         joint = dop.node("joint0")
         lo, hi = joint.parm("lower_angle").eval(), joint.parm("upper_angle").eval()
@@ -56,6 +58,7 @@ def test_joint_attributes_replace():
     rows, ok = [], True
     for replace in (0, 1):
         dop, names = hanging_pair(f"attributes_replace{replace}", None, line_attrs={"lower_angle": 0.5},
+                                  kind=PORTED,
                                   conrels=[("box3d_revoluteconrel", {"enable_limit": 1,
                                                                      "attributes_replace": replace})])
         track = step(dop, 72, lambda sim, f: swing_angle(packed_positions(sim, "pieces")[names[1]]))
@@ -94,7 +97,7 @@ def test_joint_revolute_motor():
     pi/2 rad/s after 2 s, no gravity; with the motor off it stays still."""
     rows, ok = [], True
     for motor in (0, 1):
-        dop, names = hanging_pair(f"revolute_motor{motor}", None, gravity=(0, 0, 0),
+        dop, names = hanging_pair(f"revolute_motor{motor}", None, gravity=(0, 0, 0), kind=PORTED,
                                   conrels=[("box3d_revoluteconrel", {"enable_motor": motor, "motor_speed": 90.0})],
                                   packed_parms={"computemass": 0, "mass": 1.0})
         torque = dop.node("joint0").parm("max_motor_torque").eval()
@@ -115,7 +118,7 @@ def test_joint_prismatic_limit():
     piece slides 0.5 and stops; without, it slides about 10 in 2 s. It stays at y = 2 either way."""
     rows, ok = [], True
     for limit in (0, 1):
-        dop, names = hanging_pair(f"prismatic_limit{limit}", None, gravity=(5, 0, 0),
+        dop, names = hanging_pair(f"prismatic_limit{limit}", None, gravity=(5, 0, 0), kind=PORTED,
                                   conrels=[("box3d_prismaticconrel", {"enable_limit": limit,
                                                                       "lower_translation": -0.5,
                                                                       "upper_translation": 0.5})])
@@ -136,7 +139,7 @@ def test_joint_spring_rest_length():
     pieces = [{"size": (1, 1, 1), "center": (0, 2, 0), "attrs": {"active": 0}},
               {"size": (1, 1, 1), "center": (1, 2, 0), "attrs": {"active": 1}}]
     for set_rest in (0, 1):
-        dop, names = hanging_pair(f"spring_rest{set_rest}", None, gravity=(0, 0, 0), pieces=pieces,
+        dop, names = hanging_pair(f"spring_rest{set_rest}", None, gravity=(0, 0, 0), pieces=pieces, kind=PORTED,
                                   anchors=((0, 2, 0), (1, 2, 0)),
                                   conrels=[("box3d_distanceconrel", {"enable_spring": 1, "set_rest_length": set_rest,
                                                                      "restlength": 2.0})],
@@ -158,7 +161,7 @@ def test_joint_breakable():
     under a 1000 kg one; with Breakable off the 1000 kg piece holds."""
     rows, ok = [], True
     for mass, breakable, want in ((1.0, 1, "held"), (1000.0, 1, "broke"), (1000.0, 0, "held")):
-        dop, names = hanging_pair(f"breakable_{int(mass)}_{breakable}", "Weld",
+        dop, names = hanging_pair(f"breakable_{int(mass)}_{breakable}", "Weld", kind=PORTED,
                                   conrels=[("box3d_weldconrel", {"breakable": breakable})],
                                   packed_parms={"computemass": 0, "mass": mass})
         joint = dop.node("joint0")
@@ -179,7 +182,7 @@ def test_joint_switch_attribute():
     cases = ((0, {"breakable": 1}, "broke"), (1, {"breakable": 0}, "held"), (0, {"force_threshold": 1.0}, "held"),
              (1, {}, "broke"))
     for i, (node_switch, line, want) in enumerate(cases):
-        dop, names = hanging_pair(f"switch_attribute{i}", "Weld", line_attrs=line,
+        dop, names = hanging_pair(f"switch_attribute{i}", "Weld", line_attrs=line, kind=PORTED,
                                   conrels=[("box3d_weldconrel", {"breakable": node_switch,
                                                                  "attributes_replace": 1})],
                                   packed_parms={"computemass": 0, "mass": 1000.0})
@@ -197,20 +200,29 @@ def test_joint_switch_attribute():
 
 def test_negative_never_values():
     """Break Force / Torque of -1 with Breakable on (never) keep a weld holding a 1000 kg piece; the
-    parameters must accept -1 rather than clamping it to 0 (which breaks at once)."""
+    parameters must accept -1 rather than clamping it to 0 (which breaks at once). On the Solver SOP both
+    ways of setting them: Box3D Constraint Properties, and the Solver SOP's own parameters."""
     results = []
-    dop, names = hanging_pair("never_values", "Weld",
-                              conrels=[("box3d_weldconrel", {"breakable": 1, "force_threshold": -1.0,
-                                                             "torque_threshold": -1.0})],
-                              packed_parms={"computemass": 0, "mass": 1000.0})
-    joint = dop.node("joint0")
-    read_back = (joint.parm("force_threshold").eval(), joint.parm("torque_threshold").eval())
-    y = step(dop, 24, lambda sim, f: packed_positions(sim, "pieces"))[24][names[1]][1]
-    ok = y > 1.9 and read_back == (-1.0, -1.0)
-    results.append(Result("negative_never_values", Result.PASS if ok else Result.FAIL,
-                          f"Breakable on, thresholds set to -1: read back as {read_back}; the 1000 kg piece "
-                          f"{'held' if y > 1.9 else 'fell'} (y={y:.2f})"
-                          + ("" if read_back == (-1.0, -1.0) else ". The parameter clamps -1 to 0")))
+    never = {"breakable": 1, "force_threshold": -1.0, "torque_threshold": -1.0}
+    thresholds = ("force_threshold", "torque_threshold")
+    ways = ("on the lines", "on the Solver SOP") if PORTED == "sop" else ("on the node",)
+    for way in ways:
+        tag = "never_values" + ("_solver" if way == "on the Solver SOP" else "")
+        # An unrelated line attribute puts sop_joints' settings on the Solver SOP.
+        attrs = {"unused": 0} if way == "on the Solver SOP" else None
+        dop, names = hanging_pair(tag, "Weld", conrels=[("box3d_weldconrel", never)], line_attrs=attrs, kind=PORTED,
+                                  packed_parms={"computemass": 0, "mass": 1000.0})
+        y = step(dop, 24, lambda sim, f: packed_positions(sim, "pieces"))[24][names[1]][1]
+        if way == "on the lines":
+            prim = find_network_geometry(dop.simulation()).prims()[0]
+            read_back = tuple(prim.attribValue(name) for name in thresholds)
+        else:
+            read_back = tuple(dop.node("joint0").parm(name).eval() for name in thresholds)
+        ok = y > 1.9 and read_back == (-1.0, -1.0)
+        results.append(Result("negative_never_values", Result.PASS if ok else Result.FAIL,
+                              f"Breakable on, thresholds set to -1 {way}: read back as {read_back}; the 1000 kg piece "
+                              f"{'held' if y > 1.9 else 'fell'} (y={y:.2f})"
+                              + ("" if read_back == (-1.0, -1.0) else ". The parameter clamps -1 to 0")))
     return results
 
 
@@ -221,6 +233,7 @@ def test_weld_hold_separation():
     rows, ok = [], True
     for hold in (1, 0):
         dop, names = hanging_pair(f"weld_hold{hold}", "Weld", conrels=[("box3d_weldconrel", {"hold_separation": hold})],
+                                  kind=PORTED,
                                   gravity=(0, 0, 0), anchors=((0.0, 2.0, 0.0), (1.0, 2.0, 0.0)))
         track = step(dop, 48, lambda sim, f: packed_positions(sim, "pieces") if f == 48 else None)[48]
         a, b = track[names[0]], track[names[1]]

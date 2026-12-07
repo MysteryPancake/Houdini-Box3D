@@ -47,6 +47,7 @@ from b3dtest import (
     whole_object_points,
 )
 from checks_constraints import broken_count, hanging_pair
+from checks_sop_common import PORTED, sop_glue, sop_joints
 from checks_sop_common import solver_sop
 from checks_output import impact_records
 
@@ -398,7 +399,7 @@ def anchor_id_run(kind, k, anchor_type):
     dop, _ = hanging_pair(f"anchor_id_{kind}_{k}_{anchor_type or 'point'}", None,
                               line_attrs={"constraint_type": "position"}, conrels=[("hardconrel", {})],
                               solver_kind=kind, pieces=pieces, anchors=((0, 4, 0), (3, 4, 1)),
-                              gravity=(0, 0, 0), network_edit=edit)
+                              gravity=(0, 0, 0), network_edit=edit, kind=PORTED)
     if kind == "bullet":
         set_parm(dop.node("gravity"), ["force"], (0, 0, 0))
 
@@ -408,7 +409,7 @@ def anchor_id_run(kind, k, anchor_type):
         return prims[0].attribValue("distance") if prims and geo.findPrimAttrib("distance") else None
 
     value = step(dop, 2, gap)[2]
-    solver = dop.node("box3d_solver") if kind == "box3d" else None
+    solver = dop.node("box3d_solver") if kind == "box3d" else None  # the one inside, on the Solver SOP
     return value, (node_messages(solver) if solver is not None else [])
 
 
@@ -491,9 +492,6 @@ def anchor_gap(kind, k, anchor_type, packing="assemble", rotates=((0, 0, 0), (0,
         path, names = packed_boxes(tag + "_pieces", pieces)
     else:
         path, names = pack_sop_boxes(tag + "_pieces", rotates)
-    dop = new_dopnet(tag)
-    obj = packed_object(dop, "pieces", path)
-    joint = create(dop, "hardconrel", "joint0")
     network = constraint_lines(tag + "_network", [(names[0], (0, 4, 0), names[1], (3, 4, 1), "Hard",
                                                    {"constraint_type": "position"})])
     ids = create(hou.node(network).parent(), "attribwrangle", "anchor_ids")
@@ -504,16 +502,22 @@ def anchor_gap(kind, k, anchor_type, packing="assemble", rotates=((0, 0, 0), (0,
         code += f' addpointattrib(0, "anchor_type", ""); setpointattrib(0, "anchor_type", 1, "{anchor_type}");'
     set_parm(ids, ["snippet"], code)
     display(ids)
-    net = create(dop, "constraintnetwork", "constraint_network")
-    net.setInput(0, obj)
-    set_parm(net, ["soppath", "constraintsoppath", "geosoppath"], ids.path())
-    net.setInput(1, joint)
-    if kind == "box3d":
-        last = box3d_solver(dop, net, gravity=(0, 0, 0))
+    if kind == "box3d" and PORTED == "sop":
+        dop = sop_joints(tag, path, ids.path(), [("hardconrel", {})], {"constraint_type": "position"}, gravity=(0, 0, 0))
     else:
-        last = create(dop, "bulletrbdsolver", "bullet_solver")
-        last.setInput(0, net)
-    finish(dop, last)
+        dop = new_dopnet(tag)
+        obj = packed_object(dop, "pieces", path)
+        joint = create(dop, "hardconrel", "joint0")
+        net = create(dop, "constraintnetwork", "constraint_network")
+        net.setInput(0, obj)
+        set_parm(net, ["soppath", "constraintsoppath", "geosoppath"], ids.path())
+        net.setInput(1, joint)
+        if kind == "box3d":
+            last = box3d_solver(dop, net, gravity=(0, 0, 0))
+        else:
+            last = create(dop, "bulletrbdsolver", "bullet_solver")
+            last.setInput(0, net)
+        finish(dop, last)
 
     def gap(sim, f):
         geo = find_network_geometry(sim)
@@ -600,7 +604,7 @@ def hard_rest_run(kind, rest, anchors, frames=48):
     dop, names = hanging_pair(
         f"hard_rest_zero_{kind}_{str(rest).replace('.', '_').replace('-', 'm')}", "Hard",
         conrels=[("hardconrel", {"restlength": rest})], solver_kind=kind, anchors=anchors,
-        line_attrs={"constraint_type": "all"}, gravity=(0, 0, 0),
+        line_attrs={"constraint_type": "all"}, gravity=(0, 0, 0), kind=PORTED,
         pieces=[{"size": (1, 1, 1), "center": (0, 4, 0), "attrs": {"active": 0}},
                 {"size": (1, 1, 1), "center": (1, 4, 0), "attrs": {"active": 1}}])
     if kind == "bullet" and dop.node("gravity") is not None:
@@ -632,10 +636,6 @@ def anchor_id_settle(kind, id_a, id_b, a_pos, b_pos, b_centre, frames=80):
     pieces = [{"size": (1, 1, 1), "center": (0, 4, 0), "attrs": {"active": 0}},
               {"size": (1, 1, 1), "center": b_centre, "attrs": {"active": 1}}]
     path, names = packed_boxes(tag + "_pieces", pieces)
-    dop = new_dopnet(tag)
-    joint = create(dop, "hardconrel", "joint0")
-    set_parm(joint, ["restlength"], 0.0)
-    set_parm(joint, ["disablecollisions"], 1)
     network = constraint_lines(tag + "_network", [(names[0], a_pos, names[1], b_pos, "Hard",
                                                    {"constraint_type": "all"})])
     ids = create(hou.node(network).parent(), "attribwrangle", "anchor_ids")
@@ -647,16 +647,24 @@ def anchor_id_settle(kind, id_a, id_b, a_pos, b_pos, b_centre, frames=80):
             code += f' setpointattrib(0, "anchor_id", {point}, {value});'
     set_parm(ids, ["snippet"], code)
     display(ids)
-    net = create(dop, "constraintnetwork", "constraint_network")
-    net.setInput(0, packed_object(dop, "pieces", path))
-    set_parm(net, ["soppath", "constraintsoppath", "geosoppath"], ids.path())
-    net.setInput(1, joint)
-    if kind == "box3d":
-        last = box3d_solver(dop, net, gravity=(0, 0, 0))
+    hard = {"restlength": 0.0, "disablecollisions": 1}
+    if kind == "box3d" and PORTED == "sop":
+        dop = sop_joints(tag, path, ids.path(), [("hardconrel", hard)], {"constraint_type": "all"}, gravity=(0, 0, 0))
     else:
-        last = create(dop, "bulletrbdsolver", "bullet_solver")
-        last.setInput(0, net)
-    finish(dop, last)
+        dop = new_dopnet(tag)
+        joint = create(dop, "hardconrel", "joint0")
+        for parm, value in hard.items():
+            set_parm(joint, [parm], value)
+        net = create(dop, "constraintnetwork", "constraint_network")
+        net.setInput(0, packed_object(dop, "pieces", path))
+        set_parm(net, ["soppath", "constraintsoppath", "geosoppath"], ids.path())
+        net.setInput(1, joint)
+        if kind == "box3d":
+            last = box3d_solver(dop, net, gravity=(0, 0, 0))
+        else:
+            last = create(dop, "bulletrbdsolver", "bullet_solver")
+            last.setInput(0, net)
+        finish(dop, last)
     return tuple(step(dop, frames, lambda sim, f: packed_positions(sim, "pieces")[names[1]])[frames])
 
 
@@ -748,7 +756,7 @@ def joint_run(tag, kind, conrel_type, line_attrs, hang_rotate, anchors, spin, co
     pieces = [{"size": (1, 1, 1), "center": CENTRES[0], "attrs": fixed},
               {"size": (1, 1, 1), "center": CENTRES[1], "rotate": hang_rotate, "attrs": hang}]
     dop, names = hanging_pair(f"{tag}_{kind}", None, line_attrs=line_attrs, conrels=[(conrel_type, dict(conrel_parms or {}))],
-                              solver_kind=kind, pieces=pieces, anchors=anchors, keep_velocity=True)
+                              solver_kind=kind, pieces=pieces, anchors=anchors, keep_velocity=True, kind=PORTED)
 
     def sample(sim, f):
         return packed_positions(sim, "pieces"), packed_transform(sim, "pieces", names[1])
@@ -1574,7 +1582,8 @@ def cone_frames_run(tag, kind, conrel_parms, anchors=SHARED, frames=48, spin=(0.
         return append_sop(path, "attribwrangle", clear)
 
     dop, names = hanging_pair(f"{tag}_{kind}", None, line_attrs=CONE_TWIST_LINE, conrels=[("conetwistconrel", conrel_parms)],
-                              solver_kind=kind, pieces=pieces, anchors=anchors, keep_velocity=True, network_edit=unname)
+                              solver_kind=kind, pieces=pieces, anchors=anchors, keep_velocity=True, network_edit=unname,
+                              kind=PORTED)
     track = step(dop, frames, lambda sim, f: (packed_transform(sim, "pieces", names[1]), packed_positions(sim, "pieces")[names[1]]))
     return turn_vector(track[frames][0]), tuple(track[frames][1])
 
@@ -1654,7 +1663,7 @@ def feedback_run(tag, kind, conrel_type, line_attrs, frames, hang=None, pieces=N
     constraint line's feedback attributes (None where the solver wrote none)."""
     dop, _names = hanging_pair(f"{tag}_{kind}", None, line_attrs=line_attrs, conrels=[(conrel_type, dict(conrel_parms or {}))],
                                solver_kind=kind, pieces=pieces, anchors=anchors, keep_velocity=True,
-                               packed_parms=packed_parms)
+                               packed_parms=packed_parms, kind=PORTED)
 
     def sample(sim, f):
         geo = find_network_geometry(sim)
@@ -1754,7 +1763,7 @@ def soft_spring_run(kind, hz, mass):
                               line_attrs={"constraint_type": "position"},
                               conrels=[("bulletsoftconrel", {"stiffness": hz, "dampingratio": 0.05, "restlength": 1.5})],
                               solver_kind=kind, pieces=pieces, anchors=((0, 4, 0), (0, 2, 0)),
-                              packed_parms={"computemass": 0, "mass": mass})
+                              packed_parms={"computemass": 0, "mass": mass}, kind=PORTED)
     track = step(dop, 96, lambda sim, f: packed_positions(sim, "pieces")[names[1]][1])
     ys = [track[f] for f in range(1, 97)]
     peaks = [i for i in range(1, len(ys) - 1) if ys[i] >= ys[i - 1] and ys[i] > ys[i + 1]]
@@ -1796,7 +1805,7 @@ def soft_start_run(kind, rest):
                                conrels=[("bulletsoftconrel", {"stiffness": 10.0, "dampingratio": 1.0,
                                                               "restlength": rest})],
                                solver_kind=kind, pieces=pieces, anchors=(anchor, anchor),
-                               packed_parms={"computemass": 0, "mass": 1.0}, keep_velocity=True)
+                               packed_parms={"computemass": 0, "mass": 1.0}, keep_velocity=True, kind=PORTED)
     first = {}
 
     def below(sim, f):
@@ -1845,7 +1854,7 @@ def position_rest_run(kind, conrel_type, conrel_parms, rest=2.0, reverse=False, 
     tag = f"position_rest_{conrel_type}_{kind}_{int(rest * 10)}_{int(reverse)}{int(together)}"
     dop, names = hanging_pair(tag, None, line_attrs={"constraint_type": "position"},
                               conrels=[(conrel_type, parms)], solver_kind=kind, pieces=pieces, anchors=anchors,
-                              packed_parms={"computemass": 0, "mass": 1.0})
+                              packed_parms={"computemass": 0, "mass": 1.0}, kind=PORTED)
     free_name = names[0] if reverse else names[1]
 
     def sample(sim, f):
@@ -1908,8 +1917,12 @@ def spring_sag_run(kind, strength, damping, substeps):
                               line_attrs={"constraint_type": "position"},
                               conrels=[("springconrel", {"strength": strength, "damping": damping, "restlength": 0.0})],
                               solver_kind=kind, pieces=pieces, anchors=(anchor, anchor),
-                              packed_parms={"computemass": 0, "mass": 1.0})
-    solver = next(n for n in dop.children() if n.type().name() in ("bulletrbdsolver", "box3d_solver", "box3dsolver"))
+                              packed_parms={"computemass": 0, "mass": 1.0}, kind=PORTED)
+    if kind == "box3d" and PORTED == "sop":
+        solver = dop.sop
+    else:
+        solver = next(n for n in dop.children()
+                      if n.type().name() in ("bulletrbdsolver", "box3d_solver", "box3dsolver"))
     set_parm(solver, ["substeps"], substeps)
     track = step(dop, 96, lambda sim, f: packed_positions(sim, "pieces")[names[1]][1])
     return 2.0 - sum(track[f] for f in range(73, 97)) / 24.0
@@ -2043,17 +2056,20 @@ def hard_pendulum_run(tag, kind, rest, anchor_a, anchor_b, hang_x):
     pieces = [{"size": (1, 1, 1), "center": (0, 2, 0), "attrs": {"active": 0}},
               {"size": (1, 1, 1), "center": (hang_x, 2, 0), "attrs": {"active": 1}}]
     path, names = packed_boxes(tag + "_pieces", pieces)
-    dop = new_dopnet(tag)
-    obj = packed_object(dop, "pieces", path)
-    hard = create(dop, "hardconrel", "hard")
-    set_parm(hard, ["restlength"], rest)
-    net = create(dop, "constraintnetwork", "constraint_network")
-    net.setInput(0, obj)
-    set_parm(net, ["soppath", "constraintsoppath", "geosoppath"],
-             constraint_lines(tag + "_network", [(names[0], anchor_a, names[1], anchor_b, "Hard",
-                                                  {"constraint_type": "position"})]))
-    net.setInput(1, hard)
-    finish(dop, solver_for(kind, dop, net))
+    lines = constraint_lines(tag + "_network", [(names[0], anchor_a, names[1], anchor_b, "Hard",
+                                                 {"constraint_type": "position"})])
+    if kind == "box3d" and PORTED == "sop":
+        dop = sop_joints(tag, path, lines, [("hardconrel", {"restlength": rest})], {"constraint_type": "position"})
+    else:
+        dop = new_dopnet(tag)
+        obj = packed_object(dop, "pieces", path)
+        hard = create(dop, "hardconrel", "hard")
+        set_parm(hard, ["restlength"], rest)
+        net = create(dop, "constraintnetwork", "constraint_network")
+        net.setInput(0, obj)
+        set_parm(net, ["soppath", "constraintsoppath", "geosoppath"], lines)
+        net.setInput(1, hard)
+        finish(dop, solver_for(kind, dop, net))
 
     def sample(sim, f):
         p = packed_positions(sim, "pieces")[names[1]]
@@ -2959,9 +2975,8 @@ def corner_cube_run(kind, strength, load=None, frames=36):
               for c in cells]
     pieces.append(dict(GROUND, attrs={"active": 0}))
     tag = f"glue_corner_{kind}_{int(strength)}_{'d' if load is None else int(load * 10)}"
-    path, names = packed_boxes(tag + "_pieces", pieces)
     index = {c: i for i, c in enumerate(cells)}
-    lines = []
+    bonds = []
     for c, i in index.items():
         for axis in range(3):
             n = list(c)
@@ -2969,19 +2984,24 @@ def corner_cube_run(kind, strength, load=None, frames=36):
             j = index.get(tuple(n))
             if j is not None:
                 mid = tuple(place([(a + b) / 2.0 for a, b in zip(c, n)]))
-                lines.append((names[i], mid, names[j], mid, "Glue"))
-    dop = new_dopnet(tag)
-    obj = packed_object(dop, "pieces", path)
-    glue = create(dop, "glueconrel", "glue")
-    set_parm(glue, ["strength"], strength)
-    net = create(dop, "constraintnetwork", "constraint_network")
-    net.setInput(0, obj)
-    set_parm(net, ["soppath", "constraintsoppath", "geosoppath"], constraint_lines(tag + "_network", lines))
-    net.setInput(1, glue)
-    solver = solver_for(kind, dop, net)
-    if load is not None:
-        set_parm(solver, ["gluecompoundload"], load)
-    finish(dop, solver)
+                bonds.append((i, mid, j, mid))
+    if kind == "box3d" and PORTED == "sop":
+        dop, _ = sop_glue(tag, pieces, bonds, strength, parms={} if load is None else {"gluecompoundload": load})
+    else:
+        path, names = packed_boxes(tag + "_pieces", pieces)
+        dop = new_dopnet(tag)
+        obj = packed_object(dop, "pieces", path)
+        glue = create(dop, "glueconrel", "glue")
+        set_parm(glue, ["strength"], strength)
+        net = create(dop, "constraintnetwork", "constraint_network")
+        net.setInput(0, obj)
+        lines = [(names[a], pa, names[b], pb, "Glue") for a, pa, b, pb in bonds]
+        set_parm(net, ["soppath", "constraintsoppath", "geosoppath"], constraint_lines(tag + "_network", lines))
+        net.setInput(1, glue)
+        solver = solver_for(kind, dop, net)
+        if load is not None:
+            set_parm(solver, ["gluecompoundload"], load)
+        finish(dop, solver)
     broken = step(dop, frames, lambda sim, f: broken_count(sim) if f == frames else None)[frames]
     keep_scene()
     for node in [n for n in hou.node("/obj").children() if n.name().startswith(tag)]:
@@ -3254,30 +3274,36 @@ def test_bullet_force_sampling():
                    f"{ratio['box3d', 'Sphere']:.2f} (expected over 1.5)")]
 
 
-def glued_slabs_run(tag, kind, compound, bottom, top, ground, lift=0.0, v0=0.0, frames=72):
+def glued_slabs_run(tag, kind, compound, bottom, top, ground, lift=0.0, v0=0.0, frames=72, substeps=None):
     """Two 2 x 0.5 x 2 slabs stacked and glued (a Strength nothing breaks), so only the bottom one touches the
     ground; `bottom`, `top`, `ground`: point attributes. Starts `lift` above the ground moving at v0 along x. The
-    bottom slab's position per frame. compound: the Box3D Solver's Glue as One Body."""
+    bottom slab's position per frame. compound, substeps: the Box3D Solver's Glue as One Body and Substeps."""
     slab = (2.0, 0.5, 2.0)
     pieces = [{"size": slab, "center": (0, 0.25 + lift, 0), "attrs": dict(bottom, active=1, v=(v0, 0.0, 0.0))},
               {"size": slab, "center": (0, 0.75 + lift, 0), "attrs": dict(top, active=1, v=(v0, 0.0, 0.0))},
               dict(GROUND, attrs=dict(ground, active=0))]
-    path, names = packed_boxes(tag + "_pieces", pieces)
-    dop = new_dopnet(tag)
-    obj = packed_object(dop, "pieces", path, keep_velocity=True)
-    glue = create(dop, "glueconrel", "glue")
-    set_parm(glue, ["strength"], 1e12)
-    net = create(dop, "constraintnetwork", "constraint_network")
-    net.setInput(0, obj)
     mid = (0, 0.5 + lift, 0)
-    set_parm(net, ["soppath", "constraintsoppath", "geosoppath"],
-             constraint_lines(tag + "_network", [(names[0], mid, names[1], mid, "Glue")]))
-    net.setInput(1, glue)
-    solver = solver_for(kind, dop, net)
-    if kind == "box3d":
-        set_parm(solver, ["gluecompound"], int(compound))
-        set_parm(solver, ["bouncethreshold"], 0.1)
-    finish(dop, solver)
+    solver_parms = {"gluecompound": int(compound), "bouncethreshold": 0.1}
+    if substeps:
+        solver_parms["substeps"] = substeps
+    if kind == "box3d" and PORTED == "sop":
+        dop, names = sop_glue(tag, pieces, [(0, mid, 1, mid)], 1e12, parms=solver_parms)
+    else:
+        path, names = packed_boxes(tag + "_pieces", pieces)
+        dop = new_dopnet(tag)
+        obj = packed_object(dop, "pieces", path, keep_velocity=True)
+        glue = create(dop, "glueconrel", "glue")
+        set_parm(glue, ["strength"], 1e12)
+        net = create(dop, "constraintnetwork", "constraint_network")
+        net.setInput(0, obj)
+        set_parm(net, ["soppath", "constraintsoppath", "geosoppath"],
+                 constraint_lines(tag + "_network", [(names[0], mid, names[1], mid, "Glue")]))
+        net.setInput(1, glue)
+        solver = solver_for(kind, dop, net)
+        if kind == "box3d":
+            for parm, value in solver_parms.items():
+                set_parm(solver, [parm], value)
+        finish(dop, solver)
     return step(dop, frames, lambda sim, f: packed_positions(sim, "pieces")[names[0]])
 
 
@@ -3287,7 +3313,8 @@ def test_bullet_glue_materials():
     times as dense) slides and bounces with 0.8 and 0.65, not with the bottom slab's values, though only that one
     touches the ground. Friction from how far it slides from 3 m/s on ground of friction 1, bounce from its rebound
     dropped 2 m on ground of bounce 1. Box3D, with Glue as One Body on and off, gives every piece of the group that
-    average. Then two slabs side by side, glued, sliding, with the bond taken out of the network mid-slide: each slab
+    average. The drop on welds runs at Substeps 2: Box3D bounces only the slab touching the ground and the weld hands
+    that on to the other, so the chunk's rebound falls as Substeps rise. Then two slabs side by side, glued, sliding, with the bond taken out of the network mid-slide: each slab
     goes back to its own friction (the slippery one slides on, the grippy one stops), so they end where Bullet's do.
     Passes when each Box3D run is within 0.05 of Bullet's friction, 0.08 of its bounce (Bullet's bounce reads a little
     over the rule, as in bullet_mixing) and 0.05 of where its slabs end."""
@@ -3304,7 +3331,8 @@ def test_bullet_glue_materials():
 
     def bounce(kind, compound):
         t = glued_slabs_run(f"glue_mat_drop_{kind}_{int(compound)}", kind, compound, dict(bottom, friction=0.5),
-                            dict(top, friction=0.5), dict(base, friction=0.5, bounce=1.0), lift=height)
+                            dict(top, friction=0.5), dict(base, friction=0.5, bounce=1.0), lift=height,
+                            substeps=None if compound else 2)
         y = {f: p[1] - 0.25 for f, p in t.items()}
         frames = sorted(y)
         impact = next((f for f in frames[1:] if y[f] > y[f - 1] + 1e-5), None)
@@ -3318,28 +3346,40 @@ def test_bullet_glue_materials():
         tag = f"glue_mat_apart_{kind}_{int(compound)}"
         slab = (1.0, 0.5, 2.0)
         moving = dict(base, bounce=0.0, active=1, v=(4.0, 0.0, 0.0))
-        path, names = packed_boxes(tag + "_pieces", [
+        pieces = [
             {"size": slab, "center": (0.5, 0.25, 0), "attrs": dict(moving, friction=0.2)},
             {"size": slab, "center": (-0.5, 0.25, 0), "attrs": dict(moving, friction=1.0, density=3000.0)},
-            dict(GROUND, attrs=dict(base, bounce=0.0, friction=1.0, active=0, v=(0.0, 0.0, 0.0)))])
-        dop = new_dopnet(tag)
-        obj = packed_object(dop, "pieces", path, keep_velocity=True)
-        glue = create(dop, "glueconrel", "glue")
-        set_parm(glue, ["strength"], 1e12)
-        lines = hou.node(constraint_lines(tag + "_network", [(names[0], (0, 0.25, 0), names[1], (0, 0.25, 0), "Glue")]))
-        cut = lines.parent().createNode("attribwrangle", "cut")
-        cut.setInput(0, lines)
-        set_parm(cut, ["class"], 1)
-        set_parm(cut, ["snippet"], "if (@Frame >= 7) removeprim(0, @primnum, 1);")
-        display(cut)
-        net = create(dop, "constraintnetwork", "constraint_network")
-        net.setInput(0, obj)
-        set_parm(net, ["soppath", "constraintsoppath", "geosoppath"], cut.path())
-        net.setInput(1, glue)
-        solver = solver_for(kind, dop, net)
-        if kind == "box3d":
-            set_parm(solver, ["gluecompound"], int(compound))
-        finish(dop, solver)
+            dict(GROUND, attrs=dict(base, bounce=0.0, friction=1.0, active=0, v=(0.0, 0.0, 0.0)))]
+        mid = (0, 0.25, 0)
+
+        def cut_from_frame_7(network):
+            lines = hou.node(network)
+            cut = lines.parent().createNode("attribwrangle", "cut")
+            cut.setInput(0, lines)
+            set_parm(cut, ["class"], 1)
+            set_parm(cut, ["snippet"], "if (@Frame >= 7) removeprim(0, @primnum, 1);")
+            display(cut)
+            return cut.path()
+
+        if kind == "box3d" and PORTED == "sop":
+            # The Solver SOP reads its constraints once unless Overwrite with SOP is on.
+            dop, names = sop_glue(tag, pieces, [(0, mid, 1, mid)], 1e12, network_edit=cut_from_frame_7,
+                                  parms={"gluecompound": int(compound), "constraint_reloadfromsops": 1})
+        else:
+            path, names = packed_boxes(tag + "_pieces", pieces)
+            dop = new_dopnet(tag)
+            obj = packed_object(dop, "pieces", path, keep_velocity=True)
+            glue = create(dop, "glueconrel", "glue")
+            set_parm(glue, ["strength"], 1e12)
+            lines = constraint_lines(tag + "_network", [(names[0], mid, names[1], mid, "Glue")])
+            net = create(dop, "constraintnetwork", "constraint_network")
+            net.setInput(0, obj)
+            set_parm(net, ["soppath", "constraintsoppath", "geosoppath"], cut_from_frame_7(lines))
+            net.setInput(1, glue)
+            solver = solver_for(kind, dop, net)
+            if kind == "box3d":
+                set_parm(solver, ["gluecompound"], int(compound))
+            finish(dop, solver)
         end = step(dop, 48, lambda sim, f: packed_positions(sim, "pieces") if f == 48 else None)[48]
         return end[names[0]][0], end[names[1]][0]
 
@@ -3368,7 +3408,6 @@ def cone_twist_motor_run(tag, kind, line, frames, gravity=False, anchor=(1.0, 2.
     quaternion); `mirror` the pieces (0 the fixed one, 1 the turning one) whose packed transform is mirrored in x;
     `world_end` 0: the line's first point has no object name (an anchor fixed in the world) and the fixed piece takes
     no part: the box's turn since frame 1 as a quaternion (x, y, z, w with w >= 0), per frame in `frames`."""
-    dop = new_dopnet(f"{tag}_{kind}")
     pieces = [{"size": (1, 1, 1), "center": (0, 2, 0), "attrs": {"active": 0}},
               {"size": (1, 1, 1), "center": (1, 2, 0), "attrs": {"active": 1}}]
     path, names = packed_boxes(f"{tag}_{kind}_pieces", pieces)
@@ -3387,11 +3426,8 @@ def cone_twist_motor_run(tag, kind, line, frames, gravity=False, anchor=(1.0, 2.
                          if hou.Matrix3(pr.intrinsicValue("transform")).determinant() < 0.0)
         if flipped != sorted(names[i] for i in mirror):
             raise SetupError(f"{path}: mirrored pieces {flipped}, expected {[names[i] for i in mirror]}")
-    obj = packed_object(dop, "pieces", path)
-    conetwist = create(dop, "conetwistconrel", "conetwist")
-    for parm, value in (("max_twist", limits[0]), ("max_out_rotation", limits[1]), ("max_up_rotation", limits[2]),
-                        ("disablecollisions", 1)) + tuple((conrel_parms or {}).items()):
-        set_parm(conetwist, [parm], value)
+    settings = dict({"max_twist": limits[0], "max_out_rotation": limits[1], "max_up_rotation": limits[2],
+                     "disablecollisions": 1}, **(conrel_parms or {}))
     geo = new_geo(f"{tag}_{kind}_network")
     wr = create(geo, "attribwrangle", "network")
     set_parm(wr, ["class"], 0)
@@ -3412,20 +3448,30 @@ def cone_twist_motor_run(tag, kind, line, frames, gravity=False, anchor=(1.0, 2.
             code.append(f'addprimattrib(0, "{attr}", 0.0); setprimattrib(0, "{attr}", pr, {value!r});')
     set_parm(wr, ["snippet"], "\n".join(code))
     display(wr)
-    net = create(dop, "constraintnetwork", "constraint_network")
-    net.setInput(0, obj)
-    net.setInput(1, conetwist)
-    set_parm(net, ["soppath"], wr.path())
-    if kind == "box3d":
-        last = solver_for(kind, dop, net, gravity=(0.0, -9.80665 if gravity else 0.0, 0.0))
+    down = (0.0, -9.80665 if gravity else 0.0, 0.0)
+    if kind == "box3d" and PORTED == "sop":
+        dop = sop_joints(f"{tag}_{kind}", path, wr.path(), [("conetwistconrel", settings)],
+                         dict(line, constraint_type="all"), gravity=down)
     else:
-        last = create(dop, "bulletrbdsolver", "bullet_solver")
-        last.setInput(0, net)
-        if gravity:
-            grav = create(dop, "gravity", "gravity")
-            grav.setInput(0, last)
-            last = grav
-    finish(dop, last)
+        dop = new_dopnet(f"{tag}_{kind}")
+        obj = packed_object(dop, "pieces", path)
+        conetwist = create(dop, "conetwistconrel", "conetwist")
+        for parm, value in settings.items():
+            set_parm(conetwist, [parm], value)
+        net = create(dop, "constraintnetwork", "constraint_network")
+        net.setInput(0, obj)
+        net.setInput(1, conetwist)
+        set_parm(net, ["soppath"], wr.path())
+        if kind == "box3d":
+            last = solver_for(kind, dop, net, gravity=down)
+        else:
+            last = create(dop, "bulletrbdsolver", "bullet_solver")
+            last.setInput(0, net)
+            if gravity:
+                grav = create(dop, "gravity", "gravity")
+                grav.setInput(0, last)
+                last = grav
+        finish(dop, last)
 
     def sample(sim, f):
         geo = sim.findObject("pieces").geometry()

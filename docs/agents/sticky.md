@@ -52,7 +52,8 @@ sticky collisions. Index and rules: [CLAUDE.md](../../CLAUDE.md).
 * **Writing the lines.** `writeSticky`, after `jointsAfterStep`, writes the frame's lines. Each is a two-point primitive
   of `GU_PrimPoly` with `constraint_name` Glue, `strength` -1 (a negative attribute wins in `combineGlueStrength`: it
   never breaks) and `collision_depth` / `impulse` / `pos` / `normal`, in `stickycollisions` and `newstickycollisions`
-  (which the next frame's write, or a clear, destroys).
+  (which the next frame's write, or a clear, destroys). The normal points from the first point's side into the second's,
+  whichever piece read the contact (`decideHits`; `sticky_unequal_minimums`).
 * **Reading only the new lines.** When the network is as its fingerprint says and `writeLines` adds no attribute (the
   other lines would read it), `writeSticky` lists the new primitives in `Box3DJointNetwork::appended` and records the
   fingerprint after its write. The next `processNetwork` with no reason for a full read reads only those
@@ -64,7 +65,9 @@ sticky collisions. Index and rules: [CLAUDE.md](../../CLAUDE.md).
   object's name), the collider's object name, or "" for the world. A name is looked up across every object, so pieces
   in different objects that share one (a ground and another piece both named `piece0`) are one anchor: a line to one
   resolves to the other, and its pair is not the one counted, so `maxstickycollisionpoints` stops limiting it.
-  `P` is at the contact point with an identity `orient`. `current_P` / `current_orient` are the weld's two frames
+  `P` is each anchor at rest (`restAnchor`: the contact point taken back to where that spot of the piece started, as
+  every line's `P` is, so the Constraints output draws it on the piece; the contact point itself on a collider or the
+  ground), with an identity `orient`. `current_P` / `current_orient` are the weld's two frames
   after the steps (`jointWorldFrames`), or the contact point with an identity rotation for a line with no weld.
   `current_*` makes the joint sync take the frames as they are rather than move them from rest
   (joint-live-frames.md), so the Glue joint made from the line holds the pieces exactly as the weld did, and nothing

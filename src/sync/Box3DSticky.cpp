@@ -238,7 +238,27 @@ bool ignored( const std::string& ignore, const char* name )
 	return UT_String( name ).multiMatch( ignore.c_str(), true, " 	" ) != 0;
 }
 
-// Appends the lines to `gdp` and puts them in the sticky groups. P gets the contact point; current_P /
+// A line's P for the end on `piece`, whose anchor is at `p` now: where that was at rest, as every line's P is (the
+// Solver SOP's Constraints output and a rebuild move it with the piece from there). Undoes what the joint sync does to
+// an authored anchor (nowToRest, scaledToPiece). Unchanged for a collider or the ground (null `piece`).
+UT_Vector3D restAnchor( const b3dop::Box3DWorld& world, const Box3DBodyMirror* piece, const double p[3] )
+{
+	double rest[3] = { p[0], p[1], p[2] };
+	if ( piece && piece->packed && piece->hasRest )
+	{
+		jointsync::AnchorBody body;
+		body.handle = piece->handle;
+		body.entry = piece;
+		jointsync::nowToRest( world, body, rest );
+		for ( int k = 0; k < 3; ++k )
+			if ( piece->anchorScale[k] != 0.0f )
+				rest[k] =
+					piece->restPos[k] + ( rest[k] - piece->restPos[k] ) / static_cast<double>( piece->anchorScale[k] );
+	}
+	return UT_Vector3D( rest[0], rest[1], rest[2] );
+}
+
+// Appends the lines to `gdp` and puts them in the sticky groups. P gets each anchor at rest (restAnchor); current_P /
 // current_orient the weld's frames now, or for a line with no weld the contact point (the hit was in the frame's last
 // step: the pieces are where it found them). The joint sync takes current_* as the anchors' place now, not moved with
 // the piece since rest as P is, so the joint holds the pieces as the weld did. The new primitives go in `made`; true
@@ -310,7 +330,7 @@ bool writeLines( GU_Detail* gdp, const std::vector<const Box3DStickyLine*>& line
 		GU_PrimPoly* poly = GU_PrimPoly::build( gdp, 2, GU_POLY_OPEN, 1 );
 		if ( !poly )
 			continue;
-		const UT_Vector3D pos( h.pos[0], h.pos[1], h.pos[2] );
+		const Box3DBodyMirror* const ends[2] = { h.a, h.b };
 		b3dop::JointFrame now[2];
 		for ( b3dop::JointFrame& f : now )
 			for ( int k = 0; k < 3; ++k )
@@ -321,7 +341,7 @@ bool writeLines( GU_Detail* gdp, const std::vector<const Box3DStickyLine*>& line
 		{
 			const GA_Offset pt = poly->getPointOffset( k );
 			const b3dop::JointFrame& f = now[k];
-			pH.set( pt, pos );
+			pH.set( pt, restAnchor( world, ends[k], f.pos ) );
 			currentPH.set( pt, UT_Vector3D( f.pos[0], f.pos[1], f.pos[2] ) );
 			currentQH.set( pt, UT_QuaternionD( f.rot[0], f.rot[1], f.rot[2], f.rot[3] ) );
 			if ( orientH.isValid() )
@@ -555,6 +575,15 @@ void decideHits( Box3DSharedState& st, SIM_ObjectArray& objects, bool weld, cons
 			const Box3DStickyHit& c = hits[picks[p.begin + static_cast<uint32_t>( k )]];
 			Box3DStickyLine line;
 			line.hit = c;
+			// The line's ends are the pair's (the names, the weld's frames), whichever side read this point, and so is
+			// the normal's direction: from anchor A into B.
+			if ( c.a != first.a )
+				for ( float& n : line.hit.normal )
+					n = -n;
+			line.hit.a = first.a;
+			line.hit.b = first.b;
+			line.hit.keyA = first.keyA;
+			line.hit.keyB = first.keyB;
 			line.nameA = *p.nameA;
 			line.nameB = p.nameB ? *p.nameB : std::string();
 			line.network = p.netKey;

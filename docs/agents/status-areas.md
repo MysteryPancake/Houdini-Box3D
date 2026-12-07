@@ -84,7 +84,8 @@ What is still to do: [todo.md](todo.md). Index and rules: [CLAUDE.md](../../CLAU
   Box3D's, from the step's contacts, holds from the same Strength as Bullet's in the landing and dropped-box scenes
   (within about 15%, a row of 4 hit by a box 1.3x). Not matched: Bullet's trial moves the body a whole step
   forward, so an edge landing sinks into the ground and more pieces have points than Box3D's contacts after the step: a
-  fractured block holds 4 to 7 times better here (`glue_fracture_vs_bullet`). Only contacts above Box3D's hit
+  fractured block holds 7 to 10 times better here on welds, 16 to 22 as one body (`glue_fracture_vs_bullet`). Only
+  contacts above Box3D's hit
   threshold (`impactMinSpeed`, else Box3D's default) are estimated; slower ones count by their real impulse, as a
   resting body's weight does. A kinematic piece in a group, or one whose mass is not finite, leaves its group out of the
   estimate. Cost (`wall` of 4000 bricks,

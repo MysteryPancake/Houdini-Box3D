@@ -6,12 +6,12 @@ Classified by reading the test code. None of the ports has been tried, so expect
 
 | | Tests |
 |---|---|
-| Already on the SOP | 93 |
-| To work through (phases 1 to 6, some only partly) | 208 |
+| Already on the SOP | 167 |
+| To work through (phases 3 to 6, some only partly) | 135 |
 | Redundant with a SOP test | 2 |
 | Stay on the DOP | 77 |
 | No simulation, nothing to move | 16 |
-| **Total** | **396** |
+| **Total** | **397** |
 
 Marks: no mark is a straight port. **CARE**: the SOP does something differently, so this is a likely place for bugs.
 **PARTIAL**: only some cases can move, the rest stay in the same test on the DOP.
@@ -24,12 +24,18 @@ Marks: no mark is a straight port. **CARE**: the SOP does something differently,
   the DOP node (`joint_properties` for several types in one network). Box3D's types get a Box3D Constraint Properties,
   Glue / Hard / Soft an RBD Constraint Properties, Cone Twist an RBD Cone Twist Constraint Properties. Spring has no
   node: use the asset's parameters (`parms={"spring_strength": ...}`), also when the test is about a node's own value.
-* Keep test names. Give each shared helper a `kind` argument (`"sop"` or `"dop"`), as `baseline_scene` has. When a
-  ported test fails, run it as `"dop"`: if that passes, the SOP is the cause.
+* Keep test names. Give each shared helper a `kind` argument (`"sop"` or `"dop"`), as `hanging_pair` has, and have
+  ported tests pass `PORTED`.
+* `sop_joints` takes a DOP test's relationship nodes (`conrels`) and line attributes, and decides between the properties
+  node and the asset's parameters. Pass `on_solver=True` when the lines must keep what they have or lack (a
+  `strength` added by a wrangle, no `constraint_type`): a properties node writes over it.
+* `sop_glue` is the Glue scenes' SOP form (boxes, lines by piece index, Strength). `set_solver` sets a solver
+  parameter on either kind of network.
+* `BOX3D_TEST_KIND=dop` runs the ported tests on the DOP. If a failing one then passes, the SOP is the cause. Diff the
+  two runs' output too: a difference inside a test's tolerance shows only there.
 * In tests against Bullet, move only the Box3D side. Bullet stays as the reference.
-* Every frame a `SopNet` checks the Geometry and Simulation Points outputs against the simulation (`check_outputs`),
-  so the output path is covered without changing a test's readers. The Constraints output is not checked: add that in
-  phase 1.
+* Every frame a `SopNet` checks the Geometry, Simulation Points and Constraints outputs against the simulation
+  (`check_outputs`, `check_constraints_output`), so the output path is covered without changing a test's readers.
 * **Set the pieces up with Box3D Configure wherever possible.** `configured_boxes` takes `packed_boxes`' arguments and
   writes the settings through a Configure node. Attributes Configure has no setting for stay on a wrangle.
 * Keep an attribute on a wrangle (`packed_boxes`) when the attribute itself is what the test checks: missing or
@@ -76,88 +82,86 @@ Still to handle in a test itself:
 - [x] `solver_sop_joints_match_dop`: every joint type with a properties node, against the same settings on its DOP node.
       Identical on every frame.
 
-## Phase 1: joints and constraints (a SOP form of `hanging_pair`, with `sop_net`'s `joints`)
+## Phase 1: joints and constraints (done)
 
-The biggest unlock for the least work.
+Every number these print is the same on the DOP and the SOP.
 
-- [ ] `joint_revolute_limit`
-- [ ] `joint_revolute_motor`
-- [ ] `joint_attributes_replace`
-- [ ] `weld_hold_separation`
-- [ ] `joint_prismatic_limit`
-- [ ] `joint_spring_rest_length`
-- [ ] `joint_breakable`
-- [ ] `joint_switch_attribute`
-- [ ] `negative_never_values`
-- [ ] `joint_types`
-- [ ] `anchor_positions`
-- [ ] `sidefx_soft` (CARE: SOP's Soft defaults)
-- [ ] `sidefx_hard`
-- [ ] `sidefx_hard_all`
-- [ ] `breaking` (CARE: Export Broken Constraints)
-- [ ] `attribute_multiplies`
-- [ ] `next_constraint`
-- [ ] `next_settings`
-- [ ] `unset_attributes`
-- [ ] `feedback`
-- [ ] `feedback_many` (the benchmarks already build a `box3dsop` scene)
-- [ ] `constraint_type_ignored_warning` (CARE: does the warning reach the SOP node)
-- [ ] `world_constraint` (close to `solver_sop_world_anchor`)
-- [ ] `bullet_joint_rest`
-- [ ] `bullet_joint_rest_held`
-- [ ] `bullet_joint_angle`
-- [ ] `bullet_joint_feedback`
-- [ ] `bullet_hard_rest_zero`
-- [ ] `bullet_hard_collisions`
-- [ ] `bullet_hard_pendulum`
-- [ ] `bullet_soft_spring_hz`
-- [ ] `bullet_soft_coincident_anchors`
-- [ ] `bullet_position_rest_length`
-- [ ] `bullet_spring_cap`
-- [ ] `bullet_cone_twist_goal`
-- [ ] `bullet_cone_twist_goal_apart`
-- [ ] `bullet_cone_twist_goal_frames`
-- [ ] `bullet_cone_twist_goal_world`
-- [ ] `bullet_cone_twist_rest_length`
-- [ ] `bullet_cone_twist_motor`
-- [ ] `bullet_cone_twist_motor_clamp`
-- [ ] `bullet_cone_twist_motor_mirror`
-- [ ] `bullet_cone_twist_motor_world`
-- [ ] `bullet_anchor_id`
-- [ ] `bullet_anchor_id_cases` (CARE: Pack SOP pieces against Assemble fragments)
-- [ ] `bullet_anchor_id_settle`
+- [x] `joint_revolute_limit`
+- [x] `joint_revolute_motor`
+- [x] `joint_attributes_replace`
+- [x] `weld_hold_separation`
+- [x] `joint_prismatic_limit`
+- [x] `joint_spring_rest_length`
+- [x] `joint_breakable`
+- [x] `joint_switch_attribute`
+- [x] `negative_never_values`
+- [x] `joint_types`
+- [x] `anchor_positions`
+- [x] `sidefx_soft`
+- [x] `sidefx_hard`
+- [x] `sidefx_hard_all`
+- [x] `breaking`
+- [x] `attribute_multiplies`
+- [x] `next_constraint`
+- [x] `next_settings`
+- [x] `unset_attributes`
+- [x] `feedback`
+- [x] `feedback_many` (the benchmarks already build a `box3dsop` scene)
+- [x] `constraint_type_ignored_warning`
+- [x] `world_constraint` (close to `solver_sop_world_anchor`)
+- [x] `bullet_joint_rest`
+- [x] `bullet_joint_rest_held`
+- [x] `bullet_joint_angle`
+- [x] `bullet_joint_feedback`
+- [x] `bullet_hard_rest_zero`
+- [x] `bullet_hard_collisions`
+- [x] `bullet_hard_pendulum`
+- [x] `bullet_soft_spring_hz`
+- [x] `bullet_soft_coincident_anchors`
+- [x] `bullet_position_rest_length`
+- [x] `bullet_spring_cap`
+- [x] `bullet_cone_twist_goal`
+- [x] `bullet_cone_twist_goal_apart`
+- [x] `bullet_cone_twist_goal_frames`
+- [x] `bullet_cone_twist_goal_world`
+- [x] `bullet_cone_twist_rest_length`
+- [x] `bullet_cone_twist_motor`
+- [x] `bullet_cone_twist_motor_clamp`
+- [x] `bullet_cone_twist_motor_mirror`
+- [x] `bullet_cone_twist_motor_world`
+- [x] `bullet_anchor_id`
+- [x] `bullet_anchor_id_cases`
+- [x] `bullet_anchor_id_settle`
 
-## Phase 2: Glue (SOP forms of `glue_row_scene` and `glue_scene`)
+## Phase 2: Glue (done)
 
-Several of these bisect for a break strength, running many simulations each.
-
-- [ ] `sidefx_glue`
-- [ ] `sidefx_hard_untyped`
-- [ ] `sticky_collisions`
-- [ ] `glue_impact`
-- [ ] `glue_impact_scale`
-- [ ] `glue_impact_trace`
-- [ ] `glue_strength_attribute`
-- [ ] `glue_global_iterations` (CARE: the `propagate_iteration` detail attribute must survive the SOP)
-- [ ] `glue_group_contacts`
-- [ ] `glue_break_substeps`
-- [ ] `glue_break_match` (set Bounce)
-- [ ] `glue_compound_break`
-- [ ] `glue_compound_load`
-- [ ] `glue_compound_vs_welds`
-- [ ] `glue_compound_sleep`
-- [ ] `glue_compound_beam`
-- [ ] `glue_shared_ground`
-- [ ] `glue_group_no_contacts`
-- [ ] `glue_compound_touch`
-- [ ] `glue_compound_guide`
-- [ ] `glue_compound_impacts`
-- [ ] `glue_compound_id`
-- [ ] `glue_compound_many_groups`
-- [ ] `wind_glue_compound`
-- [ ] `piece_shapes_glue`
-- [ ] `bullet_glue_materials`
-- [ ] `bullet_glue_inertial_load`
+- [x] `sidefx_glue`
+- [x] `sidefx_hard_untyped`
+- [x] `sticky_collisions`
+- [x] `glue_impact`
+- [x] `glue_impact_scale`
+- [x] `glue_impact_trace`
+- [x] `glue_strength_attribute`
+- [x] `glue_global_iterations`
+- [x] `glue_group_contacts`
+- [x] `glue_break_substeps`
+- [x] `glue_break_match`
+- [x] `glue_compound_break`
+- [x] `glue_compound_load`
+- [x] `glue_compound_vs_welds`
+- [x] `glue_compound_sleep`
+- [x] `glue_compound_beam`
+- [x] `glue_shared_ground`
+- [x] `glue_group_no_contacts`
+- [x] `glue_compound_touch`
+- [x] `glue_compound_guide`
+- [x] `glue_compound_impacts`
+- [x] `glue_compound_id`
+- [x] `glue_compound_many_groups`
+- [x] `wind_glue_compound`
+- [x] `piece_shapes_glue`
+- [x] `bullet_glue_materials`
+- [x] `bullet_glue_inertial_load`
 
 ## Phase 3: plain scenes (pieces, solver settings, outputs)
 

@@ -677,7 +677,8 @@ def object_bbox(sim, obj_name):
 
 
 def find_network_geometry(sim):
-    """The constraint network geometry as the solver left it (primitives with constraint_name)."""
+    """The constraint network geometry as the solver left it (primitives with constraint_name): on a relationship, or
+    on an object itself, as the Solver SOP attaches it."""
     for rel in sim.relationships():
         candidates = [rel]
         try:
@@ -689,6 +690,11 @@ def find_network_geometry(sim):
                 g = d.geometry()
             except Exception:
                 continue
+            if g is not None and g.findPrimAttrib("constraint_name") is not None:
+                return g
+    for obj in sim.objects():
+        if obj.findSubData("ConstraintGeometry") is not None:
+            g = obj.geometry("ConstraintGeometry")
             if g is not None and g.findPrimAttrib("constraint_name") is not None:
                 return g
     return None

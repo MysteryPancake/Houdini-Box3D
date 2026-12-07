@@ -1466,7 +1466,7 @@ def test_solver_sop_move_pieces_scale():
             normals.setInput(0, pieces)
             pieces = normals
         elif label == "constraints":
-            lines = constraint_lines(f"sop_scale_network", [(names[0], (0.5, 2.5, 0), names[1], (2.5, 1.5, 0.3), "Distance")])
+            lines = constraint_lines("sop_scale_network",[(names[0], (0.5, 2.5, 0), names[1], (2.5, 1.5, 0.3), "Distance")])
             merge = create(geo, "object_merge", "network")
             set_parm(merge, ["objpath1"], lines)
             quats = create(geo, "attribwrangle", "scale_quaternions")

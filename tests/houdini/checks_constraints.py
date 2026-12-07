@@ -44,24 +44,42 @@ from b3dtest import (
     whole_object_points,
     set_menu_token,
 )
+from checks_sop_common import configured_boxes, data_name, PORTED, sop_joints, SopNet
 
 FACE = (0.5, 2, 0)  # the shared face of the fixed piece (0, 2, 0) and the hanging one (1, 2, 0)
 
 
 def hanging_pair(name, joints, line_attrs=None, conrels=None, gravity=None, solver_kind="box3d",
                  pieces=None, anchors=None, data_parms=None, keep_velocity=False, network_edit=None,
-                 net_parms=None, packed_parms=None):
+                 net_parms=None, packed_parms=None, kind="dop", on_solver=False):
     """A piece hanging off a fixed one through a constraint network line.
     joints: constraint_name of the line (None: the first joint node's Data Name). conrels:
     [(node type, {parm: value})] wired into the network (merged if several). Returns (dop, piece
     names). data_parms: Box3D Data parameters for the pieces (Box3D solver only). network_edit:
     called with the network's SOP path, returns the path to use (to add SOPs after it).
-    net_parms: Constraint Network parameters ({candidate names tuple: value})."""
-    dop = new_dopnet(name)
+    net_parms: Constraint Network parameters ({candidate names tuple: value}).
+    kind "sop": the Box3D side runs on the Solver SOP (sop_joints) and a SopNet stands for dop, the pieces set up by a
+    Box3D Configure, which packed_parms go through too. data_parms and net_parms are DOP only. on_solver: sop_joints'.
+    Bullet stays a DOP."""
     pieces = pieces or [
         {"size": (1, 1, 1), "center": (0, 2, 0), "attrs": {"active": 0}},
         {"size": (1, 1, 1), "center": (1, 2, 0), "attrs": {"active": 1}},
     ]
+    pa, pb = anchors or (FACE, FACE)
+    if kind == "sop" and solver_kind == "box3d":
+        if data_parms or net_parms:
+            raise SetupError("hanging_pair: data_parms and net_parms have no Solver SOP form")
+        pieces = [dict(piece, attrs=dict(piece.get("attrs", {}), **(packed_parms or {}))) for piece in pieces]
+        path, names = configured_boxes(name + "_pieces", pieces)
+        if joints is None:
+            joints = data_name(conrels[0][0])
+        line = (names[0], pa, names[1], pb, joints) + ((line_attrs,) if line_attrs else ())
+        network_path = constraint_lines(name + "_network", [line])
+        if network_edit:
+            network_path = network_edit(network_path)
+        return sop_joints(name, path, network_path, conrels or (), line_attrs, gravity=gravity,
+                          on_solver=on_solver), names
+    dop = new_dopnet(name)
     path, names = packed_boxes(name + "_pieces", pieces)
     obj = packed_object(dop, "pieces", path, keep_velocity=keep_velocity, **(packed_parms or {}))
     if data_parms and solver_kind == "box3d":
@@ -74,7 +92,6 @@ def hanging_pair(name, joints, line_attrs=None, conrels=None, gravity=None, solv
         nodes.append(node)
     if joints is None:
         joints = parm_value(nodes[0], ["dataname", "data_name", "DataName"])
-    pa, pb = anchors or (FACE, FACE)
     line = (names[0], pa, names[1], pb, joints) + ((line_attrs,) if line_attrs else ())
     network_path = constraint_lines(name + "_network", [line])
     if network_edit:
@@ -109,7 +126,7 @@ def broken_count(sim):
 def test_breaking():
     """A Breakable weld with a tiny Break Force breaks at once: the piece falls, its line joins the
     `broken` group, and scrubbing back to frame 1 shows it unbroken (no leak into cached frames)."""
-    dop, names = hanging_pair("breaking", "Weld",
+    dop, names = hanging_pair("breaking", "Weld", kind=PORTED,
                               conrels=[("box3d_weldconrel", {"breakable": 1, "force_threshold": 1e-3})])
     track = step(dop, 24, lambda sim, f: (packed_positions(sim, "pieces"), broken_count(sim)))
     if track[24][1] is None:
@@ -118,9 +135,21 @@ def test_breaking():
     back = broken_count(dop.simulation())
     y = track[24][0][names[1]][1]
     ok = y < 1.5 and track[24][1] == 1 and back == 0
-    return [Result("breaking", Result.PASS if ok else Result.FAIL,
-                   f"piece at y={y:.2f} on frame 24 (fell = below 1.5); broken lines: {track[24][1]} on frame 24, "
-                   f"{back} after scrubbing back to frame 1 (expected 1 and 0)")]
+    results = [Result("breaking", Result.PASS if ok else Result.FAIL,
+                      f"piece at y={y:.2f} on frame 24 (fell = below 1.5); broken lines: {track[24][1]} on frame 24, "
+                      f"{back} after scrubbing back to frame 1 (expected 1 and 0)")]
+    if PORTED == "sop":
+        hou.setFrame(24)
+        dop.simulation()
+        left = len(dop.sop.geometry(1).prims())
+        set_parm(dop.sop, ["constraint_keepbroken"], 1)
+        dop.simulation()
+        group = dop.sop.geometry(1).findPrimGroup("broken")
+        kept = len(group.prims()) if group is not None else 0
+        results.append(Result("breaking", Result.PASS if left == 0 and kept == 1 else Result.FAIL,
+                              f"Constraints output on frame 24: {left} lines (expected 0), {kept} in `broken` with "
+                              "Export Broken Constraints on (expected 1)"))
+    return results
 
 
 def test_attribute_multiplies():
@@ -129,7 +158,7 @@ def test_attribute_multiplies():
     reach in both, as its default breaks the hanging weld by itself)."""
     ys = {}
     for kind, attrs in (("alone", None), ("times", {"force_threshold": 1e-12})):
-        dop, names = hanging_pair("multiply_" + kind, "Weld", line_attrs=attrs,
+        dop, names = hanging_pair("multiply_" + kind, "Weld", line_attrs=attrs, kind=PORTED,
                                   conrels=[("box3d_weldconrel", {"breakable": 1, "force_threshold": 1e9,
                                                                  "torque_threshold": 1e12})])
         ys[kind] = step(dop, 24, lambda sim, f: packed_positions(sim, "pieces"))[24][names[1]][1]
@@ -155,7 +184,7 @@ def test_unset_attributes():
              {"force_threshold": unset}, True),
             ("torque_threshold unset on 1e-3", {"force_threshold": far, "torque_threshold": 1e-3},
              {"torque_threshold": unset}, True)):
-        dop, names = hanging_pair("unset_" + label.replace(" ", "_"), "Weld", line_attrs=attrs,
+        dop, names = hanging_pair("unset_" + label.replace(" ", "_"), "Weld", line_attrs=attrs, kind=PORTED,
                                   conrels=[("box3d_weldconrel", dict(node, breakable=1))])
         y = step(dop, 24, lambda sim, f: packed_positions(sim, "pieces"))[24][names[1]][1]
         good = (y < 1.5) == falls
@@ -168,7 +197,7 @@ def test_next_constraint():
     """A breaking weld with next_constraint_name = spherical becomes a ball joint at the same
     place: the piece swings but stays 0.5 from the anchor, and the line's constraint_name changes."""
     dop, names = hanging_pair(
-        "next_constraint", "Weld", line_attrs={"next_constraint_name": "Spherical"},
+        "next_constraint", "Weld", line_attrs={"next_constraint_name": "Spherical"}, kind=PORTED,
         conrels=[("box3d_weldconrel", {"breakable": 1, "force_threshold": 1e-3}), ("box3d_sphericalconrel", {})])
 
     def sample(sim, f):
@@ -197,7 +226,7 @@ def test_next_settings():
     next_cone_angle 0.25 become enable_cone_limit and cone_angle on the line and are cleared (not set again), so the
     ball joint is made with them."""
     dop, _ = hanging_pair(
-        "next_settings", "Weld",
+        "next_settings", "Weld", kind=PORTED,
         line_attrs={"next_constraint_name": "Spherical", "next_enable_cone_limit": 1, "next_cone_angle": 0.25},
         conrels=[("box3d_weldconrel", {"breakable": 1, "force_threshold": 1e-3}), ("box3d_sphericalconrel", {})])
 
@@ -223,8 +252,8 @@ def test_next_settings():
 
 def test_feedback():
     """The solver writes force, torque, distance and angle onto a holding weld's line."""
-    dop, _ = hanging_pair("feedback", "Weld", conrels=[("box3d_weldconrel", {})],
-                              packed_parms={"computemass": 0, "mass": 1.0})
+    dop, _ = hanging_pair("feedback", "Weld", conrels=[("box3d_weldconrel", {})], kind=PORTED,
+                          packed_parms={"computemass": 0, "mass": 1.0})
 
     def sample(sim, f):
         geo = find_network_geometry(sim)
@@ -254,7 +283,8 @@ def test_feedback_many():
     from bench_scenes import SCENARIOS
 
     scenario = SCENARIOS["joints"]
-    scene = scenario.build("box3d", dict(scenario.defaults, type="weld", layout="pairs", n=800, frames=30))
+    kind = "box3dsop" if PORTED == "sop" else "box3d"
+    scene = scenario.build(kind, dict(scenario.defaults, type="weld", layout="pairs", n=800, frames=30))
     prims = []
 
     def sample(sim, f):
@@ -266,7 +296,8 @@ def test_feedback_many():
         unwritten = sum(1 for pt in geo.points() if pt.attribValue("current_orient") == (0.0, 0.0, 0.0, 0.0))
         return unwritten
 
-    unwritten = step(scene.dop, 30, sample)[30]
+    net = SopNet(scene.sop) if PORTED == "sop" else scene.dop
+    unwritten = step(net, 30, sample)[30]
     if not prims:
         raise SetupError("could not find the constraint network geometry in the simulation")
     forces = [f for f, _ in prims]
@@ -318,11 +349,13 @@ def test_anchor_id():
     return results
 
 
-def sidefx_compare(kind, conrel_type, line_attrs, spin=None, anchors=None, conrel_parms=None):
+def sidefx_compare(kind, conrel_type, line_attrs, spin=None, anchors=None, conrel_parms=None, box3d_on="dop",
+                   on_solver=False):
     """A piece 2 below a fixed one, held by a SideFX constraint with anchors at the centroids,
     in Box3D and in Bullet. Returns {solver: (centroid distance, rotation angle in degrees)}
     after 2 s. spin: initial w (rad/s) of the hanging piece. anchors: (fixed, hanging) anchor
-    positions (default: the centroids). conrel_parms: the relationship node's parameters."""
+    positions (default: the centroids). conrel_parms: the relationship node's parameters.
+    box3d_on, on_solver: hanging_pair's kind and on_solver."""
     from b3dtest import packed_transform
     out = {}
     for solver_kind in ("box3d", "bullet"):
@@ -332,7 +365,7 @@ def sidefx_compare(kind, conrel_type, line_attrs, spin=None, anchors=None, conre
                   {"size": (1, 1, 1), "center": (0.5, 2, 0), "attrs": hang}]
         dop, names = hanging_pair(f"{kind}_{solver_kind}{'_spin' if spin else ''}", None, line_attrs=line_attrs,
                                   conrels=[(conrel_type, conrel_parms or {})], solver_kind=solver_kind,
-                                  pieces=pieces,
+                                  pieces=pieces, kind=box3d_on, on_solver=on_solver,
                                   anchors=anchors or ((0, 4, 0), (0.5, 2, 0)), keep_velocity=bool(spin))
 
         def sample(sim, f):
@@ -349,7 +382,7 @@ def sidefx_compare(kind, conrel_type, line_attrs, spin=None, anchors=None, conre
 def test_sidefx_hard():
     """SideFX Hard constraint (constraint_type position, no restlength) compared with Bullet: the
     distance it holds between a fixed piece and one hanging about 2.06 below it."""
-    d = sidefx_compare("hard", "hardconrel", {"constraint_type": "position"})
+    d = sidefx_compare("hard", "hardconrel", {"constraint_type": "position"}, box3d_on=PORTED)
     ok = close(d["box3d"][0], d["bullet"][0], 0.1)
     return [Result("sidefx_hard", Result.PASS if ok else Result.FAIL,
                    f"held distance after 2 s: Box3D {d['box3d'][0]:.3f}, Bullet {d['bullet'][0]:.3f} (start 2.06)")]
@@ -358,7 +391,7 @@ def test_sidefx_hard():
 def test_sidefx_hard_all():
     """SideFX Hard constraint with constraint_type 'all', compared with Bullet: does Bullet's 'all'
     also use the rest length (1 by default), or hold the starting offset like Box3D's (2.06)?"""
-    d = sidefx_compare("hard_all", "hardconrel", {"constraint_type": "all"})
+    d = sidefx_compare("hard_all", "hardconrel", {"constraint_type": "all"}, box3d_on=PORTED)
     ok = close(d["box3d"][0], d["bullet"][0], 0.1)
     return [Result("sidefx_hard_all", Result.PASS if ok else Result.FAIL,
                    f"held distance after 2 s: Box3D {d['box3d'][0]:.3f}, Bullet {d['bullet'][0]:.3f} (start 2.06; "
@@ -915,8 +948,10 @@ def test_constraint_type_ignored_warning():
     for label, attrs, expect_warning in (("none", None, False), ("all", {"constraint_type": "all"}, False),
                                          ("position", {"constraint_type": "position"}, True),
                                          ("rotation", {"constraint_type": "rotation"}, True)):
-        dop, names = hanging_pair(f"conn_type_{label}", "Weld", conrels=[("box3d_weldconrel", {})], line_attrs=attrs)
-        solver = dop.node("box3d_solver")
+        dop, names = hanging_pair(f"conn_type_{label}", "Weld", conrels=[("box3d_weldconrel", {})], line_attrs=attrs,
+                                  kind=PORTED)
+        # On the Solver SOP, the warning has to reach the node the user sees.
+        solver = dop.sop if PORTED == "sop" else dop.node("box3d_solver")
         track = step(dop, 12, lambda sim, f: (packed_positions(sim, "pieces")[names[1]][1], node_messages(solver)))
         held = abs(track[12][0] - 2.0) < 0.1
         warned = any("constraint_type" in m for f in track for m in track[f][1])

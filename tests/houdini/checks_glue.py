@@ -20,11 +20,13 @@ from b3dtest import (
     packed_positions,
     Result,
     set_parm,
+    SetupError,
     solver_for,
     step,
     threshold,
 )
 from checks_constraints import broken_count, hanging_pair, sidefx_compare
+from checks_sop_common import PORTED, set_solver, sop_glue
 
 
 # ---------------------------------------------------------------------------
@@ -42,7 +44,8 @@ def test_sidefx_glue():
         out = {}
         for kind in ("box3d", "bullet"):
             tag = f"glue_{kind}_{int(strength)}"
-            dop, names = hanging_pair(tag, None, conrels=[("glueconrel", {"strength": strength})], solver_kind=kind)
+            dop, names = hanging_pair(tag, None, conrels=[("glueconrel", {"strength": strength})], solver_kind=kind,
+                                      kind=PORTED)
             y = step(dop, 24, lambda sim, f: packed_positions(sim, "pieces"))[24][names[1]][1]
             out[kind] = "held" if y > 1.9 else "broke"
         rows.append(f"strength {strength:g}: Box3D {out['box3d']}, Bullet {out['bullet']}")
@@ -59,7 +62,7 @@ def glue_pair_run(kind, strength, height=3.0):
               dict(GROUND, attrs={"active": 0})]
     tag = f"glue_impact_{kind}_{int(strength)}_{int(height * 10)}"
     dop, names = hanging_pair(tag, None, conrels=[("glueconrel", {"strength": strength})], solver_kind=kind,
-                              pieces=pieces, anchors=((0, height, 0), (1, height, 0)))
+                              pieces=pieces, anchors=((0, height, 0), (1, height, 0)), kind=PORTED)
     track = step(dop, 48, lambda sim, f: (packed_positions(sim, "pieces"), broken_count(sim) if f == 48 else None))
     pos, broke = track[48]
     apart = (pos[names[0]] - pos[names[1]]).length()
@@ -99,7 +102,8 @@ def glue_strength_run(kind, node_strength, attribute):
 
     tag = f"glue_strength_{kind}_{next(_GLUE_RUNS)}"
     dop, names = hanging_pair(tag, None, conrels=[("glueconrel", {"strength": node_strength})], solver_kind=kind,
-                              pieces=pieces, anchors=((0, height, 0), (1, height, 0)), network_edit=add_strength)
+                              pieces=pieces, anchors=((0, height, 0), (1, height, 0)), network_edit=add_strength,
+                              kind=PORTED, on_solver=True)
     return step(dop, 48, lambda sim, f: broken_count(sim) if f == 48 else None)[48]
 
 
@@ -124,8 +128,8 @@ def test_glue_strength_attribute():
 def test_glue_compound_break():
     """A row of 4 glued boxes (run as one body) dropped onto the ground with a Strength of 1: every bond
     breaks on the landing, and with a Strength of 1e7 none does."""
-    weak = glue_row_run("box3d", 1.0, 48, n=4, height=3.0)[0]
-    strong = glue_row_run("box3d", 1e7, 48, n=4, height=3.0)[0]
+    weak = glue_row_run("box3d", 1.0, 48, n=4, height=3.0, kind=PORTED)[0]
+    strong = glue_row_run("box3d", 1e7, 48, n=4, height=3.0, kind=PORTED)[0]
     ok = weak is not None and weak >= 3 and strong == 0
     return [Result("glue_compound_break", Result.PASS if ok else Result.FAIL,
                    f"broken at Strength 1: {weak}, at 1e7: {strong} (expected 3 and 0)")]
@@ -136,7 +140,7 @@ def test_glue_global_iterations():
     the end of a row of 6 glued boxes (resting on the ground) breaks a different number of bonds with -1 and
     propagate_iteration 6 than with 1 round at some Strength (spreading the impulse further both reaches more bonds and
     dilutes it); -1 with the attribute 6 matches an explicit 6 at every Strength; -1 with no attribute is one round."""
-    scene = dict(n=6, drop=4.0)
+    scene = dict(n=6, drop=4.0, kind=PORTED)
     rows = []
     differs = False
     same = True
@@ -163,7 +167,8 @@ def test_glue_compound_vs_welds():
     is judged on, is the same for both)."""
     rows, ok = [], True
     for compound in (True, False):
-        dop = glue_row_scene(f"glue_vs_welds_{int(compound)}", "box3d", 1e12, n=4, height=3.0, compound=compound)
+        dop = glue_row_scene(f"glue_vs_welds_{int(compound)}", "box3d", 1e12, n=4, height=3.0, compound=compound,
+                             kind=PORTED)
         pos = step(dop, 72, lambda sim, f: packed_positions(sim, "pieces"))[72]
         row = [pos[k] for k in sorted(pos) if abs(pos[k][1] - 0.5) < 1.0 and pos[k][1] > 0]
         spacing = max(abs((row[i + 1] - row[i]).length() - 1.0) for i in range(len(row) - 1)) if len(row) > 1 else 9.0
@@ -172,7 +177,8 @@ def test_glue_compound_vs_welds():
         ok = ok and good
         rows.append(f"{'one body' if compound else 'welds'}: {len(row)} pieces, spacing off by {spacing:.3f}, "
                     f"height off by {low:.3f} (expected 4, under 0.05, under 0.02)")
-    strength = {c: glue_row_threshold("box3d", 48, n=4, height=3.0, compound=c) for c in (True, False)}
+    strength = {c: glue_row_threshold("box3d", 48, n=4, height=3.0, compound=c, kind=PORTED)
+                for c in (True, False)}
     if None in strength.values():
         ok = False
         rows.append(f"no breaking threshold found: {strength}")
@@ -190,21 +196,24 @@ def test_glue_group_contacts():
     second support, which it is not bonded to, and nothing breaks and it stays put (a contact with a piece of its own
     group counted as a hit before, so a building of glued pieces broke up under its own weight in weld mode)."""
     tag = "glue_group_contacts"
-    dop = new_dopnet(tag)
     pieces = [{"size": (1, 1, 1), "center": (0, 0.5, 0), "attrs": {"active": 0}},
               {"size": (1, 1, 1), "center": (1, 0.5, 0), "attrs": {"active": 0}},
               {"size": (2, 1, 1), "center": (0.5, 1.5, 0), "attrs": {"active": 1}}]
-    path, names = packed_boxes(tag + "_pieces", pieces)
-    obj = packed_object(dop, "pieces", path)
-    glue = create(dop, "glueconrel", "glue")
-    set_parm(glue, ["strength"], 100.0)
-    lines = [(names[2], (0.0, 1.0, 0), names[0], (0.0, 1.0, 0), "Glue"),
-             (names[0], (0.5, 0.5, 0), names[1], (0.5, 0.5, 0), "Glue")]
-    net = create(dop, "constraintnetwork", "constraint_network")
-    net.setInput(0, obj)
-    set_parm(net, ["soppath", "constraintsoppath", "geosoppath"], constraint_lines(tag + "_network", lines))
-    net.setInput(1, glue)
-    finish(dop, solver_for("box3d", dop, net))
+    bonds = [(2, (0.0, 1.0, 0), 0, (0.0, 1.0, 0)), (0, (0.5, 0.5, 0), 1, (0.5, 0.5, 0))]
+    if PORTED == "sop":
+        dop, names = sop_glue(tag, pieces, bonds, 100.0)
+    else:
+        dop = new_dopnet(tag)
+        path, names = packed_boxes(tag + "_pieces", pieces)
+        obj = packed_object(dop, "pieces", path)
+        glue = create(dop, "glueconrel", "glue")
+        set_parm(glue, ["strength"], 100.0)
+        lines = [(names[a], pa, names[b], pb, "Glue") for a, pa, b, pb in bonds]
+        net = create(dop, "constraintnetwork", "constraint_network")
+        net.setInput(0, obj)
+        set_parm(net, ["soppath", "constraintsoppath", "geosoppath"], constraint_lines(tag + "_network", lines))
+        net.setInput(1, glue)
+        finish(dop, solver_for("box3d", dop, net))
     track = step(dop, 48, lambda sim, f: (packed_positions(sim, "pieces"), broken_count(sim)))
     pos, broken = track[48]
     y = pos[names[2]][1]
@@ -222,7 +231,7 @@ def test_glue_compound_sleep():
     are asleep again by frame 160 in both (the pieces of a dissolved or split compound can sleep again)."""
     def awake_track(compound, strength, frames):
         dop = glue_row_scene(f"glue_sleep_{int(compound)}_{int(strength)}", "box3d", strength, n=3, drop=4.0,
-                             compound=compound, awake=True)
+                             compound=compound, awake=True, kind=PORTED)
 
         def sample(sim, f):
             geo = sim.findObject("pieces").geometry()
@@ -252,7 +261,7 @@ def test_glue_compound_load():
     """Glue Inertial Load: a column of 6 glued boxes (run as one body) landing on its end breaks its bottom bond on
     a hard hit, but with the load on, the bonds up the column break too, as the whole body is slowed: at some
     Strength more bonds break with Glue Inertial Load 1 than with 0, and a load of 0 matches the default."""
-    scene = dict(n=6, height=3.0, column=True)
+    scene = dict(n=6, height=3.0, column=True, kind=PORTED)
     rows = []
     more = False
     same = True
@@ -311,7 +320,7 @@ def glue_impact_series(kind, height, frames=36):
               dict(GROUND, attrs={"active": 0})]
     dop, names = hanging_pair(f"glue_trace_{kind}_{int(height * 10)}", None,
                               conrels=[("glueconrel", {"strength": 1e12})], solver_kind=kind, pieces=pieces,
-                              anchors=((0, height, 0), (1, height, 0)))
+                              anchors=((0, height, 0), (1, height, 0)), kind=PORTED)
 
     def impact(sim, f):
         geo = find_network_geometry(sim)
@@ -456,23 +465,27 @@ def glue_beam_run(strength, compound, ball, frames=36):
     and only the glue keeps them up, and with `ball` a heavy box falling at 30 m/s onto its right tip (x 7). Returns the
     beam's positions on the last frame, by box (index 0 is the left end)."""
     tag = f"glue_beam_{int(compound)}_{int(ball)}"
-    dop = new_dopnet(tag)
     pieces = [{"size": (4, 1, 1), "center": (3.5, 4, 0), "attrs": {"active": 0, "v": (0.0, 0.0, 0.0)}}]
     pieces += [{"size": (1, 1, 1), "center": (i, 5, 0), "attrs": {"active": 1, "v": (0.0, 0.0, 0.0)}} for i in range(8)]
     if ball:
         pieces.append({"size": (1.2, 1.2, 1.2), "center": (7, 8, 0), "attrs": {"active": 1, "v": (0.0, -30.0, 0.0)}})
-    path, names = packed_boxes(tag + "_pieces", pieces)
-    obj = packed_object(dop, "pieces", path, keep_velocity=True)
-    glue = create(dop, "glueconrel", "glue")
-    set_parm(glue, ["strength"], strength)
-    lines = [(names[i], (i - 0.5, 5, 0), names[i + 1], (i - 0.5, 5, 0), "Glue") for i in range(1, 8)]
-    net = create(dop, "constraintnetwork", "constraint_network")
-    net.setInput(0, obj)
-    set_parm(net, ["soppath", "constraintsoppath", "geosoppath"], constraint_lines(tag + "_network", lines))
-    net.setInput(1, glue)
-    solver = solver_for("box3d", dop, net)
-    set_parm(solver, ["gluecompound"], 1 if compound else 0)
-    finish(dop, solver)
+    bonds = [(i, (i - 0.5, 5, 0), i + 1, (i - 0.5, 5, 0)) for i in range(1, 8)]
+    if PORTED == "sop":
+        dop, names = sop_glue(tag, pieces, bonds, strength, parms={"gluecompound": 1 if compound else 0})
+    else:
+        dop = new_dopnet(tag)
+        path, names = packed_boxes(tag + "_pieces", pieces)
+        obj = packed_object(dop, "pieces", path, keep_velocity=True)
+        glue = create(dop, "glueconrel", "glue")
+        set_parm(glue, ["strength"], strength)
+        lines = [(names[a], pa, names[b], pb, "Glue") for a, pa, b, pb in bonds]
+        net = create(dop, "constraintnetwork", "constraint_network")
+        net.setInput(0, obj)
+        set_parm(net, ["soppath", "constraintsoppath", "geosoppath"], constraint_lines(tag + "_network", lines))
+        net.setInput(1, glue)
+        solver = solver_for("box3d", dop, net)
+        set_parm(solver, ["gluecompound"], 1 if compound else 0)
+        finish(dop, solver)
     track = step(dop, frames, lambda sim, f: packed_positions(sim, "pieces") if f == frames else None)
     pos = track[frames]
     return [pos[n] for n in names[1:9]]
@@ -502,15 +515,16 @@ def test_glue_compound_beam():
 _GLUE_RUNS = itertools.count()
 
 
-def glue_row_scene(tag, kind, strength, n=2, height=3.0, drop=None, bounce=None, iterations=None,
-                   global_iterations=None, column=False, load=None, compound=None, awake=False, substeps=None):
+def glue_row_scene(tag, solver_kind, strength, n=2, height=3.0, drop=None, bounce=None, iterations=None,
+                   global_iterations=None, column=False, load=None, compound=None, awake=False, substeps=None,
+                   kind="dop"):
     """n glued boxes side by side. With drop=None they fall from `height` onto the ground (the landing is the hit).
     Otherwise they rest on it and a box is dropped from `drop` above the first one. bounce: RBD Packed Object's.
     iterations: the Glue's Propagation Iterations. global_iterations: the network's propagate_iteration detail attribute.
     column: the boxes stand one on another instead (the first lowest). load: the solver's Glue Inertial Load.
     compound: the solver's Glue as One Body (None: its default). awake: the pieces carry an `awake` point attribute.
-    substeps: the solver's Substeps (None: its default)."""
-    dop = new_dopnet(tag)
+    substeps: the solver's Substeps (None: its default). kind "sop": the Box3D side runs on the Solver SOP (sop_glue);
+    Bullet stays a DOP."""
     y = height if drop is None else 0.5
     at = (lambda i: (0, y + i, 0)) if column else (lambda i: (i, y, 0))
     attrs = {"active": 1, "awake": 1} if awake else {"active": 1}
@@ -518,42 +532,57 @@ def glue_row_scene(tag, kind, strength, n=2, height=3.0, drop=None, bounce=None,
     if drop is not None:
         pieces.append({"size": (1, 1, 1), "center": (0, 1.5 + drop, 0), "attrs": dict(attrs)})
     pieces.append(dict(GROUND, attrs=dict(attrs, active=0)))
+    mid = (lambda i: (0, y + i + 0.5, 0)) if column else (lambda i: (i + 0.5, y, 0))
+    bonds = [(i, mid(i), i + 1, mid(i)) for i in range(n - 1)]
+
+    def add_global_iterations(network):
+        if global_iterations is None:
+            return network
+        wr = hou.node(network).parent().createNode("attribwrangle", "global_iterations")
+        wr.setInput(0, hou.node(network))
+        set_parm(wr, ["class"], 0)
+        set_parm(wr, ["snippet"], f"i@propagate_iteration = {int(global_iterations)};")
+        display(wr)
+        return wr.path()
+
+    solver_parms = {}
+    if load is not None:
+        solver_parms["gluecompoundload"] = load
+    if compound is not None:
+        solver_parms["gluecompound"] = 1 if compound else 0
+    if kind == "sop" and solver_kind == "box3d":
+        if substeps is not None:
+            solver_parms["substeps"] = substeps
+        return sop_glue(tag, pieces, bonds, strength, parms=solver_parms, network_edit=add_global_iterations,
+                        settings={} if iterations is None else {"propagationiterations": iterations},
+                        piece_attrs={} if bounce is None else {"bounce": bounce})[0]
+    dop = new_dopnet(tag)
     path, names = packed_boxes(tag + "_pieces", pieces)
     obj = packed_object(dop, "pieces", path, **({} if bounce is None else {"bounce": bounce}))
     glue = create(dop, "glueconrel", "glue")
     set_parm(glue, ["strength"], strength)
     if iterations is not None:
         set_parm(glue, ["propagationiterations"], iterations)
-    mid = (lambda i: (0, y + i + 0.5, 0)) if column else (lambda i: (i + 0.5, y, 0))
-    lines = [(names[i], mid(i), names[i + 1], mid(i), "Glue") for i in range(n - 1)]
     net = create(dop, "constraintnetwork", "constraint_network")
     net.setInput(0, obj)
-    network = constraint_lines(tag + "_network", lines)
-    if global_iterations is not None:
-        wr = hou.node(network).parent().createNode("attribwrangle", "global_iterations")
-        wr.setInput(0, hou.node(network))
-        set_parm(wr, ["class"], 0)
-        set_parm(wr, ["snippet"], f"i@propagate_iteration = {int(global_iterations)};")
-        display(wr)
-        network = wr.path()
-    set_parm(net, ["soppath", "constraintsoppath", "geosoppath"], network)
+    network = constraint_lines(tag + "_network", [(names[a], pa, names[b], pb, "Glue") for a, pa, b, pb in bonds])
+    set_parm(net, ["soppath", "constraintsoppath", "geosoppath"], add_global_iterations(network))
     net.setInput(1, glue)
-    solver = solver_for(kind, dop, net)
-    if load is not None:
-        set_parm(solver, ["gluecompoundload"], load)
-    if compound is not None:
-        set_parm(solver, ["gluecompound"], 1 if compound else 0)
+    solver = solver_for(solver_kind, dop, net)
+    for parm, value in solver_parms.items():
+        set_parm(solver, [parm], value)
     if substeps is not None:
-        target = solver if kind == "box3d" else next(n for n in dop.children() if n.type().name() == "bulletrbdsolver")
+        target = solver if solver_kind == "box3d" else next(n for n in dop.children()
+                                                            if n.type().name() == "bulletrbdsolver")
         set_parm(target, ["substeps"], substeps)
     finish(dop, solver)
     return dop
 
 
-def glue_row_run(kind, strength, frames, **scene):
+def glue_row_run(solver_kind, strength, frames, **scene):
     """(broken constraint lines on the last frame, the largest `impact` any bond had) for a glue_row_scene."""
     tag = f"glue_match_{next(_GLUE_RUNS)}"
-    dop = glue_row_scene(tag, kind, strength, **scene)
+    dop = glue_row_scene(tag, solver_kind, strength, **scene)
     peak = [0.0]
 
     def sample(sim, f):
@@ -570,11 +599,11 @@ def glue_row_run(kind, strength, frames, **scene):
     return track[frames], peak[0]
 
 
-def glue_row_threshold(kind, frames, lo=20.0, hi=1e9, rounds=8, **scene):
+def glue_row_threshold(solver_kind, frames, lo=20.0, hi=1e9, rounds=8, **scene):
     """The Strength at which a glue_row_scene stops breaking, by bisection in log space (None: `lo` holds
     or `hi` still breaks)."""
     def breaks(strength):
-        broke = glue_row_run(kind, strength, frames, **scene)[0]
+        broke = glue_row_run(solver_kind, strength, frames, **scene)[0]
         return broke is not None and broke >= 1
 
     return threshold(breaks, lo, hi, rounds)
@@ -633,8 +662,8 @@ def test_glue_break_match():
     for label, scene, frames in GLUE_MATCH_SCENES:
         got = {}
         for kind in ("bullet", "box3d"):
-            peak = glue_row_run(kind, 1e12, frames, **scene)[1]
-            got[kind] = (peak, glue_row_threshold(kind, frames, **scene))
+            peak = glue_row_run(kind, 1e12, frames, kind=PORTED, **scene)[1]
+            got[kind] = (peak, glue_row_threshold(kind, frames, kind=PORTED, **scene))
         (pb, tb), (px, tx) = got["bullet"], got["box3d"]
         ratio = px / pb if pb else float("inf")
         ok = ok and 0.5 <= ratio <= 2.0
@@ -665,10 +694,12 @@ def test_glue_break_substeps():
     rows, ok = [], True
     for label, scene, frames in scenes:
         for substeps in (4, 8):
-            held = {kind: glue_row_threshold(kind, frames, substeps=substeps, **scene) for kind in ("bullet", "box3d")}
+            held = {kind: glue_row_threshold(kind, frames, substeps=substeps, kind=PORTED, **scene)
+                    for kind in ("bullet", "box3d")}
             ratio = held["box3d"] / held["bullet"] if held["bullet"] and held["box3d"] else None
             ok = ok and ratio is not None and 0.7 <= ratio <= 1.5
-            peaks = {kind: glue_row_run(kind, 1e12, frames, substeps=substeps, **scene)[1] for kind in held}
+            peaks = {kind: glue_row_run(kind, 1e12, frames, substeps=substeps, kind=PORTED, **scene)[1]
+                     for kind in held}
             rows.append(f"{label}, Substeps {substeps}: impact Bullet {peaks['bullet']:.0f}, Box3D {peaks['box3d']:.0f}; "
                         f"holds from Bullet {held['bullet']:.0f}, Box3D {held['box3d']:.0f}"
                         + ("" if ratio is None else f" ({ratio:.2f}x)"))
@@ -686,8 +717,11 @@ def test_sidefx_hard_untyped():
     for name, conrel, angle_tol, parms in (("hard", "hardconrel", 15, None), ("soft", "bulletsoftconrel", 10, None),
                                            ("spring", "springconrel", 10, stiff)):
         spin = (0.0, 3.0, 0.0)
-        d = sidefx_compare(f"{name}_untyped", conrel, {}, spin=spin, conrel_parms=parms)
-        p = sidefx_compare(f"{name}_position", conrel, {"constraint_type": "position"}, spin=spin, conrel_parms=parms)
+        # On the Solver SOP the untyped line takes the asset's parameters: a properties node would type it.
+        d = sidefx_compare(f"{name}_untyped", conrel, {}, spin=spin, conrel_parms=parms, box3d_on=PORTED,
+                           on_solver=True)
+        p = sidefx_compare(f"{name}_position", conrel, {"constraint_type": "position"}, spin=spin, conrel_parms=parms,
+                           box3d_on=PORTED)
         ok = (close(d["box3d"][0], d["bullet"][0], 0.1) and abs(d["box3d"][1] - d["bullet"][1]) < angle_tol
               and close(d["box3d"][0], p["box3d"][0], 0.01) and abs(d["box3d"][1] - p["box3d"][1]) < 1.0
               and abs(d["bullet"][1] - p["bullet"][1]) < 1.0)
@@ -714,10 +748,9 @@ def sticky_run(minimum, frames=60, substeps=None, **attrs):
                                   "stickycollisionignore": ""})]
     tag = f"sticky_{next(_GLUE_RUNS)}"
     dop, names = hanging_pair(tag, None, conrels=[("glueconrel", {"strength": 1e7})], pieces=pieces,
-                              anchors=((0, 0.5, 8), (1, 0.5, 8)), keep_velocity=True)
+                              anchors=((0, 0.5, 8), (1, 0.5, 8)), keep_velocity=True, kind=PORTED)
     if substeps is not None:
-        solver = next(n for n in dop.children() if n.type().name() in ("box3d_solver", "box3dsolver"))
-        set_parm(solver, ["substeps"], substeps)
+        set_solver(dop, "substeps", substeps)
 
     def sample(sim, f):
         if f != frames:
@@ -773,8 +806,61 @@ def test_sticky_collisions():
                    f"its landing, and the same slide as off otherwise)")]
 
 
+def sticky_pair_run(minimum_a, minimum_b, frames=8):
+    """Box A thrown off centre into box B with no gravity (at rest A's right face is at x 0.5 and B's left face at x 1),
+    each asking for up to 4 sticky points from its own `minstickycollisionimpulse`. Returns per sticky line
+    (collision_impulse, collision_normal's x, whether the first end is A's, A's end's P x, B's end's P x)."""
+    def piece(center, minimum, active=1, v=(0.0, 0.0, 0.0)):
+        return {"size": (1, 1, 1), "center": center,
+                "attrs": {"active": active, "v": v, "minstickycollisionimpulse": minimum,
+                          "maxstickycollisionpoints": 4, "stickycollisionignore": ""}}
+
+    # The first two are the Glue line's far-off pieces; A comes before B, so it is the first to read their contacts.
+    pieces = [piece((0, 0.5, 8), -1.0, active=0), piece((1, 0.5, 8), -1.0),
+              piece((0, 3, 0), minimum_a, v=(4.0, 0.0, 0.0)), piece((1.5, 3.8, 0.6), minimum_b)]
+    dop, names = hanging_pair(f"sticky_pair_{next(_GLUE_RUNS)}", None, conrels=[("glueconrel", {"strength": 1e7})],
+                              pieces=pieces, anchors=((0, 0.5, 8), (1, 0.5, 8)), gravity=(0, 0, 0), keep_velocity=True,
+                              kind=PORTED)
+
+    def sample(sim, f):
+        if f != frames:
+            return None
+        geo = find_network_geometry(sim)
+        grp = geo.findPrimGroup("stickycollisions") if geo is not None else None
+        lines = []
+        for prim in grp.prims() if grp is not None else ():
+            points = [vertex.point() for vertex in prim.vertices()]
+            x = {point.attribValue("name"): point.position()[0] for point in points}
+            lines.append((prim.attribValue("collision_impulse"), prim.attribValue("collision_normal")[0],
+                          points[0].attribValue("name") == names[2], x[names[2]], x[names[3]]))
+        return lines
+
+    return step(dop, frames, sample)[frames]
+
+
+def test_sticky_unequal_minimums():
+    """Two boxes that both ask for sticky collisions, the first from a higher `minstickycollisionimpulse` than the
+    second, so the second alone reads every contact point but the strongest. Every line still has one order:
+    `collision_normal` points from its first end (the first box) into its second, and each end's `P` is on its own box's
+    face at rest. On the Solver SOP the Constraints output must also draw every end on its box
+    (check_constraints_output)."""
+    levels = sorted({line[0] for line in sticky_pair_run(0.0, 0.0)})
+    if len(levels) < 2:
+        raise SetupError(f"the boxes' contact points need differing impulses, got {levels}")
+    minimum = (levels[-1] + levels[-2]) / 2.0
+    lines = sticky_pair_run(minimum, 0.0)
+    second_only = sum(1 for line in lines if line[0] < minimum)
+    ordered = all(first_is_a and normal > 0.9 for _, normal, first_is_a, _, _ in lines)
+    on_faces = all(close(a, 0.5, 0.05) and close(b, 1.0, 0.05) for _, _, _, a, b in lines)
+    shown = [(round(impulse), round(normal, 2), round(a, 2), round(b, 2)) for impulse, normal, _, a, b in lines]
+    return [Result("sticky_unequal_minimums", Result.PASS if second_only and ordered and on_faces else Result.FAIL,
+                   f"first box from {minimum:.0f}, second from 0: {len(lines)} line(s), {second_only} read by the second "
+                   f"alone; (impulse, normal x, first box's P x, second's) {shown} (expected normal x 1, P x 0.5 and 1)")]
+
+
 TESTS = {
     "sticky_collisions": test_sticky_collisions,
+    "sticky_unequal_minimums": test_sticky_unequal_minimums,
     "sidefx_glue": test_sidefx_glue,
     "glue_impact": test_glue_impact,
     "glue_strength_attribute": test_glue_strength_attribute,

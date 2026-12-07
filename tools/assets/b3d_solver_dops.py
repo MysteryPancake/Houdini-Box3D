@@ -12,6 +12,7 @@ from b3d_solver_common import (
     COLLISION_SOURCE,
     COLLISION_TYPE,
     CONSTRAINT_RELOAD,
+    CONSTRAINTS,
     EMIT,
     CONTEXT_GEOMETRY,
     create,
@@ -146,10 +147,14 @@ def build_dops(dopnet):
     switch_on_context_geo(constrained, DOP_CONSTRAINTS)
     # Also while the pieces have a `__pin`, with nothing wired into Constraints: the solver adds the pins' lines to the
     # ConstraintGeometry, whose Glue, Hard and Soft data make them into joints (RBD Bullet Solver's pin solver makes its
-    # own ConstraintGeometry).
+    # own ConstraintGeometry). And while Overwrite with SOP is on with something wired into Constraints: an input
+    # emptied during the simulation has to replace the constraints read before, as RBD Bullet Solver's does. With
+    # nothing wired there is no network, so sticky collisions warn instead of writing lines the next step drops.
     constrained.parm("input").setExpression(
         f'npoints(opinputpath("..", {DOP_CONSTRAINTS})) > 0 || '
-        f'haspointattrib(opinputpath("..", {DOP_PIECES}), "{PIN_ATTRIB}")', hou.exprLanguage.Hscript)
+        f'haspointattrib(opinputpath("..", {DOP_PIECES}), "{PIN_ATTRIB}") || '
+        f'(ch("../../{CONSTRAINT_RELOAD}") && !ch("../../{EMIT}") && '
+        f'strlen(opinputpath("../..", {CONSTRAINTS})) > 0)', hou.exprLanguage.Hscript)
 
     both = create(dopnet, "merge", "pieces_and_collision")
     both.setInput(0, constrained)

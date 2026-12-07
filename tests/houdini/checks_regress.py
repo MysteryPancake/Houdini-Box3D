@@ -45,7 +45,7 @@ from b3dtest import (
     whole_object_points,
 )
 from checks_constraints import FACE, GROUND, hanging_pair
-from checks_sop_common import configured_boxes, sop_net, unpacked
+from checks_sop_common import configured_boxes, PORTED, sop_net, unpacked
 
 BASELINE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "baseline.json")
 UPDATE_ENV = "BOX3D_TEST_UPDATE_BASELINE"  # set by run_tests.py --update-baseline
@@ -85,6 +85,7 @@ def pair(tag, conrel, parms=None, v=None, w=None, gravity=None, anchors=None, un
               {"size": (1, 1, 1), "center": START, "attrs": moving}]
     return hanging_pair(f"jt_{tag}", joints, conrels=[(conrel, parms or {})] if conrel else None,
                         gravity=gravity, pieces=pieces, anchors=anchors, keep_velocity=v is not None or w is not None,
+                        kind=PORTED,
                         packed_parms={"computemass": 0, "mass": 1.0} if unit_mass else None)
 
 
@@ -199,9 +200,10 @@ def joint_filter():
     overlap = ((0.4, 2, 0), (0.4, 2, 0))
     pieces = [{"size": (1, 1, 1), "center": (0, 2, 0), "attrs": {"active": 0}},
               {"size": (1, 1, 1), "center": (0.4, 2, 0), "attrs": {"active": 1}}]
-    dop, n = hanging_pair("jt_filter", None, conrels=[("box3d_filterconrel", {})], pieces=pieces, anchors=overlap)
+    dop, n = hanging_pair("jt_filter", None, conrels=[("box3d_filterconrel", {})], pieces=pieces, anchors=overlap,
+                          kind=PORTED)
     p = step(dop, 24, lambda sim, f: packed_positions(sim, "pieces")[n[1]])[24]
-    dop_c, n_c = hanging_pair("jt_filter_control", "no_such_constraint", pieces=pieces, anchors=overlap)
+    dop_c, n_c = hanging_pair("jt_filter_control", "no_such_constraint", pieces=pieces, anchors=overlap, kind=PORTED)
     pc = step(dop_c, 24, lambda sim, f: packed_positions(sim, "pieces")[n_c[1]])[24]
     # A piece made on frame 1 moves from the next step: 23 frames of fall.
     t = 23 / hou.fps()
@@ -352,7 +354,7 @@ def test_sidefx_soft():
     out = {}
     for kind in ("box3d", "bullet"):
         dop, n = hanging_pair(f"soft_{kind}", None, conrels=[("bulletsoftconrel", {"restlength": 0.0})],
-                            solver_kind=kind)
+                              solver_kind=kind, kind=PORTED)
         out[kind] = step(dop, 48, lambda sim, f: packed_positions(sim, "pieces")[n[1]] if f == 48 else None)[48]
     db, dt = dist(out["box3d"], START), dist(out["bullet"], START)
     ok = db < 0.1 and abs(db - dt) < 0.1

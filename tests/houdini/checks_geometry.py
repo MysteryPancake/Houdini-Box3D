@@ -33,6 +33,7 @@ from b3dtest import (
     sop_solver,
     step,
 )
+from checks_sop_common import PORTED, sop_joints
 
 
 # ---------------------------------------------------------------------------
@@ -940,26 +941,40 @@ def test_piece_shapes_glue():
             pack.setInput(0, _rod_geometry(geo, None, lump_scale=lump))
             body = create(geo, "attribwrangle", f"{side}_body")
             body.setInput(0, pack)
-            set_parm(body, ["snippet"], f's@name = "{side}"; s@bullet_georep = "concave"; @P = {{{x}, 0.75, 0}};')
+            set_parm(body, ["snippet"], f's@name = "{side}"; s@bullet_georep = "concave"; i@active = 1; '
+                                        f'@P = {{{x}, 0.75, 0}};')
             rods.append(body)
         both = merge(geo, rods, "rods")
         display(both)
-        ridge_path, _ = packed_boxes(tag + "_ridge", [{"size": (0.02, 0.5, 2.0), "center": (-0.06, 0.25, 0.0),
-                                                        "attrs": {"active": 0}}])
-        dop = new_dopnet(tag)
-        obj = packed_object(dop, "rods", both.path())
-        glue = create(dop, "glueconrel", "glue")
-        set_parm(glue, ["strength"], 1e9)
-        net = create(dop, "constraintnetwork", "constraint_network")
-        net.setInput(0, obj)
-        set_parm(net, ["soppath", "constraintsoppath", "geosoppath"],
-                 constraint_lines(tag + "_network", [("left", (0, 0.75, 0), "right", (0, 0.75, 0), "Glue")]))
-        net.setInput(1, glue)
-        solver = box3d_solver(dop, merge(dop, [ground_object(dop, tag + "_ground"),
-                                               packed_object(dop, "ridge", ridge_path), net]))
-        set_parm(solver, ["gluecompound"], compound)
-        finish(dop, solver)
-        track = step(dop, 90, lambda sim, f: packed_positions(sim, "rods") if f == 90 else None)
+        ridge = {"size": (0.02, 0.5, 2.0), "center": (-0.06, 0.25, 0.0), "attrs": {"active": 0}}
+        lines = constraint_lines(tag + "_network", [("left", (0, 0.75, 0), "right", (0, 0.75, 0), "Glue")])
+        if PORTED == "sop":
+            # One pieces object: the ground and the ridge join the rods' geometry, ahead of them as the DOP's objects are.
+            fixed = [dict(pc, attrs={"active": 0, "bullet_georep": "convexhull"}) for pc in (GROUND, ridge)]
+            fixed_path, _ = packed_boxes(tag + "_ridge", fixed)
+            fetch = create(geo, "object_merge", "ridge_and_ground")
+            set_parm(fetch, ["objpath1"], fixed_path)
+            everything = merge(geo, [fetch, both], "all_pieces")
+            display(everything)
+            dop = sop_joints(tag, everything.path(), lines, [("glueconrel", {"strength": 1e9})],
+                             parms={"gluecompound": compound})
+            rod_object = "pieces"
+        else:
+            ridge_path, _ = packed_boxes(tag + "_ridge", [ridge])
+            dop = new_dopnet(tag)
+            obj = packed_object(dop, "rods", both.path())
+            glue = create(dop, "glueconrel", "glue")
+            set_parm(glue, ["strength"], 1e9)
+            net = create(dop, "constraintnetwork", "constraint_network")
+            net.setInput(0, obj)
+            set_parm(net, ["soppath", "constraintsoppath", "geosoppath"], lines)
+            net.setInput(1, glue)
+            solver = box3d_solver(dop, merge(dop, [ground_object(dop, tag + "_ground"),
+                                                   packed_object(dop, "ridge", ridge_path), net]))
+            set_parm(solver, ["gluecompound"], compound)
+            finish(dop, solver)
+            rod_object = "rods"
+        track = step(dop, 90, lambda sim, f: packed_positions(sim, rod_object) if f == 90 else None)
         end = track[90] or {}
         left, right = end.get("left"), end.get("right")
         good = left is not None and right is not None and left[1] < right[1] - 0.2

@@ -25,6 +25,7 @@ from b3dtest import (
 )
 from checks_constraints import broken_count
 from checks_output import impact_records
+from checks_sop_common import PORTED, set_solver, sop_glue
 
 _COUNTER = itertools.count()
 
@@ -34,10 +35,18 @@ def tag(prefix):
 
 
 def glue_scene(name, pieces, lines, strength, compound=True, keep_velocity=False, packed_parms=None, impacts=False,
-               export_shapes=False, touch=False):
+               export_shapes=False, touch=False, kind="dop"):
     """A DOP network of packed boxes joined by Glue lines. pieces: as packed_boxes. lines: (piece index, point, piece
     index, point) each, the Glue's Strength `strength`. compound: the solver's Glue as One Body. impacts: Add Impact Data
-    on the pieces. export_shapes: the solver's Export Collision Shapes. touch: Add Touch Data on the pieces. Returns (dop, piece names)."""
+    on the pieces. export_shapes: the solver's Export Collision Shapes. touch: Add Touch Data on the pieces. kind "sop": in
+    the Solver SOP (sop_glue), where a SopNet stands for dop and packed_parms are point attributes. Returns (dop, piece
+    names)."""
+    if kind == "sop":
+        parms = {"gluecompound": 1 if compound else 0}
+        for parm, on in (("addimpact", impacts), ("touchevents", touch), ("exportshapes", export_shapes)):
+            if on:
+                parms[parm] = 1
+        return sop_glue(name, pieces, lines, strength, parms=parms, piece_attrs=packed_parms)
     dop = new_dopnet(name)
     path, names = packed_boxes(name + "_pieces", pieces)
     obj = packed_object(dop, "pieces", path, keep_velocity=keep_velocity, **(packed_parms or {}))
@@ -87,8 +96,8 @@ def test_glue_compound_id():
     loose = {"size": (1, 1, 1), "center": (8.5, 0.5, 0), "attrs": {"active": 1}}
     lines = [(0, (1.0, 0.5, 0.0), 1, (1.0, 0.5, 0.0)), (1, (2.0, 0.5, 0.0), 2, (2.0, 0.5, 0.0))]
     for on in (True, False):
-        dop, _names = glue_scene(tag("glue_cid"), row + [loose, GROUND], lines, 1e12)
-        set_parm(dop.node("box3d_solver"), ["compoundids"], 1 if on else 0)
+        dop, _names = glue_scene(tag("glue_cid"), row + [loose, GROUND], lines, 1e12, kind=PORTED)
+        set_solver(dop, "compoundids", 1 if on else 0)
         got = step(dop, 6, compound_ids)[6]
         good = got is None if not on else got is not None and got[:5] == [0, 0, 0, -1, -1]
         ok = ok and good
@@ -98,8 +107,8 @@ def test_glue_compound_id():
               {"size": (1, 1, 1), "center": (-4.5, 0.5, 0), "attrs": {"v": (10.0, 0.0, 0.0)}}, GROUND]
     for strength, want in ((2e4, [0, 0]), (1e3, [-1, -1])):
         dop, _names = glue_scene(tag("glue_cid_hit"), pieces, [(0, (2.0, 0.5, 0.0), 1, (2.0, 0.5, 0.0))], strength,
-                                 keep_velocity=True)
-        set_parm(dop.node("box3d_solver"), ["compoundids"], 1)
+                                 keep_velocity=True, kind=PORTED)
+        set_solver(dop, "compoundids", 1)
         track = step(dop, 24, compound_ids)
         before = track[4][:2] if track[4] else None
         after = track[24][:2] if track[24] else None
@@ -334,8 +343,8 @@ def test_glue_compound_many_groups():
     try:
         for compound in (True, False):
             dop, names = glue_scene(tag("glue_groups"), pieces, lines, 1e12, compound=compound,
-                                    packed_parms={"bounce": 0.0})
-            set_parm(dop.node("box3d_solver"), ["compoundids"], 1)
+                                    packed_parms={"bounce": 0.0}, kind=PORTED)
+            set_solver(dop, "compoundids", 1)
 
             marks = {}
 
@@ -380,7 +389,8 @@ def test_glue_compound_many_groups():
     rows.append(f"the two modes differ by at most {gap:.3f} m (expected under 0.05)")
     return [Result("glue_compound_many_groups", Result.PASS if ok else Result.FAIL, "; ".join(rows)),
             Result("glue_compound_many_groups", Result.INFO,
-                   f"frames 2 to {frames} took {seconds[True]:.2f} s as one body each and {seconds[False]:.2f} s on welds")]
+                   f"frames 2 to {frames} took {seconds[True]:.2f} s as one body each and {seconds[False]:.2f} s on welds"
+                   + (" (cooking and checking the Solver SOP's outputs included)" if PORTED == "sop" else ""))]
 
 
 def landing_row(name, compound, **scene):
@@ -388,22 +398,26 @@ def landing_row(name, compound, **scene):
     pieces = [{"size": (1, 1, 1), "center": (float(i), 1.5, 0), "attrs": {"active": 1}} for i in range(3)]
     pieces.append(dict(GROUND, attrs={"active": 0}))
     lines = [(i, (i + 0.5, 1.5, 0.0), i + 1, (i + 0.5, 1.5, 0.0)) for i in range(2)]
-    return glue_scene(tag(name), pieces, lines, 1e12, compound=compound, packed_parms={"bounce": 0.0}, **scene)
+    return glue_scene(tag(name), pieces, lines, 1e12, compound=compound, packed_parms={"bounce": 0.0}, kind=PORTED,
+                      **scene)
 
 
 def test_glue_compound_guide():
-    """The collision guide (Export Collision Shapes, read back through a DOP Import of `Box3DShapes`) follows glued pieces
-    run as one body as it does welds: a row of 3 boxes landing on the ground has the same 24 polygons (4 bodies of 6
+    """The collision guide (Export Collision Shapes: the Solver SOP's guide geometry, or on the DOP a DOP Import of
+    `Box3DShapes`) follows glued pieces run as one body as it does welds: a row of 3 boxes landing on the ground has the same 24 polygons (4 bodies of 6
     faces) in both modes on every frame, and the top of the lines is half a box above the highest piece (within
     1e-3) on frames 6 (falling), 14 and 30 (landed)."""
     rows, ok = [], True
     for compound in (True, False):
         dop, _names = landing_row("glue_guide", compound, export_shapes=True)
-        geo = new_geo(tag("glue_guide_read"))
-        imp = create(geo, "dopimport", "import_shapes")
-        set_parm(imp, ["doppath"], dop.path())
-        set_parm(imp, ["objpattern"], "pieces")
-        set_parm(imp, ["geodatapath"], "Box3DShapes")
+        if PORTED == "sop":
+            imp = dop.sop.node("GUIDE_GEO")
+        else:
+            geo = new_geo(tag("glue_guide_read"))
+            imp = create(geo, "dopimport", "import_shapes")
+            set_parm(imp, ["doppath"], dop.path())
+            set_parm(imp, ["objpattern"], "pieces")
+            set_parm(imp, ["geodatapath"], "Box3DShapes")
         step(dop, 30, lambda sim, f: None)
         seen = []
         for f in (6, 14, 30):
@@ -480,7 +494,8 @@ def test_glue_group_no_contacts():
                       {"size": (1, 2, 1), "center": (1, 1.0 + lift, 0), "attrs": {"active": 1}},
                       dict(GROUND, attrs={"active": 0})]
             lines = [(i, (0.5, 0.5 + i + lift, 0), 2, (0.5, 0.5 + i + lift, 0)) for i in (0, 1)]
-            dop, names = glue_scene(tag("glue_no_contacts"), pieces, lines, strength, compound=compound, touch=True)
+            dop, names = glue_scene(tag("glue_no_contacts"), pieces, lines, strength, compound=compound, touch=True,
+                                    kind=PORTED)
 
             def sample(sim, f):
                 geo = sim.findObject("pieces").geometry()
@@ -523,7 +538,8 @@ def test_glue_shared_ground():
         pieces += [{"size": (1, 1, 1), "center": (x, 1.5 + i, 0), "attrs": dict(still)} for i in range(6)]
         lines += [(0 if i == 0 else first + i - 1, (x, 1 + i, 0), first + i, (x, 1 + i, 0)) for i in range(6)]
     pieces.append({"size": (2, 2, 2), "center": (-8, 6.5, 0), "attrs": {"active": 1, "v": (30.0, 0.0, 0.0)}})
-    dop, names = glue_scene(tag("glue_shared_ground"), pieces, lines, -1, compound=False, keep_velocity=True)
+    dop, names = glue_scene(tag("glue_shared_ground"), pieces, lines, -1, compound=False, keep_velocity=True,
+                            kind=PORTED)
     track = step(dop, 36, lambda sim, f: packed_positions(sim, "pieces"))
     a, b = names[6], names[12]
     ahead = min(track[f][b][0] - track[f][a][0] for f in track)

@@ -49,8 +49,9 @@ Glue, Hard, Spring, Bullet Soft and Cone Twist mapped onto Box3D joints. Joint n
       frame begins with; later steps' contacts move because of the earlier ones (the largest of the steps' held a box
       dropped on a row 1.7x to 2x looser than Bullet). Nothing is estimated when no bond can still break. Landings match Bullet's
       hold Strength within about 15%, and a box dropped on a group within 1.0x to 1.3x (`glue_break_match`); an edge
-      landing of a fractured block holds 4 to 7 times better than Bullet's, whose trial moves it a step forward into the
-      ground, so more pieces have points (`glue_fracture_vs_bullet`).
+      landing of a fractured block holds 7 to 10 times better than Bullet's on welds and 16 to 22 times as one body
+      (`glue_fracture_vs_bullet`). Bullet's trial moves the block a step forward into the ground, so more of its pieces
+      have points.
     * A negative iteration count is the global one (the `propagate_iteration`
     detail attribute of the network, read by `NetworkReader::glueIterations`; one round without it); the most
     iterations of any bond set the rounds.
@@ -60,6 +61,11 @@ Glue, Hard, Spring, Bullet Soft and Cone Twist mapped onto Box3D joints. Joint n
       when the bonds, the compounds or the bodies changed (`bullet_glue_materials`). A frame where only bonds broke
       (no compound, no body changed) works from what the last full pass read of each piece (`glueMaterialPieces`) and
       sets only the materials whose average moved, so it asks Box3D for nothing else.
+    * On welds (`gluecompound` off) the same material does not give the same rebound: Box3D's bounce passes solve
+      contacts and no joints, so only the pieces touching something bounce and the welds hand it on afterwards, and the
+      rebound falls as Substeps rise. Two stacked slabs averaging bounce 0.65 dropped 2 m come back at 0.68 of the
+      impact speed at Substeps 2, 0.51 at 3 and 0.14 at 10; one body stays near 0.63 (Bullet 0.69). Bounce Iterations
+      and Bounce Propagation do not change it.
   * Glue as One Body (`gluecompound`) and no contacts inside a glue group: [glue-compound.md](glue-compound.md).
   * Hard: all -> rigid weld with the anchors kept the rest length apart (as Bullet does; with none, 0 or below, the anchors are
     brought together: `bullet_hard_rest_zero`); position -> spherical joint (Bullet's pin: see "Position with a rest length" below), or a rigid

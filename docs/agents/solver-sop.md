@@ -71,8 +71,10 @@ inputs (Geometry, Constraints, Proxy, Collision) and four outputs (Geometry, Con
   Every relationship in `RELATIONSHIPS` (ours and SideFX's) is merged into it with default Data Names, so any
   `constraint_name` finds one. Their parameters are not promoted: set values per primitive (floats multiply the
   node's). The network is made when the Constraints input has points or the pieces have a `__pin` point attribute
-  (`use_constraints`, so a pin has Glue, Hard and Soft data to name; [pins.md](pins.md)), and the Constraints output
-  shows the network once it has primitives, the pins' lines included.
+  (`use_constraints`, so a pin has Glue, Hard and Soft data to name; [pins.md](pins.md)), and while Overwrite with SOP
+  is on, Emit RBDs is off and something is wired into Constraints, so that an input emptied during the simulation drops
+  the constraints, as RBD Bullet Solver's does (`bullet_glue_materials`).
+  The Constraints output shows the network once it has primitives, the pins' lines included.
 * Emit RBDs (`useemission`, Solver tab after Solve on Creation Frame; `b3d_solver_emit.py`, whose docstring has the
   scheme), as RBD Bullet Solver's: every step adds the input pieces again, renamed with the frame (`SUFFIX`), unless
   their `rbdbullet_emit` is 0. SOP side, `emit_flag` / `rename_emitted` before the age stage (the creation frame's

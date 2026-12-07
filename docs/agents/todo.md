@@ -24,9 +24,11 @@ unverified: [status.md](status.md), [status-areas.md](status-areas.md). Index an
   Geometry 0.8 (Houdini's). What is left of the per-joint pass is reading each bond's entry and finding its compound
   (`compoundBondReady`); the anchors are placed once per point.
 * `glue_fracture_vs_bullet` (Box, Points from Volume, Voronoi Fracture's constraints named Glue, frame 24) fails with
-  Glue as One Body on: Box3D's equivalent Strength is 0.04 to 0.06x Bullet's, against 0.15 to 0.24x with it off (one
-  landing, which scatters by about a quarter). A compound takes the landing as one rigid body, through the pieces that
-  touch. Only checked on that scene.
+  Glue as One Body on: Box3D's equivalent Strength is 0.046 to 0.063x Bullet's against the test's 0.05, and 0.10 to
+  0.14x with it off. It fails at Substeps 2 and 4 too (0.04 to 0.06x). A compound takes the landing as one rigid body,
+  through the pieces that touch. Only checked on that scene.
+* On welds, glued pieces bounce less than Bullet's at the default Substeps
+  ([joints-sidefx.md](joints-sidefx.md) has the numbers): `bullet_glue_materials` runs that drop at Substeps 2.
 * `glue_compound_kinematic`, toppled case (INFO): a kinematic piece hitting a column of 4 glued boxes breaks the bonds on
   welds as Bullet's do (2 by frame 24, the third on 41 against Bullet's 42), but as one body all 3 on frame 14. Not
   traced.

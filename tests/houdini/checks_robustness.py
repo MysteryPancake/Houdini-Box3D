@@ -30,6 +30,7 @@ from b3dtest import (
     set_menu_token,
 )
 from checks_constraints import FACE, broken_count, hanging_pair
+from checks_sop_common import PORTED, sop_joints
 from checks_common import box3d_messages
 from checks_contact import add_wrangle, run_with_solver
 
@@ -206,11 +207,15 @@ def test_cross_object_constraint():
 def test_world_constraint():
     """A piece welded to the world (the line's other end has an empty name) stays where it is."""
     path, names = packed_boxes("world_geo", [{"size": (1, 1, 1), "center": (0, 2, 0)}])
-    dop = new_dopnet("world_constraint")
     network = constraint_lines("world_network", [("", (0, 2.5, 0), names[0], (0, 2.5, 0), "Weld")])
-    net, _ = network_dop(dop, packed_object(dop, "pieces", path), network, "box3d_weldconrel")
-    solver = box3d_solver(dop, net)
-    finish(dop, solver)
+    if PORTED == "sop":
+        dop = sop_joints("world_constraint", path, network, [("box3d_weldconrel", {})])
+        solver = dop.sop
+    else:
+        dop = new_dopnet("world_constraint")
+        net, _ = network_dop(dop, packed_object(dop, "pieces", path), network, "box3d_weldconrel")
+        solver = box3d_solver(dop, net)
+        finish(dop, solver)
     y = step(dop, 48, lambda sim, f: packed_positions(sim, "pieces")[names[0]])[48][1]
     return [Result("world_constraint", Result.PASS if close(y, 2.0, 0.02) else Result.FAIL,
                    f"piece at y={y:.3f} after 2 s (2.0 = held); messages {box3d_messages(solver) or 'none'}")]
