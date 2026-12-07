@@ -23,7 +23,7 @@ What the solver reads from the constraint network and writes back onto it.
 | `next_constraint_name`, `next_<parameter>` | primitive | A joint that breaks switches to this node and takes these values instead of breaking |
 | `constraint_type` | primitive | SideFX constraints only: `position`, `rotation` or `all`, as in Bullet |
 | `propagate_iteration` | detail | SideFX Glue: the propagation rounds for bonds whose count is negative |
-| `force`, `torque`, `distance`, `angle` | primitive | Written each step. `angle` is in radians, the pieces' rotation relative to each other since the start. As in Bullet, `torque` is the force's moment about the first piece's centre |
+| `force`, `torque`, `distance`, `angle` | primitive | Written each step. `angle` is in radians, the pieces' rotation relative to each other since the start. As in Bullet, `torque` is the force's moment about the first piece's centre, and on the Box3D Solver SOP's Constraints output `distance` is how far past `restlength` the anchors are |
 | `broken` | primitive group | Written: the joints that broke (with Breakable, past their Break Force or Torque, or Glue past its Strength) |
 | `impact` | primitive | Written, SideFX Glue: the impulse the bond's hits have built up, fading over time |
 | `stickycollisions`, `newstickycollisions` | primitive group | Written by sticky collisions: all their Glue lines, and those made this frame |

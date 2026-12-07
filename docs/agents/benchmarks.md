@@ -8,7 +8,7 @@ DOP (`box3d`), the Box3D Solver SOP (`box3dsop`), RBD Bullet Solver (`bullet`, a
 (`bulletsop`); `--kinds` picks. Everywhere they are named, the four are Box3D (DOP), Box3D (SOP), Bullet (DOP) and
 Bullet (SOP) (`KIND_NAMES` in `bench_chart.py`). It is not part of `run_tests.py` and nothing in it passes or fails. `--list` names the scenarios (`bench_scenes.py`: pile,
 edit, collider, animated, joints, wall, fracture, breaking, objects, static, churn, hulls, features, concave,
-heightfield, forces, particles, emission, agents, sticky), each with
+heightfield, forces, particles, emission, agents, sticky, pins), each with
 parameters (`name:key=value,...`) and a default sweep.
 
 * `box3dsop` runs the same scene through the asset (`sop_scene` in `bench_scenes.py`): a geo object of Object Merges
@@ -22,12 +22,15 @@ parameters (`name:key=value,...`) and a default sweep.
   constraint outputs and Break Thresholds (on, as the asset ships; `breaks 0` turns them off). `bench.py` prints it
   after the runs ("SOP against DOP": median ms per frame per phase, `box3dsop` over `box3d` and `bulletsop` over
   `bullet`). A scene that edits the DOP network itself has no SOP form, so `edit`, `objects`, `churn` and `forcedop`
-  run in the DOP solvers only (as does `agents`), and `emission` in the SOPs only.
+  run in the DOP solvers only (as does `agents`), and `emission` and `pins` in the SOPs only.
 * `bulletsop` runs the same scenes through the same `sop_scene` (RBD Bullet Solver SOP takes the same four inputs).
   What Box3D Configure and Box3D Constraint Properties set is not applied to it: the ball's `v` is an attribute on the
   geometry as in the DOP scene, the collider meshes get Collision Geometry Representation Concave, and the heightfield
   is its Ground (Height Field), as it has no Collide As Static Object. The Box3D-only joints and settings
   (`BOX3D_KINDS`) are not run in it. Its Collision Type is `collision_initialstate`, `usespring` turns on Spring.
+  Its Hard gets the Hard DOP node's CFM and ERP (`BULLET_SOP_JOINTS`): the SOP's 1 holds nothing.
+* In `joints` both SOPs get the DOP node's Soft and Cone Twist settings (`SOP_DOP_DEFAULTS`). Cone Twist lines are
+  `constraint_type` all: Bullet makes no joint otherwise. Soft's Distance Threshold is raised so no SOP breaks it.
 * The chart (`bench_chart.py`) draws a bar per solver form a scenario ran in (the four of `KIND_NAMES`), averaged
   over the variants that ran all of them.
 * Each scenario's `sweep` is sized for a Bullet frame of about 0.1 s in every variant, so the bars share a reference. The
@@ -80,6 +83,11 @@ parameters (`name:key=value,...`) and a default sweep.
   stacking ones. Every piece, the ground and the Glue line's boxes need distinct names: a line names its anchors, and
   two pieces of one name are one anchor. The sweep leaves out the `impulse -1` baseline: without sticking Bullet churns
   the pile and is several times slower at the same `n`.
+* `pins` is a pile with a share of its pieces pinned (`__pin`, [pins.md](pins.md)), in the two Solver SOPs only, as
+  Bullet's pin solver lives in its SOP. A point wrangle on the pieces' input sets `__pin`: `mode hold` pins the same
+  pieces from frame 1 (lines made once, then held: the velocity pass and the skipped plan), `mode waves` pins each
+  piece for part of every period at its own offset (lines added and released every frame). In `waves` the Box3D SOP
+  has Override Attributes from SOP on, which Bullet's has by default, so both read the animated attribute.
 * `objects` is the whole-object path (RBD Objects from an RBD Point Object), `static` a pile on a Static Object
   (`motion` none / move / deform), `churn` bodies dying (Enable Aging, every piece carrying an `id`: the solver would make
   one, but the scene sets its own) and, with `births 1`,

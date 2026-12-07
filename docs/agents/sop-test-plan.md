@@ -60,10 +60,12 @@ Still to handle in a test itself:
       keeps none). Fixed; test `solver_sop_unpacked_collision_attributes_bullet`.
 - [x] The Constraints output carried `__primid` and `box3d_breaks`. Fixed; test
       `solver_sop_constraint_attributes_bullet`.
-- [ ] Constraints output `distance`, a Hard line with anchors 1 apart: 1 here, 0 on RBD Bullet Solver. Not looked
-      into.
-- [ ] `solver_sop_emit_bullet` fails two cases since the default Substeps went from 2 to 3: the glue of the first
-      emitted pair is gone on frame 4, Bullet's holds. All its cases pass with Substeps 2.
+- [x] **Bug:** the Constraints output's `distance` was the anchors' distance, not how far beyond `restlength` (RBD
+      Bullet Solver's). Fixed; test `solver_sop_constraint_distance_bullet`.
+- [x] **Bug:** an unset `restlength` (`kUnsetFloat`) made the Distance Threshold break the line at once. Fixed; same
+      test.
+- [x] A bare Hard line (no `cfm` / `erp` attributes) does not hold on RBD Bullet Solver SOP (both settings are 1), and
+      does on ours. A Hard line that both get takes `HARD_HOLDS` (`checks_sop_common.py`).
 
 ## Phase 0: helpers (done)
 

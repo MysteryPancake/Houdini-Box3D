@@ -480,7 +480,8 @@ JOINT_TYPES = {
     "hard_all": ("hardconrel", {}, {"constraint_type": "all"}, ALL_KINDS),
     "spring": ("springconrel", {}, {}, ALL_KINDS),
     "soft": ("bulletsoftconrel", {}, {}, ALL_KINDS),
-    "conetwist": ("conetwistconrel", {}, {}, ALL_KINDS),
+    # Bullet makes no joint for a Cone Twist line without constraint_type all
+    "conetwist": ("conetwistconrel", {}, {"constraint_type": "all"}, ALL_KINDS),
     "weld": ("box3d_weldconrel", {}, {}, BOX3D_KINDS),
     "weld_breakable": ("box3d_weldconrel", {"breakable": 1, "force_threshold": 1e9, "torque_threshold": 1e9}, {},
                        BOX3D_KINDS),
@@ -575,22 +576,55 @@ def joint_kinds(p):
     return JOINT_TYPES[p["type"]][3]
 
 
+# RBD Bullet Solver SOP's own settings per SideFX joint. Its Hard CFM / ERP are 1 (line attributes multiply them),
+# which holds nothing, so they get the Hard DOP node's values.
+BULLET_SOP_JOINTS = {
+    "hard": {"hard_cfm": 0.0, "hard_erp": 0.2},
+    "spring": {"usespring": 1},
+}
+
+
+# The SideFX joints whose Solver SOP settings differ enough from the DOP node's to change the scene: name -> DOP node.
+SOP_DOP_DEFAULTS = {"soft": "bulletsoftconrel", "conetwist": "conetwistconrel"}
+
+
+def set_dop_defaults(solver, name):
+    """Gives a Solver SOP's `name` joint the DOP node's values, but for Rest Length (the scenario's). The SOPs' own are
+    factors of line attributes, mostly 1: a Soft too weak to hold a chain, a 1 degree cone and, in Bullet's, soft Cone
+    Twist limits too weak to hold a body."""
+    templates = hou.nodeType(hou.dopNodeTypeCategory(), SOP_DOP_DEFAULTS[name]).parmTemplateGroup()
+    numbers = (hou.parmTemplateType.Float, hou.parmTemplateType.Int, hou.parmTemplateType.Toggle,
+               hou.parmTemplateType.Menu)
+    for template in templates.entriesWithoutFolders():
+        parm = solver.parmTuple(f"{name}_{template.name()}")
+        if parm is not None and template.type() in numbers and template.name() != "restlength":
+            default = template.defaultValue()
+            parm.set(default if isinstance(default, tuple) else (default,))
+
+
 def joints_sop(kind, p, parms, line_attrs):
     """The joints scene through a Solver SOP: the same bodies and lines (named for the joint's Data Name), the joint
     written by Box3D Constraint Properties (Box3D's joints: its Constraint Type and the settings the DOP node is
     given) or the solver's own parameters (SideFX's, which Constraint Properties does not have; Bullet's SOP has them
-    all, Spring and Slider behind a toggle), Rest Length 0 as the DOP scene sets it."""
+    all, Spring and Slider behind a toggle), Rest Length 0 as the DOP scene sets it. Soft and Cone Twist get the DOP node's values."""
     name, data_name = SOP_JOINTS[p["type"]]
     bodies, network = joint_scene_geo("joints", p["layout"], int(p["n"]), line_attrs, data_name, int(p["dynamic"]),
                                       int(p["length"]))
     joint = (name, dict(parms)) if name in CONSTRAINT_TYPE_MENU else None
     # the solver's parameters carry the joint's name: its Rest Length where it has one, and a SideFX joint's settings
     settings = {} if joint else {f"{name}_{k}": v for k, v in parms.items()}
+    if name == "soft":
+        # A Soft grid's corner joints stretch past the SOPs' default Distance Threshold of 1, which drops the sheet
+        # (the DOP scene breaks nothing). The thresholds are still checked, and never passed.
+        settings["constraint_distancethreshold1"] = 1e9
     frames = int(p["frames"])
-    return sop_scene(kind, "joints", p, frames, [("moving", 2, 24), ("settling", 25, 100), ("settled", 101, frames)],
-                     geometry=bodies, constraints=network, joint=joint, settings=settings,
-                     bullet={"usespring": 1} if name == "spring" else None,
-                     optional={f"{name}_restlength": float(p["restlength"])})
+    scene = sop_scene(kind, "joints", p, frames, [("moving", 2, 24), ("settling", 25, 100), ("settled", 101, frames)],
+                      geometry=bodies, constraints=network, joint=joint, settings=settings,
+                      bullet=BULLET_SOP_JOINTS.get(name),
+                      optional={f"{name}_restlength": float(p["restlength"])})
+    if name in SOP_DOP_DEFAULTS:
+        set_dop_defaults(scene.sop, name)
+    return scene
 
 
 @scenario("joints", "One joint type on a layout: chains (`length` hanging links each), grid (a sheet pinned at its corners, "
@@ -864,6 +898,35 @@ def scene_sticky(kind, p):
         set_parm(solver, ["stickycollisions"], 1)
     finish(dop, last)
     return Scene(dop, frames, phases)
+
+
+PIN_TYPES = {"glue": 1, "hard": 2, "soft": 3}  # `__pin`'s values, as Bullet's pin solver reads them
+
+
+@scenario("pins", "A pile of N boxes dropped onto the ground, a fraction of them pinned (`__pin`): each pin is a "
+          "constraint line from the world in the solver's network, and a held piece has its velocity zeroed every step. "
+          "Options: type glue|hard|soft, frac (the share of pieces pinned), mode hold (the same pieces pinned from frame "
+          "1: lines made once, then only held) or waves (each piece pinned for `hold` frames of every `period`, at its "
+          "own offset: lines made and released every frame, with Override Attributes from SOP on in the Box3D SOP, as "
+          "Bullet's has it by default). Solver SOPs only: RBD Bullet Solver's pin solver is in its SOP.",
+          {"n": 4000, "frames": 80, "type": "hard", "frac": 0.25, "mode": "hold", "period": 24, "hold": 12},
+          sweep=[{}, {"mode": "waves"}],
+          kinds=SOP_KINDS)
+def scene_pins(kind, p):
+    n, frames = int(p["n"]), int(p["frames"])
+    pin, frac = PIN_TYPES[p["type"]], float(p["frac"])
+    nx, ny, nz = pile_dims(n)
+    path, _ = lattice_geo("pins_pieces", nx, ny, nz)
+    chosen = f"rand(@ptnum + 0.5) < {frac!r}"
+    if p["mode"] == "waves":
+        period, hold = int(p["period"]), int(p["hold"])
+        snippet = (f"int k = int(rand(@ptnum + 0.25) * {period});\n"
+                   f"i@__pin = {chosen} && (int(@Frame) + k) % {period} < {hold} ? {pin} : 0;")
+    else:  # not time dependent: the wrangle cooks once
+        snippet = f"i@__pin = {chosen} ? {pin} : 0;"
+    return sop_scene(kind, "pins", p, frames, [("fall", 2, 48), ("pile", 49, frames)], geometry=path,
+                     collision=ground_for("pins_ground", nx, nz), collision_type=0, edits={0: snippet},
+                     box3d={"overwritefromsop": 1} if p["mode"] == "waves" else None)
 
 
 # ---------------------------------------------------------------------------

@@ -22,6 +22,7 @@
 #include <UT/UT_Options.h>
 #include <UT/UT_String.h>
 #include <UT/UT_StringHolder.h>
+#include <algorithm>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -334,8 +335,9 @@ void findThresholdBreaks( const Box3DNetworkBreaks& breaks, const Box3DBreakCloc
 					value = h.live.get( liveById[static_cast<size_t>( id )] );
 				limit *= value;
 			}
+			// Not below 0: a line whose `restlength` is not set holds kUnsetFloat.
 			const float rest = k == static_cast<int>( b3dop::BreakReading::Distance ) && restH.isValid()
-								   ? afterSwitch( restH, nextRestH, prim, switched )
+								   ? std::max( afterSwitch( restH, nextRestH, prim, switched ), 0.0f )
 								   : 0.0f;
 			if ( readingH[k].get( prim ) > limit + rest )
 				return true;

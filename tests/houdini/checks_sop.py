@@ -7,7 +7,7 @@ import hou
 from b3dtest import (GROUND, Result, append_sop, close, constraint_lines, create, display, new_geo, packed_boxes,
                      set_parm)
 
-from checks_sop_common import _both_sops, bullet_sop, named_positions, play, solver_sop, unpacked
+from checks_sop_common import HARD_HOLDS, _both_sops, bullet_sop, named_positions, play, solver_sop, unpacked
 
 
 def test_solver_sop_quadrics():
@@ -1757,14 +1757,15 @@ def test_solver_sop_emit_bullet():
     # moving 3 along x a frame so each copy appears clear of the last. Constraint names per frame as Bullet's: a copy
     # brings the glue between the two, not the Hard one (it stays with the first frame's pieces). Again with Overwrite
     # with SOP left on, which emission turns off in both (it would drop the emitted glue). (A Hard constraint to the
-    # world is left out: Bullet drops one on a glued piece after the first frame, emitting or not.)
+    # world is left out: Bullet drops one on a glued piece after the first frame, emitting or not.) The Hard line's
+    # anchors start 3 apart, which is its restlength, so it pulls nothing.
     anchored, (box, mate, kept) = packed_boxes("sop_emit_anchored_pieces", [
         {"size": (1, 1, 1), "center": (0, 5, 0), "attrs": {"rbdbullet_emit": 1}},
         {"size": (1, 1, 1), "center": (0, 6, 0), "attrs": {"rbdbullet_emit": 1}},
         {"size": (1, 1, 1), "center": (0, 5, -3), "attrs": {"rbdbullet_emit": 0}}])
     anchor_lines = constraint_lines("sop_emit_anchored_network", [
         (box, (0, 5.5, 0), mate, (0, 5.5, 0), "Glue"),
-        (box, (0, 5, -1.5), kept, (0, 5, -1.5), "Hard")])
+        (box, (0, 5, -1.5), kept, (0, 5, -1.5), "Hard", dict(HARD_HOLDS, restlength=3.0))])
     moving = []
     for path in (anchored, anchor_lines):
         src = hou.node(path)
@@ -1816,11 +1817,12 @@ def test_solver_sop_emit_bullet():
             got[kind] = play(sop, 4, constraint_names)
         differ = [f for f in range(1, 5) if got["box3d"][f] != got["bullet"][f]]
         glued = sum(1 for pair in got["box3d"][4] if kept not in pair)
-        ok = not differ and glued == 4
+        hard = len(got["box3d"][4]) - glued
+        ok = not differ and glued == 4 and hard == 1
         results.append(Result("solver_sop_emit_bullet", Result.PASS if ok else Result.FAIL,
                               f"Overwrite with SOP {reload}, an emitting glued pair held to a piece that is not "
                               f"emitted: constraints differ from Bullet's on frames {differ}, "
-                              f"{glued} glue constraints on frame 4 (expected none differ and 4); "
+                              f"{glued} glue and {hard} Hard constraints on frame 4 (expected none differ, 4 and 1); "
                               f"Box3D's on frame 4: {got['box3d'][4]}"
                               + (f", Bullet's: {got['bullet'][4]}" if differ else "")))
     return results

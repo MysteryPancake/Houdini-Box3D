@@ -6,7 +6,7 @@ import math
 import hou
 from b3dtest import append_sop, GROUND, Result, close, constraint_lines, create, keep_scene, packed_boxes, set_parm
 
-from checks_sop_common import _both_sops, bullet_sop, named_positions, play, solver_sop
+from checks_sop_common import HARD_HOLDS, _both_sops, bullet_sop, named_positions, play, solver_sop
 
 
 def test_solver_sop_constraint_settings():
@@ -292,8 +292,8 @@ def _survivors(kind, tag, count, parms, frames=8):
         boxes += [{"size": (1, 1, 1), "center": (5 * i, 4, 0), "attrs": {"active": 0}},
                   {"size": (1, 1, 1), "center": (5 * i, 2, 0), "attrs": {"active": 1}}]
     pieces, pnames = packed_boxes(f"{tag}_pieces", boxes)
-    lines = constraint_lines(f"{tag}_network", [(pnames[2 * i], (5 * i, 3.5, 0), pnames[2 * i + 1], (5 * i, 1.5, 0), "Hard")
-                                                 for i in range(count)])
+    lines = constraint_lines(f"{tag}_network", [(pnames[2 * i], (5 * i, 3.5, 0), pnames[2 * i + 1], (5 * i, 1.5, 0), "Hard",
+                                                  HARD_HOLDS) for i in range(count)])
     sop = (solver_sop if kind == "box3d" else bullet_sop)(f"{tag}_{kind}", geometry=pieces, constraints=lines)
     set_parm(sop, ["enable_constraintbreaks"], 1)
     set_parm(sop, ["constraint_names1"], "Hard")
@@ -374,12 +374,13 @@ def _first_break(kind, tag, cname, anchors, hang=None, enable=(), parms=None, na
     the Break Thresholds of the Box3D Solver SOP ("box3d") or the RBD Bullet Solver SOP ("bullet"), None if it
     holds for `frames`. `anchors`: the two line points; `hang`: the free box's point attributes; `enable`: the
     thresholds to turn on (`parms` sets their values and the rest); every other one is off. `centers`: the boxes'
-    centres; `fixed`: the first box is fixed; `ground`: a ground plane under them."""
+    centres; `fixed`: the first box is fixed; `ground`: a ground plane under them. A Hard line gets HARD_HOLDS."""
+    line_attrs = dict(HARD_HOLDS if cname == "Hard" else {}, **(line_attrs or {}))
     pieces, pnames = packed_boxes(f"{tag}_pieces", [{"size": (1, 1, 1), "center": centers[0], "attrs": {"active": 0 if fixed else 1}},
                                                     {"size": (1, 1, 1), "center": centers[1],
                                                      "attrs": dict(hang or {}, active=1)}])
     collision = packed_boxes(f"{tag}_ground", [GROUND])[0] if ground else None
-    lines = constraint_lines(f"{tag}_network", [(pnames[0], anchors[0], pnames[1], anchors[1], cname, line_attrs or {})])
+    lines = constraint_lines(f"{tag}_network", [(pnames[0], anchors[0], pnames[1], anchors[1], cname, line_attrs)])
     if animate:  # VEX run over the constraint lines every frame
         lines = append_sop(lines, "attribwrangle", lambda n: (set_parm(n, ["class"], "primitive"),
                                                               set_parm(n, ["snippet"], animate)))
@@ -708,7 +709,7 @@ def test_solver_sop_constraint_updates_bullet():
     pieces, pnames = packed_boxes("sop_reload_pieces", [{"size": (1, 1, 1), "center": (0, 4, 0), "attrs": {"active": 0}},
                                                         {"size": (1, 1, 1), "center": (0, 2, 0), "attrs": {"active": 1}}])
     lines = constraint_lines("sop_reload_net", [(pnames[0], (0, 3.5, 0), pnames[1], (0, 1.5, 0), "Hard",
-                                                 {"mystr": 1000.0})])
+                                                 dict(HARD_HOLDS, mystr=1000.0))])
     lines = append_sop(lines, "attribwrangle", lambda n: (set_parm(n, ["class"], "primitive"), set_parm(
         n, ["snippet"], "f@mystr = @Frame < 6 ? 1000.0 : 1.0;")))
     for reload in (0, 1):
@@ -822,6 +823,44 @@ def test_solver_sop_constraint_attributes_bullet():
     return [Result("solver_sop_constraint_attributes_bullet", Result.PASS if ok else Result.FAIL,
                    "(`__` primitive, internal detail, kept primitive attributes) on the Constraints output: Box3D "
                    f"{got['box3d']}, Bullet {got['bullet']}")]
+
+
+def test_solver_sop_constraint_distance_bullet():
+    """The Constraints output's `distance`, against the RBD Bullet Solver SOP: how far the anchors are beyond the line's
+    `restlength` (0 when closer), the anchors' distance without one. Hard lines between two fixed boxes, anchors 1
+    apart, with `restlength` 1, 0.4, 3 and none, also at World Scale 10. And on the Box3D Solver SOP a `restlength`
+    that is not set (what Box3D Constraint Properties gives the lines it does not edit) counts as 0 for the Distance
+    Threshold, so a Hard line with anchors 0.5 apart outlives the default threshold of 1."""
+    pieces, names = packed_boxes("sop_con_dist_pieces",
+                                 [{"size": (1, 1, 1), "center": (0, 4, 0), "attrs": {"active": 0}},
+                                  {"size": (1, 1, 1), "center": (0, 2, 0), "attrs": {"active": 0}}])
+    rows, problems = [], []
+    for scale in (None, 10.0):
+        for rest, want in ((1.0, 0.0), (0.4, 0.6), (3.0, 0.0), (None, 1.0)):
+            tag = f"sop_con_dist_{int((rest or 0) * 10)}_{int(scale or 1)}"
+            lines = constraint_lines(f"{tag}_network", [(names[0], (0, 3.5, 0), names[1], (0, 2.5, 0), "Hard",
+                                                         {} if rest is None else {"restlength": rest})])
+            got = {}
+            for kind, sop in _both_sops(tag, geometry=pieces, constraints=lines).items():
+                set_parm(sop, ["enable_constraintbreaks"], 0)
+                for name, value in (_world_scale_parms(scale) if scale else {}).items():
+                    set_parm(sop, [name], value)
+                got[kind] = play(sop, 3, lambda s, f: s.geometry(1).prims()[0].attribValue("distance")
+                                 if f == 3 else None)[3]
+            label = f"restlength {rest}" + (f", World Scale {scale:g}" if scale else "")
+            rows.append(f"{label}: {got['box3d']:.3f} / {got['bullet']:.3f}")
+            if not all(close(v, want, 0.01) for v in got.values()):
+                problems.append(f"{label}: expected {want}")
+    lines = constraint_lines("sop_con_dist_unset_network", [(names[0], (0, 3.5, 0), names[1], (0, 3.0, 0), "Hard",
+                                                             {"restlength": -3.4028235e38})])
+    sop = solver_sop("sop_con_dist_unset", geometry=pieces, constraints=lines)
+    left = play(sop, 8, lambda s, f: len(s.geometry(1).prims()))[8]
+    rows.append(f"unset restlength under the default Distance Threshold: {left} line left")
+    if left != 1:
+        problems.append("a line with an unset restlength broke")
+    return [Result("solver_sop_constraint_distance_bullet", Result.FAIL if problems else Result.PASS,
+                   "`distance` (Box3D / Bullet): " + "; ".join(rows)
+                   + (f"; PROBLEMS: {'; '.join(problems)}" if problems else ""))]
 
 
 def test_solver_sop_cone_twist_properties_bullet():
@@ -955,5 +994,6 @@ TESTS = {
     "solver_sop_constraint_aging_bullet": test_solver_sop_constraint_aging_bullet,
     "solver_sop_constraints": test_solver_sop_constraints,
     "solver_sop_constraint_attributes_bullet": test_solver_sop_constraint_attributes_bullet,
+    "solver_sop_constraint_distance_bullet": test_solver_sop_constraint_distance_bullet,
     "solver_sop_cone_twist_properties_bullet": test_solver_sop_cone_twist_properties_bullet,
 }

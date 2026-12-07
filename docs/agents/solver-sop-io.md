@@ -110,6 +110,9 @@ and forces: [solver-sop.md](solver-sop.md). Index and rules: [CLAUDE.md](../../C
   Thresholds, off) removes the `broken` group's primitives first, as RBD Bullet Solver's `switchif_keepbroken`.
   `delete_internal_constraint_attribs` drops `__` primitive attributes, as Bullet's `attribdelete_primid`, and the
   Break Thresholds entries (`box3d_breaks`); test `solver_sop_constraint_attributes_bullet`.
+  `distance_beyond_rest` (`BEYOND_REST_VEX`) takes `restlength` off `distance`, as Bullet's `scale_attribs`: the output
+  and its false colour only, the network inside keeps the anchors' distance. Test
+  `solver_sop_constraint_distance_bullet`.
   * As for the Geometry output, Transform Pieces (`transform_constraints`, then `reset_world_anchors`, which puts the
     world anchors back) is the fallback of a faster node: `box3d_move_pieces` with Constraint Network on
     (`MOVE_CONSTRAINTS`), which takes it for anything it does not handle (`refusal`). In that mode nothing is

@@ -243,6 +243,17 @@ if (hasprimattrib(0, "auto_restlength")) {
     if (r >= 0) setprimattrib(0, "auto_restlength", i@primnum, r * s);
 }
 """
+# The Constraints output's `distance`, as RBD Bullet Solver's (its scale_attribs): how far the anchors are beyond the
+# line's `restlength`, the amount the Distance Threshold is compared with. Inside the network it stays the anchors'
+# distance, as in DOPs. Not f@restlength: a binding creates its attribute.
+BEYOND_REST_VEX = """\
+if (!hasprimattrib(0, "distance")) return;
+float r = prim(0, "restlength", i@primnum);
+if (r > 0) {
+    float d = prim(0, "distance", i@primnum);
+    setprimattrib(0, "distance", i@primnum, d - min(r, d));
+}
+"""
 UNSCALE_IMPACTS_VEX = """\
 float s = chf("scale");
 v@P *= s;
@@ -914,7 +925,11 @@ def build_network(sub):
                                 inverse=True, run_over="primitive")
     con_out = create(sub, "switch", "constraints_result")
     con_out.setInput(0, nulls[CONSTRAINTS])
-    con_unscaled = scale_xform(sub, "unscale_constraints", con_attribs, inverse=True)
+    beyond_rest = create(sub, "attribwrangle", "distance_beyond_rest")
+    beyond_rest.setInput(0, con_attribs)
+    beyond_rest.parm("class").set("primitive")
+    beyond_rest.parm("snippet").set(BEYOND_REST_VEX)
+    con_unscaled = scale_xform(sub, "unscale_constraints", beyond_rest, inverse=True)
     # The solver's own bookkeeping stays inside (RBD Bullet Solver's attribdelete_primid deletes every `__` primitive
     # attribute): `__primid` and the Break Thresholds entries, which a later DOP network would act on.
     con_clean = create(sub, "attribdelete", "delete_internal_constraint_attribs")

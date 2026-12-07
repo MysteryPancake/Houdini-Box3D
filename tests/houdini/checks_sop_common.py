@@ -42,6 +42,11 @@ def named_positions(geo):
     return {(pt.attribValue("name") if has_name else str(pt.number())): pt.position() for pt in geo.points()}
 
 
+# For a Hard line that both Solver SOPs get: RBD Bullet Solver SOP's Hard CFM and ERP are 1 (the attributes multiply
+# them), which holds nothing. These are the Hard DOP node's own values; the Box3D solver reads neither.
+HARD_HOLDS = {"cfm": 0.0, "erp": 0.2}
+
+
 def bullet_sop(name, geometry=None, constraints=None, proxy=None, collision=None):
     """solver_sop's scene with the RBD Bullet Solver SOP (rbdbulletsolver) in place of ours: same inputs,
     same order. SetupError if the node does not exist."""
