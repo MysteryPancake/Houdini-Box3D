@@ -291,6 +291,7 @@ struct RestInit
 	double restPos[3];
 	float restxform[16];
 	double pivot[3];
+	float anchorScale[3];
 };
 
 // This scan's shape plans and rest data for new and rebuilt bodies, by
@@ -363,6 +364,40 @@ bool restPositionAgrees( const ScanContext& ctx, GA_Offset off, const PackedInfo
 	return true;
 }
 
+// A new packed body's Box3DBodyMirror::anchorScale, `rest` being the transform
+// a scale is baked on top of and `since` the point's `orient`: the one kept on
+// the point (kAnchorScaleName), else `pscale` times `scale` where the packed
+// transform has it (a packed object bakes it in, a plain SOP Geometry does
+// not), else 1.
+void anchorScaleFor( const ScanContext& ctx, GA_Offset off, const PackedInfo& pk, const UT_Matrix4F& rest,
+					 const float since[4], float out[3] )
+{
+	if ( ctx.anchorScale.isValid() )
+	{
+		const UT_Vector3 kept = ctx.anchorScale.get( off );
+		if ( b3dop::finite3( kept.data() ) && kept != UT_Vector3( 0.0f, 0.0f, 0.0f ) )
+		{
+			for ( int c = 0; c < 3; ++c )
+				out[c] = kept( c );
+			return;
+		}
+	}
+	float ps = 1.0f, s[3];
+	readPscaleScale( ctx.a, off, ps, s );
+	double rest3[9];
+	for ( unsigned i = 0; i < 3; ++i )
+		for ( unsigned j = 0; j < 3; ++j )
+			rest3[i * 3 + j] = rest( i, j );
+	for ( float& axis : s )
+		axis *= ps;
+	const double ones[3] = { 1.0, 1.0, 1.0 };
+	double turn[9];
+	composePackedMatrix( since, ones, turn );
+	const bool baked = b3dop::finite3( s ) && b3dop::scaleBaked( pk.m3, rest3, s, turn );
+	for ( int c = 0; c < 3; ++c )
+		out[c] = baked ? s[c] : 1.0f;
+}
+
 // Works out the rest of the new packed body of slot `s`, whose primitive (with
 // its pivot) is `pk`.
 void computeRestInit( const ScanContext& ctx, const Box3DPointSlot& s, const PackedInfo& pk, RestInit& r )
@@ -386,11 +421,17 @@ void computeRestInit( const ScanContext& ctx, const Box3DPointSlot& s, const Pac
 	float rest[4];
 	UT_Matrix4F m;
 	bool keep = false;
+	// The point's own restxform, if set: a baked scale is on top of it, also when
+	// a new rest replaces it below (a negative scale reads as another rotation).
+	UT_Matrix4F own;
+	bool hasOwn = false;
 	if ( a.restxform.isValid() )
 	{
 		m = a.restxform.get( s.off );
 		if ( restRotation( m, rest ) )
 		{
+			own = m;
+			hasOwn = true;
 			float absolute[4];
 			box3dRestToAbsolute( rest, since, absolute );
 			float packedRot[4];
@@ -434,6 +475,7 @@ void computeRestInit( const ScanContext& ctx, const Box3DPointSlot& s, const Pac
 			for ( unsigned c = 0; c < 3; ++c )
 				r.restPos[c] = p[c];
 	}
+	anchorScaleFor( ctx, s.off, pk, hasOwn ? own : m, since, r.anchorScale );
 	r.hasRest = true;
 }
 
@@ -543,6 +585,13 @@ void storePacked( Box3DBodyMirror& m, const Box3DPointSlot& s )
 	}
 }
 
+// Some of `v` / `w` is not zero.
+bool hasVelocity( const Box3DBodyPose& pose )
+{
+	const auto isZero = []( float v ) { return v == 0.0f; };
+	return !( std::all_of( pose.lin, pose.lin + 3, isZero ) && std::all_of( pose.ang, pose.ang + 3, isZero ) );
+}
+
 // The mid-simulation changes of an existing body (docs/agents/bodies.md,
 // "Mid-simulation updates"): shape rebuild and settings, type, then the
 // animated target or an external edit of its pose. Adds to `writes` the point
@@ -612,15 +661,21 @@ void updateExistingBody( ScanContext& ctx, Box3DSharedState& st, Box3DPointSlot&
 	const b3dop::BodySettings::Type wantType = entry.meshShapes
 												   ? b3dop::BodySettings::Type::Static
 												   : wantedType( ctx.node, s.active, animated, entry.shapeless );
-	if ( retypeBody( world, entry, wantType ) )
+	const bool retyped = retypeBody( world, entry, wantType );
+	if ( retyped )
 		++c.retyped;
+	if ( animated != entry.animated )
+		writes |= Box3DPointWrite::kWasAnimated;
+	if ( animated && !entry.animated && entry.hasRest )
+		writes |= Box3DPointWrite::kAnchorScale; // before its input's size replaces it
 	entry.animated = animated;
 
 	const Box3DBodyPose& cur = s.cur;
 	if ( animated && entry.type == b3dop::BodySettings::Type::Kinematic )
 	{
 		// Follow the point: a new pose becomes this step's target; when it stops,
-		// clear the velocity the target left.
+		// clear the velocity the target left. A body that was dynamic loses its own,
+		// or it would carry on as a kinematic one.
 		if ( poseDiffers( cur, entry ) )
 		{
 			world.setTargetTransformByHandle( entry.handle, cur.pos, cur.rot, st.stepDt );
@@ -628,7 +683,7 @@ void updateExistingBody( ScanContext& ctx, Box3DSharedState& st, Box3DPointSlot&
 			entry.driven = true;
 			++c.edited;
 		}
-		else if ( entry.driven )
+		else if ( entry.driven || retyped )
 		{
 			const float zero[3] = { 0.0f, 0.0f, 0.0f };
 			world.setVelocityByHandle( entry.handle, zero, zero );
@@ -1242,6 +1297,9 @@ private:
 		entry.type = wantedType( myCtx.node, s.active, animated, entry.shapeless );
 		entry.handle = handle;
 		entry.driven = false;
+		const bool was = myCtx.wasAnimated.isValid() && myCtx.wasAnimated.get( s.off ) != 0;
+		if ( animated != was )
+			writes |= Box3DPointWrite::kWasAnimated;
 		if ( p.computeMass )
 			writes |= Box3DPointWrite::kMass;
 		++myC.added;
@@ -1285,6 +1343,11 @@ private:
 			b3dop::copy4( entry.restRot, r.restRot );
 			for ( unsigned c = 0; c < 3; ++c )
 				entry.restPos[c] = r.restPos[c];
+			b3dop::copy3( entry.anchorScale, r.anchorScale );
+			// Kept where a world made anew could not work it out again.
+			const bool scaled = std::any_of( r.anchorScale, r.anchorScale + 3, []( float v ) { return v != 1.0f; } );
+			if ( entry.type == b3dop::BodySettings::Type::Kinematic || ( r.writeRest && scaled ) )
+				writes |= Box3DPointWrite::kAnchorScale;
 		}
 	}
 
@@ -1380,6 +1443,10 @@ private:
 		stampEntry( s, *entry );
 		if ( !ref.fresh )
 			updateExistingBody( myCtx, mySt, s, *entry, s.animated, myCheckProps, myPlans, myC, writes, anyDriven );
+		// A static piece's `v` / `w` are zeroed, as RBD Bullet Solver's. Not those of
+		// a piece held static for want of a shape.
+		if ( s.staticBody && hasVelocity( *entry ) )
+			writes |= Box3DPointWrite::kStill;
 
 		if ( writes )
 		{

@@ -384,6 +384,10 @@ b3dop::JointFrame jointFrameOf( const b3dop::JointFrame& anchor, const b3dop::Jo
 bool localFrameAgrees( const b3dop::Box3DWorld& world, b3dop::BodyHandle body, const b3dop::JointFrame& local,
 					   const b3dop::JointFrame& live );
 
+// An authored anchor on a packed piece, scaled about the piece's rest position
+// by its `pscale` times `scale`.
+b3dop::JointFrame scaledToPiece( const AnchorBody& body, const b3dop::JointFrame& f );
+
 // An authored anchor frame (world space at rest) moved with its body since
 // rest, as Bullet maps anchors through restxform: so a joint made after its
 // pieces moved (a new primitive, a remake after an upstream edit) attaches

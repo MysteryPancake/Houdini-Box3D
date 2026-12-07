@@ -970,7 +970,52 @@ def test_solver_sop_speed_limit_bullet():
                              for k, v in out.items()) + " (expected 3 and 2)")]
 
 
+def test_solver_sop_scaled_anchors_bullet():
+    """Joint anchors on scaled pieces against RBD Bullet Solver: a free box hanging from a fixed one by a Hard position
+    line, with `pscale` 2 on the free box, a vector `scale` and an `orient` on it, and `pscale` 2 on the fixed one. Each
+    anchor is authored on the unscaled piece, and both solvers scale its offset from the piece's P (before `orient`).
+    The free box's P and the Constraints output's two points stay within 0.05 of Bullet's."""
+    centre, fixed, offset = hou.Vector3(0, 4, 0), hou.Vector3(0, 8, 0), hou.Vector3(0.5, 0.3, 0.2)
+    turn = hou.hmath.buildRotate((0, 90, 0))
+    quat = ", ".join(str(v) for v in hou.Quaternion(turn))
+    results = []
+    for label, free_scale, fixed_scale, turned in (("pscale", (2, 2, 2), 1.0, False),
+                                                   ("scale and orient", (1.5, 0.5, 2), 1.0, True),
+                                                   ("fixed end", (1, 1, 1), 2.0, False)):
+        tag = "sop_anchor_" + label.replace(" ", "_")
+        free_attrs = {"active": 1, "scale": tuple(map(float, free_scale)), "pscale": 1.0}
+        if label == "pscale":
+            free_attrs.update(scale=(1.0, 1.0, 1.0), pscale=2.0)
+        path, names = packed_boxes(tag + "_pieces", [
+            {"size": (1, 1, 1), "center": tuple(centre), "attrs": free_attrs},
+            {"size": (1, 1, 1), "center": tuple(fixed),
+             "attrs": {"active": 0, "scale": (1.0, 1.0, 1.0), "pscale": fixed_scale}}])
+        if turned:
+            code = f'p@orient = {{0, 0, 0, 1}}; if (s@name == "{names[0]}") p@orient = {{{quat}}};'
+            path = append_sop(path, "attribwrangle", lambda node, code=code: set_parm(node, ["snippet"], code))
+        # Where the scaled anchor of the free box is, and the fixed box's authored anchor that scales onto it.
+        at = hou.Vector3([offset[k] * free_scale[k] for k in range(3)])
+        at = centre + (at * turn if turned else at)
+        network = constraint_lines(tag + "_network", [
+            (names[0], tuple(centre + offset), names[1], tuple(fixed + (at - fixed) * (1.0 / fixed_scale)), "Hard",
+             {"constraint_type": "position", "restlength": 0.0, **HARD_HOLDS})])
+
+        def sample(sop, _f):
+            return (named_positions(sop.geometry(3))[names[0]], [pt.position() for pt in sop.geometry(1).points()])
+
+        got = {kind: play(sop, 36, sample)
+               for kind, sop in _both_sops(tag, geometry=path, constraints=network).items()}
+        piece = max((got["box3d"][f][0] - got["bullet"][f][0]).length() for f in got["box3d"])
+        anchors = max((a - b).length() for f in got["box3d"] for a, b in zip(got["box3d"][f][1], got["bullet"][f][1]))
+        ok = piece < 0.05 and anchors < 0.05
+        results.append(Result("solver_sop_scaled_anchors_bullet", Result.PASS if ok else Result.FAIL,
+                              f"{label}: furthest from Bullet over 36 frames, piece {piece:.4f}, "
+                              f"Constraints output points {anchors:.4f}"))
+    return results
+
+
 TESTS = {
+    "solver_sop_scaled_anchors_bullet": test_solver_sop_scaled_anchors_bullet,
     "solver_sop_break_variance_bullet": test_solver_sop_break_variance_bullet,
     "solver_sop_break_scale_bullet": test_solver_sop_break_scale_bullet,
     "solver_sop_keep_broken_bullet": test_solver_sop_keep_broken_bullet,

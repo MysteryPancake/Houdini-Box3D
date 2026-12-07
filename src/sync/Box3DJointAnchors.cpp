@@ -198,6 +198,23 @@ bool localFrameAgrees( const b3dop::Box3DWorld& world, b3dop::BodyHandle body, c
 	return !b3dop::quatsDiffer( w.rot, live.rot );
 }
 
+// An authored anchor (P at rest) on a scaled packed piece, as RBD Bullet Solver
+// has it: its offset from the piece's P is scaled by the piece's `pscale` times
+// `scale`, which the packed object baked into the piece and not into the
+// network. Unchanged where restToNow leaves a frame alone. Not for an
+// `anchor_id`, read from the scaled geometry itself.
+b3dop::JointFrame scaledToPiece( const AnchorBody& body, const b3dop::JointFrame& f )
+{
+	const Box3DBodyMirror* e = body.entry;
+	b3dop::JointFrame out = f;
+	if ( !body.handle || !e || !e->packed || !e->hasRest )
+		return out;
+	for ( int k = 0; k < 3; ++k )
+		if ( e->anchorScale[k] != 1.0f )
+			out.pos[k] = e->restPos[k] + ( f.pos[k] - e->restPos[k] ) * static_cast<double>( e->anchorScale[k] );
+	return out;
+}
+
 // An authored anchor frame (world space at rest) moved with its body since
 // rest, as Bullet maps anchors through restxform: so a joint made after its
 // pieces moved (a new primitive, a remake after an upstream edit) attaches

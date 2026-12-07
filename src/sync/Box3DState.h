@@ -173,6 +173,15 @@ struct Box3DSourcePiece
 	bool follows = false;				 // in Box3DSourceCache::following
 	// This step: never read before it, in the source now, its pose changed, and the scale in it did.
 	bool fresh = false, read = false, moved = false, scaled = false;
+	Box3DSourcePose before; // the pose it had when read before this step's
+};
+
+// A piece read for the first time this step that was already moving: where it was a step earlier.
+struct Box3DSourceStart
+{
+	int objectId = 0;
+	GA_Offset off = GA_INVALID_OFFSET;
+	Box3DSourcePose before;
 };
 
 // A point's name and the number of the piece it names (-1: none, or not looked up).
@@ -189,6 +198,8 @@ struct Box3DSourceFollower
 	int piece = -1;
 	float rest[4] = { 0, 0, 0, 1 };	   // the rotation of its restxform
 	double restScale[3] = { 1, 1, 1 }; // the row lengths of its restxform
+	// Not marked kWasAnimatedName as the followers were found: it had just become `animated`.
+	bool joined = false;
 };
 
 struct Box3DSourceCache
@@ -218,6 +229,7 @@ struct Box3DSharedState
 	b3dop::Box3DWorld world;
 	Box3DMirrorMap mirror;									// key: makeBodyKey(object id, point id)
 	std::unordered_map<int, Box3DSourceCache> sourceCaches; // per object: what its animated pieces follow
+	std::vector<Box3DSourceStart> sourceStarts;				// this step's, for startSourceVelocities
 
 	// Bumped once per sync; stampedCount current entries (equal to mirror.size():
 	// nothing to remove).

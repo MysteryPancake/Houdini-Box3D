@@ -573,6 +573,10 @@ SIM_Solver::SIM_Result SIM_SolverBox3D::solveStep( SIM_ObjectArray& allObjects, 
 	const int n = st->stepDt > 0.0f ? std::max( static_cast<int>( getSubsteps() ), 1 ) : 1;
 	const float subDt = st->stepDt / static_cast<float>( n );
 	{
+		UT_PerfMonAutoSolveEvent perf( this, "Pre-Solve}/{Updating Animated Objects" );
+		startSourceVelocities( *st ); // after the sync made their bodies
+	}
+	{
 		UT_PerfMonAutoSolveEvent perf( this, "Pre-Solve}/{Driving Joints" );
 		reaimJoints( *st );		  // joints whose anchors are together aim along their line
 		driveJointMotors( *st );  // Cone Twist motors toward this frame's targets

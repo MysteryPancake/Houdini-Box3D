@@ -348,13 +348,13 @@ if (npoints(2))
 if (del) removeprim(0, i@primnum, 1);
 """
 
-# An animated piece with `deforming` follows its input, and the Geometry / Proxy outputs draw that input as of the current
+# An animated piece (inactive) with `deforming` follows its input, and the Geometry / Proxy outputs draw that input as of the current
 # frame (rest_source), which already is where the body is. The points that move the pieces hold such a piece still (its
 # pivot, no turn, no scale). Input 1 is `import_points`, which has the flags the simulation points do not; the simulation
 # points' replicas (renamed copies) are found by no name there and move as before.
 DRAWN_POINTS_VEX = """\
 int src = findattribval(1, "point", "name", s@name);
-if (src >= 0 && point(1, "animated", src) != 0 && point(1, "deforming", src) != 0)
+if (src >= 0 && point(1, "animated", src) != 0 && point(1, "deforming", src) != 0 && point(1, "active", src) == 0)
 {
     v@P = v@pivot;
     p@orient = {0, 0, 0, 1};
@@ -366,8 +366,8 @@ if (src >= 0 && point(1, "animated", src) != 0 && point(1, "deforming", src) != 
 
 def drawn_points(sub, points, import_points, name):
     """`points` (the simulation points, or `import_points` itself) as the Geometry and Proxy outputs move the pieces by:
-    an animated piece with `deforming` is held still (DRAWN_POINTS_VEX). The wrangle sits behind a Switch that takes it
-    only while `import_points` has both attributes, as scale_wrangle's: it copies every point. Returns the Switch."""
+    an animated, inactive piece with `deforming` is held still (DRAWN_POINTS_VEX). The wrangle sits behind a Switch that
+    takes it only while `import_points` has all three attributes (no `active` is active), as scale_wrangle's: it copies every point. Returns the Switch."""
     hold = create(sub, "attribwrangle", f"hold_{name}")
     hold.setInput(0, points)
     hold.setInput(1, import_points)
@@ -377,8 +377,51 @@ def drawn_points(sub, points, import_points, name):
     pick.setInput(0, points)
     pick.setInput(1, hold)
     pick.parm("input").setExpression(
-        f'haspointattrib("../{import_points.name()}", "animated") && '
-        f'haspointattrib("../{import_points.name()}", "deforming")', hou.exprLanguage.Hscript)
+        " && ".join(f'haspointattrib("../{import_points.name()}", "{flag}")'
+                    for flag in ("active", "animated", "deforming")), hou.exprLanguage.Hscript)
+    return pick
+
+
+# The simulation points' `scale` is the piece's `pscale` times `scale`, as RBD Bullet Solver's: the Box3D Packed Object
+# baked both into the packed transform, and the outputs move the input's pieces, which have neither baked in. `pscale`
+# keeps its value, for Transfer Attributes.
+FOLD_PSCALE_VEX = """vector s = haspointattrib(0, "scale") ? vector(point(0, "scale", i@ptnum)) : {1, 1, 1};
+setpointattrib(0, "scale", i@ptnum, s * float(point(0, "pscale", i@ptnum)));
+"""
+# Transform Pieces applies `pscale` times `scale`, so the points it moves by take `pscale` back out of `scale`.
+UNFOLD_PSCALE_VEX = """vector s = vector(point(0, "scale", i@ptnum));
+setpointattrib(0, "scale", i@ptnum, s / float(point(0, "pscale", i@ptnum)));
+"""
+# Every simulation point has a `scale`, as RBD Bullet Solver's. Only on that output: the others need none at 1.
+ADD_SCALE_VEX = """setpointattrib(0, "scale", i@ptnum, {1, 1, 1});
+"""
+
+
+def fold_pscale(sub, import_points):
+    """`import_points` with `pscale` folded into `scale` (FOLD_PSCALE_VEX), behind a Switch that takes the wrangle only
+    while the pieces have a `pscale`: it copies every point. Returns the Switch."""
+    fold = create(sub, "attribwrangle", "fold_pscale")
+    fold.setInput(0, import_points)
+    fold.parm("class").set("point")
+    fold.parm("snippet").set(FOLD_PSCALE_VEX)
+    pick = create(sub, "switch", "switch_fold_pscale")
+    pick.setInput(0, import_points)
+    pick.setInput(1, fold)
+    pick.parm("input").setExpression(f'haspointattrib("../{import_points.name()}", "pscale")', hou.exprLanguage.Hscript)
+    return pick
+
+
+def unfold_pscale(sub, points, name):
+    """`points` as a Transform Pieces takes them (UNFOLD_PSCALE_VEX), behind a Switch that takes the wrangle only while
+    they have a `pscale`, which the simulation points do when it is a Transfer Attribute. Returns the Switch."""
+    unfold = create(sub, "attribwrangle", f"unfold_pscale_{name}")
+    unfold.setInput(0, points)
+    unfold.parm("class").set("point")
+    unfold.parm("snippet").set(UNFOLD_PSCALE_VEX)
+    pick = create(sub, "switch", f"switch_unfold_pscale_{name}")
+    pick.setInput(0, points)
+    pick.setInput(1, unfold)
+    pick.parm("input").setExpression(f'haspointattrib("../{points.name()}", "pscale")', hou.exprLanguage.Hscript)
     return pick
 
 
@@ -495,19 +538,19 @@ MOVE_POINTS = "move_pieces_points"
 MOVE_CONSTRAINTS = "move_pieces_constraints"
 
 
-def fast_transform(sub, pieces, import_points, sim_points, simulated, xform):
+def fast_transform(sub, pieces, solved_points, sim_points, simulated, xform):
     """The Geometry output: box3d_move_pieces, with Transform Pieces (`xform`) as its fallback input, cooked only when it
     is needed. `pieces`: the named pieces, before remove_deleted. box3d_move_pieces reads only the points' P, name,
-    orient, pivot, v and w, which the DOP Import has in sim_points' order, so it takes the DOP Import itself and
-    points_only / sim_points do not cook for it (about 2 ms a frame for 20,000 pieces). With Replicate RBDs on it
+    orient, pivot, scale, v and w, which the DOP Import has in sim_points' order, so it takes the DOP Import
+    (`solved_points`: through fold_pscale) and points_only / sim_points do not cook for it (about 2 ms a frame for 20,000 pieces). With Replicate RBDs on it
     takes the simulation points (MOVE_POINTS, a Switch), whose copies are renamed, and either way through drawn_points.
     Returns box3d_move_pieces."""
     points = create(sub, "switch", MOVE_POINTS)
-    points.setInput(0, import_points)
+    points.setInput(0, solved_points)
     points.setInput(1, sim_points)
     points.parm("input").setExpression(f'ch("../{REPLICATE}")', hou.exprLanguage.Hscript)
     move = create(sub, "box3d_move_pieces", MOVE_PIECES)
-    points = drawn_points(sub, points, import_points, "move_points")
+    points = drawn_points(sub, points, solved_points, "move_points")
     for i, node in enumerate((pieces, points, simulated, xform)):
         move.setInput(i, node)
     # The list Transform Pieces copies, which decides whether it is needed.
@@ -827,13 +870,14 @@ def build_network(sub):
     import_points.parm("objpattern").set("pieces")
     set_menu(import_points, "importstyle", FETCH_GEOMETRY)
     set_toggles(import_points, POINTS_TOGGLES)
+    solved_points = fold_pscale(sub, import_points)
     points_only = create(sub, "add", "points_only")
-    points_only.setInput(0, import_points)
+    points_only.setInput(0, solved_points)
     if points_only.parm(POINTS_ONLY_PARM) is None or not set_named(points_only, POINTS_ONLY_PARM, 1):
         warn(f"{points_only.path()}: no Delete Geometry But Keep the Points toggle; removing primitives in VEX")
         points_only.destroy()
         points_only = create(sub, "attribwrangle", "points_only")
-        points_only.setInput(0, import_points)
+        points_only.setInput(0, solved_points)
         points_only.parm("class").set("primitive")
         points_only.parm("snippet").set(POINTS_ONLY_VEX)
     sim_points = create(sub, "attribdelete", "sim_points")
@@ -852,7 +896,7 @@ def build_network(sub):
     # Emit RBDs: the pieces' emit flags as of the frame the render pieces come from (b3d_solver_emit.emit_render).
     flags_rest = rest_source(sub, dopnet, emit_flags, "emit_flags")
     named = {}
-    held_points = drawn_points(sub, sim_points, import_points, "sim_points")
+    held_points = unfold_pscale(sub, drawn_points(sub, sim_points, solved_points, "sim_points"), "drawn")
     for kind, src in (("geometry", scaled[GEO]), ("proxy", sim_source)):
         current = prepare_input(sub, src, f"names_now_{kind}", pack=False)
         src = rest_source(sub, dopnet, src, kind)
@@ -882,7 +926,7 @@ def build_network(sub):
         xform.setInput(0, removed)
         xform.setInput(1, held_points)
         copy_attributes(xform, TRANSFER_TO[name][0])
-        moved = (fast_transform(sub, named[kind], import_points, sim_points, simulated, xform)
+        moved = (fast_transform(sub, named[kind], solved_points, sim_points, simulated, xform)
                  if name == "transform_geometry"
                  else xform)
         pieces_out.append(scale_xform(sub, f"unscale_{kind}", names_to_prims(sub, moved, kind), inverse=True))
@@ -908,7 +952,7 @@ def build_network(sub):
     keep_broken.parm("expr1").setExpression(f'ch("../{KEEP_BROKEN}")', hou.exprLanguage.Hscript)
     con_xform = create(sub, "xformpieces", "transform_constraints")
     con_xform.setInput(0, keep_broken)
-    con_xform.setInput(1, sim_points)
+    con_xform.setInput(1, unfold_pscale(sub, sim_points, "constraints"))
     reset_anchors = create(sub, "attribwrangle", "reset_world_anchors")
     reset_anchors.setInput(0, con_xform)
     reset_anchors.setInput(1, keep_broken)
@@ -1126,6 +1170,16 @@ def build_network(sub):
     switch_on_spare_input(proxy_shown, nulls[PROXY])
     proxy_out = proxy_shown
     points_out = scale_wrangle(sub, "unscale_points", sim_points, UNSCALE_POINTS_VEX, inverse=True)
+    add_scale = create(sub, "attribwrangle", "add_scale")
+    add_scale.setInput(0, points_out)
+    add_scale.parm("class").set("point")
+    add_scale.parm("snippet").set(ADD_SCALE_VEX)
+    pick_scale = create(sub, "switch", "switch_add_scale")  # the wrangle only without one: it copies every point
+    pick_scale.setInput(0, add_scale)
+    pick_scale.setInput(1, points_out)
+    pick_scale.parm("input").setExpression(f'haspointattrib("../{points_out.name()}", "scale")',
+                                           hou.exprLanguage.Hscript)
+    points_out = pick_scale
     for idx, src in enumerate([geo_out, con_out, proxy_out, points_out]):
         out = create(sub, "output", f"OUT_{['geometry', 'constraints', 'proxy', 'points'][idx]}")
         out.setInput(0, src)

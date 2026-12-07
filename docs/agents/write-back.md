@@ -10,8 +10,9 @@ fingerprint and threading: [solver-sync.md](solver-sync.md). Index and rules: [C
 body's attributes and mirror, `writePacked` for its packed transform).
 
 0. Move events (read once into `st.moves` right after the step; impacts use them too): every awake body, its transform
-   and its velocities (a body falling asleep appears once more, with zero velocity). Only live dynamic entries become
-   items, which point at their move event rather than copying it; `awake` changes are noted. A compound's piece takes
+   and its velocities (a body falling asleep appears once more, with zero velocity). Live dynamic entries become
+   items, and animated ones whose velocity differs from their mirror's (`velocityOnly`: `v` / `w` and the mirror's,
+   never the pose, which their point holds). Items point at their move event rather than copying it; `awake` changes are noted. A compound's piece takes
    its compound's velocity (`glueLin` / `glueAng`). Items are grouped per object.
 1. `box3dWritableGeometry`: a plain `SIM_Geometry` (RBD Packed Object) is replaced once by a `SIM_GeometryCopy`
    (`SIM_DATA_RETURN_EXISTING | SIM_DATA_ADOPT_EXISTING_ON_DELETE`).
@@ -30,7 +31,8 @@ body's attributes and mirror, `writePacked` for its packed transform).
 5. The items are reset in `collectMovedBodies`' parallel pass (`writeItems` is only resized), so a step does not
    rewrite them all on one thread.
 
-Only dynamic bodies are written; of several points sharing an `id`, only the first.
+Static bodies are not written here (the sync queues zero `v` / `w` for them, `kStill`); of several points sharing an
+`id`, only the first.
 
 **Cost.** With the simulation cache on, the first writable access to an object's Geometry makes Houdini copy the
 previous frame's geometry (about 2.4 ms for 30000 packed bodies, in `box3dWritableGeometry`); it is Houdini's, and

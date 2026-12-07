@@ -174,6 +174,35 @@ UT_Matrix3D rotation( const double q[4] )
 	return m;
 }
 
+// A scale then a rotation, as a row-vector matrix: Transform Pieces' order.
+UT_Matrix3D scaledRotation( const double s[3], const UT_Matrix3D& turn )
+{
+	UT_Matrix3D m = turn;
+	for ( int row = 0; row < 3; ++row )
+		for ( int col = 0; col < 3; ++col )
+			m( row, col ) *= s[row];
+	return m;
+}
+
+// A normal of a scaled piece: by the inverse scale, then turned, keeping the
+// length it had, as Transform Pieces.
+UT_Vector3D scaledNormal( const UT_Vector3D& n, const double s[3], const UT_Matrix3D& turn )
+{
+	UT_Vector3D out( n.x() / s[0], n.y() / s[1], n.z() / s[2] );
+	const double length = out.length();
+	if ( length > 0.0 )
+		out *= n.length() / length;
+	return out * turn;
+}
+
+// Whether a normal needs scaledNormal. A scale that is not positive gets here
+// only without a fallback input (refusal), and leaves the normals turned.
+bool scalesNormals( const double s[3] )
+{
+	const bool one = s[0] == 1.0 && s[1] == 1.0 && s[2] == 1.0;
+	return !one && s[0] > 0.0 && s[1] > 0.0 && s[2] > 0.0;
+}
+
 // The point attributes of quaternion type (four floats), which Transform by
 // Attribute turns with the piece.
 std::vector<GA_Attribute*> quaternionAttribs( GU_Detail& gdp )
@@ -188,9 +217,10 @@ std::vector<GA_Attribute*> quaternionAttribs( GU_Detail& gdp )
 
 // Why this node cannot give what the fallback (Transform Pieces, for a network
 // then reset_world_anchors) would, or an empty string when it can. It moves P, N
-// (point and vertex), v, w and point quaternions by each piece's rotation and
-// copies nothing, so it declines: simulation points without `orient` or with
-// `scale`; unnamed pieces; another attribute of a type Transform by Attribute
+// (point and vertex), v, w and point quaternions by each piece's scale and
+// rotation and copies nothing, so it declines: simulation points without
+// `orient` or with a `scale` that is not a positive vector (a mirrored or flat
+// piece); unnamed pieces; another attribute of a type Transform by Attribute
 // moves (a point quaternion is turned only in a network); an attribute to copy
 // but `w`, or `age` when the points have one (the pieces must have none, as
 // they would keep it); anything but polygons, or packed geometry without N (the
@@ -201,8 +231,18 @@ UT_StringHolder refusal( const GU_Detail& pieces, const GU_Detail& points, bool 
 	UT_WorkBuffer why;
 	if ( !points.findPointAttribute( "orient" ) )
 		return "the simulation points have no orient";
-	if ( points.findPointAttribute( "scale" ) )
-		return "the simulation points have a scale";
+	if ( const GA_Attribute* attrib = points.findPointAttribute( "scale" ) )
+	{
+		const GA_ROHandleV3D scale( attrib );
+		if ( !scale.isValid() )
+			return "the simulation points' scale is not a vector";
+		for ( GA_Iterator it( points.getPointRange() ); !it.atEnd(); ++it )
+		{
+			const UT_Vector3D s = scale.get( *it );
+			if ( !( s.x() > 0.0 && s.y() > 0.0 && s.z() > 0.0 ) )
+				return "a simulation point's scale is zero or negative";
+		}
+	}
 	if ( !pieces.findPointAttribute( "name" ) && ( constraints || !pieces.findPrimitiveAttribute( "name" ) ) )
 		return "the pieces have no name";
 	if ( !constraints )
@@ -311,6 +351,7 @@ void SOP_Box3DMovePieces::readPieces( const GU_Detail& sim, std::vector<Piece>& 
 {
 	const GA_ROHandleV3D p( sim.getP() );
 	const GA_ROHandleV3D pivot( &sim, GA_ATTRIB_POINT, "pivot" );
+	const GA_ROHandleV3D scale( &sim, GA_ATTRIB_POINT, "scale" );
 	const GA_ROHandleT<UT_Vector4D> orient( &sim, GA_ATTRIB_POINT, "orient" );
 	const GA_ROHandleV3D w( &sim, GA_ATTRIB_POINT, "w" );
 	const GA_ROHandleV3D v( &sim, GA_ATTRIB_POINT, "v" );
@@ -320,28 +361,31 @@ void SOP_Box3DMovePieces::readPieces( const GU_Detail& sim, std::vector<Piece>& 
 			d[i] = value( i );
 	};
 	out.resize( static_cast<size_t>( sim.getNumPoints() ) );
-	UTparallelForLightItems( UT_BlockedRange<exint>( 0, static_cast<exint>( out.size() ) ),
-							 [&]( const UT_BlockedRange<exint>& r ) {
-								 for ( exint i = r.begin(); i != r.end(); ++i )
-								 {
-									 const GA_Offset off = sim.pointOffset( static_cast<GA_Index>( i ) );
-									 Piece& piece = out[static_cast<size_t>( i )];
-									 store( p, off, piece.p );
-									 store( pivot, off, piece.pivot );
-									 store( w, off, piece.w );
-									 store( v, off, piece.v );
-									 UT_Vector4D q( 0.0, 0.0, 0.0, 1.0 );
-									 if ( orient.isValid() )
-										 q = orient.get( off );
-									 const double length = q.length();
-									 if ( length > 0.0 )
-										 q /= length;
-									 else
-										 q.assign( 0.0, 0.0, 0.0, 1.0 );
-									 for ( int c = 0; c < 4; ++c )
-										 piece.q[c] = q( c );
-								 }
-							 } );
+	UTparallelForLightItems(
+		UT_BlockedRange<exint>( 0, static_cast<exint>( out.size() ) ), [&]( const UT_BlockedRange<exint>& r ) {
+			for ( exint i = r.begin(); i != r.end(); ++i )
+			{
+				const GA_Offset off = sim.pointOffset( static_cast<GA_Index>( i ) );
+				Piece& piece = out[static_cast<size_t>( i )];
+				store( p, off, piece.p );
+				store( pivot, off, piece.pivot );
+				const UT_Vector3D s = scale.isValid() ? scale.get( off ) : UT_Vector3D( 1.0, 1.0, 1.0 );
+				for ( int c = 0; c < 3; ++c )
+					piece.scale[c] = s( c );
+				store( w, off, piece.w );
+				store( v, off, piece.v );
+				UT_Vector4D q( 0.0, 0.0, 0.0, 1.0 );
+				if ( orient.isValid() )
+					q = orient.get( off );
+				const double length = q.length();
+				if ( length > 0.0 )
+					q /= length;
+				else
+					q.assign( 0.0, 0.0, 0.0, 1.0 );
+				for ( int c = 0; c < 4; ++c )
+					piece.q[c] = q( c );
+			}
+		} );
 }
 
 bool SOP_Box3DMovePieces::updateNames( const GU_Detail& sim )
@@ -482,9 +526,11 @@ void SOP_Box3DMovePieces::movePoints( const GU_Detail& src, const std::vector<ch
 		for ( GA_Attribute* attrib : quats )
 			q.emplace_back( attrib );
 		int last = -1;
-		UT_Matrix3D turn;
+		UT_Matrix3D turn, stretched;
 		UT_QuaternionD spinBy;
 		UT_Vector3D origin, pivot, spin, linear;
+		const double* scale = nullptr;
+		bool scaleN = false;
 		for ( GA_PageIterator page = r.beginPages(); !page.atEnd(); ++page )
 		{
 			GA_Offset start, end;
@@ -512,6 +558,9 @@ void SOP_Box3DMovePieces::movePoints( const GU_Detail& src, const std::vector<ch
 						const Piece& piece = myPieces[static_cast<size_t>( index )];
 						last = index;
 						turn = rotation( piece.q );
+						scale = piece.scale;
+						stretched = scaledRotation( scale, turn );
+						scaleN = scalesNormals( scale );
 						// From the matrix, as Transform Pieces has it: q or -q, by
 						// the matrix's own rule.
 						spinBy.updateFromRotationMatrix( turn );
@@ -523,14 +572,14 @@ void SOP_Box3DMovePieces::movePoints( const GU_Detail& src, const std::vector<ch
 					const GA_Offset in = mapped( myInPoint, off );
 					if ( in == GA_INVALID_OFFSET )
 						continue;
-					const UT_Vector3D arm = ( inP.get( in ) - pivot ) * turn;
+					const UT_Vector3D arm = ( inP.get( in ) - pivot ) * stretched;
 					p.value( off ) = arm + origin;
 					if ( w.isValid() )
 						w.value( off ) = spin;
 					if ( v.isValid() )
 						v.value( off ) = cross( spin, arm ) + linear;
 					if ( hasN )
-						n.value( off ) = inN.get( in ) * turn;
+						n.value( off ) = scaleN ? scaledNormal( inN.get( in ), scale, turn ) : inN.get( in ) * turn;
 					for ( size_t i = 0; i < q.size(); ++i )
 					{
 						if ( !inQuats[i].isValid() )
@@ -560,6 +609,8 @@ void SOP_Box3DMovePieces::moveVertexNormals( const GU_Detail& src, const std::ve
 		GA_RWPageHandleV3D n( attrib );
 		int last = -1;
 		UT_Matrix3D turn;
+		const double* scale = nullptr;
+		bool scaleN = false;
 		for ( GA_PageIterator page = r.beginPages(); !page.atEnd(); ++page )
 		{
 			GA_Offset start, end;
@@ -579,9 +630,15 @@ void SOP_Box3DMovePieces::moveVertexNormals( const GU_Detail& src, const std::ve
 						n.setPage( start );
 					onPage = true;
 					if ( index != last )
-						turn = rotation( myPieces[static_cast<size_t>( index )].q );
+					{
+						const Piece& piece = myPieces[static_cast<size_t>( index )];
+						turn = rotation( piece.q );
+						scale = piece.scale;
+						scaleN = scalesNormals( scale );
+					}
 					last = index;
-					n.value( off ) = in.get( inVertex ) * turn;
+					n.value( off ) =
+						scaleN ? scaledNormal( in.get( inVertex ), scale, turn ) : in.get( inVertex ) * turn;
 				}
 			}
 		}
@@ -615,7 +672,8 @@ void SOP_Box3DMovePieces::movePacked( const GU_Detail& src, const std::vector<ch
 			UT_Matrix4D rest;
 			static_cast<const GU_PrimPacked*>( in )->getLocalTransform4( rest );
 			GU_PrimPacked* const packed = static_cast<GU_PrimPacked*>( out );
-			packed->setLocalTransform( UT_Matrix3D( rest ) * rotation( myPieces[static_cast<size_t>( index )].q ) );
+			const Piece& piece = myPieces[static_cast<size_t>( index )];
+			packed->setLocalTransform( UT_Matrix3D( rest ) * scaledRotation( piece.scale, rotation( piece.q ) ) );
 			packed->transformDirty();
 		}
 	} );

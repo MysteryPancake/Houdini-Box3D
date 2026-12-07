@@ -268,6 +268,10 @@ void writePointAttrs( Box3DSharedState& st, SIM_ObjectArray& objects )
 				addPointAttribIfMissing( gdp, "mass", 1 );
 			if ( ( want & Box3DPointWrite::kCompound ) && !gdp->findPointAttribute( kCompoundIdName ) )
 				gdp->addIntTuple( GA_ATTRIB_POINT, kCompoundIdName, 1, GA_Defaults( -1 ) );
+			if ( ( want & Box3DPointWrite::kWasAnimated ) && !gdp->findPointAttribute( kWasAnimatedName ) )
+				gdp->addIntTuple( GA_ATTRIB_POINT, kWasAnimatedName, 1, GA_Defaults( 0 ) );
+			if ( want & Box3DPointWrite::kAnchorScale )
+				addPointAttribIfMissing( gdp, kAnchorScaleName, 3 );
 			if ( want & Box3DPointWrite::kRest )
 			{
 				// A new restxform is all zero (unset) on the other points.
@@ -281,6 +285,10 @@ void writePointAttrs( Box3DSharedState& st, SIM_ObjectArray& objects )
 			GA_RWHandleI valid( gdp, GA_ATTRIB_POINT, "bullet_autofit_valid" );
 			GA_RWHandleF mass( gdp, GA_ATTRIB_POINT, "mass" );
 			GA_RWHandleI compound( gdp, GA_ATTRIB_POINT, kCompoundIdName );
+			GA_RWHandleV3 v( gdp, GA_ATTRIB_POINT, "v" );
+			GA_RWHandleV3 omega( gdp, GA_ATTRIB_POINT, "w" );
+			GA_RWHandleI wasAnimated( gdp, GA_ATTRIB_POINT, kWasAnimatedName );
+			GA_RWHandleV3 anchorScale( gdp, GA_ATTRIB_POINT, kAnchorScaleName );
 			GA_RWHandleM4 restxform( gdp, GA_ATTRIB_POINT, "restxform" );
 			GA_RWHandleV3D pivot( gdp, GA_ATTRIB_POINT, "pivot" );
 			GA_RWHandleQ orient( gdp, GA_ATTRIB_POINT, "orient" );
@@ -307,6 +315,27 @@ void writePointAttrs( Box3DSharedState& st, SIM_ObjectArray& objects )
 					compound.set( w.off, w.compoundId );
 					wrote |= Box3DPointWrite::kCompound;
 				}
+				if ( ( w.flags & Box3DPointWrite::kWasAnimated ) && wasAnimated.isValid() )
+				{
+					wasAnimated.set( w.off, w.entry->animated ? 1 : 0 );
+					wrote |= Box3DPointWrite::kWasAnimated;
+				}
+				if ( ( w.flags & Box3DPointWrite::kAnchorScale ) && anchorScale.isValid() )
+				{
+					const float* s = w.entry->anchorScale;
+					anchorScale.set( w.off, UT_Vector3( s[0], s[1], s[2] ) );
+					wrote |= Box3DPointWrite::kAnchorScale;
+				}
+				if ( w.flags & Box3DPointWrite::kStill )
+				{
+					if ( v.isValid() )
+						v.set( w.off, UT_Vector3( 0.0f, 0.0f, 0.0f ) );
+					if ( omega.isValid() )
+						omega.set( w.off, UT_Vector3( 0.0f, 0.0f, 0.0f ) );
+					std::fill( w.entry->lin, w.entry->lin + 3, 0.0f );
+					std::fill( w.entry->ang, w.entry->ang + 3, 0.0f );
+					wrote |= Box3DPointWrite::kStill;
+				}
 				if ( ( w.flags & Box3DPointWrite::kRest ) && restOk )
 				{
 					restxform.set( w.off, box3dMatrix4F( w.restxform ) );
@@ -323,6 +352,17 @@ void writePointAttrs( Box3DSharedState& st, SIM_ObjectArray& objects )
 				mass.getAttribute()->bumpDataId();
 			if ( wrote & Box3DPointWrite::kCompound )
 				compound.getAttribute()->bumpDataId();
+			if ( wrote & Box3DPointWrite::kWasAnimated )
+				wasAnimated.getAttribute()->bumpDataId();
+			if ( wrote & Box3DPointWrite::kAnchorScale )
+				anchorScale.getAttribute()->bumpDataId();
+			if ( wrote & Box3DPointWrite::kStill )
+			{
+				if ( v.isValid() )
+					v.getAttribute()->bumpDataId();
+				if ( omega.isValid() )
+					omega.getAttribute()->bumpDataId();
+			}
 			if ( wrote & Box3DPointWrite::kRest )
 			{
 				forgetFollowers( st, obj->getObjectId() );

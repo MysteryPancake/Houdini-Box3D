@@ -27,12 +27,18 @@ and forces: [solver-sop.md](solver-sop.md). Index and rules: [CLAUDE.md](../../C
   would go through every node each frame.
 * Simulation Points: DOP Import of the pieces object, Fetch Geometry (`POINTS_TOGGLES`), primitives removed (an Add
   SOP's Delete Geometry But Keep the Points, found by `POINTS_ONLY_PARM`; a `removeprim` wrangle only if not), point
-  attributes cut to `POINTS_KEEP` (with `scale`, which only an animated piece whose source scale changes has) plus the asset's `transferattributes`. Not Create Points to Represent Objects, which
+  attributes cut to `POINTS_KEEP` plus the asset's `transferattributes`. `scale` is Bullet's, `pscale` times `scale`
+  against rest: `switch_fold_pscale` (`FOLD_PSCALE_VEX`, right after the DOP Import and only while the pieces have a
+  `pscale`) folds the one into the other, which the Geometry output needs too, since the Packed Object baked both into
+  the simulated piece and not into the input. `pscale` keeps its value for Transfer Attributes, so the points each
+  Transform Pieces takes have it divided back out of `scale` (`unfold_pscale`); `add_scale` (`ADD_SCALE_VEX`) gives 1 to points without one, on this output
+  alone. A piece that follows its input is simulated without its `pscale` and has a `scale` of 1, as
+  Bullet's (test `solver_sop_points_scale_bullet`). Not Create Points to Represent Objects, which
   RBD Bullet Solver's `dopimport` uses and which does make a point per piece for ours too, with Bullet's `P`, `v`,
   `w`, `orient`, `pivot`, `name` and `scale`: it drops `restxform` and `id`, and is no faster. The fetch is a shared copy
   of the object's geometry (0.02 ms for 10000 pieces), where the points import builds them (1.4 ms), and the whole
-  asset frame of 10000 falling pieces took 12.2 ms with the fetch and 13.6 with the points (with `scale` kept, 32 ms: it
-  turns off the fast Transform Pieces path). So the asset does not copy it. `points_only` and `sim_points` after it are
+  asset frame of 10000 falling pieces took 12.2 ms with the fetch and 13.6 with the points. So the asset does not copy
+  it. `points_only` and `sim_points` after it are
   not free: about 0.6 ms each a frame for 8,500 pieces, 1.2 ms each for 22,000, so the Geometry output's fast path
   does not go through them (below). The points carry Bullet's rest convention ([bodies.md](bodies.md), "Rest
   transform").
@@ -40,8 +46,8 @@ and forces: [solver-sop.md](solver-sop.md). Index and rules: [CLAUDE.md](../../C
   `name`, no rest input, the source as of the Start Frame (`rest_source`: a Time Shift and a Switch If that takes the
   current frame instead while the input has a `deforming` attribute, as Bullet's `timeshift1` / `switchif_deforming`;
   the points carry the motion since then, so an input that moves itself would move twice; test
-  `solver_sop_moving_input`; an animated piece with `deforming` follows its input in Box3D, so `drawn_points` holds its
-  point still (pivot, no turn, no scale) while the input has both attributes: `hold_move_points` and `hold_sim_points`,
+  `solver_sop_moving_input`; an animated, inactive piece with `deforming` follows its input in Box3D, so `drawn_points` holds its
+  point still (pivot, no turn, no scale) while the pieces have `active`, `animated` and `deforming`: `hold_move_points` and `hold_sim_points`,
   test `solver_sop_moving_deforming`), as RBD Bullet Solver: points only, so it builds each transform from `pivot`, `orient` and `P`
   (on a one-vertex primitive's point it would use the packed transform instead). Before it, `remove_deleted_*`
   (`REMOVE_DELETED_VEX`, Bullet's `remove_deleted`) drops pieces the solver deleted: no simulation point of their
@@ -60,13 +66,15 @@ and forces: [solver-sop.md](solver-sop.md). Index and rules: [CLAUDE.md](../../C
   have no point `name` (`names_to_prims`; test `solver_sop_both_names_bullet`). Both sit behind a Switch on having both
   (`BOTH_NAMES_EXPR`).
 * `box3d_move_pieces`: inputs the named pieces at rest, the simulation points, `simulated_render` and the fallback.
-  The points are `import_points` itself, not `sim_points`: it reads only `P`, `name`, `orient`, `pivot`, `v` and
-  `w`, which the DOP Import has in the same point order, so `points_only` and `sim_points` cook only for the
+  The points are the DOP Import's (`import_points`, through `switch_fold_pscale`), not `sim_points`: it reads only `P`, `name`, `orient`, `pivot`, `scale`, `v`
+  and `w`, which the DOP Import has in the same point order, so `points_only` and `sim_points` cook only for the
   Simulation Points output (or Transform Pieces). With Replicate RBDs on, a Switch (`MOVE_POINTS`) gives it
   `sim_points` instead, whose copies are renamed; the fallback check reads the same Switch. It deletes what
   `REMOVE_DELETED_VEX` would, then moves each point by its piece (its `name`, else its first primitive's): `P`, `w`,
   `v`, point and vertex `N`, point quaternions (`qpiece * q`, the piece's quaternion taken from its rotation matrix,
-  which gives Transform Pieces' sign), and a packed piece's 3x3 transform. An empty `name` is a name here too (the
+  which gives Transform Pieces' sign), and a packed piece's 3x3 transform. A point `scale` is applied about the pivot
+  before the rotation, as Transform Pieces does (normals by its inverse, keeping their length; quaternions untouched by
+  it); a scale that is zero or negative takes the fallback, which leaves normals or quaternions its own way there. An empty `name` is a name here too (the
   simulation has a piece of it), where Transform Pieces leaves those pieces at rest (test
   `solver_sop_move_pieces_names`). Its Constraint Network toggle (`constraints`) is the constraints output's mode
   (below).
@@ -77,8 +85,8 @@ and forces: [solver-sop.md](solver-sop.md). Index and rules: [CLAUDE.md](../../C
     It costs the moved attributes' memory (and packed pieces are copied) until the node is unloaded (`unloadData`),
     deleted or takes its fallback (`releaseKept`).
   * It manages its own data ids: at rest none changes.
-  * Tests `solver_sop_fast_transform` and `solver_sop_move_pieces_kept` (against Transform Pieces, under 1e-5; the second
-    with deleted pieces, rest, jumps in time and a changed source).
+  * Tests `solver_sop_fast_transform`, `solver_sop_move_pieces_kept` and `solver_sop_move_pieces_scale` (against
+    Transform Pieces, under 1e-5; the second with deleted pieces, rest, jumps in time and a changed source).
   * Median asset frame: 17,000 packed pieces at rest 2.1 ms, a falling Voronoi fracture of 14,000 glued pieces about 52.
 * World Scale (`WORLD_SCALE_TOGGLE` / `WORLD_SCALE`, first on the Solver tab; Bullet's usescale / Bullet World Scale):
   Transform SOPs scale every input (`world_scale_*`; the before-start outputs pass the unscaled inputs), each behind a
@@ -114,7 +122,7 @@ and forces: [solver-sop.md](solver-sop.md). Index and rules: [CLAUDE.md](../../C
   and its false colour only, the network inside keeps the anchors' distance. Test
   `solver_sop_constraint_distance_bullet`.
   * As for the Geometry output, Transform Pieces (`transform_constraints`, then `reset_world_anchors`, which puts the
-    world anchors back) is the fallback of a faster node: `box3d_move_pieces` with Constraint Network on
+    world anchors back; both paths scale the anchors by the points' `scale`, as the joints do, `scaledToPiece`) is the fallback of a faster node: `box3d_move_pieces` with Constraint Network on
     (`MOVE_CONSTRAINTS`), which takes it for anything it does not handle (`refusal`). In that mode nothing is
     deleted, points named `""` or `-1` never get a piece, so they stay, `v` is added and `w` neither added nor written
     (Transform Pieces copies no attribute there). The network comes from the DOP every frame, so it is rebuilt every

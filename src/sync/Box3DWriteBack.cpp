@@ -25,6 +25,14 @@ struct MovedBodies
 	int missing = 0;			 // moved bodies without a handle
 };
 
+// An animated piece (kinematic) whose velocities differ from the ones its point
+// holds.
+bool animatedVelocityChanged( const b3dop::BodyMove& mv, const Box3DBodyMirror& entry )
+{
+	return entry.animated && !entry.wholeObject &&
+		   !( std::equal( mv.lin, mv.lin + 3, entry.lin ) && std::equal( mv.ang, mv.ang + 3, entry.ang ) );
+}
+
 // Fills st.writeItems with the point bodies to write. The moves are sorted into
 // kinds in parallel, the items numbered by a serial pass over the kinds, and
 // the items filled in parallel.
@@ -53,9 +61,10 @@ MovedBodies collectMovedBodies( Box3DSharedState& st )
 		[&]( size_t mi ) {
 			const b3dop::BodyMove& mv = st.moves[mi];
 			const Box3DBodyMirror* entry = static_cast<const Box3DBodyMirror*>( mv.userData );
-			// Only bodies seen by this step's sync: dynamic ones, and a ragdoll
-			// agent's whatever their type (animated ones are kinematic).
-			if ( !entry || !st.isLive( *entry ) || ( !entry->agentBody && !entry->dynamic() ) )
+			// Only bodies seen by this step's sync: dynamic ones, a ragdoll agent's
+			// whatever their type, and an animated piece whose velocity changed.
+			if ( !entry || !st.isLive( *entry ) ||
+				 ( !entry->agentBody && !entry->dynamic() && !animatedVelocityChanged( mv, *entry ) ) )
 				kind[mi] = kSkip;
 			else if ( entry->agentBody )
 				kind[mi] = kAgent; // written as arrays
@@ -118,6 +127,9 @@ MovedBodies collectMovedBodies( Box3DSharedState& st )
 			w.entry = entry;
 			w.move = static_cast<int>( mi );
 			w.objectId = entry->objectId;
+			w.velocityOnly = !entry->dynamic();
+			if ( w.velocityOnly )
+				return;
 			// `awake`: only changes are written (and only if the attribute
 			// exists). entry->awake is updated where the write happens, so an
 			// unresolved point is retried next step.
@@ -197,6 +209,8 @@ public:
 		, myQ( gdp, GA_ATTRIB_POINT, "orient" )
 		, myAwake( gdp, GA_ATTRIB_POINT, "awake" ) // only if it exists
 	{
+		for ( size_t k = begin; k < end && !myAnyPose; ++k )
+			myAnyPose = !st.writeItems[k].velocityOnly;
 		if ( myAwake.isValid() )
 			for ( size_t k = begin; k < end && !myAnyAwakeWrite; ++k )
 				myAnyAwakeWrite = st.writeItems[k].awakeState >= 0 && st.writeItems[k].off != GA_INVALID_OFFSET;
@@ -218,7 +232,8 @@ public:
 	// The attributes write() writes (null: not written).
 	std::array<GA_Attribute*, 5> writtenAttributes() const
 	{
-		return { myP.isValid() ? myP.getAttribute() : nullptr, myQ.isValid() ? myQ.getAttribute() : nullptr,
+		return { myAnyPose && myP.isValid() ? myP.getAttribute() : nullptr,
+				 myAnyPose && myQ.isValid() ? myQ.getAttribute() : nullptr,
 				 myV.isValid() ? myV.getAttribute() : nullptr, myW.isValid() ? myW.getAttribute() : nullptr,
 				 myAnyAwakeWrite ? myAwake.getAttribute() : nullptr };
 	}
@@ -226,7 +241,7 @@ public:
 	// Some body may be packed: writePacked has work.
 	bool mayWritePacked() const
 	{
-		return myAnyPrims;
+		return myAnyPrims && myAnyPose;
 	}
 
 	// The point attributes and the mirror. Touches only this item's point and entry.
@@ -234,6 +249,12 @@ public:
 	{
 		if ( w.off == GA_INVALID_OFFSET )
 			return;
+		if ( w.velocityOnly )
+		{
+			writeVelocities( w );
+			mirrorVelocities( w );
+			return;
+		}
 		const b3dop::BodyMove& mv = myMoves[static_cast<size_t>( w.move )];
 		writeAttributes( w, mv );
 		updateMirror( w, mv, isPacked( w ) );
@@ -242,7 +263,7 @@ public:
 	// A packed body's transform. Touches only this item's primitive.
 	void writePacked( const Box3DWriteItem& w ) const
 	{
-		if ( w.off == GA_INVALID_OFFSET )
+		if ( w.off == GA_INVALID_OFFSET || w.velocityOnly )
 			return;
 		PackedNew pw;
 		if ( composePacked( w, myMoves[static_cast<size_t>( w.move )], pw ) )
@@ -253,7 +274,7 @@ public:
 	// After writePoint and writePacked.
 	void verify( const Box3DWriteItem& w ) const
 	{
-		if ( !myVerifyReadback || w.off == GA_INVALID_OFFSET )
+		if ( !myVerifyReadback || w.off == GA_INVALID_OFFSET || w.velocityOnly )
 			return;
 		PackedNew pw;
 		const bool packed = composePacked( w, myMoves[static_cast<size_t>( w.move )], pw );
@@ -281,14 +302,29 @@ private:
 				box3dAbsoluteToRest( w.entry->restRot, mv.rot, q );
 			myQ.set( off, UT_QuaternionF( q[0], q[1], q[2], q[3] ) );
 		}
-		if ( myV.isValid() )
-			myV.set( off, UT_Vector3( w.lin[0], w.lin[1], w.lin[2] ) );
-		if ( myW.isValid() )
-			myW.set( off, UT_Vector3( w.ang[0], w.ang[1], w.ang[2] ) );
+		writeVelocities( w );
 		if ( myAnyAwakeWrite && w.awakeState >= 0 )
 		{
 			myAwake.set( off, static_cast<int>( w.awakeState ) );
 			w.entry->awake = ( w.awakeState != 0 );
+		}
+	}
+
+	void writeVelocities( const Box3DWriteItem& w ) const
+	{
+		if ( myV.isValid() )
+			myV.set( w.off, UT_Vector3( w.lin[0], w.lin[1], w.lin[2] ) );
+		if ( myW.isValid() )
+			myW.set( w.off, UT_Vector3( w.ang[0], w.ang[1], w.ang[2] ) );
+	}
+
+	void mirrorVelocities( const Box3DWriteItem& w ) const
+	{
+		Box3DBodyPose& mirror = *w.entry;
+		for ( int i = 0; i < 3; ++i )
+		{
+			mirror.lin[i] = myV.isValid() ? w.lin[i] : 0.0f;
+			mirror.ang[i] = myW.isValid() ? w.ang[i] : 0.0f;
 		}
 	}
 
@@ -340,11 +376,7 @@ private:
 		const float identity[4] = { 0, 0, 0, 1 };
 		std::copy( hasRot ? mv.rot : identity, ( hasRot ? mv.rot : identity ) + 4, mirror.rot );
 		b3dop::sanitizeQuat( mirror.rot );
-		for ( int i = 0; i < 3; ++i )
-		{
-			mirror.lin[i] = myV.isValid() ? w.lin[i] : 0.0f;
-			mirror.ang[i] = myW.isValid() ? w.ang[i] : 0.0f;
-		}
+		mirrorVelocities( w );
 		if ( !b3dop::storedPosition( mv.pos, mirror.pos, myP64 ) )
 			std::copy( mv.pos, mv.pos + 3, mirror.pos );
 	}
@@ -385,6 +417,7 @@ private:
 	mutable GA_RWHandleQ myQ;
 	mutable GA_RWHandleI myAwake;
 	bool myAnyAwakeWrite = false;
+	bool myAnyPose = false; // some item writes more than velocities
 	// Set by writePrimitive from the parallel pass.
 	mutable std::atomic<int> myMissingPrims{ 0 };
 	mutable std::atomic<bool> myWrotePacked{ false };

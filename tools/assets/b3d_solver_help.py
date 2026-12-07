@@ -58,8 +58,8 @@ Proxy Geometry:
     The Proxy input moved by the simulation.
 
 Simulation Points:
-    One point per piece with its `name`, position, orientation, pivot, rest transform, velocity (`v`, `w`) and the
-    Transfer Attributes.
+    One point per piece with its `name`, position, orientation, `scale`, pivot, rest transform, velocity (`v`, `w`)
+    and the Transfer Attributes.
 
 @parameters
 

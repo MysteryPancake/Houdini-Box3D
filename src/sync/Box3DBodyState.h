@@ -146,6 +146,10 @@ struct Box3DBodyMirror : Box3DBodyPose
 
 	// restPos: the body's origin at rest (the packed pivot through restxform).
 	double restPos[3] = { 0, 0, 0 };
+	// The `pscale` times `scale` baked into the piece as the body was made, else
+	// 1: joint anchors on a packed piece are scaled by it about restPos
+	// (scaledToPiece).
+	float anchorScale[3] = { 1, 1, 1 };
 
 	bool dynamic() const
 	{
@@ -466,6 +470,8 @@ struct Box3DWriteItem
 	float ang[3] = { 0, 0, 0 };
 	int objectId = 0;
 	int8_t awakeState = -1; // `awake` to write: -1 none, 0 asleep, 1 awake
+	// An animated body: only `v` and `w` are written, its point holds the pose.
+	bool velocityOnly = false;
 };
 
 // A point attribute written after the step, for any body (not only awake ones).
@@ -476,7 +482,10 @@ struct Box3DPointWrite
 		kAutofitValid = 1,
 		kMass = 2,
 		kRest = 4,
-		kCompound = 8
+		kCompound = 8,
+		kStill = 16,	   // `v` and `w` to zero
+		kWasAnimated = 32, // kWasAnimatedName to the entry's `animated`
+		kAnchorScale = 64  // kAnchorScaleName to the entry's `anchorScale`
 	};
 	GA_Offset off = GA_INVALID_OFFSET;
 	Box3DBodyMirror* entry = nullptr;

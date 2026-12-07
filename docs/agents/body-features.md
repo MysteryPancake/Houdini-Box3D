@@ -47,16 +47,32 @@ is updated: [bodies.md](bodies.md). Index and rules: [CLAUDE.md](../../CLAUDE.md
   than a group) and ignoring a DOP object by name are not representable.
 * **Animated** (`animated` with `active = 0`): kinematic; a pose edit becomes
   `setTargetTransformByHandle(cur, stepDt)` and a step without one zeroes the velocity, on the thread pool for awake
-  bodies with nothing else to apply (solver-sync.md, pass 1c). Not written back. An object
+  bodies with nothing else to apply (solver-sync.md, pass 1c). Only `v` and `w` are written back, the velocity the
+  target asked for ([write-back.md](write-back.md); Box3D's `w` is a small-angle one, about 1% low at 30 degrees a
+  step; `solver_sop_animated_velocity_bullet`). A dynamic body made animated again loses its velocity.
+* **Static** (`active = 0`, not `animated`): `v` and `w` are zeroed after the step whenever the sync reads any
+  (`kStill`), so also one written again each step, and a piece made active starts from what is written that step
+  (`solver_sop_static_velocity_bullet`). A piece static only for want of a shape keeps them.
+* **Launch** (`solver_sop_animated_launch_bullet`): a piece animated ever since the object's first step (marked
+  `kAnimatedFromStart` in `box3d_wasanimated`) takes the source SOP's `v` / `w` of that step when it is first made
+  active, each only where the SOP has it, over a velocity set inside the solver too (`writeLaunches`), as Bullet's.
+  Without the attribute it keeps the animation's velocity. Found only on a walk of the followers.
+  A piece that becomes animated mid-simulation (no mark yet, `Box3DSourceFollower::joined`) goes to its source's pose
+  even when the source is still, moved there as a target (`solver_sop_animated_joins_bullet`).
+* **Source following**: an object
   with `SourceObject` data follows its source SOP (`followSourceSops`, Box3DSourceSync.cpp, as RBD Bullet Solver):
-  before the sync, each such piece (or every piece of a Kinematic Box3D Data) whose pose in that SOP at the step's end
+  before the sync, each such piece (inactive with `animated`; or every piece of a Kinematic Box3D Data) whose pose in that SOP at the step's end
   changed since it was last read (`Box3DSourcePiece::pose`; the first read compares with a step earlier, for
   the velocity; on the object's first step, by its creation time, every piece is written even when its source is
-  still, as Bullet's, and its body is then made at that pose, so a state rebuilt later (a reloaded checkpoint) leaves
-  edits since alone, `sop_solver_edit_reload`) gets P and `orient` (since rest) written as an edit, matched by `name`
+  still, as Bullet's; a state rebuilt later (a reloaded checkpoint) does not, so it leaves edits since alone,
+  `sop_solver_edit_reload`. A moving piece read for the first time has its body, once the sync made it there, put
+  back where the piece was a step earlier with its pose as the target (`startSourceVelocities`), so that step has
+  the animation's velocity; only `animated` pieces get it and the `v` / `w` write-back, not the other pieces of a
+  Kinematic Box3D Data) gets P and `orient` (since rest) written as an edit, matched by `name`
   (looked up again only for the points whose name changed: `Box3DSourceCache`, test `animated_reordered_source`). The
-  followers are found again only when `followersKey` (point counts, data ids of `name`, `restxform`, `animated`)
-  changes. The step's own writes renew those ids, so `recordFollowersKeyAfterWrites` records the key again with the
+  followers are found again only when `followersKey` (point counts, data ids of `name`, `restxform`, `active`,
+  `animated`) changes. An active piece is never followed, whatever its `animated` (test
+  `solver_sop_active_animated_bullet`). The step's own writes renew those ids, so `recordFollowersKeyAfterWrites` records the key again with the
   sync fingerprints, unless points were deleted (the counts differ) or a new `restxform` was written (`forgetFollowers`).
   The SOP object's transform applies when the data's `usetransform` is on. The piece's packed transform becomes the source
   primitive's, as Bullet's: the new absolute rotation, so it is drawn as posed, and the source's row lengths, which
@@ -64,7 +80,8 @@ is updated: [bodies.md](bodies.md). Index and rules: [CLAUDE.md](../../CLAUDE.md
   baked in at creation, so a piece made with `pscale` 2 collides at its source's size from then on, and the point's
   `pscale` goes to 1, as Bullet writes it (`animated_follows_source` compares the 3x3, `pscale` and the collider's
   size). A changed source scale (`animated_scale_follows_source`) is also written to the point's `scale`
-  (against its `restxform`, added at 1 on every point when the first one changes), as Bullet's. A static SOP leaves
+  (against its `restxform`, added at 1 on every point when the first one changes), as Bullet's; a `scale` the points
+  already have is corrected to that on the same writes. A static SOP leaves
   other edits (a SOP Solver) alone. Each call finds a SOP path once (`FoundSops`: an RBD Point Object's objects all
   name one SOP), and an object whose geometry has no `restxform` (an RBD Object's) is passed over before the rest is
   read (0.35 ms a step for the 1536 objects of `bench.py objects`).

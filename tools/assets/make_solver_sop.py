@@ -35,10 +35,11 @@ Inside:
               FORCES: DOP subnet, the asset's dive target, with subnet outputs PRESOLVE (output 0) and
                       POSTSOLVE (output 1) for POP forces and other microsolvers run before / after
                       the Box3D Solver
-    import_points (DOP Import, Fetch Geometry of the pieces) -> points_only -> sim_points (one point per
-      piece, Bullet's P / orient / pivot / restxform) -> simulation points output, and Transform Pieces
+    import_points (DOP Import, Fetch Geometry of the pieces) -> pscale folded into scale -> points_only ->
+      sim_points (one point per piece, Bullet's P / orient / pivot / restxform) -> simulation points output (given a
+      scale where there is none), and Transform Pieces
       (no rest) onto names_geometry and names_proxy (names mode) -> geometry, proxy outputs; the geometry
-      output's faster box3d_move_pieces reads import_points itself (sim_points with Replicate RBDs on)
+      output's faster box3d_move_pieces reads the imported points (sim_points with Replicate RBDs on)
     import_constraints (DOP Import of the pieces' ConstraintGeometry) -> switchif_keepbroken (broken
       removed unless Export Broken Constraints) -> Transform Pieces onto the simulation points (world
       anchors reset), or box3d_move_pieces with Constraint Network on -> constraints output

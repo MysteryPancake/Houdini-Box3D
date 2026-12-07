@@ -14,7 +14,7 @@
 - Points sharing a `name` are separate bodies, as with Bullet.
 - Sleeping a body also sleeps the bodies touching it.
 - Solve On Creation Frame works as with Bullet: off, a new object starts moving one frame after it appears.
-- As with Bullet, a Box3D Packed Object bakes `orient`, `pscale` and `scale` into the pieces when its object is created. The Box3D Solver SOP's World Scale simulates the scene scaled, for pieces far from 1 unit. Joint settings and PRESOLVE forces are scaled with it, so enter real values.
+- As with Bullet, a Box3D Packed Object bakes `orient`, `pscale` and `scale` into the pieces when its object is created. A negative `pscale` or `scale` mirrors a piece along each negative axis, where Bullet mirrors all three axes or none. Constraint anchors are scaled with their pieces, so draw them on the unscaled ones. The Box3D Solver SOP's World Scale simulates the scene scaled, for pieces far from 1 unit. Joint settings and PRESOLVE forces are scaled with it, so enter real values.
 - Packed pieces brought in without a packed object (a plain SOP Geometry DOP) read `orient` as the turn since rest, as with Bullet. Constraint anchors drawn on pieces with a non-zero `orient` are then turned by it, so use a Box3D or RBD Packed Object, which resets the rest.
 - Show Collision Shapes and Show Contact Points are in Guide Options on the solver (turn on Show Guide too; Show Contact Points needs Export Contact Points on the Visualization tab). On the Box3D Solver SOP they are Show Collision Shape and Show Contact Points in Visualization.
 - Show Contact Points on the Box3D Solver SOP's Visualization tab draws every contact point, with its `N`, `separation` and `impulse`. Red points pushed, yellow ones are only close.

@@ -594,6 +594,16 @@ bool startAwakeFor( const b3dop::BodySettings& node, const PointAttrs& a, GA_Off
 // The geometry has crowd agent primitives (Box3DAgent.cpp).
 bool hasAgentPrims( const GU_Detail* gdp );
 
+// The point attribute that says a piece was `animated`, so that a world made anew still knows that a static
+// piece's `v` / `w` were the animation's. kAnimatedFromStart: `animated` ever since its object's first step, so when
+// it is made active it takes its input's `v` / `w` (Box3DSourceSync.cpp).
+inline constexpr const char* kWasAnimatedName = "box3d_wasanimated";
+inline constexpr int kAnimatedFromStart = 2;
+// The point attribute that keeps a Box3DBodyMirror::anchorScale a world made anew cannot work out again: a kinematic
+// piece's (one that follows its input takes the input's size), or a scaled one's whose rest was replaced. All zero:
+// none kept.
+inline constexpr const char* kAnchorScaleName = "box3d_anchorscale";
+
 // What every point of one syncObject() scan shares.
 struct ScanContext
 {
@@ -616,6 +626,8 @@ struct ScanContext
 	const bool p64;
 	// `pivot`: P at rest, and where a new rest undoes `orient` about.
 	GA_ROHandleV3D restPivot;
+	GA_ROHandleI wasAnimated;  // kWasAnimatedName
+	GA_ROHandleV3 anchorScale; // kAnchorScaleName
 	ShapeSources sources;
 	GeorepLookup georep;
 
@@ -629,6 +641,8 @@ struct ScanContext
 		, p64( box3dP64( g ) )
 	{
 		restPivot = GA_ROHandleV3D( g, GA_ATTRIB_POINT, "pivot" );
+		wasAnimated = GA_ROHandleI( g, GA_ATTRIB_POINT, kWasAnimatedName );
+		anchorScale = GA_ROHandleV3( g, GA_ATTRIB_POINT, kAnchorScaleName );
 		georep.bind( a );
 		anyAgentPrims = hasAgentPrims( g );
 		activeAgent = GA_ROHandleIA( g->findIntArray( GA_ATTRIB_POINT, "active_agent" ) );
@@ -970,14 +984,17 @@ void removeContactPoints( SIM_ObjectArray& objects );
 
 // ---- animated bodies follow their source SOP (Box3DSourceSync.cpp) ----
 
-// Before the sync: each kinematic piece (a point with `animated`, or every
-// point of a Kinematic Box3D Data) of an object with SourceObject data gets the
+// Before the sync: each kinematic piece (an inactive point with `animated`, or
+// every point of a Kinematic Box3D Data) of an object with SourceObject data gets the
 // P and `orient` its piece has in that SOP at the end of the step (`now`,
 // simulation time), written as an edit would be, when that pose differs from
 // the one last read (the first read compares with the SOP a step `dt` earlier).
 // Pieces are matched by `name`. `solver` is for Performance Monitor events.
 void followSourceSops( Box3DSharedState& st, SIM_ObjectArray& objects, double now, double dt,
 					   const SIM_Solver* solver );
+// After the sync: an `animated` body (no other) whose piece was read for the first time while moving is put where the
+// piece was a step earlier and given its pose as the target, so the first step has the animation's velocity.
+void startSourceVelocities( Box3DSharedState& st );
 
 // ---- shared by the post-step files (Box3DPostStep.cpp, Box3DWriteBack.cpp,
 // Box3DImpacts.cpp) ----

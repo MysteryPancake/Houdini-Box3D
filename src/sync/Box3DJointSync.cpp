@@ -347,9 +347,10 @@ class NetworkPass
 	// Where the anchors of a primitive are, and whether they were edited.
 	struct LineFrames
 	{
-		b3dop::JointFrame fa, fb;	  // the frames the joint is made from
-		b3dop::JointFrame nowA, nowB; // where the anchors are now
-		bool useLive = false;		  // fa / fb are the written ones (current_P)
+		b3dop::JointFrame fa, fb;		// the frames the joint is made from
+		b3dop::JointFrame restA, restB; // the authored anchors as they act at rest (scaledToPiece)
+		b3dop::JointFrame nowA, nowB;	// where the anchors are now
+		bool useLive = false;			// fa / fb are the written ones (current_P)
 		bool authoredEdited = false;
 		bool liveEdited = false;
 	};
@@ -479,7 +480,7 @@ private:
 		out.authA = asStored( myRd.authored( p0 ), myP64 );
 		out.authB = asStored( myRd.authored( p1 ), myP64 );
 		out.frames = framesFor( e, p0, p1, out.ab, out.bb, out.authA, out.authB );
-		out.spec = specFor( *out.kind, off, out.ab, out.bb, out.authA, out.authB, out.frames );
+		out.spec = specFor( *out.kind, off, out.ab, out.bb, out.frames );
 		// A joint made before is most likely kept.
 		if ( !e || !e->made )
 			out.made = madeFrames( out.spec, out.ab, out.bb, p0, p1, out.frames, false, false );
@@ -503,8 +504,11 @@ private:
 		f.liveEdited =
 			hasLive && e && e->wrote && ( liveEdited( *e, false, p0, la ) || liveEdited( *e, true, p1, lb ) );
 		f.useLive = hasLive && !f.authoredEdited;
-		f.fa = f.useLive ? la : authA;
-		f.fb = f.useLive ? lb : authB;
+		// An `anchor_id` was read from the scaled geometry (authoredAnchor).
+		f.restA = myRd.anchorId( p0 ) >= 0 ? authA : scaledToPiece( ab, authA );
+		f.restB = myRd.anchorId( p1 ) >= 0 ? authB : scaledToPiece( bb, authB );
+		f.fa = f.useLive ? la : f.restA;
+		f.fb = f.useLive ? lb : f.restB;
 		// The live ones, else the authored (at rest) ones moved with their pieces.
 		f.nowA = f.useLive ? f.fa : restToNow( myWorld, ab, f.fa );
 		f.nowB = f.useLive ? f.fb : restToNow( myWorld, bb, f.fb );
@@ -629,9 +633,10 @@ private:
 
 	// The type, settings and frame offsets for the primitive.
 	JointSpec specFor( const Box3DJointKind& kind, GA_Offset off, const AnchorBody& ab, const AnchorBody& bb,
-					   const b3dop::JointFrame& authA, const b3dop::JointFrame& authB, const LineFrames& f ) const
+					   const LineFrames& f ) const
 	{
 		const b3dop::JointFrame &fa = f.fa, &fb = f.fb, &nowA = f.nowA, &nowB = f.nowB;
+		const b3dop::JointFrame &authA = f.restA, &authB = f.restB;
 		const b3dop::BodyHandle a = ab.handle, b = bb.handle;
 		JointSpec j;
 		if ( kind.sideFX )
@@ -1040,7 +1045,7 @@ private:
 			myNet.retryNextStep = true;
 		if ( !r.plain )
 		{
-			r.spec = fresh ? JointSpec{} : specFor( *kind, off, ab, bb, authA, authB, f );
+			r.spec = fresh ? JointSpec{} : specFor( *kind, off, ab, bb, f );
 			if ( fresh )
 				r.spec.type = b3dop::JointType::Filter;
 		}

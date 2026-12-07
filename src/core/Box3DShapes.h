@@ -333,6 +333,26 @@ inline double matrixDeterminant( const double m[9] )
 		   m[2] * ( m[3] * m[7] - m[4] * m[6] );
 }
 
+// Whether the packed 3x3 `m` is `rest` scaled by `s` and then turned by `turn`
+// (the rotation since rest), as a packed object bakes `pscale` / `scale` into a
+// piece: row vectors, m = rest * diag(s) * turn. Signs count: a negative `s`
+// that `m` does not have is not baked.
+inline bool scaleBaked( const double m[9], const double rest[9], const float s[3], const double turn[9] )
+{
+	for ( int i = 0; i < 3; ++i )
+	{
+		double want[3] = { 0.0, 0.0, 0.0 };
+		for ( int j = 0; j < 3; ++j )
+			for ( int k = 0; k < 3; ++k )
+				want[j] += rest[i * 3 + k] * static_cast<double>( s[k] ) * turn[k * 3 + j];
+		const double tolerance = 1e-4 * std::sqrt( want[0] * want[0] + want[1] * want[1] + want[2] * want[2] );
+		for ( int j = 0; j < 3; ++j )
+			if ( !( std::fabs( m[i * 3 + j] - want[j] ) <= tolerance ) )
+				return false;
+	}
+	return true;
+}
+
 // A mirrored packed 3x3 is read as its rotation and scale with the third row
 // negated (splitPackedMatrix), which leaves a local z flip in front of them:
 // M = diag(1, 1, -1) * S * R. This negates `m`'s third row when `before`

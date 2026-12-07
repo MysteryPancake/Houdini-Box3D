@@ -34,19 +34,21 @@ protected:
 private:
 	static OP_Node* create( OP_Network* net, const char* name, OP_Operator* op );
 
-	// A simulation point: the motion since rest (pivot -> rotation -> P) and the
-	// velocities.
+	// A simulation point: the motion since rest (pivot -> scale -> rotation -> P)
+	// and the velocities.
 	struct Piece
 	{
 		double p[3];
 		double pivot[3];
+		double scale[3];
 		double q[4];
 		double w[3];
 		double v[3];
 		bool operator==( const Piece& o ) const
 		{
 			return std::equal( p, p + 3, o.p ) && std::equal( pivot, pivot + 3, o.pivot ) &&
-				   std::equal( q, q + 4, o.q ) && std::equal( w, w + 3, o.w ) && std::equal( v, v + 3, o.v );
+				   std::equal( scale, scale + 3, o.scale ) && std::equal( q, q + 4, o.q ) &&
+				   std::equal( w, w + 3, o.w ) && std::equal( v, v + 3, o.v );
 		}
 	};
 

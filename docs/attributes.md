@@ -11,8 +11,8 @@ All are optional except `P`. A missing one uses the Box3D Data value. Every step
 | `restxform`, `pivot` | matrix / vector | Packed pieces: the transform and position at the start. Set for you |
 | `v` / `w` | vector | Linear / angular velocity (radians/s) |
 | `id` | int | Stable point id. Without one the solver makes it (from the point numbers, as RBD Bullet Solver does), so deleting points does not change which body is which |
-| `active` | int | `0` = static |
-| `animated` | int | With `active = 0`: follows its animation and pushes what it touches |
+| `active` | int | `0` = static, with `v` / `w` set to zero |
+| `animated` | int | With `active = 0`: follows its animation and pushes what it touches. Switched on mid-simulation, the piece jumps to its animation. If animated from the start, making it active launches it with the input's `v` / `w` |
 | `enabled` | int | `0` = left out of the simulation |
 | `awake` | int | `0` = asleep. Sets the starting state, and is updated as the body sleeps |
 | `dead` | int | Nonzero = remove the body. With Reap Dead Points (on by default), the point is deleted too |

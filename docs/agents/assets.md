@@ -74,6 +74,8 @@ once the asset exists (`wire_stage`).
   Object's `set_rest_and_initial_xform`, with `orient` kept as the rotation since rest (see its comment). Switched in
   only on the creation frame: SOP Geometry stamps `$SF` and `$OBJCF`, which a `STAMPS` null reads, so a re-import
   (Overwrite Attributes from SOP, which the Solver SOP's Collision Type turns on) keeps the rest it was given.
+  A negative `scale` / `pscale` mirrors per axis, on purpose, and joint anchors follow. RBD Bullet Solver SOP uses the
+  magnitudes, negated on all three axes when an odd number of values are negative.
 * `setup_velocities` (an Attribute Create behind `switch_velocities`, skipped while Inherit Velocity is on): RBD
   Packed Object's Initial State tab (`vel`, `angvel` in degrees per second written as radians, `inheritvelocity`).
   Inherit defaults off, as RBD's; the Solver SOP turns it on for its pieces (`packed_object` in `b3d_solver_dops.py`),

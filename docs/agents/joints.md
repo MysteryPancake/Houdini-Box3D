@@ -63,7 +63,14 @@ Bullet solver does.
   rest position, `Box3DBodyMirror::restPos`), as Bullet maps anchors through restxform, so a joint made after its
   pieces moved (a new primitive, a remake after an upstream edit) lands where the anchor sits on the piece now. Live
   frames (`current_*`) and saved local frames are already current and skip it; the world, affectors, whole objects and
-  plain points are unchanged. A null BodyHandle is the world: a shapeless static body made on first use for each
+  plain points are unchanged.
+  Before that, `scaledToPiece` scales an anchor's offset from a packed piece's rest position by
+  `Box3DBodyMirror::anchorScale`, as RBD Bullet Solver (`solver_sop_scaled_anchors_bullet`): the point's `pscale`
+  times `scale` where the packed transform has it on top of the rest as the body is made (`b3dop::scaleBaked`; a
+  packed object bakes it in, a plain SOP Geometry does not), else 1, as on an animated piece that follows its source.
+  `box3d_anchorscale` keeps it for a kinematic piece (the input's size replaces what it was worked out from) and for a
+  scaled one whose `restxform` was replaced, as some negative scales' are. An `anchor_id`, read from the scaled geometry, is not
+  scaled again. A null BodyHandle is the world: a shapeless static body made on first use for each
   `Impl::kAnchorCell` cell a world frame is in (`Impl::anchorAt`, the origin's cell at the origin; not in `bodyCount`), so the
   frame is a small float offset from it far from the origin. A world end's frames in this API stay world frames
   (`jointLocalFrames` adds the anchor body's position back). Settings are clamped first (`sanitized`) to what Box3D asserts on:

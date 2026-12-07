@@ -70,6 +70,14 @@ What is still to do: [todo.md](todo.md). Index and rules: [CLAUDE.md](../../CLAU
   anchors, within 0.02 where nothing collides; from frame 2 the piece swings back and forth before it settles). That is
   not physical, so Box3D's anchor, which follows the piece, is left as it is. Collisions between the pair muddle it
   (disable them to see it).
+* Anchors on scaled pieces, known differences from RBD Bullet Solver:
+  * An `anchor_id` on a `pscale` 2 piece: Bullet scales the geometry point again (4 times the unscaled offset), ours
+    stays on the point.
+  * An animated piece with `pscale` that follows its input: Bullet still has the scaled anchor on frame 2, ours is
+    unscaled from the start. With `deforming` too and a still input, Bullet keeps `scale` 2 and the scaled anchor,
+    ours has `scale` 1 and the unscaled one.
+  * A following piece whose input changes size later: our joint keeps the anchor it was made with, while the
+    Constraints output scales it with the point. Not compared with Bullet.
 * Glue's break estimate (`core/Box3DGlueEstimate.h`, `Box3DGlueEstimate.cpp`, tests `glue_break_match`,
   `glue_break_substeps`, `glue_fracture_vs_bullet`): Bullet breaks glue before its step on an impulse estimate at every contact point of the
   glued body ([joints-sidefx.md](joints-sidefx.md)), the HDK's `SIM_BulletState` (`preBreakGlue`, `updateGlue`).
