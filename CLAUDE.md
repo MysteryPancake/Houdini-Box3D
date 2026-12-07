@@ -56,6 +56,7 @@ Load only the file for the area you are changing.
 | [docs/agents/body-features.md](docs/agents/body-features.md) | Per-attribute features: sleep, CCD, locks, filters, impacts, ... |
 | [docs/agents/touch-data.md](docs/agents/touch-data.md) | Add Touch Data: `touchids` and its siblings from begin / end touch events |
 | [docs/agents/sticky.md](docs/agents/sticky.md) | Sticky collisions: contact points that stick pieces, written as Glue lines |
+| [docs/agents/pins.md](docs/agents/pins.md) | Pins (`__pin`): constraint lines from the world, as Bullet's pin solver |
 | [docs/agents/motion-limits.md](docs/agents/motion-limits.md) | Drag, speed and acceleration limit attributes, Box3D's wind, and on Glue as One Body |
 | [docs/agents/forces-affectors.md](docs/agents/forces-affectors.md) | Force DOPs, point `force` / `torque` |
 | [docs/agents/static-colliders.md](docs/agents/static-colliders.md) | Static Object colliders: meshes, moving and deforming ones, height fields, particles, ground |
@@ -78,6 +79,7 @@ Load only the file for the area you are changing.
 | [docs/agents/configure.md](docs/agents/configure.md) | Box3D Configure asset |
 | [docs/agents/status.md](docs/agents/status.md), [status-areas.md](docs/agents/status-areas.md) | Unverified |
 | [docs/agents/todo.md](docs/agents/todo.md) | TODO, features to add to the Box3D fork |
+| [docs/agents/sop-test-plan.md](docs/agents/sop-test-plan.md) | Checklist for moving the Houdini tests onto the Solver SOP |
 | [docs/agents/piece-settings.md](docs/agents/piece-settings.md) | A piece's own shape, density, surface and filter; per-triangle mesh materials |
 | [docs/agents/sample-ports.md](docs/agents/sample-ports.md), [code](docs/agents/sample-ports-code.md) | Box3D's samples as example scenes: what is not ported, mapping a sample, checking a port, the helpers |
 

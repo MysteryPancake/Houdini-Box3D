@@ -4,7 +4,7 @@ constraints, constraint settings and guide, the constraint output, and Enable Ag
 import math
 
 import hou
-from b3dtest import append_sop, GROUND, Result, close, constraint_lines, keep_scene, packed_boxes, set_parm
+from b3dtest import append_sop, GROUND, Result, close, constraint_lines, create, keep_scene, packed_boxes, set_parm
 
 from checks_sop_common import _both_sops, bullet_sop, named_positions, play, solver_sop
 
@@ -799,6 +799,64 @@ def test_solver_sop_constraints():
                    f"{nprims} primitive(s), force attribute {'present' if has_force else 'missing'}")]
 
 
+def test_solver_sop_constraint_attributes_bullet():
+    """The Constraints output keeps the input's attributes and none of the solver's own bookkeeping, as RBD Bullet
+    Solver's: no `__` primitive attributes and no `box3d_breaks` detail attribute, while a Glue line's `myattr` and
+    `force` are on it."""
+    pieces, names = packed_boxes("sop_con_attrs_pieces", [{"size": (1, 1, 1), "center": (0, 5, 0)},
+                                                          {"size": (1, 1, 1), "center": (0, 6, 0)}])
+    lines = constraint_lines("sop_con_attrs_network", [(names[0], (0, 5.5, 0), names[1], (0, 5.5, 0), "Glue")])
+    lines = append_sop(lines, "attribwrangle", lambda node: (
+        set_parm(node, ["class"], 1), set_parm(node, ["snippet"], "f@myattr = 3;")))
+
+    def sample(s, f):
+        geo = s.geometry(1)
+        prim = {a.name() for a in geo.primAttribs()}
+        return (sorted(n for n in prim if n.startswith("__")),
+                sorted(a.name() for a in geo.globalAttribs() if a.name().startswith(("__", "box3d"))),
+                sorted(prim & {"myattr", "force", "constraint_name"}))
+
+    got = {kind: play(sop, 3, sample)[3]
+           for kind, sop in _both_sops("sop_con_attrs", geometry=pieces, constraints=lines).items()}
+    ok = got["box3d"] == got["bullet"] == ([], [], ["constraint_name", "force", "myattr"])
+    return [Result("solver_sop_constraint_attributes_bullet", Result.PASS if ok else Result.FAIL,
+                   "(`__` primitive, internal detail, kept primitive attributes) on the Constraints output: Box3D "
+                   f"{got['box3d']}, Bullet {got['bullet']}")]
+
+
+def test_solver_sop_cone_twist_properties_bullet():
+    """RBD Cone Twist Constraint Properties on both Solver SOPs left at their defaults: a 20 degree Max Up / Out Rotation
+    stops a hanging box 20 degrees down (within 1) in each, and every Glue, Hard, Spring, Soft and Cone Twist setting
+    the two assets share has the same default (a float attribute multiplies it)."""
+    pieces, names = packed_boxes("sop_cone_props_pieces",
+                                 [{"size": (1, 1, 1), "center": (0, 2, 0), "attrs": {"active": 0}},
+                                  {"size": (1, 1, 1), "center": (1.4, 2, 0), "attrs": {"active": 1}}])
+    anchor = hou.Vector3(0.5, 2, 0)
+    lines = constraint_lines("sop_cone_props_network", [(names[0], tuple(anchor), names[1], tuple(anchor), "ConeTwist")])
+    source = hou.node(lines)
+    props = create(source.parent(), "rbdconetwistconstraintproperties", "props")
+    props.setInput(1, source)
+    set_parm(props, ["max_out_rotation"], 20.0)
+    set_parm(props, ["max_up_rotation"], 20.0)
+    out = create(source.parent(), "null", "constraints")
+    out.setInput(0, props, 1)
+
+    def swing(s, f):
+        d = named_positions(s.geometry(0))[names[1]] - anchor
+        return math.degrees(math.atan2(-d[1], d[0]))
+
+    sops = _both_sops("sop_cone_props", geometry=pieces, constraints=out.path())
+    lowest = {kind: max(play(sop, 48, swing).values()) for kind, sop in sops.items()}
+    prefixes = ("glue_", "hard_", "spring_", "soft_", "conetwist_")
+    shared = [(p.eval(), sops["box3d"].parm(p.name()).eval(), p.name()) for p in sops["bullet"].parms()
+              if p.name().startswith(prefixes) and sops["box3d"].parm(p.name()) is not None]
+    differ = [f"{name} {ours} (Bullet {theirs})" for theirs, ours, name in shared if theirs != ours]
+    ok = all(close(angle, 20.0, 1.0) for angle in lowest.values()) and len(shared) > 50 and not differ
+    return [Result("solver_sop_cone_twist_properties_bullet", Result.PASS if ok else Result.FAIL,
+                   f"lowest swing: Box3D {lowest['box3d']:.1f}, Bullet {lowest['bullet']:.1f} degrees (limit 20); "
+                   f"{len(shared)} shared defaults, differing: {', '.join(differ) or 'none'}")]
+
+
 def test_solver_sop_constraint_guide_radius():
     """Guide Radius and Guide Scale (the constraint lines in the viewport): a Weld line shown with Show
     Constraints has a radius of Guide Radius times its type's Guide Scale (0.05 by default; 0.15 with the Weld's
@@ -896,4 +954,6 @@ TESTS = {
     "solver_sop_speed_limit_bullet": test_solver_sop_speed_limit_bullet,
     "solver_sop_constraint_aging_bullet": test_solver_sop_constraint_aging_bullet,
     "solver_sop_constraints": test_solver_sop_constraints,
+    "solver_sop_constraint_attributes_bullet": test_solver_sop_constraint_attributes_bullet,
+    "solver_sop_cone_twist_properties_bullet": test_solver_sop_cone_twist_properties_bullet,
 }

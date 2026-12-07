@@ -247,6 +247,8 @@ void refreshMotion( Box3DSharedState& st, SIM_ObjectArray& objects )
 			os.motionLimits = false;
 			os.sticky.clear(); // nor one a sticky collision's attributes
 			os.stickySig = 0;
+			os.pins.clear(); // nor a pin
+			os.pinSig = 0;
 			continue;
 		}
 		const SIM_Geometry* geo = SIM_DATA_GETCONST( *obj, SIM_GEOMETRY_DATANAME, SIM_Geometry );
@@ -257,6 +259,7 @@ void refreshMotion( Box3DSharedState& st, SIM_ObjectArray& objects )
 		if ( !gdp )
 			continue;
 		readStickyOf( os, gdp ); // sticky collisions' attributes, under the same lock
+		readPinsOf( os, gdp );	 // and `__pin`
 		const WindDefaults wind = windDefaults( *obj, st.worldScale );
 		const uint64_t sig = motionSignature( gdp, wind, st.worldScale );
 		if ( sig != os.motionSig )

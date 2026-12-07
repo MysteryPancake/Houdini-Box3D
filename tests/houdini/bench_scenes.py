@@ -21,6 +21,7 @@ from b3dtest import (
     box3d_data,
     box3d_solver,
     bullet_solver,
+    configure_node,
     create,
     display,
     finish,
@@ -158,22 +159,6 @@ COLLISION_TYPE_PARMS = {SOP: "collisiontype", BULLET_SOP: "collision_initialstat
 
 # Box3D Constraint Properties' Constraint Type menu, by the joint type's name in JOINT_TYPES
 CONSTRAINT_TYPE_MENU = {"weld": 0, "spherical": 1, "revolute": 2, "prismatic": 3, "distance": 4}
-
-
-def configure_node(geo, upstream, entries, name="configure"):
-    """A Box3D Configure after `upstream`. entries: [{"group": pattern or "", settings: {name: value}}]; a setting is
-    ticked (add<name>#) and given its value (a tuple for a vector)."""
-    cfg = create(geo, "box3d_configure", name)
-    cfg.setInput(0, upstream)
-    set_parm(cfg, ["attributes"], len(entries))
-    for i, entry in enumerate(entries, start=1):
-        set_parm(cfg, [f"enable{i}"], 1)
-        if entry.get("group"):
-            set_parm(cfg, [f"group{i}"], entry["group"])
-        for setting, value in entry["settings"].items():
-            set_parm(cfg, [f"add{setting}{i}"], 1)
-            set_parm(cfg, [f"{setting}{i}"], value)
-    return cfg
 
 
 def sop_scene(kind, tag, p, frames, phases, geometry=None, constraints=None, collision=None, configure=None,

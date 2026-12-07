@@ -558,6 +558,13 @@ struct Box3DStickyEntry
 	std::string ignore;		 // `stickycollisionignore`: object names it never sticks to
 };
 
+// One point's `__pin` (Box3DPins.cpp), kept for the points where it is above 0.
+struct Box3DPinEntry
+{
+	GA_Offset off = 0;
+	int pin = 0; // 1 Glue, 2 Hard, 3 Soft (others pin nothing, as in Bullet)
+};
+
 // A body with accelmax / angaccelmax (Box3DMotion.cpp), for one frame: its
 // limits, and for the Box3D step being taken its velocity before it and the
 // forces and torques put on it (about its centre of mass), which the clamp
@@ -713,6 +720,9 @@ struct Box3DObjectSync
 	// The points that ask for sticky collisions, sorted by offset, read again when the attributes' data ids change.
 	std::vector<Box3DStickyEntry> sticky;
 	uint64_t stickySig = 0;
+	// The points with a `__pin` above 0, sorted by offset, read again when its data id or the point count changes.
+	std::vector<Box3DPinEntry> pins;
+	uint64_t pinSig = 0;
 
 	// Bodies by their point's `name` (first point wins), for joint anchors.
 	// Rebuilt by each full scan while some object has a joint network
@@ -722,7 +732,7 @@ struct Box3DObjectSync
 	// Order-sensitive hash of the (name, entry) pairs byName was built from; 0:
 	// byName is not built. A scan that hashes the same leaves byName untouched.
 	uint64_t nameSig = 0;
-	// byName reversed, for sticky lines (Box3DSticky.cpp): a body's name if it is the first with it, made again when
+	// byName reversed, for sticky lines and pins (pieceName): a body's name if it is the first with it, made again when
 	// nameSig differs from stickyNamesSig (byName changed). Names by value: byName may be made again from the same
 	// pairs, which hash the same.
 	std::unordered_map<const Box3DBodyMirror*, std::string> stickyNames;

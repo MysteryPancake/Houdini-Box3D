@@ -16,8 +16,8 @@ Distance, Motor, Parallel, Wheel and Motion Lock) onto the constraint lines in a
 float setting on a line multiplies the value of the constraint type on the solver (or replaces it, with that type's
 Attributes Replace Values), so set the typical value on the solver and vary it here per constraint.
 
-SideFX's own constraint types (Glue, Hard, Soft, Spring, Cone Twist) are set with RBD Constraint Properties as usual:
-the Box3D Solver reads them.
+SideFX's own constraint types are set as usual, with RBD Constraint Properties (Glue, Hard, Soft) or RBD Cone Twist
+Constraint Properties; Spring has no such node. The Box3D Solver reads them all.
 
 @inputs
 

@@ -230,38 +230,6 @@ const Box3DJointNetwork* pickNetwork( const Box3DSharedState& st, const Box3DSti
 	return best;
 }
 
-// Box3DObjectSync::byName reversed into stickyNames, again only when byName changed. On the solve thread, before
-// pieceName reads it.
-void preparePieceNames( Box3DObjectSync* os )
-{
-	if ( !os || os->wholeObject || !os->namesKnown || os->stickyNamesSig == os->nameSig )
-		return;
-	os->stickyNames.clear();
-	os->stickyNames.reserve( os->byName.size() );
-	for ( const auto& kv : os->byName )
-		os->stickyNames.emplace( kv.second, kv.first );
-	os->stickyNamesSig = os->nameSig;
-}
-
-// A piece's `name` as the joint sync finds it again: its point's, if it is the first with it (preparePieceNames
-// made its object's names). Only reads.
-const std::string* pieceName( const std::unordered_map<int, std::string>& objectNames, const Box3DBodyMirror& m )
-{
-	const Box3DObjectSync* os = m.sync;
-	if ( !os )
-		return nullptr;
-	// An RBD Object style body is its object, which the joint sync finds by the object's name.
-	if ( os->wholeObject )
-	{
-		const auto it = objectNames.find( m.objectId );
-		return it != objectNames.end() && !it->second.empty() ? &it->second : nullptr;
-	}
-	if ( !os->namesKnown )
-		return nullptr;
-	const auto it = os->stickyNames.find( &m );
-	return it == os->stickyNames.end() ? nullptr : &it->second;
-}
-
 // `ignore` is a list of object name patterns (the syntax of `collisionignore`): true if `name` matches one.
 bool ignored( const std::string& ignore, const char* name )
 {
@@ -607,6 +575,36 @@ void decideHits( Box3DSharedState& st, SIM_ObjectArray& objects, bool weld, cons
 
 } // namespace
 
+// Box3DObjectSync::byName reversed into stickyNames, again only when byName changed.
+void preparePieceNames( Box3DObjectSync* os )
+{
+	if ( !os || os->wholeObject || !os->namesKnown || os->stickyNamesSig == os->nameSig )
+		return;
+	os->stickyNames.clear();
+	os->stickyNames.reserve( os->byName.size() );
+	for ( const auto& kv : os->byName )
+		os->stickyNames.emplace( kv.second, kv.first );
+	os->stickyNamesSig = os->nameSig;
+}
+
+// As the joint sync finds the piece again.
+const std::string* pieceName( const std::unordered_map<int, std::string>& objectNames, const Box3DBodyMirror& m )
+{
+	const Box3DObjectSync* os = m.sync;
+	if ( !os )
+		return nullptr;
+	// An RBD Object style body is its object, which the joint sync finds by the object's name.
+	if ( os->wholeObject )
+	{
+		const auto it = objectNames.find( m.objectId );
+		return it != objectNames.end() && !it->second.empty() ? &it->second : nullptr;
+	}
+	if ( !os->namesKnown )
+		return nullptr;
+	const auto it = os->stickyNames.find( &m );
+	return it == os->stickyNames.end() ? nullptr : &it->second;
+}
+
 void readStickyOf( Box3DObjectSync& os, const GU_Detail* gdp )
 {
 	const uint64_t sig = stickySignature( gdp );
@@ -629,9 +627,7 @@ void beginSticky( Box3DSharedState& st, SIM_ObjectArray& objects )
 	// The networks as the counts left them at the end of the last frame, or edited since (upstream, a scrub, bodies
 	// that came or went): only an edit counts again. With no point asking (anySticky, refreshSticky's), the networks
 	// are not looked at and the counts go.
-	if ( !st.anySticky )
-		st.stickyCountsKnown = false;
-	else if ( st.stickyCountsKnown && st.stickyCountsKey != stickyStateKey( st, objects ) )
+	if ( !st.anySticky || ( st.stickyCountsKnown && st.stickyCountsKey != stickyStateKey( st, objects ) ) )
 		st.stickyCountsKnown = false;
 	st.stickyHits.clear();
 	st.stickySlots.clear();

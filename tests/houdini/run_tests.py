@@ -60,6 +60,7 @@ import checks_solver  # noqa: E402
 import checks_sop  # noqa: E402
 import checks_sop_collision  # noqa: E402
 import checks_sop_constraints  # noqa: E402
+import checks_sop_pins  # noqa: E402
 import checks_wind  # noqa: E402
 import review  # noqa: E402
 import b3dtest  # noqa: E402
@@ -72,8 +73,8 @@ HIP_DIR = os.path.join(os.path.dirname(os.path.dirname(HERE)), "examples", "test
 # Every test, in run order: module by module.
 MODULES = [checks_core, checks_solver, checks_output, checks_packed, checks_pieces, checks_geometry, checks_constraints, checks_more,
            checks_glue, checks_glue_compound, checks_joints, checks_mixing, checks_bullet, checks_determinism, checks_contact,
-           checks_robustness, checks_heightfield, checks_sop, checks_sop_constraints, checks_sop_collision,
-           checks_assets, checks_agent, checks_regress, checks_wind]
+           checks_robustness, checks_heightfield, checks_sop, checks_sop_constraints, checks_sop_pins,
+           checks_sop_collision, checks_assets, checks_agent, checks_regress, checks_wind]
 TESTS = {}
 for module in MODULES:
     for name, fn in module.TESTS.items():

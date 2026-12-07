@@ -14,13 +14,13 @@ and rules: [CLAUDE.md](../../CLAUDE.md).
   promoted value. Each folder leads with Enable (`use<name>`, read by a Switch `switch_use_<name>` in front of the
   relationship node), Data Name (the node's `dataname`, which `constraint_name` matches) and Default Operation
   (`<name>_defaultparmop`, linked to the node's and driving each promoted setting's `parmop_*` menu: 0 initial, 1
-  always, 2 never, so a Set Always one acts every step). `SOP_DEFAULTS` gives Glue, Hard, Soft and Spring settings RBD
-  Bullet Solver's defaults (its SOP uses 1 where SideFX's nodes have their own: Glue Strength and Half-life 1, Soft
-  stiffness and thresholds 1, Spring damping 1, Hard CFM and ERP 1), `SOP_DATA_NAMES` its Spring
-  (named `Spring`; every relationship is enabled by default), `PIECE_DEFAULTS` the Pieces Bounce (0.25): a `strength` attribute multiplies the setting in
-  both solvers, so the same scene breaks at the same impulse (`glue_fracture_vs_bullet`). Cone Twist keeps the node's
-  defaults: Bullet makes no joint from them on a line without `constraint_type` rotation or all
-  (`bullet_cone_twist_goal`), so there is nothing to match.
+  always, 2 never, so a Set Always one acts every step). `SOP_DEFAULTS` gives the SideFX types' settings RBD Bullet
+  Solver's defaults (its SOP uses 1 where SideFX's nodes have their own), `SOP_DATA_NAMES` its Spring
+  (named `Spring`; every relationship is enabled by default), `PIECE_DEFAULTS` the Pieces Bounce (0.25). A float
+  attribute multiplies the setting in both solvers, so what a `strength` attribute, RBD Constraint Properties or RBD
+  Cone Twist Constraint Properties writes means the same in each (`solver_sop_cone_twist_properties_bullet`). So a Cone
+  Twist line with no limit attributes has 1 degree limits, Bullet's; one with no `constraint_type` too, from which
+  Bullet makes no joint and the plugin does.
 * Break Thresholds (`b3d_solver_breaks.py`, first on the Constraints tab, then Export Broken Constraints): RBD Bullet
   Solver's `Constraint_Solver` for the Angle, Distance, Force, Impact and Torque Thresholds, At Frame and each entry's
   Group (not its Plastic Flow Thresholds or VEX snippet). Data Defaults are RBD Bullet Solver's (enabled, Constraint Names `Soft Hard`, only the Distance Threshold on at 1, no Scale

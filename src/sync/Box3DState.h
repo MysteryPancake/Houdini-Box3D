@@ -532,6 +532,18 @@ struct Box3DSharedState
 	uint64_t stickyCountsKey = 0;
 	bool stickyCountsKnown = false;
 	std::unordered_set<uint64_t> stickyNewNets;
+	// Pins (Box3DPins.cpp): some solved object has a point with `__pin` above 0 (refreshPins); the last plan found or
+	// added pin lines (so a frame with no pinned point still releases them); the pinned pieces the lines hold, whose
+	// velocity is zeroed every frame, and those it left alone for not being dynamic; and the key of the pins and
+	// networks that plan holds for (pinStateKey), taken after its writes. A different key plans again. The pins that
+	// plan could not make are warned about every frame.
+	bool anyPins = false;
+	bool pinLines = false;
+	std::vector<Box3DBodyMirror*> pinHeld;
+	std::vector<Box3DBodyMirror*> pinIdle;
+	uint64_t pinKey = 0;
+	bool pinKnown = false;
+	int pinNoName = 0, pinNoNetwork = 0;
 
 	double stampTime = 0.0; // SIM_Engine::getSimulationTime() at the last solve
 	bool stamped = false;

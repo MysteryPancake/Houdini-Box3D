@@ -45,6 +45,7 @@ from b3dtest import (
     whole_object_points,
 )
 from checks_constraints import FACE, GROUND, hanging_pair
+from checks_sop_common import configured_boxes, sop_net, unpacked
 
 BASELINE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "baseline.json")
 UPDATE_ENV = "BOX3D_TEST_UPDATE_BASELINE"  # set by run_tests.py --update-baseline
@@ -581,10 +582,13 @@ def test_compound_rbd_object():
 SHAPES = ("box", "sphere", "capsule", "convexhull")
 
 
-def baseline_scene():
+def baseline_scene(kind="dop", shapes=True):
     """A mixed pile of 24 pieces (box / sphere / capsule / convex hull, tilted in their SOPs) and a
     4-link revolute chain off a fixed piece, over a ground. Changing anything here changes the
-    baseline: run with --update-baseline afterwards. Returns (dop, {label: piece name})."""
+    baseline: run with --update-baseline afterwards. Returns (dop, {label: piece name}).
+    kind "sop": in the Solver SOP (a SopNet in place of the DOP network), "configured": the same with
+    the pieces set up by a Box3D Configure, "unpacked": with them given to it unpacked. shapes False:
+    no bullet_georep, so every piece is a hull."""
     pieces, labels = [GROUND], ["ground"]
     for i in range(24):
         pieces.append({"size": (0.6, 0.4, 0.8),
@@ -597,24 +601,35 @@ def baseline_scene():
                        "attrs": {"active": 0 if k == 0 else 1, "bullet_georep": "box"}})
         labels.append(f"chain{k}")
     pieces[0] = dict(GROUND, attrs={"active": 0, "bullet_georep": "box"})
-    path, names = packed_boxes("baseline_pieces", pieces)
+    tag = "baseline" if kind == "dop" else f"baseline_{kind}"
+    if not shapes:
+        tag += "_hulls"
+        pieces = [dict(p, attrs={k: v for k, v in p["attrs"].items() if k != "bullet_georep"}) for p in pieces]
+    path, names = (configured_boxes if kind == "configured" else packed_boxes)(f"{tag}_pieces", pieces)
     label_of = dict(zip(labels, names))
-    dop = new_dopnet("baseline")
+
+    def chain(data_name):
+        lines = [(label_of[f"chain{k}"], (4.5 + k, 4.0, 0), label_of[f"chain{k + 1}"], (4.5 + k, 4.0, 0), data_name)
+                 for k in range(4)]
+        return constraint_lines(f"{tag}_network", lines)
+
+    # Pinned: the recorded baseline was made with these (not all of them the solver's defaults).
+    settings = {"substeps": 2, "solverpasses": 4, "contactstiffness": 30.0, "contactdamping": 10.0}
+    if kind != "dop":
+        source = unpacked(path) if kind == "unpacked" else path
+        return sop_net(tag, source, constraints=chain("Revolute"), parms=settings), label_of
+
+    dop = new_dopnet(tag)
     obj = packed_object(dop, "pieces", path)
     hinge = create(dop, "box3d_revoluteconrel", "hinge")
     data_name = parm_value(hinge, ["dataname", "data_name", "DataName"], "revolute")
-    lines = [(label_of[f"chain{k}"], (4.5 + k, 4.0, 0), label_of[f"chain{k + 1}"], (4.5 + k, 4.0, 0), data_name)
-             for k in range(4)]
     net = create(dop, "constraintnetwork", "constraint_network")
     net.setInput(0, obj)
-    set_parm(net, ["soppath", "constraintsoppath", "geosoppath"], constraint_lines("baseline_network", lines))
+    set_parm(net, ["soppath", "constraintsoppath", "geosoppath"], chain(data_name))
     net.setInput(1, hinge)
     solver = box3d_solver(dop, net)
-    # Pinned: the recorded baseline was made with 4 substeps and Box3D's contact tuning (the solver's
-    # defaults are now 10 substeps, stiffness 60, damping ratio 3).
-    set_parm(solver, ["solverpasses"], 4)
-    set_parm(solver, ["contactstiffness"], 30.0)
-    set_parm(solver, ["contactdamping"], 10.0)
+    for parm, value in settings.items():
+        set_parm(solver, [parm], value)
     finish(dop, solver)
     return dop, label_of
 
@@ -667,6 +682,110 @@ def test_baseline():
            + f". Baseline from Houdini {old.get('houdini', '?')}, this run {record['houdini']}")
     return [Result("baseline", Result.PASS if ok else Result.FAIL, msg)]
 
+
+
+def test_solver_sop_matches_dop():
+    """The baseline scene in the Box3D Solver DOP and in the Box3D Solver SOP (with the DOP's
+    defaults), the SOP given the pieces packed, set up by a Box3D Configure, then unpacked: every piece
+    within 1e-5 of the DOP's,
+    and turned the same, on every frame of 2 s. Unpacked pieces have no bullet_georep (in both), which
+    the SOP's packing does not carry (nor does RBD Bullet Solver's). Each frame the SOP's outputs are
+    also checked against its own simulation (check_outputs)."""
+    def run(kind, shapes):
+        net, label_of = baseline_scene(kind, shapes)
+        return step(net, 48, lambda sim, f: snapshot(sim, label_of))
+
+    results = []
+    for kind, label, shapes in (("sop", "packed input", True), ("configured", "through Box3D Configure", True),
+                                ("unpacked", "unpacked input", False)):
+        dop, got = run("dop", shapes), run(kind, shapes)
+        first, worst = None, (0.0, 0, "")
+        for f in sorted(dop):
+            missing = sorted(set(dop[f]) ^ set(got[f]))
+            for piece in dop[f]:
+                diff = math.inf if piece in missing else max(abs(a - b) for a, b in zip(dop[f][piece], got[f][piece]))
+                worst = max(worst, (diff, f, piece))
+                if diff > 1e-5 and first is None:
+                    first = (f, piece, diff)
+        count = len(got[48])
+        ok = first is None and count == len(dop[48]) == 30
+        where = "none" if first is None else f"frame {first[0]}, {first[1]} by {first[2]:.2e}"
+        results.append(Result("solver_sop_matches_dop", Result.PASS if ok else Result.FAIL,
+                              f"{label}: {count} pieces, largest difference from the DOP {worst[0]:.2e} (frame "
+                              f"{worst[1]}, {worst[2]}); first over 1e-5: {where}"))
+    return results
+
+
+# Joint type: (settings that change what it does, anchors, the moving piece's centre).
+SOP_JOINT_CASES = {
+    "weld": ({"enable_angular_spring": 1, "angular_stiffness": 2.0, "angular_damping_ratio": 0.3}, None, START),
+    "spherical": ({"enable_cone_limit": 1, "cone_angle": 20.0}, None, START),
+    "revolute": ({"enable_motor": 1, "motor_speed": 90.0, "max_motor_torque": 50.0}, None, START),
+    "prismatic": ({"enable_limit": 1, "lower_translation": -0.1, "upper_translation": 0.3}, None, START),
+    "distance": ({"enable_spring": 1, "stiffness": 2.0, "damping_ratio": 0.2, "set_rest_length": 1,
+                  "restlength": 1.5}, ((0, 2, 0), START), START),
+    "motor": ({"linear_velocity": (1.0, 0.0, 0.0), "max_velocity_force": 1000.0, "max_velocity_torque": 1000.0},
+              None, START),
+    "parallel": ({"stiffness": 5.0, "damping_ratio": 1.0}, None, START),
+    "wheel": ({"enable_spin_motor": 1, "spin_speed": 360.0}, (START, START), START),
+    "filter": ({}, ((0.4, 2, 0), (0.4, 2, 0)), (0.4, 2, 0)),
+    "motionlock": ({"lock_angular_xy": 1}, (START, START), START),
+    "glue": ({"strength": 1e-3}, None, START),
+    "hard": ({"constraint_type": "all", "restlength": 0.0}, None, START),
+    "soft": ({"stiffness": 2.0, "dampingratio": 0.2}, None, START),
+    # Clear of the fixed piece: a Cone Twist's pieces collide, and touching ones could not swing.
+    "conetwist": ({"max_out_rotation": 20.0, "max_up_rotation": 20.0}, None, (1.4, 2.0, 0.0)),
+}
+SIDEFX_NODES = {"glue": "glueconrel", "hard": "hardconrel", "soft": "bulletsoftconrel", "conetwist": "conetwistconrel"}
+
+
+def test_solver_sop_joints_match_dop():
+    """Each Box3D joint type and SideFX's Glue, Hard, Soft and Cone Twist, its settings on its relationship DOP node
+    against the same settings put on the lines by the type's constraint properties node (joint_properties) before the
+    Solver SOP, the pieces set up by a Box3D Configure: the moving piece's position and rotation within 1e-5 of the
+    DOP's on every frame of 2 s, and, for a type with settings, not what the node's defaults give. A box drops on the
+    glued piece, so that its Strength shows."""
+    results = []
+    for kind, (settings, anchors, centre) in SOP_JOINT_CASES.items():
+        pieces = [{"size": (1, 1, 1), "center": (0, 2, 0), "attrs": {"active": 0}},
+                  {"size": (1, 1, 1), "center": centre,
+                   "attrs": {"active": 1, "v": (0.5, 0.0, 1.0), "w": (2.0, 0.0, 3.0)}}]
+        if kind == "glue":
+            pieces[1]["attrs"] = {"active": 1}
+            pieces.append({"size": (1, 1, 1), "center": (1.2, 4, 0), "attrs": {"active": 1}})
+
+        def dop(tag, parms):
+            parms = dict(parms)
+            line = {"constraint_type": parms.pop("constraint_type")} if "constraint_type" in parms else None
+            if kind == "conetwist":
+                line = {"constraint_type": "all"}  # what its properties node writes
+            node = SIDEFX_NODES.get(kind, f"box3d_{kind}conrel")
+            return hanging_pair(f"sjm_{tag}_{kind}", None, line_attrs=line, conrels=[(node, parms)], pieces=pieces,
+                                anchors=anchors, keep_velocity=True)
+
+        def track(net, name):
+            def sample(sim, _):
+                return list(packed_positions(sim, "pieces")[name]) + \
+                    [c for row in packed_transform(sim, "pieces", name) for c in row]
+            return step(net, 48, sample)
+
+        def apart(a, b):
+            return max(abs(x - y) for f in a for x, y in zip(a[f], b[f]))
+
+        net, names = dop("dop", settings)
+        wanted = track(net, names[1])
+        path, names = configured_boxes(f"sjm_pieces_{kind}", pieces)
+        pa, pb = anchors or (FACE, FACE)
+        # "unnamed": the Constraint Properties has to name the line.
+        lines = constraint_lines(f"sjm_lines_{kind}", [(names[0], pa, names[1], pb, "unnamed")])
+        got = track(sop_net(f"sjm_sop_{kind}", path, lines, joints={kind: settings}), names[1])
+        net, names = dop("defaults", {})
+        effect = apart(wanted, track(net, names[1]))
+        diff = apart(wanted, got)
+        ok = diff <= 1e-5 and (effect > 1e-3 or not settings)
+        results.append(Result("solver_sop_joints_match_dop", Result.PASS if ok else Result.FAIL,
+                              f"{kind}: {diff:.2e} from the DOP; its settings move the DOP by {effect:.2e}"))
+    return results
 
 
 def torus_scene(tag, georep, flip_frame=None):
@@ -746,4 +865,6 @@ TESTS = {
     "compound_rbd_object": test_compound_rbd_object,
     "concave_static_mesh": test_concave_static_mesh,
     "baseline": test_baseline,
+    "solver_sop_matches_dop": test_solver_sop_matches_dop,
+    "solver_sop_joints_match_dop": test_solver_sop_joints_match_dop,
 }

@@ -4,9 +4,10 @@ frame, rest anchors, World Scale, Impacts and POP forces in FORCES."""
 import math
 
 import hou
-from b3dtest import GROUND, Result, close, constraint_lines, create, display, new_geo, packed_boxes, set_parm
+from b3dtest import (GROUND, Result, append_sop, close, constraint_lines, create, display, new_geo, packed_boxes,
+                     set_parm)
 
-from checks_sop_common import _both_sops, bullet_sop, named_positions, play, solver_sop
+from checks_sop_common import _both_sops, bullet_sop, named_positions, play, solver_sop, unpacked
 
 
 def test_solver_sop_quadrics():
@@ -1593,6 +1594,122 @@ def test_solver_sop_emit_combined_bullet():
     return results
 
 
+def test_solver_sop_emit_unpacked_bullet():
+    """Emit RBDs with unpacked input, which the SOP has to pack itself, against the RBD Bullet Solver SOP: the scene of
+    solver_sop_emit_bullet (two glued boxes that emit, one with `rbdbullet_emit` 0), 5 frames. The packing keeps the
+    flag, so both give the same simulation point names every frame (the non-emitting box once), constraint counts and
+    positions within 0.05, an emitted copy keeps its `v`, and Box3D's Geometry output has one piece per point."""
+    packed, names = packed_boxes("sop_emit_unpacked_pieces", [
+        {"size": (1, 1, 1), "center": (0, 5, 0), "attrs": {"v": (30, 0, 0), "rbdbullet_emit": 1}},
+        {"size": (1, 1, 1), "center": (0, 6, 0), "attrs": {"v": (30, 0, 0), "rbdbullet_emit": 1}},
+        {"size": (1, 1, 1), "center": (0, 5, 5), "attrs": {"rbdbullet_emit": 0}}])
+    lines = constraint_lines("sop_emit_unpacked_network", [(names[0], (0, 5.5, 0), names[1], (0, 5.5, 0), "Glue")])
+
+    def sample(s, f):
+        # The Geometry output is polygons here: its pieces are the names on them.
+        geometry = s.geometry(0)
+        return dict(_emit_sample(s, f), geometry=len({prim.attribValue("name") for prim in geometry.prims()}))
+
+    frames = 5
+    got = {}
+    for kind, sop in _both_sops("sop_emit_unpacked", geometry=unpacked(packed), constraints=lines).items():
+        set_parm(sop, ["useemission"], 1)
+        got[kind] = play(sop, frames, sample)
+    problems, summary = _emit_differences(got["box3d"], got["bullet"], names, frames)
+    return [Result("solver_sop_emit_unpacked_bullet", Result.FAIL if problems else Result.PASS,
+                   "; ".join(problems[:4]) if problems else summary)]
+
+
+def test_solver_sop_override_attributes_bullet():
+    """Override Attributes from SOP listing `friction`, which the input changes every frame, against the RBD Bullet
+    Solver SOP, with packed input and with unpacked input, whose listed attributes the SOP's packing has to keep: the
+    simulated piece has Bullet's `friction` on each of 4 frames, and it changes."""
+    packed, _ = packed_boxes("sop_override_pieces", [{"size": (1, 1, 1), "center": (0, 5, 0)}])
+    changing = append_sop(packed, "attribwrangle", lambda node: (
+        set_parm(node, ["class"], 2), set_parm(node, ["snippet"], "f@friction = 0.1 * @Frame;")))
+
+    def friction(s, f):
+        # On the simulated piece itself: the outputs leave friction out.
+        name = "pieces" if s.type().name().startswith("box3d") else "rbd_object"
+        for net in s.allSubChildren(recurse_in_locked_nodes=True):
+            if net.type().name() != "dopnet":
+                continue
+            obj = net.simulation().findObject(name)
+            geo = obj.geometry() if obj is not None else None
+            if geo is not None and geo.findPointAttrib("friction") is not None:
+                return [round(p.attribValue("friction"), 3) for p in geo.points()]
+        return None
+
+    results = []
+    for label, source in (("packed", changing), ("unpacked", unpacked(changing))):
+        got = {}
+        for kind, sop in _both_sops(f"sop_override_{label}", geometry=source).items():
+            set_parm(sop, ["overwritefromsop"], 1)
+            set_parm(sop, ["overwriteattributes"], "friction")
+            got[kind] = play(sop, 4, friction)
+        ok = got["box3d"] == got["bullet"] and got["bullet"][1] is not None and got["bullet"][1] != got["bullet"][4]
+        results.append(Result("solver_sop_override_attributes_bullet", Result.PASS if ok else Result.FAIL,
+                              f"{label} input: friction per frame {got['box3d']}, Bullet's {got['bullet']}"))
+    return results
+
+
+def test_solver_sop_both_names_bullet():
+    """`name` on both the primitives and the points of the input, against the RBD Bullet Solver SOP after 12 frames of
+    falling: the Geometry and Proxy outputs have Bullet's names (the point's on the primitives, none on the points) and
+    their pieces are where Bullet's are. Unpacked boxes with equal and with different names, a merge of a box named on
+    its primitives and one named on its points (each attribute partly empty), and a packed box."""
+    def box(geo, name, x, prim=None, point=None):
+        last = create(geo, "box", f"{name}_box")
+        set_parm(last, ["tx"], x)
+        set_parm(last, ["ty"], 3)
+        for label, value, run_over in (("prim", prim, 1), ("point", point, 2)):
+            if value is None:
+                continue
+            node = create(geo, "attribwrangle", f"{name}_{label}")
+            node.setInput(0, last)
+            set_parm(node, ["class"], run_over)
+            set_parm(node, ["snippet"], f's@name = "{value}";')
+            last = node
+        return last
+
+    sources = {}
+    geo = new_geo("sop_both_names_source")
+    sources["equal names"] = box(geo, "equal", 0, prim="a", point="a").path()
+    sources["different names"] = box(geo, "different", 0, prim="a", point="b").path()
+    merge = create(geo, "merge", "mixed")
+    merge.setInput(0, box(geo, "mixed_prim", -2, prim="a"))
+    merge.setInput(1, box(geo, "mixed_point", 2, point="b"))
+    sources["mixed"] = merge.path()
+    packed, _ = packed_boxes("sop_both_names_packed", [{"size": (1, 1, 1), "center": (0, 3, 0)}])
+    sources["packed"] = append_sop(packed, "attribwrangle", lambda node: (
+        set_parm(node, ["class"], 1), set_parm(node, ["snippet"], 's@name = point(0, "name", @ptnum);')))
+
+    def names(find, items):
+        return sorted({i.attribValue("name") for i in items}) if find("name") is not None else None
+
+    def sample(s, f):
+        out = []
+        for output in (0, 2):
+            g = s.geometry(output)
+            heights = {}
+            for prim in g.prims():
+                centre = prim.boundingBox().center()
+                heights.setdefault(round(centre[0]), []).append(centre[1])
+            out.append((names(g.findPointAttrib, g.points()), names(g.findPrimAttrib, g.prims()),
+                        {x: round(sum(ys) / len(ys), 1) for x, ys in sorted(heights.items())}))
+        return out
+
+    results = []
+    for index, (label, source) in enumerate(sources.items()):
+        got = {kind: play(sop, 12, sample)[12]
+               for kind, sop in _both_sops(f"sop_both_names{index}", geometry=source, proxy=source).items()}
+        ok = got["box3d"] == got["bullet"] and got["bullet"][0][0] is None
+        results.append(Result("solver_sop_both_names_bullet", Result.PASS if ok else Result.FAIL,
+                              f"{label}, (point names, prim names, heights) of Geometry and Proxy: Box3D "
+                              f"{got['box3d']}, Bullet {got['bullet']}"))
+    return results
+
+
 def test_solver_sop_emit_bullet():
     """Emit RBDs, against the RBD Bullet Solver SOP, with Solve on Creation Frame off and on: two glued boxes that emit,
     thrown sideways by their `v` fast enough to clear the spot before the next copy appears there, and one with
@@ -1916,6 +2033,9 @@ TESTS = {
     "solver_sop_replicate_bullet": test_solver_sop_replicate_bullet,
     "solver_sop_emit_bullet": test_solver_sop_emit_bullet,
     "solver_sop_emit_combined_bullet": test_solver_sop_emit_combined_bullet,
+    "solver_sop_emit_unpacked_bullet": test_solver_sop_emit_unpacked_bullet,
+    "solver_sop_override_attributes_bullet": test_solver_sop_override_attributes_bullet,
+    "solver_sop_both_names_bullet": test_solver_sop_both_names_bullet,
     "solver_sop_left_input_bullet": test_solver_sop_left_input_bullet,
     "solver_sop_quadrics": test_solver_sop_quadrics,
     "solver_sop_pieces": test_solver_sop_pieces,

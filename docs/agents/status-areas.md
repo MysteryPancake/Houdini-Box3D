@@ -58,8 +58,6 @@ What is still to do: [todo.md](todo.md). Index and rules: [CLAUDE.md](../../CLAU
   Static Object's default Collision Detection on a mesh (distance field cost), the help card's look in Houdini's help
   browser (its wiki markup parses with `bookish.wiki.wikipages.parse_to_root` in hython), and whether every setting
   tolerates being re-applied each step.
-* The Solver SOP's Override Attributes from SOP (the pieces' `overwritefromsop`) is checked for its link, not for
-  changed attributes reaching the solver.
 * `anchor_id`: matches Bullet for ids 0 to 7 and vertex ids up to 23, on Assemble's fragments and the Pack SOP's own
   geometry, with a piece turned before the start (`bullet_anchor_id_cases`). A joint made after its piece fell or spun
   (the network's activation) acts as Bullet's: Hard pulls the piece back to its rest anchors and Glue holds it where it

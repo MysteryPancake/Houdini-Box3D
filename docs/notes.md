@@ -6,6 +6,7 @@
 - Box3D's wind (`airdensity`) adds to POP Wind's drag rather than replacing it. Set POP Wind's Air Resistance to 0 to use Box3D's wind alone.
 - Bullet's `collisiongroup` and `collisionignore` work on the Box3D Solver SOP, for up to 30 groups, as in Bullet: two pieces collide unless each ignores the other's group. Ignoring a single piece by name is not supported.
 - Sticky collisions need a constraint network with Glue data and pieces with a unique point `name`. The pieces stick from the substep they hit in, and the Glue line appears at the end of that frame.
+- A `__pin` takes hold one frame after it is set and lets go one frame after it is cleared, as with Bullet. With Overwrite with SOP on, a pinned piece slowly sinks, as in Bullet.
 - Active pieces in the same glued group do not collide with each other until their bonds break, as with Bullet.
 - Glue Inertial Load (Forces tab, Glue folder, off by default) breaks glue bonds farther from a hit too. Raise it if a glued object only breaks at the point it lands on.
 - Bullet's collision padding and solver settings (ERP, CFM, iterations) are ignored. Use Substeps and the contact settings instead. Substeps 1 at 24 fps gives soft contacts.
@@ -24,6 +25,6 @@
 - A constraint anchored to the world can be animated: its piece is carried along smoothly at the anchor's speed. Bullet drags it behind instead.
 - Break Thresholds on the Box3D Solver SOP's Constraints tab break constraints past an `angle`, `distance`, `force`, `impact` or `torque`, or at a chosen frame, as in RBD Bullet Solver, for the constraints in each entry's Group. Only SideFX Glue has an `impact`. A Glue's `force` is its joint's, which is about twice Bullet's, and a Hard constraint reads a force only in Box3D. Plastic flow and the VEX snippet are not there.
 - On the Box3D Solver SOP, Collide As Static Object makes the Collision input one static mesh, or a height field. It uses the Material settings.
-- On the Box3D Solver SOP, Override Attributes from SOP (Properties tab) copies the listed attributes (active, animated and deforming by default) from the pieces every step, so changes to them reach the simulation. It costs time, so it is off by default.
+- On the Box3D Solver SOP, Override Attributes from SOP (Properties tab) copies the listed attributes (active, animated, deforming and `__pin` by default) from the pieces every step, so changes to them reach the simulation. It costs time, so it is off by default.
 - Escape cancels a step in progress.
 - Positions are simulated in double precision. For scenes far from the origin, give the pieces' `P` 64-bit precision (Attribute Cast) to keep it, and use the Box3D Packed Object or the Box3D Solver SOP, not RBD Packed Object, which rounds P to float.

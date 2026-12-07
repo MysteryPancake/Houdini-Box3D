@@ -38,6 +38,8 @@ world.step         n = Substeps (`substeps`, at least 1; 1 when stepDt is 0). Ea
 expandCompoundMoves  Glue as One Body: a move event per piece of a moved compound (glue-compound.md)
 writeResultsBack   awake dynamic bodies (move events): P / orient / v / w / packed transform / awake
 jointsAfterStep    broken joints, feedback and live frames onto the networks (joint-networks.md, joint-live-frames.md)
+writeSticky        sticky collisions' lines (sticky.md)
+updatePins         `__pin` lines added and released, pinned pieces stopped (pins.md)
 recordImpacts      Add Impact Data -> SIM_Impacts (only on steps with an impact)
 exportContactPoints  Export Contact Points -> each object's Box3DContacts (removeContactPoints when off)
 writePointAttrs    queued point writes: bullet_autofit_valid = 1, computed mass, rest attributes

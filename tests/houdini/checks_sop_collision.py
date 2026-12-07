@@ -6,7 +6,7 @@ import math
 import hou
 from b3dtest import GROUND, Result, close, constraint_lines, create, display, new_geo, packed_boxes, set_parm
 
-from checks_sop_common import _both_sops, bullet_sop, named_positions, play, solver_sop
+from checks_sop_common import _both_sops, bullet_sop, named_positions, play, solver_sop, unpacked
 
 
 def test_solver_sop_collision():
@@ -566,6 +566,32 @@ def test_unpacked_turning_collider():
                    + " (about 1 = landed on the turned bar; far below 0 = the solver kept the bar along x)")]
 
 
+def test_solver_sop_unpacked_collision_attributes_bullet():
+    """Unpacked collision input carries no point attributes into the collision pieces, as RBD Bullet Solver's: a box
+    dropped on a floor slab whose polygons have `active` 1 lands on it (box y 2, slab y 1) in both, with Collision Type
+    Static and Animated, where the same slab packed would fall."""
+    results = []
+    for kind_index, collision_type in enumerate(("Static", "Animated")):
+        pieces, _ = packed_boxes(f"sop_collider_attrs_pieces{kind_index}", [{"size": (1, 1, 1), "center": (0, 3, 0)}])
+        slab, _ = packed_boxes(f"sop_collider_attrs_slab{kind_index}",
+                               [{"size": (4, 1, 4), "center": (0, 1, 0), "attrs": {"active": 1}}])
+        sops = _both_sops(f"sop_collider_attrs{kind_index}", geometry=pieces, collision=unpacked(slab))
+        got = {}
+        for kind, sop in sops.items():
+            set_parm(sop, ["collisiontype" if kind == "box3d" else "collision_initialstate"], kind_index)
+
+            def heights(s, f, names=("pieces", "collision") if kind == "box3d" else ("rbd_object", "collision_object")):
+                sim = s.node("dopnet").simulation()
+                return tuple(round(sim.findObject(n).geometry().points()[0].position()[1], 2) for n in names)
+
+            got[kind] = play(sop, 36, heights)[36]
+        ok = all(close(y[0], 2.0, 0.05) and close(y[1], 1.0, 0.05) for y in got.values())
+        results.append(Result("solver_sop_unpacked_collision_attributes_bullet", Result.PASS if ok else Result.FAIL,
+                              f"Collision Type {collision_type}, (box y, slab y) after 36 frames: Box3D {got['box3d']}, "
+                              f"Bullet {got['bullet']} (expected 2, 1)"))
+    return results
+
+
 def test_solver_sop_ground():
     """The Ground Collision menu on the Box3D Solver SOP: None lets a box fall, Ground Box (Position and
     Rotation) holds it at the plane, Height Field holds it on a flat HeightField SOP (also with Use
@@ -742,5 +768,6 @@ TESTS = {
     "solver_sop_world_anchor": test_solver_sop_world_anchor,
     "solver_sop_constraints_collision_bullet": test_solver_sop_constraints_collision_bullet,
     "unpacked_turning_collider": test_unpacked_turning_collider,
+    "solver_sop_unpacked_collision_attributes_bullet": test_solver_sop_unpacked_collision_attributes_bullet,
     "solver_sop_animated_collision": test_solver_sop_animated_collision,
 }

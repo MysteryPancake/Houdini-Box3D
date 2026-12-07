@@ -245,12 +245,12 @@ def _piece_geometry(geo, i, pc):
     return stretch
 
 
-def packed_boxes(name, pieces):
+def packed_boxes(name, pieces, unwritten=()):
     """A SOP object of packed boxes, one packed primitive (and point) per piece.
     pieces: list of dicts with size (x, y, z), center (x, y, z), optional rotate (degrees) and
     attrs {point attribute: value}. A piece whose collider is a sphere or capsule fitted to its box is drawn as that
-    shape (fitted_round_shape), which fits to the same collider. Returns (sop_path, piece_names) with piece_names[i]
-    the `name` of pieces[i]."""
+    shape (fitted_round_shape), which fits to the same collider. unwritten: attrs that something else will write
+    (they still choose the geometry). Returns (sop_path, piece_names) with piece_names[i] the `name` of pieces[i]."""
     geo = new_geo(name)
     merge = create(geo, "merge")
     for i, pc in enumerate(pieces):
@@ -279,7 +279,7 @@ def packed_boxes(name, pieces):
     attr_names = []
     for pc in pieces:
         for attr in pc.get("attrs", {}):
-            if attr not in attr_names:
+            if attr not in attr_names and attr not in unwritten:
                 attr_names.append(attr)
     lines = []
     for pc, nm in zip(pieces, names):
@@ -300,6 +300,22 @@ def packed_boxes(name, pieces):
         out = wr
     display(out)
     return out.path(), names
+
+
+def configure_node(geo, upstream, entries, name="configure"):
+    """A Box3D Configure after `upstream`. entries: [{"group": pattern or "", settings: {name: value}}]; a setting is
+    ticked (add<name>#) and given its value (a tuple for a vector)."""
+    cfg = create(geo, "box3d_configure", name)
+    cfg.setInput(0, upstream)
+    set_parm(cfg, ["attributes"], len(entries))
+    for i, entry in enumerate(entries, start=1):
+        set_parm(cfg, [f"enable{i}"], 1)
+        if entry.get("group"):
+            set_parm(cfg, [f"group{i}"], entry["group"])
+        for setting, value in entry["settings"].items():
+            set_parm(cfg, [f"add{setting}{i}"], 1)
+            set_parm(cfg, [f"{setting}{i}"], value)
+    return cfg
 
 
 def plain_points(name, points):

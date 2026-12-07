@@ -19,14 +19,21 @@ from b3d_solver_common import RELATIONSHIPS, rename_templates, warn
 DATA_PARMS = {"activation", "group", "dataname", "data_name", "createobjectifmissing", "constraint_name"}
 
 # Settings whose default on this tab is RBD Bullet Solver's own, not the DOP node's (SideFX's Glue node has
-# Strength 10000 and Impulse Half-life 0.1, its SOP has 1 and 1): a `strength` attribute multiplies the setting,
-# so a scene set up for one solver breaks at the same impulse in the other.
+# Strength 10000 and Impulse Half-life 0.1, its SOP has 1 and 1): a float attribute multiplies the setting, so what
+# RBD Constraint Properties or RBD Cone Twist Constraint Properties write is the value only where the setting is 1.
+# A number stands for every component of its setting.
 SOP_DEFAULTS = {
     ("glue", "strength"): 1.0, ("glue", "impulse_halflife"): 1.0,
     ("hard", "cfm"): 1.0, ("hard", "erp"): 1.0,
     ("soft", "stiffness"): 1.0, ("soft", "angularstiffness"): 1.0,
     ("soft", "plasticthreshold"): 1.0, ("soft", "angularplasticthreshold"): 1.0,
     ("spring", "damping"): 1.0,
+    ("conetwist", "enablesoft"): 1,
+    **{("conetwist", setting): 1.0 for setting in (
+        "max_twist", "max_out_rotation", "max_up_rotation", "angularlimitstiffness", "angularlimitdampingratio",
+        "cfm", "bias_factor", "twisttranslationrange", "outtranslationrange", "uptranslationrange",
+        "positionlimitstiffness", "positionlimitdampingratio", "positioncfm", "positionerp",
+        "motor_targetangularstiffness", "motor_targetpositionstiffness", "motor_erp", "motor_cfm")},
 }
 # The same for a folder's Data Name: RBD Bullet Solver calls the Spring "Spring" (SideFX's node "ConRelSpring").
 SOP_DATA_NAMES = {"spring": "Spring"}
@@ -122,8 +129,13 @@ def constraint_items(dopnet, sub):
             warn(f"{node.path()}: no settings found, not on the Constraints tab")
             continue
         for pt in found:
-            if (name, pt.name()) in SOP_DEFAULTS:
-                pt.setDefaultValue((SOP_DEFAULTS[(name, pt.name())],))
+            value = SOP_DEFAULTS.get((name, pt.name()))
+            if value is None:
+                continue
+            if pt.type() == hou.parmTemplateType.Toggle:
+                pt.setDefaultValue(bool(value))
+            else:
+                pt.setDefaultValue((value,) * pt.numComponents())
         renames = {pt.name(): f"{name}_{pt.name()}" for pt in found}
         head, head_links = head_templates(node, name)
         # Enable is the folder's header checkbox; the rest greys out while it is off.

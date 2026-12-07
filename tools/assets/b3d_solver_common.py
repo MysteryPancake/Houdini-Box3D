@@ -19,7 +19,9 @@ INPUT_COLORS = {1: (1.0, 0.6, 0.8)}
 COLLISION_TYPE = "collisiontype"  # menu: 0 Static, 1 Animated, 2 Deforming (RBD Bullet Solver's Collision Type)
 OVERWRITE_FROM_SOP = "overwritefromsop"  # the Box3D Packed Object's toggle: copy attributes from the SOP every step
 OVERWRITE_ATTRIBS = "overwriteattributes"  # ... and its list of them
-OVERWRITE_DEFAULT = "active animated deforming"  # the list's default
+# The list's default: RBD Bullet Solver's, but for its guide solver's `__guide_*` (no guides here).
+OVERWRITE_DEFAULT = "active animated deforming __pin"
+PIN_ATTRIB = "__pin"  # 1 Glue, 2 Hard, 3 Soft: the solver pins the piece to the world (Box3DPins.cpp)
 USE_COLLISIONS = "usecollisions"
 VISUALIZE = "visualizegeometries"  # Visualization: the header toggle of Visualize Geometries, every guide's master switch (on)
 SHOW_GROUND = "showground"  # Visualization: the ground in the guide (on)

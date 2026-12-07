@@ -21,9 +21,11 @@ from b3d_solver_common import (
     DOP_PIECES,
     DOP_STATIC,
     DOP_WORLD_SCALE,
+    EMIT,
     GEO,
     IMPACTS,
     INPUT_COLORS,
+    OVERWRITE_ATTRIBS,
     POINTS_KEEP,
     POINTS_TOGGLES,
     PROXY,
@@ -67,8 +69,8 @@ from b3d_solver_common import (
     WORLD_SCALE_TOGGLE,
     warn,
 )
-from b3d_solver_emit import (emit_constraints, emit_pieces, emit_render, replicate_points, replicate_render,
-                             replicate_source)
+from b3d_solver_emit import (EMIT_ATTRIB, emit_constraints, emit_pieces, emit_render, replicate_points,
+                             replicate_render, replicate_source)
 from b3d_solver_ground import build_ground_sops
 from b3d_solver_dops import build_dops
 
@@ -82,10 +84,15 @@ PACK_TRANSFER_ATTRIBS = "v w active animated deforming"  # onto assembled pieces
 def prepare_input(sub, src, name, pack, collision=False):
     """b3d_prepare.prepare_input as this asset uses it, with RBD Bullet Solver's Assemble settings:
     Create Path Attribute on, Path Attribute op:<assemble>/pack when packing (Housekeeping,
-    Collisions), v w transferred in names mode (Housecleaning)."""
+    Collisions), v w transferred in names mode (Housecleaning). Packed pieces also keep the emit flag
+    while Emit RBDs is on, and the attributes listed in Override Attributes from SOP. Assembled colliders
+    take no point attributes (Collisions): an `active` among them would make the collider fall."""
     if pack:
-        parms = {"createpath": 1, "path": b3d_prepare.PACK_PATH,
-                 "transfer_attributes": PACK_TRANSFER_ATTRIBS}
+        transfer = ""
+        if not collision:
+            transfer = (f'{PACK_TRANSFER_ATTRIBS}`ifs(ch("../../{EMIT}"), " {EMIT_ATTRIB}", "")` '
+                        f'`chs("../../{OVERWRITE_ATTRIBS}")`')
+        parms = {"createpath": 1, "path": b3d_prepare.PACK_PATH, "transfer_attributes": transfer}
     else:
         parms = {"createpath": 1, "transfer_attributes": "v w"}
     return b3d_prepare.prepare_input(sub, src, name, pack, warn, assemble_parms=parms, collision=collision)
@@ -497,6 +504,48 @@ def fast_transform(sub, pieces, import_points, sim_points, simulated, xform):
     return move
 
 
+# Render pieces named on both their primitives and their points, as RBD Bullet Solver's: update_name_to_pt and
+# update_name_to_prims fill the empty names of each from the other before the pieces are moved (a merge of the two kinds
+# leaves both partly empty), and attribpromote_name leaves the point's on the primitives afterwards.
+BOTH_NAMES_EXPR = 'hasprimattrib(opinputpath(".", 0), "name") && haspointattrib(opinputpath(".", 0), "name")'
+POINT_NAMES_FILL_VEX = 'int prims[] = pointprims(0, i@ptnum);\nif (len(prims) > 0) s@name = prim(0, "name", prims[0]);'
+PRIM_NAMES_FILL_VEX = 'int pt = primpoint(0, i@primnum, 0);\nif (pt >= 0) s@name = point(0, "name", pt);'
+
+
+def when_both_names(sub, name, src, result):
+    """A Switch giving `result` instead of `src` while `src` has `name` on its primitives and its points."""
+    pick = create(sub, "switch", name)
+    pick.setInput(0, src)
+    pick.setInput(1, result)
+    pick.parm("input").setExpression(BOTH_NAMES_EXPR, hou.exprLanguage.Hscript)
+    return pick
+
+
+def fill_names(sub, src, kind):
+    """`src` with every empty point and primitive `name` filled from the other, where it has both. Returns the Switch."""
+    last = src
+    for label, run_over, grouptype, snippet in (("point", "point", "points", POINT_NAMES_FILL_VEX),
+                                                ("prim", "primitive", "prims", PRIM_NAMES_FILL_VEX)):
+        fill = create(sub, "attribwrangle", f"fill_{label}_names_{kind}")
+        fill.setInput(0, last)
+        fill.parm("class").set(run_over)
+        fill.parm("group").set('@name==""')
+        set_menu(fill, "grouptype", grouptype)
+        fill.parm("snippet").set(snippet)
+        last = fill
+    return when_both_names(sub, f"switch_fill_names_{kind}", src, last)
+
+
+def names_to_prims(sub, moved, kind):
+    """The moved pieces with one `name`, on the primitives, where they have both. Returns the Switch."""
+    promote = create(sub, "attribpromote", f"promote_name_{kind}")
+    promote.setInput(0, moved)
+    set_menu(promote, "inclass", "point")
+    set_menu(promote, "outclass", "primitive")
+    set_named(promote, "inname", "name")
+    return when_both_names(sub, f"switch_promote_name_{kind}", moved, promote)
+
+
 def rest_source(sub, dopnet, src, name):
     """What the Geometry / Proxy outputs move: the input as of the Start Frame (Time Shift), as RBD Bullet Solver's
     timeshift1, since the simulation points carry each piece's motion since then; an input that moves on its own would
@@ -800,7 +849,7 @@ def build_network(sub):
         # input of that frame.
         render = emit_render(sub, prepare_input(sub, src, f"names_{kind}", pack=False), current, emit_flags,
                              flags_rest, kind)
-        named[kind] = replicate_render(sub, render, replicas, kind)  # a render piece per copy
+        named[kind] = replicate_render(sub, fill_names(sub, render, kind), replicas, kind)  # a render piece per copy
     # What was simulated, for the Geometry output's remove_deleted: the proxy render pieces when a proxy is connected
     # (RBD Bullet Solver's input 2), from the same frame as the geometry's, so a piece that has left the input since
     # still counts; else the geometry's own.
@@ -825,7 +874,7 @@ def build_network(sub):
         moved = (fast_transform(sub, named[kind], import_points, sim_points, simulated, xform)
                  if name == "transform_geometry"
                  else xform)
-        pieces_out.append(scale_xform(sub, f"unscale_{name[len('transform_'):]}", moved, inverse=True))
+        pieces_out.append(scale_xform(sub, f"unscale_{kind}", names_to_prims(sub, moved, kind), inverse=True))
     geo_out, proxy_out = pieces_out
 
     # Constraints as the solver left them: the network is attached to the pieces object
@@ -866,8 +915,17 @@ def build_network(sub):
     con_out = create(sub, "switch", "constraints_result")
     con_out.setInput(0, nulls[CONSTRAINTS])
     con_unscaled = scale_xform(sub, "unscale_constraints", con_attribs, inverse=True)
-    con_out.setInput(1, con_unscaled)
+    # The solver's own bookkeeping stays inside (RBD Bullet Solver's attribdelete_primid deletes every `__` primitive
+    # attribute): `__primid` and the Break Thresholds entries, which a later DOP network would act on.
+    con_clean = create(sub, "attribdelete", "delete_internal_constraint_attribs")
+    con_clean.setInput(0, con_unscaled)
+    con_clean.parm("primdel").set("__*")
+    con_clean.parm("dtldel").set("box3d_breaks")
+    con_out.setInput(1, con_clean)
     switch_on_spare_input(con_out, nulls[CONSTRAINTS])
+    # Also when the network holds lines with nothing wired into Constraints: the pins' (as RBD Bullet Solver's output).
+    con_out.parm("input").setExpression(f'npoints(-1) > 0 || nprims("../{import_con.name()}") > 0',
+                                        hou.exprLanguage.Hscript)
 
     # Impacts: the pieces object's Impacts records as points (only when Add Impact Data is on and
     # something pulls IMPACTS, e.g. the Object Merge Fetch Impacts makes).

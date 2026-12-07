@@ -13,8 +13,9 @@ carries them per triangle. The core side: [core.md](core.md), "Shape overrides".
   overrides to `addShapes`. Only primitives inside are read, never points.
 * Checked in hython (Houdini 22.0): RBD Configure always packs and writes its `friction`, `bounce` and `density` on the
   packed points, leaving only `P` and `name` inside; values set by hand on unpacked geometry stay inside after Pack,
-  Assemble or RBD Bullet Solver's packing (which moves only `v w`), points on points and primitives on primitives, as
-  with the Solver SOP (`PACK_TRANSFER_ATTRIBS`). So nothing RBD Configure writes becomes a piece value.
+  Assemble or RBD Bullet Solver's packing (which puts only `v w` and its Override Attributes list on the packed
+  points), points on points and primitives on primitives, as with the Solver SOP (`PACK_TRANSFER_ATTRIBS`). So nothing
+  RBD Configure writes becomes a piece value.
 * A piece's value replaces the body's, one field at a time. `densityscale` stays a multiplier: a body's set `mass` is
   shared among its pieces by weight (`totalVolume`), which an absolute density could not honour.
 * `SourceSummary::pieceSettings` keeps them for the summary path, `sourceIdentity` and `wholeObjectShapeSig` add the

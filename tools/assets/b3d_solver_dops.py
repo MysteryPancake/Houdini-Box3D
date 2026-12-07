@@ -24,6 +24,7 @@ from b3d_solver_common import (
     FORCES_OUTPUTS,
     OVERWRITE_FROM_SOP,
     PACKED_OBJECT,
+    PIN_ATTRIB,
     SHAPE_CONVEX,
     RELATIONSHIPS,
     BODY_KINEMATIC,
@@ -143,6 +144,12 @@ def build_dops(dopnet):
     constrained.setInput(0, pieces)
     constrained.setInput(1, network)
     switch_on_context_geo(constrained, DOP_CONSTRAINTS)
+    # Also while the pieces have a `__pin`, with nothing wired into Constraints: the solver adds the pins' lines to the
+    # ConstraintGeometry, whose Glue, Hard and Soft data make them into joints (RBD Bullet Solver's pin solver makes its
+    # own ConstraintGeometry).
+    constrained.parm("input").setExpression(
+        f'npoints(opinputpath("..", {DOP_CONSTRAINTS})) > 0 || '
+        f'haspointattrib(opinputpath("..", {DOP_PIECES}), "{PIN_ATTRIB}")', hou.exprLanguage.Hscript)
 
     both = create(dopnet, "merge", "pieces_and_collision")
     both.setInput(0, constrained)

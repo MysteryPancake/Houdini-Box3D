@@ -595,6 +595,7 @@ SIM_Solver::SIM_Result SIM_SolverBox3D::solveStep( SIM_ObjectArray& allObjects, 
 	{
 		UT_PerfMonAutoSolveEvent perf( this, "Pre-Solve}/{Updating Sticky Collisions" );
 		refreshSticky( *st ); // the points that ask for sticky collisions
+		refreshPins( *st );	  // ... and those with a `__pin`
 		beginSticky( *st, objects );
 		st->stickyInternal = getStickyInternal();
 		st->stickyNetwork = getStickyNetwork().toStdString();
@@ -767,6 +768,15 @@ SIM_Solver::SIM_Result SIM_SolverBox3D::solveStep( SIM_ObjectArray& allObjects, 
 			warnCount( objects, stats.noName,
 					   "sticky collision(s) not made: a piece has no point `name` (or shares one)" );
 			warnCount( objects, stats.noNetwork, "sticky collision(s) not made: no constraint network with Glue data" );
+		}
+		{
+			UT_PerfMonAutoSolveEvent e( this, "Post-Solve}/{Updating Constraint States}/{Updating Pins" );
+			// After the step, as Bullet's pin solver: the lines are made into joints by the next step's sync.
+			const PinStats stats = updatePins( *st, objects );
+			warnCount( objects, stats.noName, "pin(s) not made: a pinned piece has no point `name` (or shares one)" );
+			warnCount( objects, stats.noNetwork,
+					   "pin(s) not made: no constraint network with the Glue, Hard or Soft data a `__pin` of 1, 2 or 3 "
+					   "uses" );
 		}
 	}
 	// Contacts are read before the queued point writes, aging and deletions.

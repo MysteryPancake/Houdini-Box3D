@@ -108,7 +108,7 @@ the same name overrides each one.
 Override Attributes from SOP:
     #id: overwritefromsop
     Copies the listed point attributes from the pieces every step, matched by name, so ones that change over time
-    (such as `active`) reach the simulation. Off: each piece's attributes are read once, when it appears. It costs time
+    (such as `active` or `__pin`) reach the simulation. Off: each piece's attributes are read once, when it appears. It costs time
     every step, and is off while Emit RBDs is on.
 
 == Collision ==

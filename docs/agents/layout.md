@@ -79,6 +79,7 @@ src/                  The include root: includes are written "core/Box3DWorld.h"
     Box3DPostStep.cpp      After the step: queued point writes, merged move events, aging, dead points
     Box3DForces.cpp        Force DOPs and point force / torque
     Box3DMotion.cpp        Drag and speed limit attributes: `refreshMotion`, `applySpeedLimits`, `clearMotionInputs`
+    Box3DPins.cpp          After the step: `__pin` lines on the networks and pinned pieces stopped (`updatePins`)
     Box3DGuide.cpp         The solver's guide geometry: every body's collision shapes
     Box3DContactExport.cpp Export Contact Points: the last step's manifold points as data on each object
     Box3DJointSync.*       Constraint networks -> Box3D joints: the pass that makes, updates and removes joints,

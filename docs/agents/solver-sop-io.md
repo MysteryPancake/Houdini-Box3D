@@ -9,7 +9,12 @@ and forces: [solver-sop.md](solver-sop.md). Index and rules: [CLAUDE.md](../../C
   Packed primitives are found by shape (one point, not a polygon, alone in its connectivity class: SideFX's own test)
   and split off; packed pieces are named on their points before the merge, the rest assembled by `name` (connectivity
   when unnamed). The Assembles use Bullet's settings (`prepare_input` here: Create Path Attribute, `PACK_PATH`;
-  collision mode `COLLISION_PREFIX`, Connect Inside Edges off). The rest and the `orient` / `pscale` / `scale` bake
+  collision mode `COLLISION_PREFIX`, Connect Inside Edges off). Packing carries only the point attributes in
+  `PACK_TRANSFER_ATTRIBS` onto the pieces. The simulation pieces also keep the Override Attributes from SOP list
+  (`overwriteattributes`, whether or not the toggle is on) and, while Emit RBDs is on, `rbdbullet_emit` (without it
+  every piece would count as emitting). Assembled colliders take no point attributes, as Bullet's (an `active` there
+  would make the collider fall; test `solver_sop_unpacked_collision_attributes_bullet`). The list's default is
+  Bullet's but for `__guide_*`, which serves its guide solver; `__pin` is ours ([pins.md](pins.md)). The rest and the `orient` / `pscale` / `scale` bake
   happen in the Box3D Packed Objects' SOP stage, as RBD Packed Object does them inside RBD Bullet Solver. The
   collision then takes its rest from a Time Shift to the asset's Start Frame (`collision_rest`, `COLLISION_REST_VEX`,
   as RBD Bullet Solver's collision repack), so an animated collider re-imported every step keeps its starting
@@ -50,6 +55,10 @@ and forces: [solver-sop.md](solver-sop.md). Index and rules: [CLAUDE.md](../../C
   Transform Pieces' list) and passes on, with a node message naming the reason. The check is C++, not a Switch
   expression: Python costs about 0.3 ms a frame there, and VEX cannot count primitive types without visiting each one.
   The Proxy output always takes Transform Pieces.
+* Render pieces with `name` on both primitives and points, as Bullet's: before they are moved, each attribute's empty
+  names are filled from the other (`fill_names`), and afterwards the point's goes onto the primitives, so the outputs
+  have no point `name` (`names_to_prims`; test `solver_sop_both_names_bullet`). Both sit behind a Switch on having both
+  (`BOTH_NAMES_EXPR`).
 * `box3d_move_pieces`: inputs the named pieces at rest, the simulation points, `simulated_render` and the fallback.
   The points are `import_points` itself, not `sim_points`: it reads only `P`, `name`, `orient`, `pivot`, `v` and
   `w`, which the DOP Import has in the same point order, so `points_only` and `sim_points` cook only for the
@@ -99,6 +108,8 @@ and forces: [solver-sop.md](solver-sop.md). Index and rules: [CLAUDE.md](../../C
   (`name` empty or `-1`) keep theirs, and so do those of collision pieces (not simulation points, so not moved, a
   moving one included, as Bullet's; test `solver_sop_constraints_collision_bullet`). Export Broken Constraints (`KEEP_BROKEN`, Constraints tab after Break
   Thresholds, off) removes the `broken` group's primitives first, as RBD Bullet Solver's `switchif_keepbroken`.
+  `delete_internal_constraint_attribs` drops `__` primitive attributes, as Bullet's `attribdelete_primid`, and the
+  Break Thresholds entries (`box3d_breaks`); test `solver_sop_constraint_attributes_bullet`.
   * As for the Geometry output, Transform Pieces (`transform_constraints`, then `reset_world_anchors`, which puts the
     world anchors back) is the fallback of a faster node: `box3d_move_pieces` with Constraint Network on
     (`MOVE_CONSTRAINTS`), which takes it for anything it does not handle (`refusal`). In that mode nothing is

@@ -19,7 +19,7 @@ Sub-stages are written out with their whole path (opening an event inside anothe
   Bodies; Updating Constraints (Reading Networks, which makes the joints, Updating Glue Graph,
   Dropping Sticky Welds (only with welds to drop), Planning Groups, Merging Groups, Applying Glue Materials, Filtering
   Glue Contacts); Driving Joints (motors, re-aimed joints, moving world anchors); Updating Motion Limits (the drag, wind
-  and limit attributes); Updating Sticky Collisions.
+  and limit attributes); Updating Sticky Collisions (and which points have a `__pin`).
 * Stepping Simulation: Applying Forces (per object: Reading Point Forces, Applying Point Forces for an object of point
   forces alone, else Reading Bodies, Evaluating Forces, Applying to Box3D; Clearing Point Forces, Recording Clears),
   Compound Motion, Glue Hits (`collectGlueHits`: Preparing, Contact Events, Compound Pieces, Loose Pieces, Estimating),
@@ -36,7 +36,7 @@ Sub-stages are written out with their whole path (opening an event inside anothe
   the joints changed), Copying Geometry, Live Frames and Feedback (Saving Local Frames, only when a joint has local
   frames or a rest length to save; Making Attributes; Hardening Pages, only for a parallel write; Placing Joints, the
   per-joint pass; Writing Anchors, the per-point pass), Break
-  Thresholds, Hashing Values; Writing Sticky Collisions); Recording Impacts (Writing Records); Recording Touches;
+  Thresholds, Hashing Values; Writing Sticky Collisions; Updating Pins); Recording Impacts (Writing Records); Recording Touches;
   Exporting Contact Points; Updating Points (Writing Attributes, Aging, Deleting Dead Points); Exporting Collision
   Shapes; Estimating Memory (`claimMemory`; most solves keep the last estimate). The two exports show with their toggles
   on.

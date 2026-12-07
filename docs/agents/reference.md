@@ -34,8 +34,9 @@ Written: `P`, `orient`, `v`, `w` and packed transforms (awake dynamic bodies), `
 (computemass), `age` / `dead` (aging), `compound_id` (Write Compound IDs: `queueCompoundIds`), `touchcount` / `touchids` / `touchbegan` / `touchended` (Add Touch
 Data: [touch-data.md](touch-data.md)), `force` / `torque`
 zeroed once applied; `dead` points lose their body, and are deleted with `reapdead` (on by default) or kept, frozen.
-Constraint networks get `broken`, feedback ([joint-networks.md](joint-networks.md)) and live frames
-([joint-live-frames.md](joint-live-frames.md)); whole objects their `Position` data ([whole-object.md](whole-object.md)).
+Constraint networks get `broken`, feedback ([joint-networks.md](joint-networks.md)), live frames
+([joint-live-frames.md](joint-live-frames.md)) and sticky and pin lines ([sticky.md](sticky.md), [pins.md](pins.md),
+which also zeroes a pinned piece's `v` / `w`); whole objects their `Position` data ([whole-object.md](whole-object.md)).
 
 ## Warnings surfaced on the node
 
@@ -44,7 +45,8 @@ could not become a body, duplicate `id`, non-finite `P`, non-finite `v` / `w` (r
 `badVelocity`), Geometry not writable, bodies not matched to a point at write-back, whole objects that could not
 become a body or whose Position data cannot be written, affectors with no usable collision geometry, constraint
 primitives that name no known relationship, name a missing piece, carry `constraint_type` position / rotation on one
-of our nodes, are not two-point lines or could not be made, and point attributes that override a Box3D Data value
+of our nodes, are not two-point lines or could not be made, sticky lines and pins not made (no unique `name`, no
+network with the data), and point attributes that override a Box3D Data value
 changed from its default (once per object; RBD Packed Object writes several). Errors: world creation failed or the
 world limit was reached (`reportWorldCreationFailure`), step cancelled (a message). Also: non-finite solver Gravity
 (ignored, previous kept), non-finite forces from Force DOPs (skipped per body), and Box3D assertions that failed
