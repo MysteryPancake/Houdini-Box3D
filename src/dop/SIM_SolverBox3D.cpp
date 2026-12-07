@@ -533,8 +533,6 @@ SIM_Solver::SIM_Result SIM_SolverBox3D::solveStep( SIM_ObjectArray& allObjects, 
 	}
 
 	std::lock_guard<std::mutex> lock( st->mutex );
-	// Also for a freshly made state, which starts unsorted.
-	st->objectsSorted = box3dObjectsSortedById( objects );
 
 	{
 		UT_PerfMonAutoSolveEvent perf( this, "Pre-Solve}/{Updating Animated Objects" );

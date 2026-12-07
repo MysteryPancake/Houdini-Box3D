@@ -30,15 +30,11 @@
 namespace
 {
 
+// The float import reads integer options too (the dictionary's flags).
 double optionNumber( const UT_Options& o, const char* name, double fallback )
 {
 	fpreal64 f = 0.0;
-	if ( o.importOption( name, f ) )
-		return f;
-	int64 i = 0;
-	if ( o.importOption( name, i ) )
-		return static_cast<double>( i );
-	return fallback;
+	return o.importOption( name, f ) ? f : fallback;
 }
 
 bool optionFlag( const UT_Options& o, const char* name )

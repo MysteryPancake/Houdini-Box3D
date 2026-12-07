@@ -5,6 +5,7 @@
 #include "Box3DSolverInternal.h"
 #include "core/Box3DRbdObject.h"
 
+#include <UT/UT_BoundingBox.h>
 #include <algorithm>
 #include <cctype>
 #include <type_traits>
@@ -177,16 +178,14 @@ std::vector<double> objectPoints( const GU_Detail* gdp, const double m[16] )
 // Full side lengths of the geometry's bounding box in object space.
 void objectBoundsExtents( const GU_Detail* gdp, const double m[16], float extents[3] )
 {
-	double lo[3] = { 1e300, 1e300, 1e300 }, hi[3] = { -1e300, -1e300, -1e300 };
+	UT_BoundingBoxD box;
+	box.initBounds();
 	const std::vector<double> pts = objectPoints( gdp, m );
 	for ( size_t k = 0; k + 2 < pts.size(); k += 3 )
-		for ( int c = 0; c < 3; ++c )
-		{
-			lo[c] = std::min( lo[c], pts[k + static_cast<size_t>( c )] );
-			hi[c] = std::max( hi[c], pts[k + static_cast<size_t>( c )] );
-		}
+		if ( b3dop::finite3( &pts[k] ) )
+			box.enlargeBounds( pts[k], pts[k + 1], pts[k + 2] );
 	for ( int c = 0; c < 3; ++c )
-		extents[c] = hi[c] >= lo[c] ? static_cast<float>( hi[c] - lo[c] ) : 0.0f;
+		extents[c] = box.isValid() ? static_cast<float>( box.sizeAxis( c ) ) : 0.0f;
 }
 
 // One data with its options looked up once (each read would cast again).
@@ -347,23 +346,21 @@ Box3DObjectSync& beginWholeObjectSync( Box3DSharedState& st, int objectId, bool 
 // object without Position data).
 void boundsCentre( const GU_Detail* gdp, const double m[16], double centre[3] )
 {
-	double lo[3] = { 0, 0, 0 }, hi[3] = { 0, 0, 0 };
-	bool any = false;
+	UT_BoundingBoxD box;
+	box.initBounds();
 	for ( GA_Iterator it( gdp->getPointRange() ); !it.atEnd(); ++it )
 	{
 		double pd[3];
 		box3dPos( gdp, *it, pd );
 		double o[3];
 		b3dop::xformPoint( m, pd, o );
-		for ( int i = 0; i < 3; ++i )
-		{
-			lo[i] = any ? std::min( lo[i], o[i] ) : o[i];
-			hi[i] = any ? std::max( hi[i], o[i] ) : o[i];
-		}
-		any = true;
+		if ( b3dop::finite3( o ) )
+			box.enlargeBounds( o[0], o[1], o[2] );
 	}
+	// With no points the box is empty and its centre is zero.
+	const UT_Vector3D mid = box.center();
 	for ( int i = 0; i < 3; ++i )
-		centre[i] = 0.5 * ( lo[i] + hi[i] );
+		centre[i] = mid( i );
 }
 
 // The centroid (and volume) of the convex hull of xyz triples; false when no

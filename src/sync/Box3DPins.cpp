@@ -128,7 +128,7 @@ const Box3DJointNetwork* pickPinNetwork( const Box3DSharedState& st, int objectI
 const SIM_Geometry* readableNetwork( const Box3DSharedState& st, SIM_ObjectArray& objects,
 									 const Box3DJointNetwork& net )
 {
-	const SIM_Object* obj = box3dObjectById( objects, net.objectId, st.objectsSorted );
+	const SIM_Object* obj = box3dObjectById( objects, net.objectId );
 	if ( !obj )
 		return nullptr;
 	NetworkSource src;
@@ -466,7 +466,7 @@ PinStats planPins( Box3DSharedState& st, SIM_ObjectArray& objects )
 		if ( netIt == st.jointNetworks.end() )
 			continue;
 		Box3DJointNetwork& net = netIt->second;
-		SIM_Object* obj = box3dObjectById( objects, net.objectId, st.objectsSorted );
+		SIM_Object* obj = box3dObjectById( objects, net.objectId );
 		NetworkSource src;
 		src.inGroup = net.inGroup;
 		src.relName = net.relName;
@@ -523,7 +523,7 @@ void zeroHeldPieces( Box3DSharedState& st, SIM_ObjectArray& objects )
 		size_t end = i;
 		while ( end < moving.size() && moving[end]->objectId == objectId )
 			++end;
-		SIM_Object* obj = box3dObjectById( objects, objectId, st.objectsSorted );
+		SIM_Object* obj = box3dObjectById( objects, objectId );
 		SIM_GeometryCopy* geo = obj ? box3dWritableGeometry( *obj, SIM_GEOMETRY_DATANAME ) : nullptr;
 		if ( geo )
 		{

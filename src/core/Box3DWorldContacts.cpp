@@ -62,11 +62,6 @@ void toBodyMove( const b3BodyMoveEvent& e, BodyMove& out )
 	out.fellAsleep = e.fellAsleep;
 }
 
-bool sameBody( const b3BodyId& a, const b3BodyId& b )
-{
-	return a.index1 == b.index1 && a.world0 == b.world0 && a.generation == b.generation;
-}
-
 // The body's contacts into `data` (a scratch buffer that only grows, so a call
 // does not zero what it is about to overwrite); how many.
 int fetchContacts( b3BodyId id, std::vector<b3ContactData>& data )
@@ -96,7 +91,7 @@ float Box3DWorld::contactImpulseByHandle( BodyHandle h, const BodyHandle* skip, 
 		if ( skipCount > 0 || ignore )
 		{
 			const b3BodyId a = b3Shape_GetBody( cd.shapeIdA );
-			const b3BodyId other = sameBody( a, id ) ? b3Shape_GetBody( cd.shapeIdB ) : a;
+			const b3BodyId other = B3_ID_EQUALS( a, id ) ? b3Shape_GetBody( cd.shapeIdB ) : a;
 			const BodyHandle otherHandle = b3StoreBodyId( other );
 			if ( std::find( skip, skip + skipCount, otherHandle ) != skip + skipCount )
 				continue;
@@ -135,7 +130,8 @@ int Box3DWorld::contactImpulsesByShape( BodyHandle h, std::vector<float>& out,
 	for ( int i = 0; i < n; ++i )
 	{
 		const b3ContactData& cd = data[static_cast<size_t>( i )];
-		const bool aIsMine = sameBody( b3Shape_GetBody( cd.shapeIdA ), id );
+		const b3BodyId a = b3Shape_GetBody( cd.shapeIdA );
+		const bool aIsMine = B3_ID_EQUALS( a, id );
 		const b3ShapeId mine = aIsMine ? cd.shapeIdA : cd.shapeIdB;
 		const uint64_t mineKey = b3StoreShapeId( mine );
 		const auto* it = findShapeIndex( indexOf, mineKey );
@@ -168,7 +164,8 @@ int Box3DWorld::contactImpulsesByShapeKey( BodyHandle h, std::vector<ShapeImpuls
 	for ( int i = 0; i < n; ++i )
 	{
 		const b3ContactData& cd = data[static_cast<size_t>( i )];
-		const bool aIsMine = sameBody( b3Shape_GetBody( cd.shapeIdA ), id );
+		const b3BodyId a = b3Shape_GetBody( cd.shapeIdA );
+		const bool aIsMine = B3_ID_EQUALS( a, id );
 		float total = 0.0f;
 		for ( int m = 0; m < cd.manifoldCount; ++m )
 		{
@@ -217,7 +214,7 @@ int Box3DWorld::getContactsByHandle( BodyHandle h, std::vector<ContactPoint>& ou
 		const b3ContactData& cd = data[static_cast<size_t>( i )];
 		const b3BodyId a = b3Shape_GetBody( cd.shapeIdA );
 		const b3BodyId b = b3Shape_GetBody( cd.shapeIdB );
-		const bool thisIsA = sameBody( a, id );
+		const bool thisIsA = B3_ID_EQUALS( a, id );
 		const b3BodyId other = thisIsA ? b : a;
 		const b3Pos centerA = b3Body_GetWorldCenter( a ); // anchors are relative to A's centre of mass
 		for ( int m = 0; m < cd.manifoldCount; ++m )
@@ -263,7 +260,7 @@ int Box3DWorld::manifoldPointsByHandle( BodyHandle h, std::vector<ManifoldPointI
 								 static_cast<uint64_t>( cd.contactId.generation );
 		const b3BodyId a = b3Shape_GetBody( cd.shapeIdA );
 		const b3BodyId b = b3Shape_GetBody( cd.shapeIdB );
-		const bool thisIsA = sameBody( a, id );
+		const bool thisIsA = B3_ID_EQUALS( a, id );
 		const b3BodyId other = thisIsA ? b : a;
 		const b3Pos centerA = b3Body_GetWorldCenter( a ); // anchors are relative to A's centre of mass
 		const float sgn = thisIsA ? 1.0f : -1.0f;		  // the manifold normal points from A to B
@@ -473,7 +470,8 @@ int Box3DWorld::touchingByHandle( BodyHandle h, std::vector<TouchingBody>& out )
 	for ( int i = 0; i < n; ++i )
 	{
 		const b3ContactData& cd = data[static_cast<size_t>( i )];
-		const bool thisIsA = sameBody( b3Shape_GetBody( cd.shapeIdA ), id );
+		const b3BodyId a = b3Shape_GetBody( cd.shapeIdA );
+		const bool thisIsA = B3_ID_EQUALS( a, id );
 		const b3ShapeId mine = thisIsA ? cd.shapeIdA : cd.shapeIdB;
 		const b3ShapeId theirs = thisIsA ? cd.shapeIdB : cd.shapeIdA;
 		const b3BodyId other = b3Shape_GetBody( theirs );

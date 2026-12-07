@@ -112,7 +112,7 @@ uint64_t stickyStateKey( Box3DSharedState& st, SIM_ObjectArray& objects )
 		const Box3DJointNetwork& net = kv.second;
 		if ( net.visited != st.syncStamp )
 			continue;
-		const SIM_Object* obj = box3dObjectById( objects, net.objectId, st.objectsSorted );
+		const SIM_Object* obj = box3dObjectById( objects, net.objectId );
 		NetworkSource src;
 		src.inGroup = net.inGroup;
 		src.relName = net.relName;
@@ -145,7 +145,7 @@ void countExistingLines( Box3DSharedState& st, SIM_ObjectArray& objects, StickyC
 		const Box3DJointNetwork& net = kv.second;
 		if ( net.visited != st.syncStamp )
 			continue;
-		const SIM_Object* obj = box3dObjectById( objects, net.objectId, st.objectsSorted );
+		const SIM_Object* obj = box3dObjectById( objects, net.objectId );
 		if ( !obj )
 			continue;
 		NetworkSource src;
@@ -520,7 +520,7 @@ void decideHits( Box3DSharedState& st, SIM_ObjectArray& objects, bool weld, cons
 		// The frame's first ask copies the network's geometry for writing (the simulation cache keeps last frame's).
 		UT_PerfMonAutoSolveEvent copy(
 			solver, "Stepping Simulation}/{Sticky Collisions}/{Deciding}/{Making Lines}/{Copying Geometry" );
-		SIM_Object* obj = box3dObjectById( objects, net->objectId, st.objectsSorted );
+		SIM_Object* obj = box3dObjectById( objects, net->objectId );
 		NetworkSource src;
 		src.inGroup = net->inGroup;
 		src.relName = net->relName;
@@ -832,7 +832,7 @@ StickyStats writeSticky( Box3DSharedState& st, SIM_ObjectArray& objects )
 			return;
 		}
 		Box3DJointNetwork& net = netIt->second;
-		SIM_Object* obj = box3dObjectById( objects, net.objectId, st.objectsSorted );
+		SIM_Object* obj = box3dObjectById( objects, net.objectId );
 		NetworkSource src;
 		src.inGroup = net.inGroup;
 		src.relName = net.relName;

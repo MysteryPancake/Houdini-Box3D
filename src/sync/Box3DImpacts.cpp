@@ -379,7 +379,7 @@ void recordImpacts( Box3DSharedState& st, SIM_ObjectArray& objects, const SIM_Ti
 	for ( size_t gi = 0; gi < st.impactGroupCount; ++gi )
 	{
 		const Box3DImpactGroup& grp = st.impactGroups[gi];
-		SIM_Object* obj = box3dObjectById( objects, grp.objectId, st.objectsSorted );
+		SIM_Object* obj = box3dObjectById( objects, grp.objectId );
 		if ( !obj )
 			continue;
 		SIM_Impacts* imp = SIM_DATA_CREATE( *obj, SIM_IMPACTS_DATANAME, SIM_Impacts, 0 );
@@ -392,7 +392,7 @@ void recordImpacts( Box3DSharedState& st, SIM_ObjectArray& objects, const SIM_Ti
 	std::sort( wrote.begin(), wrote.end() );
 	for ( const int id : st.impactObjects )
 		if ( !std::binary_search( wrote.begin(), wrote.end(), id ) )
-			if ( SIM_Object* obj = box3dObjectById( objects, id, st.objectsSorted ) )
+			if ( SIM_Object* obj = box3dObjectById( objects, id ) )
 				obj->removeNamedSubData( SIM_IMPACTS_DATANAME );
 	st.impactObjects.swap( wrote );
 }

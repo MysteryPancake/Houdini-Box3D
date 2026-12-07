@@ -173,7 +173,7 @@ GA_RWHandleIA ensureArray( GU_Detail* gdp, const char* name )
 // them.
 SIM_GeometryCopy* touchGeometry( Box3DSharedState& st, SIM_ObjectArray& objects, int objectId, SIM_Object*& obj )
 {
-	obj = box3dObjectById( objects, objectId, st.objectsSorted );
+	obj = box3dObjectById( objects, objectId );
 	return obj ? box3dWritableGeometry( *obj, SIM_GEOMETRY_DATANAME ) : nullptr;
 }
 

@@ -273,8 +273,6 @@ struct Box3DSharedState
 	// solver Reap At Frame End: points that die during the step (aging) are
 	// deleted at its end; else kept this frame and deleted by the next step
 	bool reapAtFrameEnd = true;
-	// this solve's objects are in id order (box3dObjectById may binary search)
-	bool objectsSorted = false;
 	uint64_t bodyVersion = 0; // bumped whenever bodies are added or removed
 	// Objects the sync scanned in full this step (an object whose markers are
 	// unchanged is skipped, and none of its bodies can differ from the mirror).

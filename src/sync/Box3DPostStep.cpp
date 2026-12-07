@@ -136,7 +136,7 @@ void recordFingerprintsAfterWrites( Box3DSharedState& st, SIM_ObjectArray& objec
 		const bool follows = followers != st.sourceCaches.end() && followers->second.followersKnown;
 		if ( !synced && !follows )
 			continue;
-		const SIM_Object* obj = box3dObjectById( objects, objectId, st.objectsSorted );
+		const SIM_Object* obj = box3dObjectById( objects, objectId );
 		const SIM_Geometry* geo = obj ? SIM_DATA_GETCONST( *obj, SIM_GEOMETRY_DATANAME, SIM_Geometry ) : nullptr;
 		if ( !geo )
 			continue;
@@ -172,7 +172,7 @@ namespace
 // when it is gone, or its Geometry cannot be written).
 SIM_GeometryCopy* runGeometry( Box3DSharedState& st, SIM_ObjectArray& objects, int objectId, SIM_Object*& obj )
 {
-	obj = box3dObjectById( objects, objectId, st.objectsSorted );
+	obj = box3dObjectById( objects, objectId );
 	return obj ? box3dWritableGeometry( *obj, SIM_GEOMETRY_DATANAME ) : nullptr;
 }
 

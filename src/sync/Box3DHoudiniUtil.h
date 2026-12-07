@@ -97,39 +97,22 @@ inline SIM_GeometryCopy* box3dWritableGeometry( SIM_Object& obj, const char* nam
 	return SIM_DATA_CREATE( obj, name, SIM_GeometryCopy, SIM_DATA_RETURN_EXISTING | SIM_DATA_ADOPT_EXISTING_ON_DELETE );
 }
 
-// True if `objects` is in ascending object id order (checked once per solve).
-inline bool box3dObjectsSortedById( SIM_ObjectArray& objects )
+// The object with this id, or null. A binary search: SIM_ObjectArray::add keeps
+// the array in id order. SIM_ObjectArray::findObjectById is slower.
+inline SIM_Object* box3dObjectById( const SIM_ObjectArray& objects, int id )
 {
-	for ( int i = 1; i < objects.entries(); ++i )
-		if ( objects( i - 1 )->getObjectId() > objects( i )->getObjectId() )
-			return false;
-	return true;
-}
-
-// The object with this id, or null. Binary search when `sorted`
-// (box3dObjectsSortedById: then a miss is final, no scan); an array not known
-// to be sorted is scanned linearly.
-inline SIM_Object* box3dObjectById( SIM_ObjectArray& objects, int id, bool sorted )
-{
-	if ( sorted )
+	int lo = 0, hi = static_cast<int>( objects.entries() );
+	while ( lo < hi )
 	{
-		int lo = 0, hi = static_cast<int>( objects.entries() );
-		while ( lo < hi )
-		{
-			const int mid = lo + ( hi - lo ) / 2;
-			const int mid_id = objects( mid )->getObjectId();
-			if ( mid_id == id )
-				return objects( mid );
-			if ( mid_id < id )
-				lo = mid + 1;
-			else
-				hi = mid;
-		}
-		return nullptr;
+		const int mid = lo + ( hi - lo ) / 2;
+		const int mid_id = objects( mid )->getObjectId();
+		if ( mid_id == id )
+			return objects( mid );
+		if ( mid_id < id )
+			lo = mid + 1;
+		else
+			hi = mid;
 	}
-	for ( int i = 0; i < objects.entries(); ++i )
-		if ( objects( i )->getObjectId() == id )
-			return objects( i );
 	return nullptr;
 }
 

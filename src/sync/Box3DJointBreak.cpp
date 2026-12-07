@@ -1390,7 +1390,7 @@ int jointsAfterStep( Box3DSharedState& st, SIM_ObjectArray& objects, const SIM_S
 		const bool needWrite = anyBroken || st.constraintAgeDt > 0.0f || todo.active > 0;
 		if ( !needWrite && !testAll )
 			continue;
-		SIM_Object* obj = box3dObjectById( objects, net.objectId, st.objectsSorted );
+		SIM_Object* obj = box3dObjectById( objects, net.objectId );
 		NetworkSource src;
 		src.inGroup = net.inGroup;
 		src.relName = net.relName;

@@ -165,7 +165,7 @@ int writeWholeObjects( Box3DSharedState& st, SIM_ObjectArray& objects, const std
 		{
 			const b3dop::BodyMove& mv = st.moves[static_cast<size_t>( mi )];
 			Box3DBodyMirror* entry = static_cast<Box3DBodyMirror*>( mv.userData );
-			SIM_Object* obj = box3dObjectById( objects, entry->objectId, st.objectsSorted );
+			SIM_Object* obj = box3dObjectById( objects, entry->objectId );
 			if ( !obj )
 				continue;
 			entry->awake = !mv.fellAsleep;
@@ -550,7 +550,7 @@ void SIM_SolverBox3D::writeResultsBack( SIM_Box3DWorld& worldData, SIM_ObjectArr
 
 	// Grouped by object, so each geometry is locked once.
 	forEachObjectRun( items, [&]( size_t begin, size_t end ) {
-		SIM_Object* obj = box3dObjectById( objects, items[begin].objectId, st->objectsSorted );
+		SIM_Object* obj = box3dObjectById( objects, items[begin].objectId );
 		if ( !obj )
 			return;
 

@@ -7,6 +7,7 @@
 // agent is not a piece). Also writes the per-transform arrays and the agent's pose back
 // (writeAgentArrays).
 #include "Box3DSolverInternal.h"
+#include "core/Box3DAffectorMath.h" // mulMatrix4
 
 #include <GA/GA_PrimitiveTypes.h>
 #include <GEO/GEO_Primitive.h>
@@ -175,19 +176,6 @@ bool planBody( b3dop::Box3DWorld& world, const TransformShape& shape, const doub
 	out.massScale = layerCapsule( *sgdp ) ? kAgentMassScale : 1.0;
 	b3dop::xformPoint( world4, pivot, out.pose.pos );
 	return true;
-}
-
-// The row-vector product a * b of two row-major 4x4 matrices.
-void mul4( const double a[16], const double b[16], double out[16] )
-{
-	for ( int r = 0; r < 4; ++r )
-		for ( int k = 0; k < 4; ++k )
-		{
-			double v = 0.0;
-			for ( int j = 0; j < 4; ++j )
-				v += a[r * 4 + j] * b[j * 4 + k];
-			out[r * 4 + k] = v;
-		}
 }
 
 // The shape's point in its transform's own space: the body's centre of mass.
@@ -591,11 +579,8 @@ void syncAgentBodies( Box3DSharedState& st, Box3DObjectSync& os, int objectId, c
 			for ( size_t t = 0; t < n; ++t )
 			{
 				double local[16];
-				const UT_Matrix4F& m = ( *xforms )( static_cast<exint>( t ) );
-				for ( int r = 0; r < 4; ++r )
-					for ( int k = 0; k < 4; ++k )
-						local[r * 4 + k] = m( r, k );
-				mul4( local, full, now[t].data() );
+				box3dToArray( ( *xforms )( static_cast<exint>( t ) ), local );
+				b3dop::mulMatrix4( local, full, now[t].data() );
 			}
 		};
 		const GU_AgentRig& rig = *agent->getRig();
@@ -832,24 +817,6 @@ UT_Matrix4D matrixOf( const std::array<double, 16>& a )
 	return m;
 }
 
-UT_Matrix3D rotationPart( const UT_Matrix4D& m )
-{
-	UT_Matrix3D r;
-	for ( int i = 0; i < 3; ++i )
-		for ( int j = 0; j < 3; ++j )
-			r( i, j ) = m( i, j );
-	return r;
-}
-
-UT_Matrix4D toDouble( const UT_Matrix4F& m )
-{
-	UT_Matrix4D d;
-	for ( int i = 0; i < 4; ++i )
-		for ( int j = 0; j < 4; ++j )
-			d( i, j ) = m( i, j );
-	return d;
-}
-
 // The agent's pose from its bodies' motion since they were made. A body's
 // transform moves rigidly with it: its origin to the body's centre plus its
 // rest offset turned by the rotation since, its axes turned by it. The root
@@ -946,7 +913,7 @@ void poseAgent( AgentPoseJob& job )
 		UT_Matrix3D turn;
 		UT_QuaternionD( q[0], q[1], q[2], q[3] ).getRotationMatrix( turn );
 		const UT_Matrix4D j0 = matrixOf( rest[i] );
-		UT_Matrix3D axes = rotationPart( j0 );
+		UT_Matrix3D axes( j0 );
 		axes *= turn;
 		const UT_Vector3D offset = ( UT_Vector3D( j0( 3, 0 ), j0( 3, 1 ), j0( 3, 2 ) ) -
 									 UT_Vector3D( e->pivot[0], e->pivot[1], e->pivot[2] ) ) *
@@ -989,7 +956,7 @@ void poseAgent( AgentPoseJob& job )
 	UT_Matrix4D agentXform;
 	if ( topmost )
 	{
-		UT_Matrix4D rootWorld = toDouble( ( *job.worldPtr )( root ) ), rootInv;
+		UT_Matrix4D rootWorld( ( *job.worldPtr )( root ) ), rootInv;
 		if ( rootWorld.invert( rootInv ) != 0 )
 		{
 			job.root = false;
@@ -1003,7 +970,7 @@ void poseAgent( AgentPoseJob& job )
 			for ( int b = 0; b < 4; ++b )
 				agentXform( a, b ) = job.full[a * 4 + b];
 	}
-	UT_Matrix3D rot = rotationPart( agentXform );
+	UT_Matrix3D rot( agentXform );
 	for ( int i = 0; i < 3; ++i )
 	{ // the agent's units are in its transforms
 		UT_Vector3D row( rot( i, 0 ), rot( i, 1 ), rot( i, 2 ) );
@@ -1036,11 +1003,11 @@ void poseAgent( AgentPoseJob& job )
 		const int p = parents[i];
 		if ( p < 0 )
 		{
-			target[i] = toDouble( ( *job.worldPtr )( static_cast<exint>( i ) ) );
+			target[i] = UT_Matrix4D( ( *job.worldPtr )( static_cast<exint>( i ) ) );
 			return;
 		}
 		self( self, static_cast<size_t>( p ) );
-		target[i] = toDouble( ( *job.localPtr )( static_cast<exint>( i ) ) ) * target[static_cast<size_t>( p )];
+		target[i] = UT_Matrix4D( ( *job.localPtr )( static_cast<exint>( i ) ) ) * target[static_cast<size_t>( p )];
 	};
 	job.worlds.setSize( static_cast<exint>( n ) );
 	for ( size_t i = 0; i < n; ++i )
@@ -1090,7 +1057,7 @@ void writeAgentArrays( Box3DSharedState& st, SIM_ObjectArray& objects )
 		Box3DObjectSync& os = kv.second;
 		if ( os.visited != st.syncStamp || os.agents.empty() )
 			continue;
-		SIM_Object* obj = box3dObjectById( objects, kv.first, st.objectsSorted );
+		SIM_Object* obj = box3dObjectById( objects, kv.first );
 		if ( !obj )
 			continue;
 		SIM_GeometryCopy* geo = box3dWritableGeometry( *obj, SIM_GEOMETRY_DATANAME );
