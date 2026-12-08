@@ -3,8 +3,8 @@
 What is still to do, and what to add to the Box3D fork. Keep each item to a line or two; remove it once done. What is
 unverified: [status.md](status.md), [status-areas.md](status-areas.md). Index and rules: [CLAUDE.md](../../CLAUDE.md).
 
-* Glue's frame cost on a 3200 brick wall (`bench.py wall:w=80,h=40`, Glue as One Body on; 4.5 ms on 2026-12-04, welds
-  10 to 13): of Updating Constraint States' 0.7 to 0.85 ms, Advancing Glue is 0.11 to 0.13 (below); Writing Joints is
+* Glue's frame cost on a 3200 brick wall (`bench.py wall:w=80,h=40`, Glue as One Body on; 4.5 ms on 2026-12-04):
+  of Updating Constraint States' 0.7 to 0.85 ms, Advancing Glue is 0.11 to 0.13 (below); Writing Joints is
   [joint-live-frames.md](joint-live-frames.md)'s "Cost". Glue Hits as a compound (two `collectGlueHits` calls a
   frame, Substeps 2) on `wall:w=210,h=105,compound=1` (22050 pieces, 2026-12-04) is 0.2 ms a frame at rest and 0.8
   during the hit, against a 3.4 to 4.5 ms Box3D step. Without Glue as One Body, Applying Glue Materials (the merge
@@ -12,8 +12,8 @@ unverified: [status.md](status.md), [status-areas.md](status-areas.md). Index an
   0.2 ms a frame in the debris phase, 0 while the wall is hit. Pre-Solve's Estimating Glue Breaks (the trial step,
   `estimateGlueBreaks`) is not measured on these walls yet. On
   welds `Glue Hits` is 0.65 a frame (it was 1.5 with a record per contact point: 12500 points a call to convert and
-  look up twice each) from the per-pair records of `getContactImpulseSums`, `Box3D Step` is 4 to 5 and the rest is the
-  weld solve. Advancing Glue on that wall (6280 bonds; the bond list is kept between frames, `glueMirror`, and the
+  look up twice each) from the per-pair records of `getContactImpulseSums`.
+  Advancing Glue on that wall (6280 bonds; the bond list is kept between frames, `glueMirror`, and the
   spread goes from the nodes with hits, `GlueGraph`) is 0.11 to 0.13 ms a frame awake, of which the
   spread is a few microseconds. What is left passes over every bond: the decay and break test, and the
   copy back (0.03).

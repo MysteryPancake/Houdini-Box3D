@@ -1,5 +1,6 @@
 """Solver, UI and caching checks: the joint / Data / Solver parameter UI, node messages, cache
-continuity, removing the object that carries the world, scene scale, a single thread."""
+continuity, removing the object that carries the world, scene scale, a single thread, and the speed cap, impact speed
+and force wake-up settings."""
 
 import os
 import re
@@ -26,13 +27,15 @@ from b3dtest import (
     packed_object,
     packed_positions,
     plain_points,
+    point_attributes,
     set_expression,
     set_menu_token,
     set_parm,
     sop_solver,
     step,
 )
-from checks_sop_common import plain_scene, PORTED, SopNet
+from checks_output import DROPPED, impact_records
+from checks_sop_common import edit_each_step, plain_scene, PORTED, SopNet
 
 
 
@@ -499,6 +502,56 @@ def test_single_thread():
 test_single_thread.env = {"HOUDINI_MAXTHREADS": "1"}
 
 
+# ---------------------------------------------------------------------------
+# Max Linear Speed, Impact Min Speed, Forces Wake Bodies
+# ---------------------------------------------------------------------------
+
+
+def test_max_linear_speed():
+    """A box falling for 1 s reaches about 9.4 units/s, but only 2 with the solver's Max Linear Speed at 2."""
+    speeds = {}
+    for cap in (None, 2.0):
+        dop, names = plain_scene(f"max_speed{int(bool(cap))}", [{"size": (1, 1, 1), "center": (0, 20, 0)}],
+                                 parms={"maxlinearspeed": cap} if cap else None)
+        track = step(dop, 24, lambda sim, f: point_attributes(sim, "pieces", names[0], ["v"])["v"])
+        speeds[cap] = -track[24][1]
+    ok = speeds[None] > 8.0 and abs(speeds[2.0] - 2.0) < 0.05
+    return [Result("max_linear_speed", Result.PASS if ok else Result.FAIL,
+                   f"falling speed after 1 s: {speeds[None]:.2f} by default (expected about 9.4), {speeds[2.0]:.2f} "
+                   f"with Max Linear Speed 2")]
+
+
+def test_impact_min_speed():
+    """A box landing at about 4.4 units/s records impacts with Impact Min Speed 1 and none with 8."""
+    counts = {}
+    for minimum in (1.0, 8.0):
+        dop, _ = plain_scene(f"impact_speed{int(minimum)}", [DROPPED], ground={"bounce": 0.0}, data={"addimpact": 1},
+                             parms={"impactminspeed": minimum})
+        track = step(dop, 30, lambda sim, f: impact_records(sim, "pieces"))
+        counts[minimum] = sum(len(records) for records in track.values())
+    ok = counts[1.0] > 0 and counts[8.0] == 0
+    return [Result("impact_min_speed", Result.PASS if ok else Result.FAIL,
+                   f"impact records over 30 frames: {counts[1.0]} with Impact Min Speed 1 (expected some), "
+                   f"{counts[8.0]} with 8 (expected 0)")]
+
+
+def test_forces_wake():
+    """A sleeping 1 kg box given a point `force` every step, no gravity: it stays asleep where it is, and with Forces
+    Wake Bodies on it wakes and is pushed along."""
+    moved = {}
+    for wake in (0, 1):
+        dop, names = plain_scene(f"forces_wake{wake}", [{"size": (1, 1, 1), "center": (0, 2, 0),
+                                                         "attrs": {"computemass": 0, "mass": 1.0, "awake": 0}}],
+                                 gravity=(0, 0, 0), parms={"forceswake": wake})
+        edit_each_step(dop, "v@force = {5, 0, 0};")
+        track = step(dop, 24, lambda sim, f: packed_positions(sim, "pieces")[names[0]])
+        moved[wake] = track[24][0]
+    ok = abs(moved[0]) < 1e-3 and moved[1] > 1.0
+    return [Result("forces_wake", Result.PASS if ok else Result.FAIL,
+                   f"moved in 1 s: {moved[0]:.3f} with Forces Wake Bodies off (expected 0), {moved[1]:.3f} on "
+                   f"(expected about 2.3)")]
+
+
 TESTS = {
     "ui": test_ui,
     "messages": test_messages,
@@ -507,4 +560,7 @@ TESTS = {
     "remove_world_object": test_remove_world_object,
     "scale": test_scale,
     "single_thread": test_single_thread,
+    "max_linear_speed": test_max_linear_speed,
+    "impact_min_speed": test_impact_min_speed,
+    "forces_wake": test_forces_wake,
 }

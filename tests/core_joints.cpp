@@ -423,6 +423,33 @@ int main()
 		CHECK( std::fabs( p[1] - 4.0 ) < 0.02 && std::fabs( p[0] ) < 1e-3 );
 	}
 
+	// ---- a parallel joint's Max Torque is the torque it gives, small tilt or large ----
+	{
+		WorldSettings nog = ws;
+		nog.gravity[1] = 0.0f;
+		Box3DWorld w;
+		CHECK( w.create( nog ) );
+		const BodyHandle b = box( w, 0, 0, 0 );
+		const float still[3] = { 0, 0, 0 }, spin[3] = { 5, 0, 0 };
+		CHECK( w.setVelocityByHandle( b, still, spin ) );
+		JointSettings s = Box3DWorld::defaultJointSettings( JointType::Parallel );
+		s.stiffness = 10.0f;
+		s.dampingRatio = 1.0f;
+		s.maxTorque = 0.01f; // far below what stopping the spin takes
+		const JointHandle j = w.createJoint( JointType::Parallel, 0, b, frame( 0, 0, 0 ), frame( 0, 0, 0 ), s );
+		CHECK( j != 0 );
+		for ( int n : { 2, 18 } ) // 10 degrees tilted, then 95
+		{
+			steps( w, n );
+			JointFeedback fb;
+			CHECK( w.jointFeedback( j, JointType::Parallel, fb ) );
+			const float torque =
+				std::sqrt( fb.torque[0] * fb.torque[0] + fb.torque[1] * fb.torque[1] + fb.torque[2] * fb.torque[2] );
+			std::printf( "parallel: torque %.5f of a Max Torque of 0.01\n", torque );
+			CHECK( std::fabs( torque - 0.01f ) < 1e-4f );
+		}
+	}
+
 	// ---- spherical with a cone limit, motor joint, parallel, wheel: made,
 	// stepped, no asserts ----
 	{
