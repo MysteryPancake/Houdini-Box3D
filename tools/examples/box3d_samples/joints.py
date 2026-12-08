@@ -237,8 +237,9 @@ A box hangs from a hinge (a revolute joint) to the world at its top, turning abo
 swings back and forth, held in by the joint's spring and limits.""",
                   try_=TRY_NODE.format(kind='Revolute', what='turn on Enable Motor, Enable Spring or Enable Limit')
                        + ' For a harder swing, change w in box_points.',
-                  joints=[node("revolute", "hinge", stiffness=2.0, damping_ratio=0.7, max_motor_torque=5000.0,
-                               motor_speed=0.0, lower_angle=-35.0, upper_angle=35.0)],
+                  joints=[node("revolute", "hinge", stiffness=2.0, damping_ratio=0.7, limit_spring_torque=1,
+                               max_spring_torque=50000.0, max_motor_torque=5000.0, motor_speed=0.0,
+                               lower_angle=-35.0, upper_angle=35.0)],
                   lines=[("", (0, 5.5, 0), "box0", (0, 5.5, 0), "hinge")])
 
 

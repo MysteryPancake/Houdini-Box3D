@@ -76,6 +76,7 @@ struct JointSettings
 	bool limitSpringForce = false;	   // maxTensionForce, maxCompressionForce (distance)
 	bool limitMaxLength = false;	   // maxLength (distance)
 	bool limitTorque = false;		   // maxTorque (parallel)
+	bool limitSpringTorque = false;	   // maxSpringTorque (revolute)
 	float forceThreshold = -1.0f;	   // breaks above this force; < 0: never
 	float torqueThreshold = -1.0f;	   // breaks above this torque; < 0: never
 	float constraintStiffness = 60.0f; // Hz: how hard the joint pulls back to its frames
@@ -139,7 +140,7 @@ struct JointSettings
 	float angularVelocity[3] = { 0, 0, 0 }; // rad/s
 	float maxVelocityTorque = 0.0f;
 	float maxSpringForce = 0.0f;
-	float maxSpringTorque = 0.0f;
+	float maxSpringTorque = -1.0f; // also revolute; < 0: unlimited there, none on the motor joint
 
 	// Parallel.
 	float maxTorque = -1.0f; // < 0: unlimited
@@ -408,6 +409,9 @@ inline const std::vector<JointParam>& jointParams()
 		enabledBy( jp( "target_angle", "Target Angle", R, &S::targetAngle,
 					   "Angle the spring pulls toward, -180 to 180 degrees.", K::Angle ),
 				   "enable_spring" ),
+		enabledBy( neverWhenOff( jp( "limit_spring_torque", "Limit Spring Torque", R, &S::limitSpringTorque,
+									 "Cap the torque the spring may use." ) ),
+				   "enable_spring" ),
 		jp( "enable_limit", "Enable Limit", R | P | D, &S::enableLimit,
 			"Keep the joint between its lower and upper limits." ),
 		enabledBy( jp( "lower_angle", "Lower Angle", R, &S::lowerAngle, "Lowest angle allowed, in degrees.", K::Angle ),
@@ -460,8 +464,9 @@ inline const std::vector<JointParam>& jointParams()
 			"Largest torque used to reach the angular velocity." ),
 		jp( "max_spring_force", "Max Spring Force", M, &S::maxSpringForce,
 			"Largest force the position spring may use." ),
-		jp( "max_spring_torque", "Max Spring Torque", M, &S::maxSpringTorque,
-			"Largest torque the rotation spring may use." ),
+		enabledBy( jp( "max_spring_torque", "Max Spring Torque", M | R, &S::maxSpringTorque,
+					   "Largest torque the rotation spring may use." ),
+				   "limit_spring_torque" ),
 
 		// ---- parallel ----
 		neverWhenOff( jp( "limit_torque", "Limit Torque", Pa, &S::limitTorque, "Cap the torque the spring may use." ) ),
@@ -720,6 +725,7 @@ inline JointSettings nodeJointDefaults( JointType t, JointSettings s )
 			s.motorSpeed = 90.0f * deg;
 			s.lowerAngle = -45.0f * deg;
 			s.upperAngle = 45.0f * deg;
+			s.maxSpringTorque = 1000.0f; // behind Limit Spring Torque
 			break;
 		case JointType::Prismatic:
 			spring( s.stiffness, s.dampingRatio );

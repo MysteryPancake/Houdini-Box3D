@@ -23,7 +23,8 @@ Bullet solver does.
 **Core** (`Box3DJoints.h`, `Box3DWorld`, tested in `tests/core_joints.cpp`):
 * `JointType` (weld, spherical, revolute, prismatic, distance, motor, parallel, wheel, filter, motionlock) and
   `JointSettings`: every setting of every type in Box3D units (radians, rad/s, Hz). Box3D's FLT_MAX caps are negative
-  values here (unlimited): break thresholds, parallel `maxTorque`, distance `maxLength`, `maxTensionForce`,
+  values here (unlimited): break thresholds, parallel `maxTorque`, revolute `maxSpringTorque` (the motor joint
+  shares it, where a negative value is no torque), distance `maxLength`, `maxTensionForce`,
   `maxCompressionForce` (Box3D's signed `lowerSpringForce` / `upperSpringForce`, renamed so the sign cannot be got
   wrong). Distance `restLength < 0` (`restlength`) = the anchors' distance when the joint is made. Weld:
   `enableLinearSpring` / `enableAngularSpring` (off = rigid; Box3D's own rule is "hertz 0 = rigid", which reads
@@ -46,13 +47,14 @@ Bullet solver does.
   would do nothing, or lock a limit at 0..0). Springs start at Bullet Soft's 10 Hz, damping ratio 1. Only the node UI
   uses these.
 * Switches for "never / unlimited" (`JointParam::neverWhenOff`: Breakable, Set Rest Length, Limit Spring Force, Limit
-  Max Length, Limit Torque): ordinary toggle settings in `jointParams()`, so each is a primitive attribute, in the
-  fingerprint and `sameJointSettings`, as Bullet's Enable Plasticity. The settings they gate name them in `enabledBy`.
-  `resolveJointToggles(s, type)` writes -1 into those while the switch is off (`jointToggleGates`); the sync runs it
-  after `applyOverrides`, so the node's or the line's switch and value both count and a line can turn a limit on or
-  off. The node's `settings()` leaves the values as they are.
-* `jointParamRange(p, type)`: each float's slider; a hard 0 minimum where `sanitized` (Box3DWorldJoints.cpp) would clamp
-  anyway. `motor_speed` has an angle range on revolute and a linear one elsewhere.
+  Max Length, Limit Torque, Limit Spring Torque): ordinary toggle settings in `jointParams()`, so each is a primitive
+  attribute, in the fingerprint and `sameJointSettings`, as Bullet's Enable Plasticity. The settings they gate name them
+  in `enabledBy`. `resolveJointToggles(s, type)` writes -1 into those while the switch is off (`jointToggleGates`); the
+  sync runs it after `applyOverrides`, so the node's or the line's switch and value both count and a line can turn a
+  limit on or off. The node's `settings()` leaves the values as they are.
+* `jointParamRange(p, type)`: each float's slider; a hard 0 minimum where the core (Box3DWorldJoints.cpp) would clamp
+  anyway, and on revolute `max_spring_torque`, where a negative value means unlimited. `motor_speed` has an angle range
+  on revolute and a linear one elsewhere.
 * Houdini units in one place: `jointParamSize` (1 or 3 values), `setJointParam` (Houdini values -> settings: degrees
   -> radians, toggles, Euler rotations through a caller-supplied converter, `box3dEulerToQuat`) and `getJointParam`
   (the inverse, for node defaults). Used by the nodes and by the primitive overrides (for everything but floats,
@@ -75,8 +77,9 @@ Bullet solver does.
   frame is a small float offset from it far from the origin. A world end's frames in this API stay world frames
   (`jointLocalFrames` adds the anchor body's position back). Settings are clamped first (`sanitized`) to what Box3D asserts on:
   non-negative stiffness / damping / caps, ordered limits, cone angles 0..pi/2, revolute target -pi..pi, finite
-  vectors, unit quaternions (the test checks `assertCount` does not move in a RelWithDebInfo build). Filter joints
-  always have `collideConnected` off.
+  vectors, unit quaternions (the test checks `assertCount` does not move in a RelWithDebInfo build). `maxSpringTorque`
+  is not clamped there: the motor joint clamps it where it is created and updated, and revolute reads a negative value
+  as unlimited. Filter joints always have `collideConnected` off.
 * Motion Lock (`b3MotionLockJointDef`, settings `lockLinearX/Y/Z`, `lockAngularXY`; node parameters `lock_x`,
   `lock_y`, `lock_z`, `lock_angular_xy`) replaces Box3D's removed per-body motion locks, so there is no `lock_linear`
   / `lock_angular` point attribute. The locks are along frame A's axes; a world-anchored line (empty name on one end)

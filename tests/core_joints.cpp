@@ -65,6 +65,9 @@ int main()
 			   "{ limit_spring_force == 0 } { enable_spring == 0 }" );
 		CHECK( disableWhen( "force_threshold", JointType::Revolute ) == "{ breakable == 0 }" );
 		CHECK( disableWhen( "max_torque", JointType::Parallel ) == "{ limit_torque == 0 }" );
+		CHECK( disableWhen( "max_spring_torque", JointType::Revolute ) ==
+			   "{ limit_spring_torque == 0 } { enable_spring == 0 }" );
+		CHECK( disableWhen( "max_spring_torque", JointType::Motor ).empty() );
 		// Switches that mean "never / unlimited" when off (neverWhenOff): settings of their own (a toggle with a
 		// member, so an attribute), each gating at least one setting whose Box3D default is the -1 it gets when the
 		// switch is off, on every type the switch is on.
@@ -87,7 +90,7 @@ int main()
 				}
 			CHECK( gated == nt.types );
 		}
-		CHECK( switches == 5 );
+		CHECK( switches == 6 );
 		// Node defaults: every toggle's settings do something when turned on, and
 		// nothing behind a switch starts negative (its slider has a hard 0
 		// minimum).
@@ -400,6 +403,40 @@ int main()
 		w.getVelocityByHandle( b, v, av );
 		std::printf( "revolute: angular velocity z=%.3f after the update to -2\n", av[2] );
 		CHECK( std::fabs( av[2] + 2.0f ) < 0.02f );
+	}
+
+	// ---- revolute spring torque: unlimited holds the box out, a cap of half its weight's torque does not ----
+	// (The spring's strength comes from the box's own inertia, so even unlimited it sags about 0.1 rad.)
+	{
+		Box3DWorld w;
+		CHECK( w.create( ws ) );
+		const BodyHandle b = box( w, 1, 5, 0 );
+		JointSettings s = Box3DWorld::defaultJointSettings( JointType::Revolute );
+		s.enableSpring = true;
+		s.stiffness = 8.0f;
+		s.dampingRatio = 1.0f;
+		const JointHandle j = w.createJoint( JointType::Revolute, 0, b, frame( 0, 5, 0 ), frame( 0, 5, 0 ), s );
+		CHECK( j != 0 );
+		JointFeedback fb;
+		steps( w, 60 );
+		CHECK( w.jointFeedback( j, JointType::Revolute, fb ) && std::fabs( fb.extra[0] ) < 0.15f );
+
+		s.maxSpringTorque = 0.5f * 9.80665f * w.massByHandle( b ); // the anchor is 1 from the box's centre
+		w.updateJoint( j, JointType::Revolute, s );
+		float lowest = 0.0f;
+		for ( int i = 0; i < 60; ++i )
+		{
+			w.step( kDt );
+			CHECK( w.jointFeedback( j, JointType::Revolute, fb ) );
+			lowest = std::min( lowest, fb.extra[0] );
+		}
+		std::printf( "revolute spring torque capped: swung to %.3f rad\n", lowest );
+		CHECK( lowest < -1.0f );
+
+		s.maxSpringTorque = -1.0f;
+		w.updateJoint( j, JointType::Revolute, s );
+		steps( w, 120 );
+		CHECK( w.jointFeedback( j, JointType::Revolute, fb ) && std::fabs( fb.extra[0] ) < 0.15f );
 	}
 
 	// ---- prismatic: slides down a rotated axis until its limit ----

@@ -87,7 +87,6 @@ JointSettings sanitized( const JointSettings& in )
 	s.maxVelocityForce = nonNegOr( s.maxVelocityForce );
 	s.maxVelocityTorque = nonNegOr( s.maxVelocityTorque );
 	s.maxSpringForce = nonNegOr( s.maxSpringForce );
-	s.maxSpringTorque = nonNegOr( s.maxSpringTorque );
 	s.maxSpinTorque = nonNegOr( s.maxSpinTorque );
 	s.maxSteeringTorque = nonNegOr( s.maxSteeringTorque );
 	s.motorSpeed = finiteOr( s.motorSpeed );
@@ -217,6 +216,7 @@ b3JointId createRevoluteJoint( const JointBuild& j )
 	d.enableSpring = s.enableSpring;
 	d.hertz = s.stiffness;
 	d.dampingRatio = s.dampingRatio;
+	d.maxSpringTorque = cap( s.maxSpringTorque );
 	d.enableLimit = s.enableLimit;
 	d.lowerAngle = s.lowerAngle;
 	d.upperAngle = s.upperAngle;
@@ -279,7 +279,7 @@ b3JointId createMotorJoint( const JointBuild& j )
 	d.maxSpringForce = s.maxSpringForce;
 	d.angularHertz = s.angularStiffness;
 	d.angularDampingRatio = s.angularDampingRatio;
-	d.maxSpringTorque = s.maxSpringTorque;
+	d.maxSpringTorque = nonNegOr( s.maxSpringTorque );
 	return b3CreateMotorJoint( j.world, &d );
 }
 
@@ -421,6 +421,7 @@ JointSettings Box3DWorld::defaultJointSettings( JointType type )
 			s.enableSpring = d.enableSpring;
 			s.stiffness = d.hertz;
 			s.dampingRatio = d.dampingRatio;
+			s.maxSpringTorque = unlimited( d.maxSpringTorque );
 			s.enableLimit = d.enableLimit;
 			s.lowerAngle = d.lowerAngle;
 			s.upperAngle = d.upperAngle;
@@ -633,6 +634,7 @@ void Box3DWorld::updateJoint( JointHandle h, JointType type, const JointSettings
 			b3RevoluteJoint_EnableSpring( id, s.enableSpring );
 			b3RevoluteJoint_SetSpringHertz( id, s.stiffness );
 			b3RevoluteJoint_SetSpringDampingRatio( id, s.dampingRatio );
+			b3RevoluteJoint_SetMaxSpringTorque( id, cap( s.maxSpringTorque ) );
 			b3RevoluteJoint_SetTargetAngle( id, s.targetAngle );
 			b3RevoluteJoint_EnableLimit( id, s.enableLimit );
 			b3RevoluteJoint_SetLimits( id, s.lowerAngle, s.upperAngle );
@@ -674,7 +676,7 @@ void Box3DWorld::updateJoint( JointHandle h, JointType type, const JointSettings
 			b3MotorJoint_SetMaxSpringForce( id, s.maxSpringForce );
 			b3MotorJoint_SetAngularHertz( id, s.angularStiffness );
 			b3MotorJoint_SetAngularDampingRatio( id, s.angularDampingRatio );
-			b3MotorJoint_SetMaxSpringTorque( id, s.maxSpringTorque );
+			b3MotorJoint_SetMaxSpringTorque( id, nonNegOr( s.maxSpringTorque ) );
 			break;
 		case JointType::Parallel:
 			b3ParallelJoint_SetSpringHertz( id, s.stiffness );

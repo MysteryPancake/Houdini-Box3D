@@ -386,6 +386,21 @@ def test_joint_parallel_torque():
     return check_cases("joint_parallel_torque", cases)
 
 
+def test_joint_revolute_spring_torque():
+    """A Revolute joint's spring holds a piece out sideways (a torque of 2.5 about the anchor). Max Spring Torque 0.5
+    only counts with Limit Spring Torque on, where the spring cannot hold it."""
+    angles = {}
+    for limit in (0, 1):
+        angles[limit] = turned(run_joint(f"revolute_spring_torque{limit}", "box3d_revoluteconrel",
+                                         {"enable_spring": 1, "stiffness": 8.0, "damping_ratio": 1.0,
+                                          "limit_spring_torque": limit, "max_spring_torque": 0.5},
+                                         gravity=(0, -5, 0), anchors=(FACE, FACE))[-1], 2)
+    ok = abs(angles[0]) < 10.0 and angles[1] < -45.0
+    return [Result("joint_revolute_spring_torque", Result.PASS if ok else Result.FAIL,
+                   f"droop with Max Spring Torque 0.5: Limit Spring Torque off {angles[0]:.1f} deg (under 10), "
+                   f"on {angles[1]:.1f} (below -45)")]
+
+
 def test_joint_spherical_motor_limits():
     """A Spherical joint's motor, no gravity. Motor Velocity 90 deg/s about the anchor's z turns about 86 degrees in
     1 s; with Enable Twist Limit it stops at Upper Twist Angle 30, or backwards at Lower Twist Angle -20. With an
@@ -508,6 +523,7 @@ TESTS = {
     "joint_soft_springs": test_joint_soft_springs,
     "joint_motor_turning": test_joint_motor_turning,
     "joint_parallel_torque": test_joint_parallel_torque,
+    "joint_revolute_spring_torque": test_joint_revolute_spring_torque,
     "joint_spherical_motor_limits": test_joint_spherical_motor_limits,
     "joint_prismatic_target": test_joint_prismatic_target,
     "joint_distance_caps": test_joint_distance_caps,
