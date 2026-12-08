@@ -26,8 +26,8 @@ builder, by reason:
 * No simulation, only queries or geometry tools: all of Collision, Manifold, Geometry, Tree and Replay; Benchmark's
   Height Field, Hull and SAT vs GJK (the last only with `BOX3D_INTERNAL_BENCHMARKS`); Bodies / Cast; Mesh's Height
   Field, Viewer and Creation Benchmark; Issues' Hull Crash and Thin Slab Hull.
-* Sensors and the character mover (not supported on purpose: [reference.md](reference.md)): Benchmark / Sensor, all of
-  Character, Events' Sensor Visit and Sensor Hits.
+* Sensors, the character mover and the tire joint (not supported on purpose: [reference.md](reference.md)): Benchmark /
+  Sensor, all of Character, Events' Sensor Visit and Sensor Hits, Vehicle / Wagon.
 * Keyboard control: Events / Contact, Compound / Village, Raycast Vehicle.
 * World queries during the run: Determinism / Query Spawn.
 * Compiled out of Box3D (`#if 0`): Benchmark / Large World's first copy, Ragdoll / Pose.

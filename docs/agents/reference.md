@@ -55,7 +55,10 @@ during the step (`Box3DWorld::assertCount()` delta, reported by a scope guard in
 ## Not supported on purpose
 
 * Box3D's game tools, which Houdini is not used for: sensors (trigger zones, `isSensor` and sensor events) and the
-  character mover (mover and pogo joints, `b3World_CollideMover`, `b3SolvePlanes`). The samples that need them stay
+  character mover (mover and pogo joints, `b3World_CollideMover`, `b3SolvePlanes`), and the tire joint
+  (`b3TireJoint`). The tire joint is a vehicle controller more than a joint: the caller casts each wheel every step and
+  remakes the joint whenever the ground under it changes, and the wheel has no body, so it cannot collide, come off or
+  be simulated. Houdini vehicle shots want real wheels, which the Wheel joint gives. The samples that need these stay
   unported.
 * Explosions: Houdini's Force DOPs already do this. Box3D's wind is supported: [motion-limits.md](motion-limits.md).
 * Bullet's collision padding (`bullet_collision_margin`, `bullet_adjust_geometry`, `bullet_shrink_amount`) is ignored:

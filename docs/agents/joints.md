@@ -12,7 +12,8 @@ Box3D's own settings and defaults. SideFX's own constraint data (Glue, Hard, Spr
 mapped onto Box3D joints, approximately ([joints-sidefx.md](joints-sidefx.md)). `constraint_type` (position / rotation
 / all) is read for SideFX data only; for our nodes the joint type decides what is constrained, on purpose (a generic
 joint in the fork would be needed to honour it), and a `position` or `rotation` on one warns (`typeIgnored`, test
-`constraint_type_ignored_warning`). Character-mover joints (mover, pogo) are left out.
+`constraint_type_ignored_warning`). Character-mover joints (mover, pogo) and the tire joint are left out
+([reference.md](reference.md), "Not supported on purpose").
 
 Naming: attributes holding the state at the initial pose are called `rest*` (`restlength`), or are Houdini's own (a
 network point's `P` / `orient`: the anchor's initial world frame, never written); attributes the solver keeps current

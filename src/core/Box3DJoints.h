@@ -20,7 +20,7 @@ namespace b3dop
 {
 
 // The Box3D joints that make sense for rigid bodies (no character-mover
-// joints).
+// or tire joints).
 enum class JointType : int
 {
 	Weld = 0,  // rigid, or soft with linear / angular springs
