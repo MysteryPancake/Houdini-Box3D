@@ -4,7 +4,8 @@ colliders, the ground box and its guide."""
 import math
 
 import hou
-from b3dtest import GROUND, Result, close, constraint_lines, create, display, new_geo, packed_boxes, set_parm
+from b3dtest import (GROUND, Result, close, constraint_lines, create, display, new_geo, packed_boxes, set_expression,
+                     set_parm)
 
 from checks_sop_common import _both_sops, bullet_sop, named_positions, play, solver_sop, unpacked
 
@@ -440,53 +441,84 @@ def test_solver_sop_world_anchor():
 
 
 def test_solver_sop_constraints_collision_bullet():
-    """The constraints output (Transform Pieces onto the simulation points) for constraints that name collision pieces,
-    against the RBD Bullet Solver SOP: Soft lines (Rest Length 0) from a dynamic piece to a collision piece and from one
-    collision piece to a second that moves 0.5 along x a frame. The collision pieces are not simulation points, so their
-    ends stay where the lines put them (the same in both), while the dynamic piece's end follows it. Both keep both
-    lines for 8 frames."""
+    """The constraints output for constraints that name collision pieces, beside the RBD Bullet Solver SOP: Soft lines
+    (Rest Length 0) from a dynamic piece to a collision piece and from that one to a second, which moves 0.5 along x and
+    turns 15 degrees a frame. Box3D joins them, so each end on a collision piece is carried with it (within 1e-4 of the
+    collision object's own pose, by box3d_move_pieces and by its Transform Pieces fallback); Bullet joins none and
+    leaves them where the lines put them. The dynamic piece's end follows it in both, and both keep both lines."""
     pieces, names = packed_boxes("sop_cc_pieces", [{"size": (1, 1, 1), "center": (0, 3, 0)}])
     coll, _ = packed_boxes("sop_cc_coll", [{"size": (1, 1, 1), "center": (0, 6, 0), "attrs": {"active": 0}},
                                            {"size": (1, 1, 1), "center": (4, 6, 0), "attrs": {"active": 0}}])
     src = hou.node(coll)
-    mover = src.parent().createNode("attribwrangle", "move_second")
-    mover.setInput(0, src)
-    mover.parm("class").set(2)  # points: named after their position in the input, the second one moves
-    mover.parm("snippet").set('s@name = "coll" + itoa(@ptnum); if (@ptnum == 1) @P.x += 0.5 * @Frame;')
+    namer = src.parent().createNode("attribwrangle", "name_colliders")
+    namer.setInput(0, src)
+    namer.parm("class").set(2)  # points: named after their position in the input
+    namer.parm("snippet").set('s@name = "coll" + itoa(@ptnum);')
+    mover = src.parent().createNode("xform", "move_second")
+    mover.setInput(0, namer)
+    set_parm(mover, ["group"], "1")  # the second packed piece
+    set_parm(mover, ["grouptype"], "prims")
+    set_parm(mover, ["p"], (4.0, 6.0, 0.0))
+    set_expression(mover, ["tx"], "0.5 * $F")
+    set_expression(mover, ["rz"], "15 * $F")
     display(mover)
     lines = constraint_lines("sop_cc_network", [
         (names[0], (0, 4.5, 0), "coll0", (0, 4.5, 0), "Soft", {"restlength": 0.0}),
-        ("coll0", (0, 6, 0), "coll1", (4, 6, 0), "Soft", {"restlength": 0.0})])
-    authored = {"coll0": [(0, 4.5, 0), (0, 6, 0)], "coll1": [(4, 6, 0)]}
+        ("coll0", (0, 6, 0), "coll1", (4, 7, 0), "Soft", {"restlength": 0.0})])
+    authored = {"coll0": [(0, 4.5, 0), (0, 6, 0)], "coll1": [(4, 7, 0)]}
     frames = 8
+
+    def ends_of(geo):
+        ends = {}
+        for pt in geo.points():
+            ends.setdefault(pt.attribValue("name"), []).append(pt.position())
+        return ends
 
     def sample(s_, f):
         con = s_.geometry(1)
-        ends = {}
-        for pt in con.points():
-            ends.setdefault(pt.attribValue("name"), []).append(pt.position())
-        return len(con.prims()), ends, named_positions(s_.geometry(3)).get(names[0])
+        carried, fallback = None, None
+        if s_.type().name().startswith("box3d"):
+            pose = {pt.attribValue("name"): pt for pt in
+                    s_.node("dopnet").simulation().findObject("collision").geometry().points()}
+            carried = {}
+            for name, spots in authored.items():
+                pt = pose[name]
+                turn = hou.Quaternion(pt.attribValue("orient")).extractRotationMatrix3()
+                pivot = hou.Vector3(pt.attribValue("pivot"))
+                carried[name] = [(hou.Vector3(p) - pivot) * turn + pt.position() for p in spots]
+            fallback = ends_of(s_.node("transform_collision_anchors").geometry())
+        return len(con.prims()), ends_of(con), named_positions(s_.geometry(3)).get(names[0]), carried, fallback
+
+    def same(got, want):
+        order = lambda p: tuple(round(c, 2) for c in p)
+        return len(got) == len(want) and all((a - hou.Vector3(b)).length() < 1e-4 for a, b in
+                                             zip(sorted(got, key=order), sorted((hou.Vector3(w) for w in want), key=order)))
 
     problems, rows = [], []
     for kind, sop in _both_sops("sop_cc", geometry=pieces, constraints=lines, collision=mover.path()).items():
         set_parm(sop, ["enable_constraintbreaks"], 0)  # the default thresholds are not what is compared
         track = play(sop, frames, sample)
-        for f, (count, ends, box) in track.items():
+        for f, (count, ends, box, carried, fallback) in track.items():
             if count != 2:
                 problems.append(f"{kind} frame {f}: {count} constraints")
                 continue
-            for name, want in authored.items():
-                got = sorted(tuple(round(c, 3) for c in p) for p in ends.get(name, []))
-                if got != sorted(want):
-                    problems.append(f"{kind} frame {f}: {name} ends at {got}, expected {sorted(want)}")
+            for name, spots in (carried or authored).items():
+                for label, got in (("output", ends), ("fallback", fallback)):
+                    if got is not None and not same(got.get(name, []), spots):
+                        problems.append(f"{kind} frame {f}: {label} has {name} ends at "
+                                        f"{[tuple(round(c, 3) for c in p) for p in got.get(name, [])]}, expected "
+                                        f"{[tuple(round(c, 3) for c in p) for p in spots]}")
             mine = ends.get(names[0], [None])[0]
             if mine is None or box is None or (mine - box - hou.Vector3(0, 1.5, 0)).length() > 0.1:
                 problems.append(f"{kind} frame {f}: the piece's end at {mine}, the piece at {box}")
-        rows.append(f"{kind} frame {frames}: {track[frames][0]} constraints, piece at "
-                    f"{tuple(round(c, 2) for c in track[frames][2])}")
+        far = track[frames][1].get("coll1", [hou.Vector3()])[0]
+        if kind == "box3d" and (far - hou.Vector3(4, 7, 0)).length() < 2.0:
+            problems.append(f"box3d: the moving collider's end only reached {far}")
+        rows.append(f"{kind} frame {frames}: {track[frames][0]} constraints, the moving collider's end at "
+                    f"{tuple(round(c, 2) for c in far)}")
     results = [Result("solver_sop_constraints_collision_bullet", Result.FAIL if problems else Result.PASS,
                       "; ".join(rows) + (f"; PROBLEMS: {'; '.join(problems[:6])}" if problems else
-                                         " (the collision pieces' ends stay as authored in both)"))]
+                                         " (Box3D's ends are carried, Bullet's stay as authored)"))]
 
     # What the lines do: a piece clear of the colliders, its anchor 4 along x from the collision piece's, Soft line between them, against the same scene
     # without the line.

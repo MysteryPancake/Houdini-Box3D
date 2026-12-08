@@ -267,6 +267,7 @@ void storePlan( Box3DBodyMirror& m, const ShapePlan& plan )
 	// changes.
 	m.concave = plan.type == b3dop::ShapeType::Concave || plan.type == b3dop::ShapeType::Compound ||
 				plan.type == b3dop::ShapeType::Plane;
+	m.plane = plan.type == b3dop::ShapeType::Plane;
 	m.plannedStatic = plan.plannedStatic;
 	m.meshShapes = plan.shapes().mesh;
 	m.compound = plan.shapes().compound;
@@ -618,12 +619,15 @@ void updateExistingBody( ScanContext& ctx, Box3DSharedState& st, Box3DPointSlot&
 		bool shapesRebuilt = false;
 		// A baked compound holds its surfaces: a changed one makes it again.
 		const bool surfaceRebuild = !rebuild && entry.compound && compoundSurfaceChanged( p, entry.props );
+		// A `deforming` body that was moved, not driven: made again even with the same shapes, which wakes what
+		// touched it where it was.
+		const bool movedDeforming = s.deforming && !animated && placeDiffers( s.cur, entry );
 		if ( rebuild || surfaceRebuild )
 		{
 			std::string note;
 			bool noShape = false;
-			shapesRebuilt =
-				rebuildPointShapes( ctx, s, takePlan( ctx, s, plans ), p, entry, note, noShape, surfaceRebuild );
+			shapesRebuilt = rebuildPointShapes( ctx, s, takePlan( ctx, s, plans ), p, entry, note, noShape,
+												surfaceRebuild || movedDeforming );
 			if ( shapesRebuilt )
 			{
 				++c.rebuilt;
@@ -664,11 +668,12 @@ void updateExistingBody( ScanContext& ctx, Box3DSharedState& st, Box3DPointSlot&
 	const bool retyped = retypeBody( world, entry, wantType );
 	if ( retyped )
 		++c.retyped;
-	if ( animated != entry.animated )
+	if ( animated != entry.animated || s.deformDriven != entry.deformDriven )
 		writes |= Box3DPointWrite::kWasAnimated;
 	if ( animated && !entry.animated && entry.hasRest )
 		writes |= Box3DPointWrite::kAnchorScale; // before its input's size replaces it
 	entry.animated = animated;
+	entry.deformDriven = s.deformDriven;
 
 	const Box3DBodyPose& cur = s.cur;
 	if ( animated && entry.type == b3dop::BodySettings::Type::Kinematic )
@@ -861,6 +866,7 @@ void readSlot( const ScanContext& ctx, int objectId, Box3DPointSlot& s )
 	s.ok = readPointState( ctx.gdp, a, s.off, pk, s.cur, &s.badVelocity, &s.rest );
 	s.active = !a.active.isValid() || a.active.get( s.off ) != 0;
 	s.animated = !s.active && a.animated.isValid() && a.animated.get( s.off ) != 0;
+	s.deformDriven = false;
 	s.staticBody = wantedType( ctx.node, s.active, s.animated, false ) == b3dop::BodySettings::Type::Static;
 	s.packed = pk.prim != nullptr;
 	s.unpackedPrim = !s.packed && ctx.anyPrims && GAisValid( ctx.gdp->pointVertex( s.off ) );
@@ -889,6 +895,15 @@ void readSlot( const ScanContext& ctx, int objectId, Box3DPointSlot& s )
 	}
 	if ( const Box3DBodyMirror* e = s.entry )
 	{
+		// A static `deforming` piece its source moves is kinematic (kSourceDeformMoved); a mesh or baked compound
+		// cannot be, and a plane stays static (as addBody's).
+		if ( s.deforming && !s.active && !s.animated && !e->meshShapes && !e->compound && !e->plane &&
+			 ctx.sourceState.isValid() && ctx.sourceState.get( s.off ) == kSourceDeformMoved )
+		{
+			s.animated = true;
+			s.deformDriven = true;
+			s.staticBody = false;
+		}
 		s.rebuild = s.deforming || s.refitWanted;
 		// Concave changes shape with the body type (mesh when static, hulls
 		// otherwise).
@@ -1012,7 +1027,7 @@ bool settledSlot( const ScanContext& ctx, const Box3DPointSlot& s, const b3dop::
 		return false;
 	const b3dop::BodySettings::Type want =
 		e->meshShapes ? b3dop::BodySettings::Type::Static : wantedType( ctx.node, s.active, s.animated, e->shapeless );
-	if ( e->type != want || e->animated != s.animated )
+	if ( e->type != want || e->animated != s.animated || e->deformDriven != s.deformDriven )
 		return false;
 	if ( props )
 	{
@@ -1284,8 +1299,19 @@ private:
 	{
 		const b3dop::BodyProps p = s.props >= 0 ? myPlans.props[static_cast<size_t>( s.props )] : myCtx.props( s.off );
 		std::string fallbackNote;
-		const b3dop::BodyHandle handle =
-			addPointBody( myCtx, s, takePlan( myCtx, s, myPlans ), animated, p, entry, fallbackNote );
+		const ShapePlan plan = takePlan( myCtx, s, myPlans );
+		// As readSlot's for a body that exists: in a world made anew, a static `deforming` piece its source moved
+		// (kSourceDeformMoved) is kinematic from the start. Not a mesh, baked compound or plane, which stay static.
+		if ( s.deforming && !s.active && !animated && !plan.shapes().mesh && !plan.shapes().compound &&
+			 plan.type != b3dop::ShapeType::Plane && myCtx.sourceState.isValid() &&
+			 myCtx.sourceState.get( s.off ) == kSourceDeformMoved )
+		{
+			animated = s.animated = true;
+			s.deformDriven = true;
+			s.staticBody = false;
+		}
+		entry.deformDriven = s.deformDriven;
+		const b3dop::BodyHandle handle = addPointBody( myCtx, s, plan, animated, p, entry, fallbackNote );
 		if ( !handle )
 		{
 			++myC.failed;
@@ -1298,7 +1324,7 @@ private:
 		entry.handle = handle;
 		entry.driven = false;
 		const bool was = myCtx.wasAnimated.isValid() && myCtx.wasAnimated.get( s.off ) != 0;
-		if ( animated != was )
+		if ( ( animated && !s.deformDriven ) != was )
 			writes |= Box3DPointWrite::kWasAnimated;
 		if ( p.computeMass )
 			writes |= Box3DPointWrite::kMass;

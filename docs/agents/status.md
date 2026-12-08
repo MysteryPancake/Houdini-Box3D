@@ -54,17 +54,27 @@ What no script checks: Escape mid-step, the viewport, motion blur, how greyed-ou
   a source that never moves). The Solver SOP's collider follows too: its context geometry
   resolves to a SOP node inside the asset (`solver_sop_animated_collision`).
 * A Solver SOP piece whose input SOP moves: the Geometry and Proxy outputs match RBD Bullet Solver SOP for kinematic
-  and dynamic pieces (`solver_sop_moving_input`). Still different with a `deforming` attribute on the input
-  (`solver_sop_moving_deforming`, INFO): Bullet's animated piece's body stays put and its static and dynamic ones follow
-  the input, Box3D's animated one follows and its static and dynamic ones stay (`deforming` rereads shapes only). The
-  drawn geometry is the current input in both solvers (the Geometry and Proxy outputs: 4.2 on frame 13).
+  and dynamic pieces (`solver_sop_moving_input`). Still different for an `animated` piece with `deforming`
+  (`solver_sop_moving_deforming`): Bullet's body stays put and Box3D's follows (both draw the current input).
+* `deforming` pieces taking their input's shape (`solver_sop_deforming_geometry`): Bullet also moves `pivot` and
+  `P` to the new centre of mass, Box3D to the input's point, so the two differ for a lopsided change of shape.
+  A moving static concave piece gives what rests on it no velocity (not compared with Bullet), and after a world
+  rebuild a moving static piece's first step has none either (its body is made static, and retyped the step after).
+* `deforming` set only inside the simulation (a SOP Solver), not on the Solver SOP's input: the body takes its source's
+  place, but the Geometry and Proxy outputs read the input's flag and draw the piece offset by the source's motion.
+  Not compared with Bullet.
+* No test changes a source's wiring alone (checked once by hand). A reload of a source-moved static piece has not been
+  run in Houdini.
+* Set late, a `deforming` piece whose source changed shape alone (not moved) is not taken until the source changes
+  again (`solver_sop_deforming_late_bullet` covers a moved one only).
 
 * A box landing flat at speed tips slightly in Box3D and Bullet's does not: a 1 m cube dropped 2.5 (about 7 m/s)
   tilts up to 0.95 degrees on the bounce and ends about 0.1 to the side (Bullet: 0.32 degrees, 0.002), glued or not,
   packed or RBD Object, any thread count, with or without bounce, Continuous Collision or contact recycling; dropped
   0.1 it lands level in both. It grows with the overlap a fast landing makes (a lower Overlap Push Speed halves it), so
   it is Box3D's contact solve, which works a manifold's points one after another (`contact_solver_wide.inl`), not the
-  wrapper. `bullet_computecom_cases`' glue case allows for it after the landing.
+  wrapper. `bullet_computecom_cases`' glued chunk ends 1.5 degrees from Bullet's after landing, on the DOP and the
+  Solver SOP; its allowance there is 2 degrees.
 
 **Build**
 * Linux plugin build (only the core builds in CI): `build.sh`, gcc warnings in `src/dop` / `src/sync`, the dso and

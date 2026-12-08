@@ -2,6 +2,7 @@
 edits, Time Scale with kinematic bodies, attribute toggles against Bullet, DOP Import output, dead pieces in a
 constraint network, an animated Static Object, Attach Internal Constraints and aging against the POP Solver."""
 
+import itertools
 import os
 import tempfile
 
@@ -43,6 +44,8 @@ from b3dtest import (
 )
 from checks_constraints import hanging_pair
 from checks_solver import max_difference, stack_scene
+from checks_sop_common import (configured_boxes, edit_each_step, plain_scene, PORTED, reopen, set_solver, solver_net,
+                               sop_joints, SopNet, static_object_net, write_checkpoints)
 
 
 def first_frame(track, test):
@@ -64,17 +67,26 @@ def test_messages_clear():
             set_parm(node, ["snippet"], 's@constraint_name = @Frame < 10 ? "nothing" : "Weld";')
         return append_sop(path, "attribwrangle", setup)
 
-    dop, names = hanging_pair("messages_clear", "Weld", conrels=[("box3d_weldconrel", {})],
-                              network_edit=animate_name,
-                              net_parms={("reloadfromsops", "overwrite", "overwritewithsop"): 1})
-    solver = dop.node("box3d_solver")
-    track = step(dop, 20, lambda sim, f: node_messages(solver))
-    early = [m for f in range(2, 9) for m in track[f]]
-    late = [m for f in range(15, 21) for m in track[f]]
-    ok = bool(early) and not late
-    return [Result("messages_clear", Result.PASS if ok else Result.FAIL,
-                   f"frames 2-8: {early[:1] or 'no message'}; frames 15-20: {late[:1] or 'no message'} "
-                   "(expected a message early and none late)")]
+    overwrite = {("reloadfromsops", "overwrite", "overwritewithsop"): 1}
+    # On the Solver SOP the lines keep their own names (no properties node writes them), and Overwrite with SOP is its
+    # own parameter.
+    dop, names = hanging_pair("messages_clear", "Weld", conrels=[("box3d_weldconrel", {})], network_edit=animate_name,
+                              net_parms=None if PORTED == "sop" else overwrite, kind=PORTED, on_solver=True)
+    if isinstance(dop, SopNet):
+        set_solver(dop, "constraint_reloadfromsops", 1)
+    nodes = [("the solver node", dop.node("box3d_solver"))]
+    if isinstance(dop, SopNet):
+        nodes.append(("the Solver SOP", dop.sop))
+    track = step(dop, 20, lambda sim, f: [node_messages(node) for _, node in nodes])
+    results = []
+    for i, (label, _) in enumerate(nodes):
+        early = [m for f in range(2, 9) for m in track[f][i]]
+        late = [m for f in range(15, 21) for m in track[f][i]]
+        ok = bool(early) and not late
+        results.append(Result("messages_clear", Result.PASS if ok else Result.FAIL,
+                              f"on {label}, frames 2-8: {early[:1] or 'no message'}; frames 15-20: "
+                              f"{late[:1] or 'no message'} (expected a message early and none late)"))
+    return results
 
 
 # ---------------------------------------------------------------------------
@@ -85,23 +97,15 @@ def test_messages_clear():
 def test_saved_cache():
     """Write checkpoints to disk while playing to frame 24, save and reopen the .hip, then play on
     from frame 24 to 36: the result matches a straight run."""
-    dop, _ = stack_scene("straight")
+    dop, _ = stack_scene("straight", kind=PORTED)
     straight = step(dop, 36, lambda sim, f: packed_positions(sim, "pieces"))
 
     folder = tempfile.mkdtemp(prefix="box3d_cache_")
-    dop2, _ = stack_scene("saved")
-    set_parm(dop2, ["explicitcache", "savecheckpoints"], 1)
-    set_parm(dop2, ["explicitcachename", "checkpointname"], os.path.join(folder, "ckpt.$SF.sim").replace("\\", "/"))
-    try:
-        set_parm(dop2, ["explicitcachensteps", "checkpointtrail"], 1)
-    except SetupError:
-        pass  # optional: how often to write a checkpoint
+    dop2, _ = stack_scene("saved", kind=PORTED)
+    write_checkpoints(dop2, folder)
     step(dop2, 24, lambda sim, f: None)
     written = [f for f in os.listdir(folder) if f.endswith(".sim")]
-    hip = os.path.join(folder, "saved.hip")
-    hou.hipFile.save(hip)
-    hou.hipFile.load(hip, suppress_save_prompt=True)
-    dop2 = hou.node("/obj/saved")
+    dop2 = reopen(dop2, folder)
     resumed = {}
     for f in range(24, 37):
         hou.setFrame(f)
@@ -136,11 +140,11 @@ def test_point_order():
     for label, with_id, reverse in (("plain", False, False), ("reversed", False, True), ("plain+id", True, False),
                                     ("reversed+id", True, True)):
         tag = label.replace("+", "_")
-        path, _ = packed_boxes("order_" + tag, pieces(with_id))
-        if reverse:
-            path = append_sop(path, "sort", lambda n: set_menu_token(n, ["ptsort"], "rev"))
-        dop = new_dopnet("order_" + tag)
-        finish(dop, box3d_solver(dop, packed_object(dop, "pieces", path, keep_velocity=True, bounce=0.0)))
+        def sort(path):
+            return append_sop(path, "sort", lambda n: set_menu_token(n, ["ptsort"], "rev"))
+
+        specs = [dict(p, attrs=dict(p["attrs"], bounce=0.0)) for p in pieces(with_id)]
+        dop, _ = plain_scene("order_" + tag, specs, edit=sort if reverse else None)
         runs[label] = step(dop, 48, lambda sim, f: packed_positions(sim, "pieces"))[48]
     diffs = {k: max_difference(runs[k], runs["plain"]) for k in ("reversed", "reversed+id")}
     with_id_diff = max_difference(runs["reversed+id"], runs["plain+id"])
@@ -192,15 +196,10 @@ def test_edited_source():
     xf.setInput(0, asm)
     set_parm(xf, ["t"], (0, 3, 0))
     display(xf)
-    dop = new_dopnet("edited")
-    obj = packed_object(dop, "piece", xf.path())
-    data = box3d_data(dop, obj, "data")
-    set_menu_token(data, ["defaultshape"], "2")  # Convex Hull
-    ground_path, _ = packed_boxes("edited_ground", [GROUND])
-    finish(dop, box3d_solver(dop, merge(dop, [packed_object(dop, "ground", ground_path), data])))
-    first = step(dop, 72, lambda sim, f: object_bbox(sim, "piece"))[72]
+    dop = solver_net("edited", xf.path(), ground={}, data={"defaultshape": 2})  # Convex Hull
+    first = step(dop, 72, lambda sim, f: object_bbox(sim, "pieces"))[72]
     set_parm(box, ["size"], (2, 2, 2))
-    second = step(dop, 72, lambda sim, f: object_bbox(sim, "piece"))[72]
+    second = step(dop, 72, lambda sim, f: object_bbox(sim, "pieces"))[72]
     h1, h2 = first[1][1] - first[0][1], second[1][1] - second[0][1]
     top2 = second[1][1]
     ok = close(h1, 1.0, 0.03) and close(h2, 2.0, 0.05) and close(top2, 2.0, 0.05)
@@ -218,12 +217,9 @@ def test_sop_solver_edit():
     """A SOP Solver (after the Box3D Solver in a Multiple Solver) moves a resting piece 5 along x at
     frame 12: the body teleports there and stays (the solver picked the edit up instead of writing
     its old pose back)."""
-    path, names = packed_boxes("sopedit_pieces", [GROUND, {"size": (1, 1, 1), "center": (0, 0.5, 0)}])
-    dop = new_dopnet("sopedit")
-    obj = packed_object(dop, "pieces", path)
-    edit = sop_solver(dop, f'if (s@name == "{names[1]}" && abs(@Frame - 12) < 0.5) @P.x += 5;')
+    dop, names = plain_scene("sopedit", [GROUND, {"size": (1, 1, 1), "center": (0, 0.5, 0)}])
+    edit = edit_each_step(dop, f'if (s@name == "{names[1]}" && abs(@Frame - 12) < 0.5) @P.x += 5;', after=True)
     contents = sop_solver_contents(edit)
-    finish(dop, multisolver(dop, obj, [box3d_solver(dop, None), edit]))
     track = step(dop, 24, lambda sim, f: packed_positions(sim, "pieces")[names[1]])
     x11, x13, x24, y24 = track[11][0], track[13][0], track[24][0], track[24][1]
     ok = close(x11, 0.0, 0.05) and close(x13, 5.0, 0.05) and close(x24, 5.0, 0.05) and close(y24, 0.5, 0.05)
@@ -239,26 +235,15 @@ def test_sop_solver_edit_reload():
     8 to 16. The solver writes a piece from its source on the object's first step even when the source is still;
     a world rebuilt later reads every piece for the first time too, and must not write it back (it did: x 0 from
     frame 13)."""
-    path, names = packed_boxes("reload_edit_pieces",
-                               [{"size": (1, 1, 1), "center": (0, 0, 0), "attrs": {"active": 0, "animated": 1}}])
-    dop = new_dopnet("reload_edit")
-    obj = box3d_packed_object(dop, "pieces", path)
-    edit = sop_solver(dop, f'if (s@name == "{names[0]}" && abs(@Frame - 8) < 0.5) @P.x += 5;')
+    path, names = (configured_boxes if PORTED == "sop" else packed_boxes)(
+        "reload_edit_pieces", [{"size": (1, 1, 1), "center": (0, 0, 0), "attrs": {"active": 0, "animated": 1}}])
+    dop = solver_net("reload_edit", path, gravity=(0, 0, 0), box3d_object=True)
+    edit = edit_each_step(dop, f'if (s@name == "{names[0]}" && abs(@Frame - 8) < 0.5) @P.x += 5;', after=True)
     contents = sop_solver_contents(edit)
-    finish(dop, multisolver(dop, obj, [box3d_solver(dop, None, gravity=(0, 0, 0)), edit]))
     folder = tempfile.mkdtemp(prefix="box3d_reload_edit_")
-    set_parm(dop, ["explicitcache", "savecheckpoints"], 1)
-    set_parm(dop, ["explicitcachename", "checkpointname"], os.path.join(folder, "ckpt.$SF.sim").replace("\\", "/"))
-    try:
-        set_parm(dop, ["explicitcachensteps", "checkpointtrail"], 1)
-    except SetupError:
-        pass
+    write_checkpoints(dop, folder)
     first = step(dop, 12, lambda sim, f: packed_positions(sim, "pieces")[names[0]][0])
-    dop_path = dop.path()
-    hip = os.path.join(folder, "saved.hip")
-    hou.hipFile.save(hip)
-    hou.hipFile.load(hip, suppress_save_prompt=True)
-    dop = hou.node(dop_path)
+    dop = reopen(dop, folder)
     resumed = {}
     for f in range(12, 17):
         hou.setFrame(f)
@@ -279,25 +264,28 @@ def test_sop_solver_edit_reload():
 def test_time_scale_kinematic():
     """A kinematic piece (animated = 1) moved along x at 1 unit/s by a SOP Solver pushes a box. With
     Time Scale 1 and 2: does the kinematic body track its animation, and how far does the box go?
-    PASS if it tracks in both; the push distances are INFO."""
+    PASS if it tracks in both; the push distances are INFO. On the Solver SOP also with the animation in the Geometry
+    input itself (a wrangle there moves the piece), which is how its users animate one."""
     rows, ok = [], True
-    for ts in (1.0, 2.0):
-        tag = f"ts{int(ts)}"
+    movers = ("SOP Solver", "animated input") if PORTED == "sop" else ("SOP Solver",)
+    for ts, mover in itertools.product((1.0, 2.0), movers):
+        tag = f"ts{int(ts)}_{'input' if mover == 'animated input' else 'solver'}"
         pieces = [GROUND,
                   {"size": (1, 1, 1), "center": (0, 0.5, 0), "attrs": {"active": 0, "animated": 1}},
                   {"size": (1, 1, 1), "center": (1.6, 0.5, 0), "attrs": {"active": 1, "animated": 0}}]
-        path, names = packed_boxes("kinematic_" + tag, pieces)
-        dop = new_dopnet("kinematic_" + tag)
-        obj = packed_object(dop, "pieces", path)
-        mover = sop_solver(dop, f'if (s@name == "{names[1]}") @P.x = @Time;')
-        contents = sop_solver_contents(mover)
-        solver = box3d_solver(dop, None)
-        set_parm(solver, ["timescale"], ts)
-        finish(dop, multisolver(dop, obj, [mover, solver]))
+        def animate(path):
+            return append_sop(path, "attribwrangle",
+                              lambda n: set_parm(n, ["snippet"], "if (@ptnum == 1) @P.x = @Time;"))
+
+        dop, names = plain_scene("kinematic_" + tag, pieces, edit=animate if mover == "animated input" else None)
+        set_solver(dop, "timescale", ts)
+        contents = "none"
+        if mover == "SOP Solver":
+            contents = sop_solver_contents(edit_each_step(dop, f'if (s@name == "{names[1]}") @P.x = @Time;'))
         track = step(dop, 49, lambda sim, f: packed_positions(sim, "pieces"))
         kx, bx = track[49][names[1]][0], track[49][names[2]][0]
         t = 48 / hou.fps()
-        rows.append(f"Time Scale {ts:g}: kinematic x {kx:.2f} (animation {t:.2f}), pushed box x {bx:.2f}")
+        rows.append(f"Time Scale {ts:g}, {mover}: kinematic x {kx:.2f} (animation {t:.2f}), pushed box x {bx:.2f}")
         ok = ok and close(kx, t, 0.05)
     return [Result("time_scale_kinematic", Result.PASS if ok else Result.FAIL,
                    "; ".join(rows) + ("" if ok else f". SOP Solver contents: {contents}"))]
@@ -312,19 +300,20 @@ def test_attribute_toggles():
     """A piece held in the air with active = 0 is switched to active = 1 at frame 12 by a SOP
     Solver: it starts falling then, in Box3D and in Bullet. Also (Box3D only) awake 0 -> 1."""
     results, falls = [], {}
+    held = {"size": (1, 1, 1), "center": (0, 3, 0), "attrs": {"active": 0}}
     for kind in ("box3d", "bullet"):
-        path, names = packed_boxes(f"toggle_{kind}", [{"size": (1, 1, 1), "center": (0, 3, 0), "attrs": {"active": 0}}])
-        dop = new_dopnet(f"toggle_{kind}")
-        obj = packed_object(dop, "piece", path)
-        flip = sop_solver(dop, "if (@Frame >= 12) i@active = 1;")
-        solver = box3d_solver(dop, None) if kind == "box3d" else create(dop, "bulletrbdsolver", "bullet_solver")
-        last = multisolver(dop, obj, [solver, flip])
-        if kind == "bullet":
-            grav = create(dop, "gravity", "gravity")
-            grav.setInput(0, last)
-            last = grav
-        finish(dop, last)
-        track = step(dop, 24, lambda sim, f: packed_positions(sim, "piece")[names[0]][1])
+        if kind == "box3d":
+            dop, names = plain_scene("toggle_box3d", [held])
+            edit_each_step(dop, "if (@Frame >= 12) i@active = 1;", after=True)
+        else:
+            path, names = packed_boxes("toggle_bullet", [held])
+            dop = new_dopnet("toggle_bullet")
+            obj = packed_object(dop, "pieces", path)
+            flip = sop_solver(dop, "if (@Frame >= 12) i@active = 1;")
+            last = create(dop, "gravity", "gravity")
+            last.setInput(0, multisolver(dop, obj, [create(dop, "bulletrbdsolver", "bullet_solver"), flip]))
+            finish(dop, last)
+        track = step(dop, 24, lambda sim, f: packed_positions(sim, "pieces")[names[0]][1])
         falls[kind] = first_frame(track, lambda y: y < 2.99)
     ok = falls["box3d"] is not None and 12 <= falls["box3d"] <= 14 and falls["bullet"] is not None \
         and abs(falls["box3d"] - falls["bullet"]) <= 1
@@ -332,12 +321,9 @@ def test_attribute_toggles():
                           f"active 0 -> 1 at frame 12: first frame lower in Box3D {falls['box3d']}, in Bullet "
                           f"{falls['bullet']}"))
 
-    path, names = packed_boxes("toggle_awake", [{"size": (1, 1, 1), "center": (0, 3, 0), "attrs": {"awake": 0}}])
-    dop = new_dopnet("toggle_awake")
-    obj = packed_object(dop, "piece", path)
-    wake = sop_solver(dop, "if (@Frame >= 12) i@awake = 1;")
-    finish(dop, multisolver(dop, obj, [box3d_solver(dop, None), wake]))
-    track = step(dop, 24, lambda sim, f: packed_positions(sim, "piece")[names[0]][1])
+    dop, names = plain_scene("toggle_awake", [{"size": (1, 1, 1), "center": (0, 3, 0), "attrs": {"awake": 0}}])
+    edit_each_step(dop, "if (@Frame >= 12) i@awake = 1;", after=True)
+    track = step(dop, 24, lambda sim, f: packed_positions(sim, "pieces")[names[0]][1])
     fell = first_frame(track, lambda y: y < 2.99)
     results.append(Result("attribute_toggles", Result.PASS if fell is not None and 12 <= fell <= 14 else Result.FAIL,
                           f"awake 0 -> 1 at frame 12 (Box3D): first frame lower {fell} (expected 12-14)"))
@@ -384,13 +370,13 @@ def test_dead_with_network():
     constraint network still names it: no errors from the solver."""
     pieces = [{"size": (1, 1, 1), "center": (0, 2, 0), "attrs": {"active": 0, "life": 0.0, "age": 0.0}},
               {"size": (1, 1, 1), "center": (1, 2, 0), "attrs": {"active": 1, "life": 0.25, "age": 0.0}}]
-    dop, names = hanging_pair("dead_network", "Weld", conrels=[("box3d_weldconrel", {})], pieces=pieces)
-    solver = dop.node("box3d_solver")
-    set_parm(solver, ["enableaging"], 1)
+    dop, names = hanging_pair("dead_network", "Weld", conrels=[("box3d_weldconrel", {})], pieces=pieces, kind=PORTED)
+    nodes = [dop.node("box3d_solver")] + ([dop.sop] if isinstance(dop, SopNet) else [])
+    set_solver(dop, "enableaging", 1)
     errors = []
 
     def sample(sim, f):
-        errors.extend(solver.errors())
+        errors.extend(m for node in nodes for m in node.errors())
         return point_attributes(sim, "pieces", names[1], ["name", "dead"])
 
     track = step(dop, 24, sample)
@@ -472,32 +458,37 @@ def test_animated_static():
         else:
             display(grid)
             set_expression(geo, ["ty"], "min($T, 1)")
-        dop = new_dopnet("animated_static_" + tag)
-        static = create(dop, "staticobject", "collider")
-        set_parm(static, ["soppath"], grid.path())
-        if sop_level:
-            set_parm(static, ["usetransform"], 1)
-        else:
-            # A Static Object follows the animated transform of its OBJ Path object (Use Object
-            # Transform only bakes the transform into the geometry once, per the SideFX docs).
-            set_parm(static, ["usetransform"], 0)
-            set_parm(static, ["objpath", "obj_path"], geo.path())
-        if deforming:
-            try:
-                set_parm(static, ["animategeo", "usedeforminggeo", "usedeforming"], 1)
-            except SetupError as e:
-                results.append(Result("animated_static", Result.INFO, f"no Use Deforming Geometry toggle: {e}"))
-                continue
         path, names = packed_boxes("animated_static_box_" + tag, [{"size": (1, 1, 1), "center": (0, 8, 0)}])
-        finish(dop, box3d_solver(dop, merge(dop, [packed_object(dop, "box", path), static])))
+        if sop_level and PORTED != "dop":  # the Solver SOP's Collision input, Collision Type Deforming
+            dop = static_object_net("animated_static_" + tag, path, grid.path(), deforming=True)
+            box_object, collider = "pieces", "collision"
+        else:
+            dop = new_dopnet("animated_static_" + tag)
+            static = create(dop, "staticobject", "collider")
+            set_parm(static, ["soppath"], grid.path())
+            if sop_level:
+                set_parm(static, ["usetransform"], 1)
+            else:
+                # A Static Object follows the animated transform of its OBJ Path object (Use Object
+                # Transform only bakes the transform into the geometry once, per the SideFX docs).
+                set_parm(static, ["usetransform"], 0)
+                set_parm(static, ["objpath", "obj_path"], geo.path())
+            if deforming:
+                try:
+                    set_parm(static, ["animategeo", "usedeforminggeo", "usedeforming"], 1)
+                except SetupError as e:
+                    results.append(Result("animated_static", Result.INFO, f"no Use Deforming Geometry toggle: {e}"))
+                    continue
+            finish(dop, box3d_solver(dop, merge(dop, [packed_object(dop, "box", path), static])))
+            box_object, collider = "box", "collider"
 
         def sample(sim, f):
-            box = object_bbox(sim, "collider")
-            col = sim.findObject("collider")
+            box = object_bbox(sim, collider)
+            col = sim.findObject(collider)
             # The DOP object's own transform (Position data): Use Object Transform may move this
             # and leave the geometry where it is.
             ty = col.transform().extractTranslates()[1] if col is not None else None
-            return packed_positions(sim, "box"), (box[1][1] if box else None), ty
+            return packed_positions(sim, box_object), (box[1][1] if box else None), ty
 
         track = step(dop, 96, sample)
         y = track[96][0][names[0]][1]
@@ -543,14 +534,17 @@ def test_deforming_static():
     set_parm(wr, ["snippet"], "@P.y += min(@Time, 1.0) + 0.3 * sin(@Frame * 0.3) * smooth(3.0, 5.0, abs(@P.x));")
     wr.setInput(0, switch)
     display(wr)
-    dop = new_dopnet("deforming_static")
-    static = create(dop, "staticobject", "collider")
-    set_parm(static, ["soppath"], wr.path())
-    set_parm(static, ["animategeo"], 1)
     path, names = packed_boxes("deforming_static_box", [{"size": (1, 1, 1), "center": (0, 4, 0)}])
-    finish(dop, box3d_solver(dop, merge(dop, [packed_object(dop, "box", path), static])))
+    if PORTED != "dop":  # the Solver SOP's Collision input, Collision Type Deforming
+        dop, box_object = static_object_net("deforming_static", path, wr.path(), deforming=True), "pieces"
+    else:
+        dop, box_object = new_dopnet("deforming_static"), "box"
+        static = create(dop, "staticobject", "collider")
+        set_parm(static, ["soppath"], wr.path())
+        set_parm(static, ["animategeo"], 1)
+        finish(dop, box3d_solver(dop, merge(dop, [packed_object(dop, "box", path), static])))
     frames = (40, 47, 60, 96)
-    track = step(dop, 96, lambda sim, f: packed_positions(sim, "box")[names[0]] if f in frames else None)
+    track = step(dop, 96, lambda sim, f: packed_positions(sim, box_object)[names[0]] if f in frames else None)
     ys = [track[f][1] for f in frames]
     ok = all(close(y, 1.5, 0.03) for y in ys)
     return [Result("deforming_static", Result.PASS if ok else Result.FAIL,
@@ -802,17 +796,11 @@ def _aging_pop_compare(tag, reap, frame_end):
     and Reap At Frame End set to reap / frame_end on both. Returns the two per-frame tracks."""
     # The ground is in the same geometry, so it has a life too: long, as a piece with a life of 0 dies.
     ground = dict(GROUND, attrs=dict(GROUND["attrs"], life=1.0e6, age=0.0))
-    path, names = packed_boxes(f"age_box3d_{tag}", [ground, {"size": (1, 1, 1), "center": (0, 0.5, 0),
-                                                             "attrs": {"active": 1, "life": 0.5, "age": 0.0}}])
-    dop = new_dopnet(f"age_box3d_{tag}")
-    pieces = packed_object(dop, "pieces", path)
-    # Like the POP Object here, whose particle is born and aged on frame 1.
-    set_parm(pieces, ["solvefirstframe", "solveoncreationframe", "solve_first_frame"], 1)
-    solver = box3d_solver(dop, pieces)
-    set_parm(solver, ["enableaging"], 1)
-    set_parm(solver, ["reapdead"], int(reap))
-    set_parm(solver, ["reapatframeend"], int(frame_end))
-    finish(dop, solver)
+    # Solve on Creation Frame, like the POP Object here, whose particle is born and aged on frame 1.
+    dop, names = plain_scene(f"age_box3d_{tag}", [ground, {"size": (1, 1, 1), "center": (0, 0.5, 0),
+                                                           "attrs": {"active": 1, "life": 0.5, "age": 0.0}}],
+                             parms={"solvefirstframe": 1, "enableaging": 1, "reapdead": int(reap),
+                                    "reapatframeend": int(frame_end)})
 
     def piece(sim, f):
         # (age, dead) of the piece, or None once it is gone
@@ -915,17 +903,22 @@ def _pair_scene(tag, kind, pieces, rename, frames, keep_velocity=False):
     """Simulates `pieces` (packed_boxes specs) with Box3D or Bullet after renaming the pieces whose
     index is in `rename` to "pair". Returns {frame: [(name, P, v, w, mass) per point, in point
     order]} and the solver's messages."""
-    path, names = packed_boxes(f"pair_{tag}_{kind}", pieces)
+    ported = kind == "box3d" and PORTED == "sop"
+    path, names = (configured_boxes if ported else packed_boxes)(f"pair_{tag}_{kind}", pieces)
     targets = " || ".join(f's@name == "{names[i]}"' for i in rename)
     prev = hou.node(path)
     wr = create(prev.parent(), "attribwrangle", "rename")
     wr.setInput(0, prev)
     set_parm(wr, ["snippet"], f'if ({targets}) s@name = "pair";')
     display(wr)
-    dop = new_dopnet(f"pair_{tag}_{kind}")
-    obj = packed_object(dop, "pieces", wr.path(), keep_velocity=keep_velocity)
-    solver = solver_for(kind, dop, obj)
-    finish(dop, solver)
+    if kind == "box3d":
+        dop = solver_net(f"pair_{tag}_{kind}", wr.path())
+        solver = dop.node("box3d_solver")
+    else:
+        dop = new_dopnet(f"pair_{tag}_{kind}")
+        obj = packed_object(dop, "pieces", wr.path(), keep_velocity=keep_velocity)
+        solver = solver_for(kind, dop, obj)
+        finish(dop, solver)
     msgs = []
 
     def attr(pt, geo, name, default):
@@ -1022,15 +1015,19 @@ def held_by_duplicate_name(order):
     path, names = packed_boxes("dup_names_" + "_".join(map(str, order)), pieces)
     path = append_sop(path, "attribwrangle", lambda n: (set_parm(n, ["class"], 2),
                                                          set_parm(n, ["snippet"], 'if (@ptnum >= 1) s@name = "dup";')))
-    dop = new_dopnet("dup_names_" + "_".join(map(str, order)))
-    obj = box3d_packed_object(dop, "pieces", path)
-    node = create(dop, "box3d_weldconrel", "joint")
-    network = constraint_lines(dop.name() + "_network", [(names[0], (0.5, 2, 0), "dup", (0.5, 2, 0), "Weld")])
-    net = create(dop, "constraintnetwork", "constraint_network")
-    net.setInput(0, obj)
-    set_parm(net, ["soppath", "constraintsoppath", "geosoppath"], network)
-    net.setInput(1, node)
-    finish(dop, box3d_solver(dop, net))
+    tag = "dup_names_" + "_".join(map(str, order))
+    network = constraint_lines(tag + "_network", [(names[0], (0.5, 2, 0), "dup", (0.5, 2, 0), "Weld")])
+    if PORTED == "sop":
+        dop = sop_joints(tag, path, network, [("box3d_weldconrel", {})])
+    else:
+        dop = new_dopnet(tag)
+        obj = box3d_packed_object(dop, "pieces", path)
+        node = create(dop, "box3d_weldconrel", "joint")
+        net = create(dop, "constraintnetwork", "constraint_network")
+        net.setInput(0, obj)
+        set_parm(net, ["soppath", "constraintsoppath", "geosoppath"], network)
+        net.setInput(1, node)
+        finish(dop, box3d_solver(dop, net))
 
     def heights(sim, f):
         geo = sim.findObject("pieces").geometry()
@@ -1061,10 +1058,8 @@ def duplicate_id_run(xs):
               dict(box, center=(xs[1], 3, 0), attrs={"id": 7, "active": 1}),
               dict(box, center=(10, 3, 0), attrs={"id": 1, "active": 1})]
     tag = "dup_ids_" + "_".join(str(int(x)) for x in xs)
-    path, _ = packed_boxes(tag + "_pieces", pieces)
-    dop = new_dopnet(tag)
-    solver = box3d_solver(dop, packed_object(dop, "pieces", path, keep_velocity=True))
-    finish(dop, solver)
+    dop, _ = plain_scene(tag, pieces)
+    solver = dop.node("box3d_solver")
 
     def heights(sim, f):
         geo = sim.findObject("pieces").geometry()
@@ -1103,13 +1098,15 @@ def deleted_points_run(births):
     pieces.append(dict(size=(40, 1, 10), center=(10.0, -0.5, 0.0), attrs={"life": 1.0e6, "age": 0.0, "active": 0}))
     tag = f"deleted_no_id_{int(births)}"
     path, _ = packed_boxes(tag + "_pieces", pieces)
-    dop = new_dopnet(tag)
-    pieces_obj = packed_object(dop, "pieces", path, keep_velocity=True)
-    solver = box3d_solver(dop, None if births else pieces_obj)
-    set_parm(solver, ["enableaging"], 1)
-    set_parm(solver, ["reapdead"], 1)
-    last = solver
-    if births:
+    if not births:
+        # Births stay on the DOP: the Solver SOP's Geometry output only moves the pieces its input has.
+        dop = solver_net(tag, path, parms={"enableaging": 1, "reapdead": 1})
+    else:
+        dop = new_dopnet(tag)
+        pieces_obj = packed_object(dop, "pieces", path, keep_velocity=True)
+        solver = box3d_solver(dop, None)
+        set_parm(solver, ["enableaging"], 1)
+        set_parm(solver, ["reapdead"], 1)
         ss = create(dop, "sopsolver", "emit")
         out = [c for c in ss.children() if c.type().name() == "output"][0]
         src = ss.createNode("attribwrangle", "new_points")
@@ -1131,8 +1128,7 @@ def deleted_points_run(births):
         both.setInput(0, out.input(0))
         both.setInput(1, copy)
         out.setInput(0, both)
-        last = multisolver(dop, pieces_obj, [ss, solver])
-    finish(dop, last)
+        finish(dop, multisolver(dop, pieces_obj, [ss, solver]))
     out = {}
 
     def read(sim, f):
@@ -1181,7 +1177,7 @@ def position_rest_scene(tag, conrel_type, parms, together=False):
     dop, names = hanging_pair(tag, None, line_attrs={"constraint_type": "position"},
                               conrels=[(conrel_type, dict(parms, restlength=1.0 if together else 2.0))], pieces=pieces,
                               anchors=((1, 4, 0), (1, 4, 0)) if together else ((2, 4, 0), (0, 4, 0)),
-                              packed_parms={"computemass": 0, "mass": 1.0})
+                              packed_parms={"computemass": 0, "mass": 1.0}, kind=PORTED)
     return dop, names[0]
 
 
@@ -1189,17 +1185,9 @@ def rebuilt_run(dop, start, end, sample):
     """{frame: sample(simulation)} from `start` to `end`, the world rebuilt at `start`: a checkpoint is written there, the
     scene saved and reopened (`dop` is gone after this)."""
     folder = tempfile.mkdtemp(prefix="box3d_rebuilt_")
-    set_parm(dop, ["explicitcache", "savecheckpoints"], 1)
-    set_parm(dop, ["explicitcachename", "checkpointname"], os.path.join(folder, "ckpt.$SF.sim").replace("\\", "/"))
-    try:
-        set_parm(dop, ["explicitcachensteps", "checkpointtrail"], 1)
-    except SetupError:
-        pass
+    write_checkpoints(dop, folder)
     step(dop, start, lambda sim, f: None)
-    path, hip = dop.path(), os.path.join(folder, "saved.hip")
-    hou.hipFile.save(hip)
-    hou.hipFile.load(hip, suppress_save_prompt=True)
-    dop = hou.node(path)
+    dop = reopen(dop, folder)
     found = {}
     for f in range(start, end + 1):
         hou.setFrame(f)
@@ -1208,10 +1196,24 @@ def rebuilt_run(dop, start, end, sample):
 
 
 def test_moving_collider_rebuild():
-    """A packed box welded (Box3D Weld) to a Static Object that moves along x at 2 m/s (OBJ Path), the world rebuilt
-    mid-simulation (rebuilt_run) at frame 20 and played on to 48. The rebuilt collider starts the step where it was
-    before it and is driven on from there, so the weld gets the same frames and the box stays within 0.005 of a
-    straight run's on every frame."""
+    """A packed box welded (Box3D Weld) to a collider that moves along x at 2 m/s, the world rebuilt mid-simulation
+    (rebuilt_run) at frame 20 and played on to 48. The rebuilt collider starts the step where it was before it and is
+    driven on from there, so the weld gets the same frames and the box stays within 0.005 of a straight run's on every
+    frame. The collider is a Static Object in a DOP network (OBJ Path), and in the Solver SOP a packed piece in the
+    Collision input (Collision Type Animated) moved by a Transform SOP, which was a frame behind from then on."""
+    def sop_scene(tag):
+        collider, _ = packed_boxes(f"moving_collider_{tag}_collider", [
+            {"size": (1, 1, 1), "center": (0, 0, 0), "attrs": {"name": "collider", "active": 0, "animated": 1}}])
+        moving = append_sop(collider, "xform", lambda n: set_expression(n, ["tx"], "2 * $T"))
+        path, names = configured_boxes(f"moving_collider_{tag}_pieces", [{"size": (1, 1, 1), "center": (0, 3, 0)}])
+        lines = constraint_lines(f"moving_collider_{tag}_network", [("collider", (0, 1, 0), names[0], (0, 1, 0), "Weld")])
+        net = sop_joints(f"moving_collider_{tag}", path, lines, [("box3d_weldconrel", {})])
+        incoming = create(net.sop.parent(), "object_merge", "collider")
+        set_parm(incoming, ["objpath1"], moving)
+        net.sop.setInput(3, incoming)
+        set_parm(net.sop, ["collisiontype"], 1)  # Animated
+        return net, names[0]
+
     def scene(tag):
         geo = new_geo(f"moving_collider_{tag}_grid")
         display(create(geo, "box"))
@@ -1231,17 +1233,24 @@ def test_moving_collider_rebuild():
         finish(dop, box3d_solver(dop, net))
         return dop, names[0]
 
-    dop, name = scene("straight")
-    straight = step(dop, 48, lambda sim, f: packed_positions(sim, "pieces")[name])
-    dop, name = scene("saved")
-    resumed = rebuilt_run(dop, 20, 48, lambda sim: packed_positions(sim, "pieces")[name])
-    gaps = {f: (resumed[f] - straight[f]).length() for f in resumed}
-    worst = max(gaps, key=gaps.get)
-    x, y = straight[48][0], straight[48][1]
-    ok = gaps[worst] < 0.005 and x > 3.5 and y > 2.9
-    return [Result("moving_collider_rebuild", Result.PASS if ok else Result.FAIL,
-                   f"the rebuilt run is at most {gaps[worst]:.4f} from the straight one (frame {worst}), {gaps[48]:.4f} at "
-                   f"48; the box is then at x {x:.2f}, y {y:.2f} (expected carried to about 3.9, at 3)")]
+    cases = [("Static Object", scene)]
+    if PORTED == "sop":
+        cases.append(("packed piece in the Collision input", sop_scene))
+    results = []
+    for i, (label, make) in enumerate(cases):
+        dop, name = make(f"straight{i}")
+        straight = step(dop, 48, lambda sim, f: packed_positions(sim, "pieces")[name])
+        dop, name = make(f"saved{i}")
+        resumed = rebuilt_run(dop, 20, 48, lambda sim: packed_positions(sim, "pieces")[name])
+        gaps = {f: (resumed[f] - straight[f]).length() for f in resumed}
+        worst = max(gaps, key=gaps.get)
+        x, y = straight[48][0], straight[48][1]
+        ok = gaps[worst] < 0.005 and x > 3.5 and y > 2.9
+        results.append(Result("moving_collider_rebuild", Result.PASS if ok else Result.FAIL,
+                              f"{label}: the rebuilt run is at most {gaps[worst]:.4f} from the straight one (frame "
+                              f"{worst}), {gaps[48]:.4f} at 48; the box is then at x {x:.2f}, y {y:.2f} (expected "
+                              "carried to about 3.9, at 3)"))
+    return results
 
 
 def test_position_rest_rebuild():

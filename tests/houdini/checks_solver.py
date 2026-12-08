@@ -32,6 +32,7 @@ from b3dtest import (
     sop_solver,
     step,
 )
+from checks_sop_common import plain_scene, PORTED, SopNet
 
 
 
@@ -246,18 +247,15 @@ def test_messages():
 # ---------------------------------------------------------------------------
 
 
-def stack_scene(name, scale=1.0, gravity=None):
-    """Three boxes dropped into a stack on the ground, plus one sliding box. Returns (dop, names)."""
+def stack_scene(name, scale=1.0, gravity=None, kind="dop"):
+    """Three boxes dropped into a stack on the ground, plus one sliding box. Returns (dop, names); with kind "sop" a
+    SopNet stands for dop (plain_scene)."""
     s = scale
     pieces = [{"size": (20 * s, s, 20 * s), "center": (0, -0.5 * s, 0), "attrs": {"active": 0}}]
     for i in range(3):
         pieces.append({"size": (s, s, s), "center": (0.05 * s * i, s * (0.6 + 1.1 * i), 0)})
     pieces.append({"size": (s, s, s), "center": (3 * s, 0.5 * s, 0), "attrs": {"v": (2.0 * s, 0, 0)}})
-    path, names = packed_boxes(name + "_pieces", pieces)
-    dop = new_dopnet(name)
-    obj = packed_object(dop, "pieces", path, keep_velocity=True)
-    finish(dop, box3d_solver(dop, obj, gravity=gravity if gravity is not None else (0, -9.80665 * s, 0)))
-    return dop, names
+    return plain_scene(name, pieces, gravity=gravity if gravity is not None else (0, -9.80665 * s, 0), kind=kind)
 
 
 def max_difference(a, b):
@@ -268,7 +266,7 @@ def test_cache():
     """Playing on from a frame scrubbed back to in the cache gives the same result as a straight
     run; earlier cached frames keep their poses; a run with the cache off matches too."""
     results = []
-    dop, names = stack_scene("cache")
+    dop, names = stack_scene("cache", kind=PORTED)
     straight = step(dop, 48, lambda sim, f: packed_positions(sim, "pieces"))
     # Scrub back to 20 (cached) and play on.
     hou.setFrame(10)
@@ -286,16 +284,16 @@ def test_cache():
                           f"scrubbed back to 20 and played on: frame 48 differs from the straight run by {d_resume:.2e}"))
 
     # Cache off: every frame continues from the previous one (or rebuilds).
-    dop2, _ = stack_scene("cache_off")
-    set_parm(dop2, ["cacheenabled", "cache_enabled"], 0)
+    dop2, _ = stack_scene("cache_off", kind=PORTED)
+    set_parm(dop2.sop if isinstance(dop2, SopNet) else dop2, ["cacheenabled", "cache_enabled"], 0)
     off = step(dop2, 48, lambda sim, f: packed_positions(sim, "pieces"))
     d_off = max_difference(off[48], straight[48])
     results.append(Result("cache", Result.PASS if d_off < 1e-3 else Result.FAIL,
                           f"cache off: frame 48 differs from the cached run by {d_off:.2e}"))
 
     # Tiny cache: past its memory limit.
-    dop3, _ = stack_scene("cache_tiny")
-    set_parm(dop3, ["cachemaxsize", "cache_max_size"], 1)
+    dop3, _ = stack_scene("cache_tiny", kind=PORTED)
+    set_parm(dop3.sop if isinstance(dop3, SopNet) else dop3, ["cachemaxsize", "cache_max_size"], 1)
     tiny = step(dop3, 48, lambda sim, f: packed_positions(sim, "pieces"))
     d_tiny = max_difference(tiny[48], straight[48])
     results.append(Result("cache", Result.PASS if d_tiny < 1e-3 else Result.FAIL,
@@ -467,7 +465,7 @@ def test_scale():
     measured in box sizes, should be about the same."""
     rows, worst = [], 0.0
     for scale in (0.01, 1.0, 100.0):
-        dop, names = stack_scene(f"scale_{str(scale).replace('.', '_')}", scale)
+        dop, names = stack_scene(f"scale_{str(scale).replace('.', '_')}", scale, kind=PORTED)
         track = step(dop, 96, lambda sim, f: packed_positions(sim, "pieces"))
         top = names[3]
         rest = track[96][top][1] / scale  # 2.5 for three unit boxes
@@ -490,12 +488,7 @@ def test_single_thread():
     """With HOUDINI_MAXTHREADS=1 (set by the runner) a scene with 100 boxes and Use All Threads
     finishes without stalling."""
     pieces = [GROUND] + [{"size": (0.5, 0.5, 0.5), "center": (i % 10 - 4.5, 1 + i // 10 * 0.6, 0)} for i in range(100)]
-    path, _ = packed_boxes("threads_pieces", pieces)
-    dop = new_dopnet("threads")
-    obj = packed_object(dop, "pieces", path)
-    solver = box3d_solver(dop, obj)
-    set_parm(solver, ["autothreads"], 1)
-    finish(dop, solver)
+    dop, _ = plain_scene("threads", pieces, parms={"autothreads": 1})
     start = time.time()
     step(dop, 48, lambda sim, f: None)
     seconds = time.time() - start

@@ -25,7 +25,7 @@ from b3dtest import (
 )
 from checks_constraints import broken_count
 from checks_output import impact_records
-from checks_sop_common import PORTED, set_solver, sop_glue
+from checks_sop_common import edit_each_step, PORTED, set_solver, sop_glue
 
 _COUNTER = itertools.count()
 
@@ -67,13 +67,29 @@ def glue_scene(name, pieces, lines, strength, compound=True, keep_velocity=False
     return dop, names
 
 
-def move_piece(dop, vex):
-    """A SOP Solver running `vex` (it moves a kinematic piece) ahead of the Box3D Solver."""
-    out = dop.node("output")
-    solver = out.inputs()[0]
-    upstream = solver.inputs()[0]
-    solver.setInput(0, None)
-    out.setInput(0, multisolver(dop, upstream, [sop_solver(dop, vex), solver]))
+def kinematic_glue_scene(kind, name, pieces, lines, strength, mover_x, compound=True):
+    """glue_scene with the last piece's x set to the VEX expression `mover_x` every step by a SOP Solver: on the ported
+    solver (any kind but bullet; compound: Glue as One Body), or on RBD Bullet Solver, a DOP network with the SOP Solver
+    after it. Returns (net, piece names)."""
+    if kind != "bullet":
+        dop, names = glue_scene(name, pieces, lines, strength, compound=compound, kind=PORTED)
+        edit_each_step(dop, f'if (s@name == "{names[-1]}") @P.x = {mover_x};')
+        return dop, names
+    dop = new_dopnet(name)
+    path, names = packed_boxes(name + "_pieces", pieces)
+    obj = packed_object(dop, "pieces", path)
+    glue = create(dop, "glueconrel", "glue")
+    set_parm(glue, ["strength"], strength)
+    net = create(dop, "constraintnetwork", "constraint_network")
+    net.setInput(0, obj)
+    set_parm(net, ["soppath", "constraintsoppath", "geosoppath"], constraint_lines(
+        name + "_network", [(names[a], pa, names[b], pb, "Glue") for a, pa, b, pb in lines]))
+    net.setInput(1, glue)
+    mover = sop_solver(dop, f'if (s@name == "{names[-1]}") @P.x = {mover_x};')
+    last = create(dop, "gravity", "gravity")
+    last.setInput(0, multisolver(dop, net, [create(dop, "bulletrbdsolver", "bullet_solver"), mover]))
+    finish(dop, last)
+    return dop, names
 
 
 def compound_ids(sim, f):
@@ -127,8 +143,8 @@ def pusher_run(strength, compound, frames, speed):
                for i in range(4)]
     pieces += [{"size": (1, 1, 1), "center": (-2.5, 0.5, 0), "attrs": {"active": 0, "animated": 1}}]
     lines = [(1 + i, (i + 0.5, 0.5, 0.0), 2 + i, (i + 0.5, 0.5, 0.0)) for i in range(3)]
-    dop, names = glue_scene(tag("glue_pusher"), pieces, lines, strength, compound=compound)
-    move_piece(dop, f'if (s@name == "{names[5]}") @P.x = -2.5 + {speed} * @Time;')
+    dop, names = glue_scene(tag("glue_pusher"), pieces, lines, strength, compound=compound, kind=PORTED)
+    edit_each_step(dop, f'if (s@name == "{names[5]}") @P.x = -2.5 + {speed} * @Time;')
 
     def look(sim, f):
         if f != frames:
@@ -148,26 +164,9 @@ def topple_run(kind, speed):
     pieces += [{"size": (1, 1, 1), "center": (0.0, 0.5 + i, 0), "attrs": {"active": 1, "animated": 0}}
                for i in range(4)]
     pieces += [{"size": (1, 1, 1), "center": (-2.5, 3.5, 0), "attrs": {"active": 0, "animated": 1}}]
-    name = tag(f"glue_topple_{kind}")
-    dop = new_dopnet(name)
-    path, names = packed_boxes(name + "_pieces", pieces)
-    obj = packed_object(dop, "pieces", path)
-    glue = create(dop, "glueconrel", "glue")
-    set_parm(glue, ["strength"], 5e3)
-    net = create(dop, "constraintnetwork", "constraint_network")
-    net.setInput(0, obj)
-    set_parm(net, ["soppath", "constraintsoppath", "geosoppath"], constraint_lines(
-        name + "_network", [(names[1 + i], (0.0, 1.0 + i, 0.0), names[2 + i], (0.0, 1.0 + i, 0.0), "Glue") for i in range(3)]))
-    net.setInput(1, glue)
-    mover = sop_solver(dop, f'if (s@name == "{names[5]}") @P.x = -2.5 + {speed} * @Time;')
-    if kind == "bullet":
-        last = create(dop, "gravity", "gravity")
-        last.setInput(0, multisolver(dop, net, [create(dop, "bulletrbdsolver", "bullet_solver"), mover]))
-    else:
-        solver = solver_for("box3d", dop, None)
-        set_parm(solver, ["gluecompound"], 1 if kind == "compound" else 0)
-        last = multisolver(dop, net, [mover, solver])
-    finish(dop, last)
+    lines = [(1 + i, (0.0, 1.0 + i, 0.0), 2 + i, (0.0, 1.0 + i, 0.0)) for i in range(3)]
+    dop, names = kinematic_glue_scene(kind, tag(f"glue_topple_{kind}"), pieces, lines, 5e3,
+                                      f"-2.5 + {speed} * @Time", compound=kind == "compound")
 
     def look(sim, f):
         pos = packed_positions(sim, "pieces")
@@ -229,8 +228,8 @@ def test_glue_compound_kinematic():
         lines = [(1, (0.5, 0.5, 0.0), 2, (0.5, 0.5, 0.0)), (2, (1.5, 0.5, 0.0), 3, (1.5, 0.5, 0.0))]
         rows, ok = [], True
         for compound in (True, False):
-            dop, names = glue_scene(tag("glue_carry"), pieces, lines, 1e12, compound=compound)
-            move_piece(dop, f'if (s@name == "{names[1]}") @P.x = {speed} * @Time;')
+            dop, names = glue_scene(tag("glue_carry"), pieces, lines, 1e12, compound=compound, kind=PORTED)
+            edit_each_step(dop, f'if (s@name == "{names[1]}") @P.x = {speed} * @Time;')
 
             def look(sim, f, names=names):
                 if f != frames:
@@ -274,26 +273,9 @@ def kinematic_hit_broken(kind, strength, speed):
               {"size": (1, 1, 1), "center": (0.0, 0.5, 0), "attrs": {"active": 1, "animated": 0}},
               {"size": (1, 1, 1), "center": (1.0, 0.5, 0), "attrs": {"active": 1, "animated": 0}},
               {"size": (1, 1, 1), "center": (-2.5, 0.5, 0), "attrs": {"active": 0, "animated": 1}}]
-    name = tag(f"glue_kinhit_{kind}")
-    dop = new_dopnet(name)
-    path, names = packed_boxes(name + "_pieces", pieces)
-    obj = packed_object(dop, "pieces", path)
-    glue = create(dop, "glueconrel", "glue")
-    set_parm(glue, ["strength"], strength)
-    net = create(dop, "constraintnetwork", "constraint_network")
-    net.setInput(0, obj)
-    set_parm(net, ["soppath", "constraintsoppath", "geosoppath"],
-             constraint_lines(name + "_network", [(names[1], (0.5, 0.5, 0.0), names[2], (0.5, 0.5, 0.0), "Glue")]))
-    net.setInput(1, glue)
-    mover = sop_solver(dop, f'if (s@name == "{names[3]}") @P.x = -2.5 + {speed} * @Time;')
-    if kind == "box3d":
-        solver = solver_for("box3d", dop, None)
-        set_parm(solver, ["gluecompound"], 1)
-        last = multisolver(dop, net, [mover, solver])
-    else:
-        last = create(dop, "gravity", "gravity")
-        last.setInput(0, multisolver(dop, net, [create(dop, "bulletrbdsolver", "bullet_solver"), mover]))
-    finish(dop, last)
+    dop, _names = kinematic_glue_scene(kind, tag(f"glue_kinhit_{kind}"), pieces,
+                                       [(1, (0.5, 0.5, 0.0), 2, (0.5, 0.5, 0.0))], strength,
+                                       f"-2.5 + {speed} * @Time")
     return step(dop, 40, lambda sim, f: (broken_count(sim) or 0) if f == 40 else None)[40]
 
 

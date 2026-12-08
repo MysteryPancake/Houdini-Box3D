@@ -113,6 +113,7 @@ add_library(b3dop_core STATIC
     src/core/Box3DWorldShapes.cpp
     src/core/Box3DWorldHulls.cpp
     src/core/Box3DWorldContacts.cpp
+    src/core/Box3DWorldTrial.cpp
     src/core/Box3DWorldJoints.cpp
     src/core/Box3DWorldInternal.h
     src/core/Box3DWorldHulls.h
@@ -181,6 +182,7 @@ b3dop_add_test(ground)
 b3dop_add_test(joints)
 b3dop_add_test(sidefx)
 b3dop_add_test(glue)
+b3dop_add_test(trial)
 b3dop_add_test(motion)
 b3dop_add_test(compound)
 b3dop_add_test(baked_compound)

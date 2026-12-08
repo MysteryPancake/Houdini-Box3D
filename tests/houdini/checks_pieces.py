@@ -5,22 +5,16 @@ from b3dtest import (
     Result,
     create,
     display,
-    finish,
-    ground_object,
     merge,
-    multisolver,
-    new_dopnet,
     new_geo,
     node_messages,
     packed_boxes,
-    packed_object,
     packed_positions,
     point_attributes,
     set_parm,
-    sop_solver,
     step,
-    box3d_solver,
 )
+from checks_sop_common import configured_boxes, edit_each_step, solver_net
 
 _QUADS = (0, 2, 3, 1, 4, 5, 7, 6, 0, 1, 5, 4, 2, 6, 7, 3, 0, 4, 6, 2, 1, 3, 7, 5)
 
@@ -69,7 +63,7 @@ def _slide(tag, copies=1, runs=1):
     """How far a cube sliding at 3 m/s along x on the ground travels in 48 frames, for a cube with no piece attributes
     ("plain") and one whose piece has friction 0 ("slick"), both with the point friction RBD Packed Object writes (1).
     copies: the slick cube's packed geometry copied onto that many points (instances of one source). runs: the scene
-    simulated that many times in fresh DOP networks; later runs find the source's summary and hulls already cached, so
+    simulated that many times in fresh solver nodes; later runs find the source's summary and hulls already cached, so
     they build the pieces without reading the geometry. {(run, point name): distance}, and the solver's messages."""
     geo = new_geo(tag + "_geo")
     plain = _body(geo, "plain", [("cube", (0.0, 0.0, 0.0), 0.2, {})], "@P = {0, 0.21, -2}; v@v = {3, 0, 0};")
@@ -91,11 +85,9 @@ def _slide(tag, copies=1, runs=1):
     display(both)
     out, messages = {}, []
     for run in range(runs):
-        dop = new_dopnet(f"{tag}_{run}")
-        solver = box3d_solver(dop, merge(dop, [ground_object(dop, f"{tag}_{run}_ground"),
-                                               packed_object(dop, "bodies", both.path(), keep_velocity=True)]))
-        finish(dop, solver)
-        track = step(dop, 48, lambda sim, f: packed_positions(sim, "bodies") if f in (1, 48) else None)
+        dop = solver_net(f"{tag}_{run}", both.path(), ground={})
+        solver = dop.node("box3d_solver")
+        track = step(dop, 48, lambda sim, f: packed_positions(sim, "pieces") if f in (1, 48) else None)
         start, end = track[1] or {}, track[48] or {}
         for name, p in end.items():
             if name in start:
@@ -142,10 +134,8 @@ def test_piece_filters():
     display(both)
     bar_path, _ = packed_boxes(tag + "_bar", [{"size": (4.0, 0.1, 2.0), "center": (0.5, 2.0, 0.0),
                                                "attrs": {"active": 0, "collision_categorybits": 2}}])
-    dop = new_dopnet(tag)
-    finish(dop, box3d_solver(dop, merge(dop, [packed_object(dop, "bar", bar_path),
-                                              packed_object(dop, "bodies", both.path())])))
-    end = step(dop, 72, lambda sim, f: packed_positions(sim, "bodies") if f == 72 else None)[72] or {}
+    dop = solver_net(tag, both.path(), collision=bar_path)
+    end = step(dop, 72, lambda sim, f: packed_positions(sim, "pieces") if f == 72 else None)[72] or {}
     ghost, solid = end.get("ghost"), end.get("solid")
     drop = (solid[1] - ghost[1]) if ghost and solid else float("nan")
     ok = abs(drop - 1.0) < 0.1 and solid is not None and solid[1] > 2.0
@@ -164,12 +154,10 @@ def test_piece_density_rebuild():
     light = _body(geo, "light", [("cube", (0.0, 0.0, 0.0), 0.2, {"densityscale": 1.0})], "@P = {0, 2, 0};")
     heavy = _body(geo, "heavy", [("cube", (0.0, 0.0, 0.0), 0.2, {"densityscale": 3.0})], "@P = {0, 2, 0};")
     display(light)
-    dop = new_dopnet(tag)
-    body = packed_object(dop, "cube", light.path(), computemass=1, density=1000.0)
-    solver = box3d_solver(dop, None, gravity=(0.0, 0.0, 0.0))
+    dop = solver_net(tag, light.path(), gravity=(0.0, 0.0, 0.0), data={"computemass": 1, "density": 1000.0})
     # At frame 10 the SOP Solver puts the heavy source's packed primitive in place of the light one, keeping the
     # point's attributes, and asks for a rebuild once; from frame 12 to 19 it pushes.
-    swap = sop_solver(dop, "v@force = (@Frame >= 12 && @Frame < 20) ? {192, 0, 0} : {0, 0, 0};", "swap")
+    swap = edit_each_step(dop, "v@force = (@Frame >= 12 && @Frame < 20) ? {192, 0, 0} : {0, 0, 0};", name="swap")
     inner = swap.node("edit")
     heavy_in = create(swap, "object_merge", "heavy_source")
     set_parm(heavy_in, ["objpath1"], heavy.path())
@@ -180,14 +168,13 @@ def test_piece_density_rebuild():
     set_parm(keep, ["copyp"], 1)
     flag = create(swap, "attribwrangle", "rebuild_once")
     flag.setInput(0, keep)
-    set_parm(flag, ["snippet"], 'i@bullet_autofit_valid = 0; s@name = "cube";')
+    set_parm(flag, ["snippet"], "i@bullet_autofit_valid = 0;")
     pick = create(swap, "switch", "at_frame_10")
     pick.setInput(0, inner.input(0))
     pick.setInput(1, flag)
     pick.parm("input").setExpression("$F == 10")
     inner.setInput(0, pick)
-    finish(dop, multisolver(dop, body, [swap, solver]))
-    track = step(dop, 22, lambda sim, f: point_attributes(sim, "cube", None, ["v", "mass"]) if f == 22 else None)
+    track = step(dop, 22, lambda sim, f: point_attributes(sim, "pieces", None, ["v", "mass"]) if f == 22 else None)
     last = track[22] or {}
     v, mass = last.get("v"), last.get("mass")
     speed = v[0] if v else float("nan")
@@ -224,16 +211,14 @@ i@collision_categorybits = s@name == "hole" ? 2 : -1;
     set_parm(floor, ["snippet"], 's@name = "floor"; s@bullet_georep = "concave"; i@active = 0;')
     display(floor)
     kinds = {p.type().name() for p in floor.geometry().prims()}
-    cubes_path, names = packed_boxes(tag + "_cubes", [
+    cubes_path, names = configured_boxes(tag + "_cubes", [
         {"size": (0.5, 0.5, 0.5), "center": (-4.0, 0.25, -2.0), "attrs": {"v": (3.0, 0.0, 0.0), "collision_maskbits": -1}},
         {"size": (0.5, 0.5, 0.5), "center": (-4.0, 0.25, 0.0), "attrs": {"v": (3.0, 0.0, 0.0), "collision_maskbits": -1}},
         {"size": (0.5, 0.5, 0.5), "center": (0.0, 1.0, 2.0), "attrs": {"collision_maskbits": -3}},
         {"size": (0.5, 0.5, 0.5), "center": (2.0, 1.0, 0.0), "attrs": {"collision_maskbits": -3}}])
-    dop = new_dopnet(tag)
-    solver = box3d_solver(dop, merge(dop, [packed_object(dop, "floor", floor.path()),
-                                           packed_object(dop, "cubes", cubes_path, keep_velocity=True)]))
-    finish(dop, solver)
-    track = step(dop, 48, lambda sim, f: packed_positions(sim, "cubes") if f in (1, 48) else None)
+    dop = solver_net(tag, cubes_path, collision=floor.path())
+    solver = dop.node("box3d_solver")
+    track = step(dop, 48, lambda sim, f: packed_positions(sim, "pieces") if f in (1, 48) else None)
     start, end = track[1] or {}, track[48] or {}
     got = [end.get(n) for n in names]
     label = f"{'fragment' if fragments else 'packed geometry'} ({', '.join(sorted(kinds))})"

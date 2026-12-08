@@ -72,11 +72,11 @@ void syncJoints( Box3DSharedState& st, SIM_ObjectArray& objects, Box3DJointCount
 // queues the bonds over their strength for jointsAfterStep. `solver` is for
 // the Glue Hits sub-stages' Performance Monitor events.
 void collectGlueHits( Box3DSharedState& st, const SIM_Solver* solver );
-// Bullet's break estimate for the step's contacts (core/Box3DGlueEstimate.h):
-// each glue node's `estimate` is from its group's first step of the frame that
-// has one. Called by
-// collectGlueHits. Box3DGlueEstimate.cpp.
-void estimateGlueHits( Box3DSharedState& st );
+// Bullet's break estimate (core/Box3DGlueEstimate.h), once a frame before the
+// steps: each glue node's `estimate` from where a trial step would have its
+// group sink into what it hits (Box3DWorld::trialContacts).
+// Box3DGlueEstimate.cpp.
+void estimateGlueBreaks( Box3DSharedState& st );
 // The glue group of each node (st.glueGroup), worked out again if the bonds
 // changed since: pieces of one group are what contacts inside it (weight) are
 // told from real hits by.

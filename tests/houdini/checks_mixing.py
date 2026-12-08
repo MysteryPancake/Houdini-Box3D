@@ -3,7 +3,6 @@
 import math
 
 from b3dtest import (
-    box3d_solver,
     bullet_solver,
     close,
     finish,
@@ -13,11 +12,10 @@ from b3dtest import (
     packed_object,
     packed_positions,
     Result,
-    set_menu_token,
-    set_parm,
     step,
 )
 from checks_common import G, MIXING, mix
+from checks_sop_common import plain_scene, set_solver
 
 
 # ---------------------------------------------------------------------------
@@ -30,16 +28,14 @@ def slide_distance(name, mu_box, mu_ground, mixing=None, v0=3.0, solver_kind="bo
     pieces = [dict(GROUND, attrs={"active": 0, "friction": mu_ground, "bounce": 0.0}),
               {"size": (1, 1, 1), "center": (0, 0.5, 0),
                "attrs": {"active": 1, "friction": mu_box, "bounce": 0.0, "v": (v0, 0.0, 0.0)}}]
-    path, names = packed_boxes(name + "_pieces", pieces)
-    dop = new_dopnet(name)
-    obj = packed_object(dop, "pieces", path, keep_velocity=True)
     if solver_kind == "bullet":
-        solver = bullet_solver(dop, obj)
+        path, names = packed_boxes(name + "_pieces", pieces)
+        dop = new_dopnet(name)
+        finish(dop, bullet_solver(dop, packed_object(dop, "pieces", path, keep_velocity=True)))
     else:
-        solver = box3d_solver(dop, obj)
+        dop, names = plain_scene(name, pieces)
         if mixing:
-            set_menu_token(solver, ["frictionmixing"], str(MIXING.index(mixing)))
-    finish(dop, solver)
+            set_solver(dop, "frictionmixing", MIXING.index(mixing))
     track = step(dop, 72, lambda sim, f: packed_positions(sim, "pieces")[names[1]])
     return track[72][0], track[72][1]
 
@@ -65,17 +61,14 @@ def bounce_drop(name, e_box, e_ground, mixing=None, height=2.0, solver_kind="box
     pieces = [dict(GROUND, attrs={"active": 0, "bounce": e_ground, "friction": 0.5}),
               {"size": (1, 1, 1), "center": (0, 0.5 + height, 0), "attrs": {"active": 1, "bounce": e_box,
                                                                              "friction": 0.5}}]
-    path, names = packed_boxes(name + "_pieces", pieces)
-    dop = new_dopnet(name)
-    obj = packed_object(dop, "pieces", path)
     if solver_kind == "bullet":
-        solver = bullet_solver(dop, obj)
+        path, names = packed_boxes(name + "_pieces", pieces)
+        dop = new_dopnet(name)
+        finish(dop, bullet_solver(dop, packed_object(dop, "pieces", path)))
     else:
-        solver = box3d_solver(dop, obj)
-        set_parm(solver, ["bouncethreshold"], 0.1)
+        dop, names = plain_scene(name, pieces, parms={"bouncethreshold": 0.1})
         if mixing:
-            set_menu_token(solver, ["restitutionmixing"], str(MIXING.index(mixing)))
-    finish(dop, solver)
+            set_solver(dop, "restitutionmixing", MIXING.index(mixing))
     track = step(dop, 72, lambda sim, f: packed_positions(sim, "pieces")[names[1]][1] - 0.5)
     frames = sorted(track)
     impact = next((f for f in frames[1:] if track[f] > track[f - 1] + 1e-5), None)

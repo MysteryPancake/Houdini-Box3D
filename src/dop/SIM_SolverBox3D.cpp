@@ -534,6 +534,10 @@ SIM_Solver::SIM_Result SIM_SolverBox3D::solveStep( SIM_ObjectArray& allObjects, 
 
 	std::lock_guard<std::mutex> lock( st->mutex );
 
+	st->writtenObjects.clear(); // before the step's first write (followSourceSops)
+	// Only Glue's break estimate reads the speeds the sync gives: noted while the last frame had glue, or in a world
+	// made this step (its glue is made by this sync).
+	st->world.setTrackSetSpeeds( !st->glueNodes.empty() || st->syncStamp == 0 );
 	{
 		UT_PerfMonAutoSolveEvent perf( this, "Pre-Solve}/{Updating Animated Objects" );
 		followSourceSops( *st, objects, now, dt, this );
@@ -593,6 +597,10 @@ SIM_Solver::SIM_Result SIM_SolverBox3D::solveStep( SIM_ObjectArray& allObjects, 
 		refreshMotion( *st, objects ); // drag, speed limit and wind attributes
 		refreshCompoundMotion( *st );  // ... combined for Glue as One Body
 		refreshAccelLimits( *st );	   // the bodies with accelmax / angaccelmax
+	}
+	{
+		UT_PerfMonAutoSolveEvent perf( this, "Pre-Solve}/{Estimating Glue Breaks" );
+		estimateGlueBreaks( *st ); // Bullet's trial step, from the speeds the frame begins with
 	}
 	{
 		UT_PerfMonAutoSolveEvent perf( this, "Pre-Solve}/{Updating Sticky Collisions" );
@@ -910,7 +918,6 @@ bool SIM_SolverBox3D::syncFromGeometry( SIM_Box3DWorld& worldData, SIM_ObjectArr
 	st->allNetworksDirty = false;
 	st->pointWrites.clear();
 	st->deletions.clear();
-	st->writtenObjects.clear();
 	{
 		UT_PerfMonAutoSolveEvent perf( this, "Pre-Solve}/{Updating Bodies" );
 		for ( int i = 0; i < objects.entries(); ++i )
@@ -985,6 +992,10 @@ bool SIM_SolverBox3D::syncFromGeometry( SIM_Box3DWorld& worldData, SIM_ObjectArr
 	st->allNetworksDirty = affectorCounts.added || affectorCounts.removed;
 	if ( counts.added || removed || affectorCounts.added || affectorCounts.removed )
 		++st->bodyVersion;
+	{
+		UT_PerfMonAutoSolveEvent perf( this, "Pre-Solve}/{Updating Animated Objects" );
+		placeSourceStarts( *st );
+	}
 	Box3DJointCounts jointCounts;
 	{
 		UT_PerfMonAutoSolveEvent perf( this, "Pre-Solve}/{Updating Constraints" );
@@ -1071,6 +1082,9 @@ bool SIM_SolverBox3D::syncFromGeometry( SIM_Box3DWorld& worldData, SIM_ObjectArr
 			   "is simulated" );
 	warnCount( objects, counts.badP, "point(s) have a non-finite P and are skipped" );
 	warnCount( objects, counts.badVelocity, "point(s) have a non-finite v or w; it was treated as zero" );
+	warnCount( objects, st->sourceTypeMismatches,
+			   "deforming piece(s) not updated: the source SOP packs them as another primitive type" );
+	warnCount( objects, st->sourceSharedNames, "deforming piece(s) not updated: their `name` is not unique" );
 	if ( counts.dead && !st->deletions.empty() )
 		B3D_DEBUG_LOG( "  sync: %d dead point(s) removed", counts.dead );
 

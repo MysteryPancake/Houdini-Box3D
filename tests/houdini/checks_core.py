@@ -33,6 +33,8 @@ from b3dtest import (
     velocity,
     whole_object_points,
 )
+from checks_sop_common import (configured_boxes, data_name, PORTED, solver_net, sop_joints, sop_net,
+                               static_object_net)
 
 # ---------------------------------------------------------------------------
 # Preflight: the plugin is loaded and its node types exist (status.md: the nine DOPs appear)
@@ -118,28 +120,31 @@ def test_two_rbd():
 # ---------------------------------------------------------------------------
 
 
-def welded_pair(name, conrel_type="box3d_weldconrel", solver_kind="box3d"):
-    """A piece hanging off a fixed one, held only by a constraint network line naming
-    `conrel_type`'s Data Name (None: no joint node wired, the control). Returns the hanging
-    piece's position after 48 frames and the solver's messages."""
-    dop = new_dopnet(name)
+def welded_pair(name, held=True):
+    """A piece hanging off a fixed one, held only by a constraint network line naming the Weld relationship's Data Name.
+    held False, the control: no relationship of that name (the Solver SOP's Weld disabled, else no joint node wired).
+    Returns the hanging piece's position after 48 frames and the solver's messages."""
     pieces = [
         {"size": (1, 1, 1), "center": (0, 2, 0), "attrs": {"active": 0}},  # fixed
         {"size": (1, 1, 1), "center": (1, 2, 0)},  # hangs off it, held only by the weld
     ]
-    path, names = packed_boxes(name + "_pieces", pieces)
-    obj = packed_object(dop, "pieces", path)
+    path, names = (packed_boxes if PORTED == "dop" else configured_boxes)(name + "_pieces", pieces)
     face = (0.5, 2, 0)  # both anchors on the shared face: the weld frame
-    conrel = create(dop, conrel_type, "joint") if conrel_type else None
-    data_name = parm_value(conrel, ["dataname", "data_name", "DataName"], "weld") if conrel else "weld"
-    network_path = constraint_lines(name + "_network", [(names[0], face, names[1], face, data_name)])
-    net = create(dop, "constraintnetwork", "constraint_network")
-    net.setInput(0, obj)
-    set_parm(net, ["soppath", "constraintsoppath", "geosoppath"], network_path)
-    if conrel is not None:
-        net.setInput(1, conrel)
-    solver = solver_for(solver_kind, dop, net)
-    finish(dop, solver)
+    network_path = constraint_lines(name + "_network",
+                                    [(names[0], face, names[1], face, data_name("box3d_weldconrel"))])
+    if PORTED == "dop":
+        dop = new_dopnet(name)
+        net = create(dop, "constraintnetwork", "constraint_network")
+        net.setInput(0, packed_object(dop, "pieces", path))
+        set_parm(net, ["soppath", "constraintsoppath", "geosoppath"], network_path)
+        if held:
+            net.setInput(1, create(dop, "box3d_weldconrel", "joint"))
+        finish(dop, box3d_solver(dop, net))
+    elif held:
+        dop = sop_joints(name, path, network_path, [("box3d_weldconrel", {})])
+    else:
+        dop = sop_net(name, path, network_path, parms={"useweld": 0})
+    solver = dop.node("box3d_solver")
     messages = []
 
     def sample(sim, f):
@@ -153,7 +158,7 @@ def welded_pair(name, conrel_type="box3d_weldconrel", solver_kind="box3d"):
 def test_network():
     """Item 34: a weld from a Constraint Network + Box3D Weld node holds a hanging piece."""
     held, messages = welded_pair("network")
-    loose, _ = welded_pair("network_control", conrel_type=None)
+    loose, _ = welded_pair("network_control", held=False)
     results = []
     if loose[1] > 1.5:
         results.append(Result("network", Result.ERROR,
@@ -183,7 +188,7 @@ def test_new_objects():
     dop = new_dopnet("new_objects")
     v0 = 2.0
     start = {"size": (1, 1, 1), "center": (0, 3, 0), "attrs": {"v": (v0, 0, 0)}}
-    path_a, names_a = packed_boxes("new_objects_A", [GROUND, start])
+    path_a, names_a = (packed_boxes if PORTED == "dop" else configured_boxes)("new_objects_A", [GROUND, start])
     a = packed_object(dop, "early", path_a)
     # RBD Packed Object replaces point v with its own initial velocity unless told to keep it.
     keep_v = ["inheritvelocity", "usepointvelocity", "inheritvel"]
@@ -203,6 +208,14 @@ def test_new_objects():
         return packed_positions(sim, "early"), packed_positions(sim, "late")
 
     track = step(dop, 22, sample)
+    if PORTED != "dop":  # the frame 1 object on the Solver SOP; a Creation Frame is the DOP's
+        def sample_sop(sim, f):
+            if f == 1:
+                seen_v["early"] = point_attributes(sim, "pieces", names_a[1], ["v"])
+            return packed_positions(sim, "pieces")
+
+        for f, positions in step(solver_net("new_objects_sop", path_a), 22, sample_sop).items():
+            track[f] = (positions, track[f][1])
     dx_expected = v0 / hou.fps()
     results = []
 
@@ -293,10 +306,20 @@ def test_pscale():
 
 
 def drop_on_static(label, collider):
-    """collider(dop) returns the collider node. Returns the dropped box's final height and messages."""
+    """collider(dop) returns the collider node, or `collider` is the SOP path of one for the Solver SOP's Collision
+    input (Collide As Static Object). Returns the dropped box's final height and messages."""
     name = f"winding_{label}"
-    dop = new_dopnet(name)
     path, names = packed_boxes(name + "_box", [{"size": (1, 1, 1), "center": (0, 2, 0)}])
+    if isinstance(collider, str):
+        net = static_object_net(name, path, collider)
+        messages = []
+
+        def sample_sop(sim, f):
+            messages.extend(node_messages(net.sop))
+            return packed_positions(sim, "pieces")
+
+        return step(net, 72, sample_sop)[72][names[0]][1], messages
+    dop = new_dopnet(name)
     box = packed_object(dop, "box", path)
     solver = box3d_solver(dop, merge(dop, [box, collider(dop)]))
     finish(dop, solver)
@@ -311,17 +334,21 @@ def drop_on_static(label, collider):
 
 
 def static_grid(name, reverse):
-    def collider(dop):
-        def build(geo):
-            grid = create(geo, "grid")
-            set_parm(grid, ["size"], (10, 10))
-            if not reverse:
-                return grid
-            rev = create(geo, "reverse")
-            rev.setInput(0, grid)
-            return rev
+    """drop_on_static's collider for a 10 x 10 grid."""
+    def build(geo):
+        grid = create(geo, "grid")
+        set_parm(grid, ["size"], (10, 10))
+        if not reverse:
+            return grid
+        rev = create(geo, "reverse")
+        rev.setInput(0, grid)
+        return rev
 
-        path = single_object_geo(name, build)
+    path = single_object_geo(name, build)
+    if PORTED != "dop":
+        return path
+
+    def collider(dop):
         static = create(dop, "staticobject", "collider")
         set_parm(static, ["soppath"], path)
         return static
@@ -374,6 +401,20 @@ def implicit_plane_static(dop, name, geo_path, transform):
     return node
 
 
+def ground_plane_on_sop(name, position, pieces, frames=120):
+    """ground_plane_scene's flat case on the Solver SOP, whose Ground Collision is one ground (a box) at Position."""
+    path, names = packed_boxes(name + "_box", pieces)
+    net = solver_net(name, path, parms={"useground": 1, "ground_pos": position})
+    messages = []
+
+    def sample(sim, f):
+        messages.extend(node_messages(net.sop))
+        return packed_positions(sim, "pieces")
+
+    track = step(net, frames, sample)
+    return [track[frames][n] for n in names], messages
+
+
 def ground_plane_scene(name, planes, pieces, frames=120, static=False):
     """Drops boxes on Ground Plane DOPs (a list of dicts of parameter values, or a position and
     rotation each), or with `static` on Static Object DOPs set to Implicit Plane (a 10 x 10 grid that the plane
@@ -411,15 +452,19 @@ def test_ground_plane_size():
     pieces = [{"size": (1, 1, 1), "center": (2, 3, 0)}, {"size": (1, 1, 1), "center": (8, 3, 0)}]
     rows, ok = [], True
     for width in (None, 10.0):
-        dop = new_dopnet(f"ground_size_{width}")
         path, names = packed_boxes(f"ground_size_{width}_box", pieces)
-        box = packed_object(dop, "box", path)
-        plane = create(dop, "groundplane", "plane")
-        solver = box3d_solver(dop, merge(dop, [box, plane]))
-        if width is not None:
-            set_parm(solver, ["groundsize"], (width, 20.0, 2000.0))
-        finish(dop, solver)
-        track = step(dop, 120, lambda sim, f: packed_positions(sim, "box"))[120]
+        parms = {} if width is None else {"groundsize": (width, 20.0, 2000.0)}
+        if PORTED != "dop":  # the Solver SOP's Ground Collision, a box of its own default size
+            dop, box_object = solver_net(f"ground_size_{width}", path, parms=dict(parms, useground=1)), "pieces"
+        else:
+            dop, box_object = new_dopnet(f"ground_size_{width}"), "box"
+            box = packed_object(dop, "box", path)
+            plane = create(dop, "groundplane", "plane")
+            solver = box3d_solver(dop, merge(dop, [box, plane]))
+            for parm, value in parms.items():
+                set_parm(solver, [parm], value)
+            finish(dop, solver)
+        track = step(dop, 120, lambda sim, f: packed_positions(sim, box_object))[120]
         near, far = track[names[0]][1], track[names[1]][1]
         good = close(near, 0.5, 0.05) and (close(far, 0.5, 0.05) if width is None else far < -1.0)
         ok = ok and good
@@ -430,10 +475,7 @@ def test_ground_plane_size():
         {"size": (1, 1, 1), "center": (0, 0, 0), "attrs": dict(attrs, active=0, bullet_georep="plane")},
         {"size": (1, 1, 1), "center": (2, 3, 0), "attrs": dict(attrs, active=1, bullet_georep="box")},
         {"size": (1, 1, 1), "center": (8, 3, 0), "attrs": dict(attrs, active=1, bullet_georep="box")}])
-    dop = new_dopnet("ground_size_piece")
-    solver = box3d_solver(dop, packed_object(dop, "pieces", path))
-    set_parm(solver, ["groundsize"], (10.0, 20.0, 2000.0))
-    finish(dop, solver)
+    dop = solver_net("ground_size_piece", path, parms={"groundsize": (10.0, 20.0, 2000.0)})
     track = step(dop, 120, lambda sim, f: packed_positions(sim, "pieces"))[120]
     near, far = track[names[1]][1], track[names[2]][1]
     good = close(near, 0.5, 0.05) and far < -1.0
@@ -450,9 +492,11 @@ def test_ground_plane():
     results = []
 
     # Raised plane, boxes under the grid and 300 m away from it.
-    final, msgs = ground_plane_scene(
-        "ground_plane_flat", [{"ty": 1.0}],
-        [{"size": (1, 1, 1), "center": (0, 3, 0)}, {"size": (1, 1, 1), "center": (300, 3, 0)}])
+    boxes = [{"size": (1, 1, 1), "center": (0, 3, 0)}, {"size": (1, 1, 1), "center": (300, 3, 0)}]
+    if PORTED != "dop":
+        final, msgs = ground_plane_on_sop("ground_plane_flat", (0.0, 1.0, 0.0), boxes)
+    else:
+        final, msgs = ground_plane_scene("ground_plane_flat", [{"ty": 1.0}], boxes)
     near, far = final[0][1], final[1][1]
     results.append(Result("ground_plane", Result.PASS if close(near, 1.5, 0.05) and close(far, 1.5, 0.05)
                           else Result.FAIL,

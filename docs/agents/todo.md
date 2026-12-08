@@ -7,11 +7,10 @@ unverified: [status.md](status.md), [status-areas.md](status-areas.md). Index an
   10 to 13): of Updating Constraint States' 0.7 to 0.85 ms, Advancing Glue is 0.11 to 0.13 (below); Writing Joints is
   [joint-live-frames.md](joint-live-frames.md)'s "Cost". Glue Hits as a compound (two `collectGlueHits` calls a
   frame, Substeps 2) on `wall:w=210,h=105,compound=1` (22050 pieces, 2026-12-04) is 0.2 ms a frame at rest and 0.8
-  during the hit, against a 3.4 to 4.5 ms Box3D step; 0.7 of the hit's is its Estimating sub-stage
-  (`estimateGlueHits`, Bullet's break estimate), not profiled further. Without Glue as One Body, a hit on a
-  wall of welds was Estimating 2.6 ms and Applying Glue Materials 1.4 ms (the merge of the whole group's pieces
-  and a pass over every node's body). On `wall:w=210,h=105,compound=0` (2026-12-05) they are 1.7 and 0.2 ms a
-  frame in the debris phase, 0.14 and 0 while the wall is hit. On
+  during the hit, against a 3.4 to 4.5 ms Box3D step. Without Glue as One Body, Applying Glue Materials (the merge
+  of the whole group's pieces and a pass over every node's body) on `wall:w=210,h=105,compound=0` (2026-12-05) is
+  0.2 ms a frame in the debris phase, 0 while the wall is hit. Pre-Solve's Estimating Glue Breaks (the trial step,
+  `estimateGlueBreaks`) is not measured on these walls yet. On
   welds `Glue Hits` is 0.65 a frame (it was 1.5 with a record per contact point: 12500 points a call to convert and
   look up twice each) from the per-pair records of `getContactImpulseSums`, `Box3D Step` is 4 to 5 and the rest is the
   weld solve. Advancing Glue on that wall (6280 bonds; the bond list is kept between frames, `glueMirror`, and the
@@ -23,10 +22,6 @@ unverified: [status.md](status.md), [status-areas.md](status-areas.md). Index an
   step. Checking Quiet Joints 0.9 (marking the moved bodies 0.19 of it), Live Frames and Feedback 2.2, Copying
   Geometry 0.8 (Houdini's). What is left of the per-joint pass is reading each bond's entry and finding its compound
   (`compoundBondReady`); the anchors are placed once per point.
-* `glue_fracture_vs_bullet` (Box, Points from Volume, Voronoi Fracture's constraints named Glue, frame 24) fails with
-  Glue as One Body on: Box3D's equivalent Strength is 0.046 to 0.063x Bullet's against the test's 0.05, and 0.10 to
-  0.14x with it off. It fails at Substeps 2 and 4 too (0.04 to 0.06x). A compound takes the landing as one rigid body,
-  through the pieces that touch. Only checked on that scene.
 * On welds, glued pieces bounce less than Bullet's at the default Substeps
   ([joints-sidefx.md](joints-sidefx.md) has the numbers): `bullet_glue_materials` runs that drop at Substeps 2.
 * `glue_compound_kinematic`, toppled case (INFO): a kinematic piece hitting a column of 4 glued boxes breaks the bonds on

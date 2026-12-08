@@ -348,6 +348,77 @@ if (npoints(2))
 if (del) removeprim(0, i@primnum, 1);
 """
 
+# With `deforming` on the input, only the pieces that have it set are drawn from the current frame, the others from the
+# Start Frame, as RBD Bullet Solver's solver_deforming_geo (deforming_pieces). Pieces are matched by `name`, so a
+# piece's primitive count may differ between the two. Each wrangle runs over one of the two (input 0, the other on
+# input 1) and tags what stays with where it goes among the current frame's, which the merge of the two is sorted into.
+# A piece the Start Frame does not have (born since) stays the current one. Two kinds the simulation's points (input 2)
+# tell of are drawn from the Start Frame too: one that followed its input and was released without deforming (the
+# solver's kSourceReleased, 3), as the current input holds the motion its points have, and one whose input's change the
+# solver refused (box3d_sourcerefused).
+DEFORMING_FUNCTIONS_VEX = """string piece_name(int g; int p)
+{
+    string name = "";
+    if (hasprimattrib(g, "name"))
+        name = prim(g, "name", p);
+    if (name == "" && haspointattrib(g, "name"))
+        name = point(g, "name", primpoint(g, p, 0));
+    return name;
+}
+int first_prim(int g; string name)
+{
+    int p = findattribval(g, "prim", "name", name);
+    if (p >= 0)
+        return p;
+    int pt = findattribval(g, "point", "name", name);
+    if (pt < 0)
+        return -1;
+    int prims[] = pointprims(g, pt);
+    return len(prims) > 0 ? prims[0] : -1;
+}
+int is_deforming(int g; int p)
+{
+    int deforming = 0;
+    if (hasprimattrib(g, "deforming"))
+        deforming = prim(g, "deforming", p);
+    if (!deforming && haspointattrib(g, "deforming"))
+        deforming = point(g, "deforming", primpoint(g, p, 0));
+    return deforming;
+}
+int keeps_start(int g; string name)
+{
+    int pt = findattribval(g, "point", "name", name);
+    if (pt < 0)
+        return 0;
+    int state = point(g, "box3d_sourcestate", pt);
+    int refused = point(g, "box3d_sourcerefused", pt);
+    return state == 3 || refused;
+}
+"""
+CURRENT_DEFORMING_VEX = DEFORMING_FUNCTIONS_VEX + """string name = piece_name(0, i@primnum);
+if (first_prim(1, name) >= 0 && (!is_deforming(0, first_prim(0, name)) || keeps_start(2, name)))
+    removeprim(0, i@primnum, 1);
+else
+    i@__order = i@primnum;
+"""
+START_DEFORMING_VEX = DEFORMING_FUNCTIONS_VEX + """string name = piece_name(0, i@primnum);
+int now = first_prim(1, name);
+if ((now >= 0 ? is_deforming(1, now) : is_deforming(0, i@primnum)) && !keeps_start(2, name))
+    removeprim(0, i@primnum, 1);
+else
+    i@__order = now >= 0 ? now : nprimitives(1) + i@primnum;
+"""
+ORDER_VEX = {"current": "i@__order = i@ptnum;",
+             "start": DEFORMING_FUNCTIONS_VEX + """int prims[] = pointprims(0, i@ptnum);
+if (len(prims) == 0)
+{
+    removepoint(0, i@ptnum);
+    return;
+}
+int now = first_prim(1, piece_name(0, prims[0]));
+i@__order = now >= 0 ? primpoint(1, now, 0) : npoints(1) + i@ptnum;
+"""}
+
 # An animated piece (inactive) with `deforming` follows its input, and the Geometry / Proxy outputs draw that input as of the current
 # frame (rest_source), which already is where the body is. The points that move the pieces hold such a piece still (its
 # pivot, no turn, no scale). Input 1 is `import_points`, which has the flags the simulation points do not; the simulation
@@ -364,10 +435,42 @@ if (src >= 0 && point(1, "animated", src) != 0 && point(1, "deforming", src) != 
 """
 
 
+# A refused piece (box3d_sourcerefused) is drawn from the Start Frame's geometry, which `pivot` and `orient` against
+# the rest taken since would misplace: both are taken against its box3d_startrest (all zero: none taken). Input 1:
+# `import_points`.
+REFUSED_VEX = """int src = findattribval(1, "point", "name", s@name);
+if (src < 0 || !point(1, "box3d_sourcerefused", src))
+    return;
+matrix start = point(1, "box3d_startrest", src);
+if (determinant(matrix3(start)) == 0)
+    return;
+matrix rest = point(1, "restxform", src);
+v@pivot = set(start.wx, start.wy, start.wz);
+p@orient = quaternion(transpose(polardecomp(matrix3(start))) * polardecomp(matrix3(rest)) * qconvert(p@orient));
+"""
+
+
+def refused_points(sub, points, import_points, name):
+    """`points` with REFUSED_VEX, behind a Switch that takes the wrangle only while `import_points` has refused pieces.
+    Returns the Switch."""
+    place = create(sub, "attribwrangle", f"refused_{name}")
+    place.setInput(0, points)
+    place.setInput(1, import_points)
+    place.parm("class").set("point")
+    place.parm("snippet").set(REFUSED_VEX)
+    pick = create(sub, "switch", f"switch_refused_{name}")
+    pick.setInput(0, points)
+    pick.setInput(1, place)
+    pick.parm("input").setExpression(f'haspointattrib("../{import_points.name()}", "box3d_sourcerefused")',
+                                     hou.exprLanguage.Hscript)
+    return pick
+
+
 def drawn_points(sub, points, import_points, name):
     """`points` (the simulation points, or `import_points` itself) as the Geometry and Proxy outputs move the pieces by:
     an animated, inactive piece with `deforming` is held still (DRAWN_POINTS_VEX). The wrangle sits behind a Switch that
-    takes it only while `import_points` has all three attributes (no `active` is active), as scale_wrangle's: it copies every point. Returns the Switch."""
+    takes it only while `import_points` has all three attributes (no `active` is active), as scale_wrangle's: it copies every point.
+    Refused pieces are then placed against their start rest (refused_points). Returns the last Switch."""
     hold = create(sub, "attribwrangle", f"hold_{name}")
     hold.setInput(0, points)
     hold.setInput(1, import_points)
@@ -379,7 +482,7 @@ def drawn_points(sub, points, import_points, name):
     pick.parm("input").setExpression(
         " && ".join(f'haspointattrib("../{import_points.name()}", "{flag}")'
                     for flag in ("active", "animated", "deforming")), hou.exprLanguage.Hscript)
-    return pick
+    return refused_points(sub, pick, import_points, name)
 
 
 # The simulation points' `scale` is the piece's `pscale` times `scale`, as RBD Bullet Solver's: the Box3D Packed Object
@@ -397,14 +500,14 @@ ADD_SCALE_VEX = """setpointattrib(0, "scale", i@ptnum, {1, 1, 1});
 """
 
 
-def fold_pscale(sub, import_points):
+def fold_pscale(sub, import_points, suffix=""):
     """`import_points` with `pscale` folded into `scale` (FOLD_PSCALE_VEX), behind a Switch that takes the wrangle only
-    while the pieces have a `pscale`: it copies every point. Returns the Switch."""
-    fold = create(sub, "attribwrangle", "fold_pscale")
+    while the pieces have a `pscale`: it copies every point. `suffix` ends the nodes' names. Returns the Switch."""
+    fold = create(sub, "attribwrangle", f"fold_pscale{suffix}")
     fold.setInput(0, import_points)
     fold.parm("class").set("point")
     fold.parm("snippet").set(FOLD_PSCALE_VEX)
-    pick = create(sub, "switch", "switch_fold_pscale")
+    pick = create(sub, "switch", f"switch_fold_pscale{suffix}")
     pick.setInput(0, import_points)
     pick.setInput(1, fold)
     pick.parm("input").setExpression(f'haspointattrib("../{import_points.name()}", "pscale")', hou.exprLanguage.Hscript)
@@ -423,6 +526,20 @@ def unfold_pscale(sub, points, name):
     pick.setInput(1, unfold)
     pick.parm("input").setExpression(f'haspointattrib("../{points.name()}", "pscale")', hou.exprLanguage.Hscript)
     return pick
+
+
+def keep_points(sub, src, name):
+    """`src`'s points without its primitives. Returns the node, `name`."""
+    node = create(sub, "add", name)
+    node.setInput(0, src)
+    if node.parm(POINTS_ONLY_PARM) is None or not set_named(node, POINTS_ONLY_PARM, 1):
+        warn(f"{node.path()}: no Delete Geometry But Keep the Points toggle; removing primitives in VEX")
+        node.destroy()
+        node = create(sub, "attribwrangle", name)
+        node.setInput(0, src)
+        node.parm("class").set("primitive")
+        node.parm("snippet").set(POINTS_ONLY_VEX)
+    return node
 
 
 def start_frame_expr(dopnet):
@@ -600,30 +717,66 @@ def names_to_prims(sub, moved, kind):
     return when_both_names(sub, f"switch_promote_name_{kind}", moved, promote)
 
 
-def rest_source(sub, dopnet, src, name):
+def deforming_pieces(sub, current, at_start, pieces, name):
+    """`current` for the pieces with `deforming` set, `at_start` for the rest, in `current`'s order
+    (CURRENT_DEFORMING_VEX). Both are named. `pieces`: the imported simulation points. Points no primitive uses are
+    `current`'s. Returns the last node."""
+    kept = []
+    for label, source, other, snippet in (("current", current, at_start, CURRENT_DEFORMING_VEX),
+                                          ("start", at_start, current, START_DEFORMING_VEX)):
+        order = create(sub, "attribwrangle", f"order_points_{label}_{name}")
+        order.setInput(0, source)
+        order.setInput(1, other)
+        order.parm("class").set("point")
+        order.parm("snippet").set(ORDER_VEX[label])
+        pick = create(sub, "attribwrangle", f"pick_{label}_{name}")
+        pick.setInput(0, order)
+        pick.setInput(1, other)
+        pick.setInput(2, pieces)
+        pick.parm("class").set("primitive")
+        pick.parm("snippet").set(snippet)
+        kept.append(pick)
+    both = create(sub, "merge", f"merge_deforming_{name}")
+    for i, node in enumerate(kept):
+        both.setInput(i, node)
+    sort = create(sub, "sort", f"sort_deforming_{name}")
+    sort.setInput(0, both)
+    set_menu(sort, "ptsort", "attribute")
+    set_menu(sort, "primsort", "attribute")
+    set_named(sort, "pointattrib", "__order")
+    set_named(sort, "primattrib", "__order")
+    clean = create(sub, "attribdelete", f"delete_order_{name}")
+    clean.setInput(0, sort)
+    clean.parm("ptdel").set("__order")
+    clean.parm("primdel").set("__order")
+    return clean
+
+
+def rest_source(sub, dopnet, src, name, current, pieces):
     """What the Geometry / Proxy outputs move: the input as of the Start Frame (Time Shift), as RBD Bullet Solver's
     timeshift1, since the simulation points carry each piece's motion since then; an input that moves on its own would
-    otherwise move twice (a kinematic piece drawn twice as far). With a `deforming` point attribute on the input the
-    current frame instead, as Bullet's switchif_deforming. Returns the Switch If."""
+    otherwise move twice (a kinematic piece drawn twice as far). The result is named, as `current` (`src` named) is, and
+    while the input has a `deforming` attribute the pieces that have it set are the current frame's instead
+    (deforming_pieces, with `pieces`, the imported simulation points), as Bullet's switchif_deforming.
+    Returns the Switch."""
     start = start_frame_expr(dopnet)
     if start is None:
         warn("no Start Frame on the DOP network: the Geometry output moves the current input")
-        return src
+        return current
     at_start = create(sub, "timeshift", f"at_start_{name}")
     at_start.setInput(0, src)
     if at_start.parm("frame") is None:
         warn(f"{at_start.path()} has no Frame: the Geometry output moves the current input")
         at_start.destroy()
-        return src
+        return current
     at_start.parm("frame").setExpression(start, hou.exprLanguage.Hscript)
-    pick = create(sub, "switchif", f"switchif_deforming_{name}")
-    pick.setInput(0, at_start)
-    pick.setInput(1, src)
-    ok = all(set_menu(pick, parm, token) for parm, token in (("testinput", "second"), ("type1", "attrib"),
-                                                             ("attribowner1", "any")))
-    ok = all([set_named(pick, "attributes1", "deforming"), set_named(pick, "enable1", 1), ok])
-    if not ok:
-        warn(f"{pick.path()}: the Geometry output may move the current input")
+    start_named = prepare_input(sub, at_start, f"names_{name}", pack=False)
+    pick = create(sub, "switch", f"switch_deforming_{name}")
+    pick.setInput(0, start_named)
+    pick.setInput(1, deforming_pieces(sub, current, start_named, pieces, name))
+    pick.parm("input").setExpression(
+        " || ".join(f'has{owner}attrib("../{src.name()}", "deforming")' for owner in ("point", "prim")),
+        hou.exprLanguage.Hscript)
     return pick
 
 
@@ -745,6 +898,87 @@ def scale_joint_settings(asset):
                 scaled = factor if power == 1 else f"pow({factor}, {power})"
                 p.setExpression(f"{base} * {scaled}", hou.exprLanguage.Hscript)
             set_operation(node, pname, "initial", warn)
+
+
+# A collision point with a piece's name is dropped: the solver joins a constraint to the piece.
+PIECE_NAMES_VEX = """if (findattribval(1, "point", "name", s@name) >= 0) removepoint(0, i@ptnum);
+"""
+
+
+def move_collision_anchors(sub, network):
+    """`network` with its anchors on packed colliders moved with them, where the joints hold them (RBD Bullet Solver
+    joins no constraint to a collision piece, and leaves them): box3d_move_pieces again, by the collision object's
+    points, with Transform Pieces as its fallback input. Behind a Switch that takes it only for colliders that can move
+    or are scaled. Returns the Switch."""
+    colliders = create(sub, "dopimport", "import_collision_points")
+    colliders.parm("doppath").set("../dopnet")
+    colliders.parm("objpattern").set("collision")
+    set_menu(colliders, "importstyle", FETCH_GEOMETRY)
+    set_toggles(colliders, POINTS_TOGGLES)
+    own = create(sub, "attribwrangle", "drop_piece_names")
+    # Points alone: Transform Pieces would apply a target's packed primitive in place of its orient and pivot.
+    own.setInput(0, keep_points(sub, colliders, "collision_points_only"))
+    own.setInput(1, sub.node(MOVE_POINTS))
+    own.parm("class").set("point")
+    own.parm("snippet").set(PIECE_NAMES_VEX)
+    # Transform Pieces applies `pscale` itself, box3d_move_pieces takes it in `scale`.
+    xform = create(sub, "xformpieces", "transform_collision_anchors")
+    xform.setInput(0, network)
+    xform.setInput(1, own)
+    move = create(sub, "box3d_move_pieces", "move_pieces_collision_anchors")
+    move.setInput(0, network)
+    move.setInput(1, fold_pscale(sub, own, "_collision"))
+    move.setInput(3, xform)
+    move.parm("constraints").set(1)
+    pick = create(sub, "switch", "switch_collision_anchors")
+    pick.setInput(0, network)
+    pick.setInput(1, move)
+    source = '"../IN_collision"'
+    scaled = " || ".join(f'haspointattrib({source}, "{name}")' for name in ("active", "pscale", "scale"))
+    pick.parm("input").setExpression(
+        f'ch("../{USE_COLLISIONS}") && !ch("../{COLLISION_SOURCE}") && npoints({source}) > 0 && '
+        f'(ch("../{COLLISION_TYPE}") > 0 || {scaled})', hou.exprLanguage.Hscript)
+    return pick
+
+
+# A source-moved `deforming` piece's rest moves with it (followSourceSops), so Transform Pieces leaves its anchors
+# where they were authored; its joints went with it, and `current_P` is where they hold it. Input 1: `import_points`.
+# Points of broken lines alone have an old one.
+DEFORMING_ANCHORS_VEX = """int piece = findattribval(1, "point", "name", s@name);
+if (piece < 0 || !point(1, "deforming", piece))
+    return;
+if (haspointattrib(1, "animated") && point(1, "animated", piece))
+    return;
+vector4 live = point(0, "current_orient", i@ptnum);
+if (length(live) == 0)
+    return;
+foreach (int p; pointprims(0, i@ptnum))
+{
+    if (!inprimgroup(0, "broken", p))
+    {
+        v@P = point(0, "current_P", i@ptnum);
+        return;
+    }
+}
+"""
+
+
+def deforming_anchors(sub, network, pieces):
+    """`network` with its anchors on source-moved pieces where the joints hold them (DEFORMING_ANCHORS_VEX). `pieces`:
+    the imported simulation points, with `deforming`. Behind a Switch that takes it only while they have that and the
+    network has the joints' `current_P`. Returns the Switch."""
+    move = create(sub, "attribwrangle", "move_deforming_anchors")
+    move.setInput(0, network)
+    move.setInput(1, pieces)
+    move.parm("class").set("point")
+    move.parm("snippet").set(DEFORMING_ANCHORS_VEX)
+    pick = create(sub, "switch", "switch_deforming_anchors")
+    pick.setInput(0, network)
+    pick.setInput(1, move)
+    pick.parm("input").setExpression(
+        f'haspointattrib("../{pieces.name()}", "deforming") && haspointattrib("../{network.name()}", "current_P")',
+        hou.exprLanguage.Hscript)
+    return pick
 
 
 def collision_rest(sub, dopnet, collision):
@@ -871,15 +1105,7 @@ def build_network(sub):
     set_menu(import_points, "importstyle", FETCH_GEOMETRY)
     set_toggles(import_points, POINTS_TOGGLES)
     solved_points = fold_pscale(sub, import_points)
-    points_only = create(sub, "add", "points_only")
-    points_only.setInput(0, solved_points)
-    if points_only.parm(POINTS_ONLY_PARM) is None or not set_named(points_only, POINTS_ONLY_PARM, 1):
-        warn(f"{points_only.path()}: no Delete Geometry But Keep the Points toggle; removing primitives in VEX")
-        points_only.destroy()
-        points_only = create(sub, "attribwrangle", "points_only")
-        points_only.setInput(0, solved_points)
-        points_only.parm("class").set("primitive")
-        points_only.parm("snippet").set(POINTS_ONLY_VEX)
+    points_only = keep_points(sub, solved_points, "points_only")
     sim_points = create(sub, "attribdelete", "sim_points")
     sim_points.setInput(0, points_only)
     sim_points.parm("ptdel").set(f'{POINTS_KEEP} `chs("../{TRANSFER_ATTRIBUTES}")` '
@@ -894,16 +1120,15 @@ def build_network(sub):
     # with no rest input, each point's transform being its motion since rest (pivot, orient, P). Each
     # output keeps its input's packing (names mode).
     # Emit RBDs: the pieces' emit flags as of the frame the render pieces come from (b3d_solver_emit.emit_render).
-    flags_rest = rest_source(sub, dopnet, emit_flags, "emit_flags")
+    flags_rest = rest_source(sub, dopnet, emit_flags, "emit_flags", emit_flags, import_points)
     named = {}
     held_points = unfold_pscale(sub, drawn_points(sub, sim_points, solved_points, "sim_points"), "drawn")
     for kind, src in (("geometry", scaled[GEO]), ("proxy", sim_source)):
         current = prepare_input(sub, src, f"names_now_{kind}", pack=False)
-        src = rest_source(sub, dopnet, src, kind)
+        rest = rest_source(sub, dopnet, src, kind, current, import_points)
         # Emit RBDs: the emitting render pieces are the ones the simulation stored when each was emitted, from the
         # input of that frame.
-        render = emit_render(sub, prepare_input(sub, src, f"names_{kind}", pack=False), current, emit_flags,
-                             flags_rest, kind)
+        render = emit_render(sub, rest, current, emit_flags, flags_rest, kind)
         named[kind] = replicate_render(sub, fill_names(sub, render, kind), replicas, kind)  # a render piece per copy
     # What was simulated, for the Geometry output's remove_deleted: the proxy render pieces when a proxy is connected
     # (RBD Bullet Solver's input 2), from the same frame as the geometry's, so a piece that has left the input since
@@ -941,7 +1166,8 @@ def build_network(sub):
     set_named(import_con, "geodatapath", "ConstraintGeometry")
     set_toggles(import_con, CONSTRAINTS_TOGGLES)
     # The solver does not move the network's points: Transform Pieces carries each point with the piece
-    # its `name` names, and points anchored to the world (no name) keep their place, as RBD Bullet Solver.
+    # its `name` names, and points anchored to the world (no name) keep their place, as RBD Bullet Solver. Those on
+    # collision pieces are moved after (move_collision_anchors).
     # Export Broken Constraints off: the broken group's primitives removed first (as RBD Bullet Solver).
     blast_broken = create(sub, "blast", "blast_broken")
     blast_broken.setInput(0, import_con)
@@ -965,8 +1191,9 @@ def build_network(sub):
     move_con.setInput(1, sub.node(MOVE_POINTS))
     move_con.setInput(3, reset_anchors)
     move_con.parm("constraints").set(1)
-    con_attribs = scale_wrangle(sub, "unscale_constraint_attribs", move_con, UNSCALE_CONSTRAINTS_VEX,
-                                inverse=True, run_over="primitive")
+    anchored = deforming_anchors(sub, move_collision_anchors(sub, move_con), import_points)
+    con_attribs = scale_wrangle(sub, "unscale_constraint_attribs", anchored, UNSCALE_CONSTRAINTS_VEX, inverse=True,
+                                run_over="primitive")
     con_out = create(sub, "switch", "constraints_result")
     con_out.setInput(0, nulls[CONSTRAINTS])
     beyond_rest = create(sub, "attribwrangle", "distance_beyond_rest")

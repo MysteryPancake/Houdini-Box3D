@@ -304,6 +304,7 @@ void Box3DWorld::step( float timeStep )
 {
 	if ( !isValid() )
 		return;
+	myImpl->speedSet.store( 0.0f, std::memory_order_relaxed );
 	if ( myImpl->tasks )
 	{
 		struct Args
@@ -439,6 +440,47 @@ void Box3DWorld::setGravityScaleByHandle( BodyHandle h, float gravityScale )
 
 namespace
 {
+
+// The farthest a point of the body's shapes is from its centre of mass, from
+// their bounds; 0 for none.
+float bodyReach( b3BodyId id )
+{
+	if ( b3Body_GetShapeCount( id ) == 0 )
+		return 0.0f;
+	const b3AABB box = b3Body_ComputeAABB( id );
+	const b3WorldTransform xf = b3Body_GetTransform( id );
+	const b3Vec3 rc = b3RotateVector( xf.q, b3Body_GetMassData( id ).center );
+	double com[3];
+	storePos( xf.p, com );
+	const b3Vec3 c = b3AABB_Center( box );
+	const b3Vec3 off{ static_cast<float>( static_cast<double>( c.x ) - com[0] - static_cast<double>( rc.x ) ),
+					  static_cast<float>( static_cast<double>( c.y ) - com[1] - static_cast<double>( rc.y ) ),
+					  static_cast<float>( static_cast<double>( c.z ) - com[2] - static_cast<double>( rc.z ) ) };
+	return b3Length( off ) + b3Length( b3AABB_Extents( box ) );
+}
+
+// The fastest a point of the body moves at with these velocities (0 if not finite).
+float pointSpeed( b3BodyId id, b3Vec3 linear, b3Vec3 angular )
+{
+	const float w = b3Length( angular );
+	const float s = b3Length( linear ) + ( w > 0.0f ? w * bodyReach( id ) : 0.0f );
+	return std::isfinite( s ) ? s : 0.0f;
+}
+
+// The point speed a target transform `t` reached in `timeStep` gives the body.
+float targetSpeed( b3BodyId id, const b3WorldTransform& t, float timeStep )
+{
+	const b3WorldTransform now = b3Body_GetTransform( id );
+	double from[3], to[3];
+	storePos( now.p, from );
+	storePos( t.p, to );
+	const b3Vec3 linear{ static_cast<float>( ( to[0] - from[0] ) / timeStep ),
+						 static_cast<float>( ( to[1] - from[1] ) / timeStep ),
+						 static_cast<float>( ( to[2] - from[2] ) / timeStep ) };
+	const b3Quat turn = b3MulQuat( t.q, b3Conjugate( now.q ) );
+	const float angle = 2.0f * std::atan2( b3Length( turn.v ), std::fabs( turn.s ) );
+	return pointSpeed( id, linear, b3Vec3{ angle / timeStep, 0.0f, 0.0f } );
+}
 
 // Drops a body's contacts so the next step rebuilds them (disable + enable).
 // Disabling wakes the bodies touching it and zeroes the body's velocity, which
@@ -784,7 +826,10 @@ void Box3DWorld::setTargetTransformByHandle( BodyHandle h, const double pos[3], 
 	b3WorldTransform t;
 	t.p = makePos( pos );
 	t.q = cleanQuat( rotXYZW );
-	b3Body_SetTargetTransform( b3LoadBodyId( h ), t, timeStep, true );
+	const b3BodyId id = b3LoadBodyId( h );
+	if ( myImpl->trackSpeeds )
+		myImpl->noteSpeed( targetSpeed( id, t, timeStep ) );
+	b3Body_SetTargetTransform( id, t, timeStep, true );
 }
 
 bool Box3DWorld::setAwakeTargetTransformByHandle( BodyHandle h, const double pos[3], const float rotXYZW[4],
@@ -800,6 +845,8 @@ bool Box3DWorld::setAwakeTargetTransformByHandle( BodyHandle h, const double pos
 		b3WorldTransform t;
 		t.p = makePos( pos );
 		t.q = cleanQuat( rotXYZW );
+		if ( myImpl->trackSpeeds )
+			myImpl->noteSpeed( targetSpeed( id, t, timeStep ) );
 		// Awake already, so `wake` false changes nothing but keeps the call from
 		// touching the solver sets.
 		b3Body_SetTargetTransform( id, t, timeStep, false );
@@ -1029,9 +1076,30 @@ bool Box3DWorld::setVelocityByHandle( BodyHandle h, const float linear[3], const
 	if ( !h )
 		return false;
 	const b3BodyId id = b3LoadBodyId( h );
-	b3Body_SetLinearVelocity( id, finiteVec3( linear ) );
-	b3Body_SetAngularVelocity( id, finiteVec3( angular ) );
+	const b3Vec3 lin = finiteVec3( linear ), ang = finiteVec3( angular );
+	if ( myImpl->trackSpeeds )
+		myImpl->noteSpeed( pointSpeed( id, lin, ang ) );
+	b3Body_SetLinearVelocity( id, lin );
+	b3Body_SetAngularVelocity( id, ang );
 	return true;
+}
+
+float Box3DWorld::pointSpeedByHandle( BodyHandle h, const float linear[3], const float angular[3] ) const
+{
+	if ( !h || !b3Body_IsValid( b3LoadBodyId( h ) ) )
+		return 0.0f;
+	return pointSpeed( b3LoadBodyId( h ), finiteVec3( linear ), finiteVec3( angular ) );
+}
+
+float Box3DWorld::speedSetSinceStep() const
+{
+	return isValid() ? myImpl->speedSet.load( std::memory_order_relaxed ) : 0.0f;
+}
+
+void Box3DWorld::setTrackSetSpeeds( bool on )
+{
+	if ( isValid() )
+		myImpl->trackSpeeds = on;
 }
 
 void* Box3DWorld::bodyUserDataByHandle( BodyHandle h ) const

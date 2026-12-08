@@ -33,25 +33,29 @@ Glue, Hard, Spring, Bullet Soft and Cone Twist mapped onto Box3D joints. Joint n
     [glue-impulse.md](glue-impulse.md). Every contact counts, a resting body's weight included, as in Bullet (a deliberate match: only the contacts inside a
     glue group are left out). A hanging piece has no contacts and holds at any Strength (`sidefx_glue`); a landing is
     a hit (`glue_impact`). `impact` matches Bullet's own (peak within ~20%, the same decay: `glue_impact_trace`).
-    * The break estimate (`estimateGlueHits`, `Box3DGlueEstimate.cpp`; the maths in `core/Box3DGlueEstimate.h`, checked
-      in `tests/core_glue.cpp`): Bullet breaks glue before its step, on an impulse estimate at every contact point of
-      the glued body (the pieces of a group merged into one rigid body), (1 + e v) v / d, summed per piece and spread
-      like hits. The speed v of a contact is its hit event's approach speed (`getHitContacts`: only contacts that came
-      together faster than Box3D's hit threshold, the slower ones being a body at rest, left to their real impulse)
-      plus the step's gravity; e is the two restitutions multiplied; d is the group's impulse denominator at the point
-      (`GlueBody`, from `mergePieces` of the pieces' poses and mass data, so a compound and welds are the same) plus the
-      other body's. A contact is looked up by its shape pair (an exact key: a hashed one collided), and only the impulse
-      points of the hits' pairs are read (`getContactImpulseEventsFor`), not the thousands of a resting wall. A group's
-      body is merged from its pieces once a call, their poses read on the pool for a big group. A compound's
-      body has no entry, so its shapes' owners come from `shapeKeysByHandle` and the members' shape ranges; a contact
-      with a dynamic body that is neither a piece nor has an entry is left to its real impulse. A group takes its
-      estimate from the first step of the frame that has one (`glueEstimated`), as Bullet makes one from the speeds the
-      frame begins with; later steps' contacts move because of the earlier ones (the largest of the steps' held a box
-      dropped on a row 1.7x to 2x looser than Bullet). Nothing is estimated when no bond can still break. Landings match Bullet's
-      hold Strength within about 15%, and a box dropped on a group within 1.0x to 1.3x (`glue_break_match`); an edge
-      landing of a fractured block holds 7 to 10 times better than Bullet's on welds and 16 to 22 times as one body
-      (`glue_fracture_vs_bullet`). Bullet's trial moves the block a step forward into the ground, so more of its pieces
-      have points.
+    * The break estimate (`estimateGlueBreaks`, `Box3DGlueEstimate.cpp`, once a frame in Pre-Solve; the maths in
+      `core/Box3DGlueEstimate.h`, checked in `tests/core_glue.cpp`): Bullet breaks glue before its step, on an impulse
+      estimate at every point where a trial step has the glued body (the pieces of a group merged into one rigid body)
+      sink into something, (1 + e v) v / d, summed per piece and spread like hits. The trial is
+      `Box3DWorld::trialContacts` (`Box3DWorldTrial.cpp`, `tests/core_trial.cpp`): every awake dynamic body moved a
+      whole frame (`stepDt`) on with its velocity and gravity, each group's shapes (its pieces, or the compound body
+      that carries them) collided there with Box3D's manifold functions against the shapes near them (hulls, spheres,
+      capsules, meshes, height fields and baked compounds; a capsule against a mesh or height field triangle by
+      triangle), the rest moved too, so a falling box reaches a resting group. Pairs that cannot collide (filters,
+      no-collide groups, a joint without Collide Connected) are left out. Groups that share their carriers (a compound
+      with pieces of several groups) are tried once. A group is searched within the fastest point speed as the frame
+      begins (`fastestPointSpeed`: the last frame's `moves` and `Box3DWorld::speedSetSinceStep`, what the sync gave
+      since, noted only while the last frame had glue or the world is new: `setTrackSetSpeeds`); when no two bodies could close faster than Box3D's hit threshold (`hitSpeedThreshold`), nothing is
+      tried. v is the closing speed at the point; only points that close faster than that threshold without the
+      frame's gravity (`TrialContact::ownApproach`) count, the slower ones being a body at rest, left to their real
+      impulse, and pairs that cannot are not collided. e is the two
+      restitutions multiplied; d is the group's impulse denominator at the point (`GlueBody`, from `mergePieces` of the
+      pieces' poses and mass data, so a compound and welds are the same) plus the other body's. A compound's body has
+      no entry, so its shapes' owners come from `shapeKeysByHandle` and the members' shape ranges; a contact with a
+      dynamic body that is neither a piece nor has an entry is left to its real impulse. Only groups with a bond left
+      are tried, and nothing when no bond can still break. How close the Strength that holds comes to Bullet's
+      (`glue_break_match`, `glue_break_substeps`, and an edge landing of a fractured block):
+      [status-areas.md](status-areas.md).
     * A negative iteration count is the global one (the `propagate_iteration`
     detail attribute of the network, read by `NetworkReader::glueIterations`; one round without it); the most
     iterations of any bond set the rounds.

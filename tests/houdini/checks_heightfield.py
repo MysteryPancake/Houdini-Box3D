@@ -21,6 +21,7 @@ from b3dtest import (
     SetupError,
     step,
 )
+from checks_sop_common import PORTED, static_object_net
 
 
 # ---------------------------------------------------------------------------
@@ -59,23 +60,47 @@ def _height_volume(sop):
     raise SetupError(f"{sop.path()} has no volume named height")
 
 
-def _sim_geometry_transform(sim):
+def _collider_scene(tag, geo, sop, boxes, by_obj_path=False, bounce=None, animated=False):
+    """(network, the boxes' object name, the collider's, the Box3D Solver node) of packed boxes (SOP path `boxes`) over
+    the collider SOP `sop` of the geo object `geo`. The ported side has it as the Solver SOP's Collision input, Collide
+    As Static Object, the object's transform in the geometry. A DOP Static Object otherwise, also for by_obj_path (the
+    transform as the DOP object's Position, which no Solver SOP input does): Use Object Transform, or OBJ Path."""
+    if PORTED != "dop" and not by_obj_path:
+        net = static_object_net(tag, boxes, sop.path(), deforming=animated)
+        return net, "pieces", "collision", net.sop
+    dop = new_dopnet(tag)
+    static = create(dop, "staticobject", "collider")
+    set_parm(static, ["soppath"], sop.path())
+    if by_obj_path:  # the transform as the DOP object's Position: translation and rotation only
+        set_parm(static, ["usetransform"], 0)
+        set_parm(static, ["objpath", "obj_path"], geo.path())
+    else:  # Use Object Transform: the whole matrix, scale and shear included
+        set_parm(static, ["usetransform"], 1)  # off by default
+    parms = {} if bounce is None else {"bounce": bounce}
+    solver = box3d_solver(dop, merge(dop, [packed_object(dop, "boxes", boxes, **parms), static]))
+    finish(dop, solver)
+    return dop, "boxes", "collider", solver
+
+
+def _sim_geometry_transform(sim, name):
     """The collider's geometry-to-world matrix as the simulation holds it. hou.DopObject.transform()
     already includes the Geometry data's own Transform (Use Object Transform puts the object's
     matrix there and the Position shows it too), so it is not multiplied in again."""
-    obj = sim.findObject("collider")
+    obj = sim.findObject(name)
     return obj.transform() if obj is not None else hou.Matrix4(1)
 
 
 def _terrain_y(m, vol, world_pos):
-    """The terrain's world y under world_pos (x, z), through the geometry-to-world matrix m."""
+    """The terrain's world y under world_pos (x, z), through the geometry-to-world matrix m. The heights are from the
+    volume's own position (not at y 0 once a transform is in the geometry)."""
     minv = m.inverted()
+    base = vol.vertices()[0].point().position()[1]
     local = hou.Vector3(world_pos) * minv
     top = None
     # A few iterations: with rotation / shear, the point under world (x, z) moves with the height.
     for _ in range(8):
-        h = vol.sample(hou.Vector3(local[0], 0.0, local[2]))
-        top = hou.Vector3(local[0], h, local[2]) * m
+        h = vol.sample(hou.Vector3(local[0], base, local[2]))
+        top = hou.Vector3(local[0], base + h, local[2]) * m
         dx, dz = world_pos[0] - top[0], world_pos[2] - top[2]
         if abs(dx) < 1e-5 and abs(dz) < 1e-5:
             break
@@ -87,19 +112,10 @@ def _terrain_y(m, vol, world_pos):
 def _drop_on_heightfield(tag, snippet, transform, spots, size=0.3, parent_transform=None, obj_path=False):
     geo, sop = heightfield_collider(f"hf_{tag}", snippet, transform, parent_transform=parent_transform)
     vol = _height_volume(sop)
-    pieces = [{"size": (size, size, size), "center": (x, 6.0, z)} for x, z in spots]
-    path, names = packed_boxes(f"hf_boxes_{tag}", pieces)
-    dop = new_dopnet(f"heightfield_{tag}")
-    static = create(dop, "staticobject", "collider")
-    set_parm(static, ["soppath"], sop.path())
-    if obj_path:  # the transform as the DOP object's Position: translation and rotation only
-        set_parm(static, ["usetransform"], 0)
-        set_parm(static, ["objpath", "obj_path"], geo.path())
-    else:  # Use Object Transform: the whole matrix, scale and shear included
-        set_parm(static, ["usetransform"], 1)
     # Bounce 0: with RBD Packed Object's default 0.5 a box dropped from y 6 may still be bouncing at frame 120.
-    solver = box3d_solver(dop, merge(dop, [packed_object(dop, "boxes", path, bounce=0.0), static]))
-    finish(dop, solver)
+    pieces = [{"size": (size, size, size), "center": (x, 6.0, z), "attrs": {"bounce": 0.0}} for x, z in spots]
+    path, names = packed_boxes(f"hf_boxes_{tag}", pieces)
+    dop, boxes, collider, solver = _collider_scene(f"heightfield_{tag}", geo, sop, path, obj_path, bounce=0.0)
     msgs = []
 
     held = {}
@@ -107,13 +123,13 @@ def _drop_on_heightfield(tag, snippet, transform, spots, size=0.3, parent_transf
     def sample(sim, f):
         if f == 120:
             msgs.extend(m for m in node_messages(solver) if "affector" in m or "height" in m)
-            held["m"] = _sim_geometry_transform(sim)
+            held["m"] = _sim_geometry_transform(sim, collider)
             # The volume as the simulation holds it (Houdini may have baked the transform in).
-            obj = sim.findObject("collider")
+            obj = sim.findObject(collider)
             g = obj.geometry() if obj is not None else None
             held["vol"] = next((pr for pr in (g.prims() if g is not None else ())
                                 if isinstance(pr, hou.Volume) and pr.attribValue("name") == "height"), None)
-        return packed_positions(sim, "boxes")
+        return packed_positions(sim, boxes)
 
     track = step(dop, 120, sample)
     m = held["m"]
@@ -126,15 +142,16 @@ def _drop_on_heightfield(tag, snippet, transform, spots, size=0.3, parent_transf
     # Whether Houdini handed over the geo object's whole transform (scale included).
     diff = max(abs(a - b) for ra, rb in zip(m.asTupleOfTuples(), geo.worldTransform().asTupleOfTuples())
                for a, b in zip(ra, rb))
-    msgs.insert(0, "the simulation holds the geo object's transform" if diff < 1e-4 else
+    msgs.insert(0, "the transform is in the geometry" if collider == "collision" else
+                "the simulation holds the geo object's transform" if diff < 1e-4 else
                 f"the simulation's transform differs from the geo object's by up to {diff:.3f} "
                 "(expected terrain computed from the simulation's)")
     return gaps, msgs
 
 
-def _collider_report(sim):
+def _collider_report(sim, name):
     """What the simulation holds for the collider: its transform and its height volume."""
-    obj = sim.findObject("collider")
+    obj = sim.findObject(name)
     if obj is None:
         return "no collider object"
     parts = []
@@ -190,22 +207,13 @@ def _flat_variant(tag, by_obj_path, polygons=False):
     pieces = [{"size": (1, 1, 1), "center": (x, 6, z)} for x, z in spots]
     pieces.append({"size": (1, 1, 1), "center": (12, 6, 0)})
     path, names = packed_boxes(f"hf_flat_boxes_{tag}", pieces)
-    dop = new_dopnet(f"heightfield_flat_{tag}")
-    static = create(dop, "staticobject", "collider")
-    set_parm(static, ["soppath"], sop.path())
-    if by_obj_path:
-        set_parm(static, ["usetransform"], 0)
-        set_parm(static, ["objpath", "obj_path"], geo.path())
-    else:
-        set_parm(static, ["usetransform"], 1)  # off by default
-    solver = box3d_solver(dop, merge(dop, [packed_object(dop, "boxes", path), static]))
-    finish(dop, solver)
+    dop, boxes, collider, _ = _collider_scene(f"heightfield_flat_{tag}", geo, sop, path, by_obj_path)
     report = []
 
     def sample(sim, f):
         if f == 1:
-            report.append(_collider_report(sim))
-        return packed_positions(sim, "boxes")
+            report.append(_collider_report(sim, collider))
+        return packed_positions(sim, boxes)
 
     track = step(dop, 120, sample)  # bouncy contacts: give them time to settle
     on = [track[120][nm] for nm in names[:-1]]
@@ -225,6 +233,7 @@ def test_heightfield_flat():
     by (3, 1, 0) rest on it at y = 3.5 wherever they land; a box beyond the field falls past. Once
     with Use Object Transform, once moved by OBJ Path. Reports the collider as the simulation
     holds it (object transform, volume bounds and transform)."""
+    # OBJ Path is a DOP thing (the transform as the object's Position), the rest run on the Solver SOP.
     return [_flat_variant("objtransform", False), _flat_variant("objpath", True),
             _flat_variant("grid_objtransform", False, polygons=True)]
 
@@ -275,13 +284,10 @@ def test_heightfield_animated():
     geo, sop = heightfield_collider("hf_anim", "@height = 1;", None, size=10.0)
     set_expression(geo, ["ty"], "min($T, 1)")
     path, names = packed_boxes("hf_anim_box", [{"size": (1, 1, 1), "center": (0, 5, 0)}])
-    dop = new_dopnet("heightfield_animated")
-    static = create(dop, "staticobject", "collider")
-    set_parm(static, ["soppath"], sop.path())
-    set_parm(static, ["usetransform"], 0)
-    set_parm(static, ["objpath", "obj_path"], geo.path())
-    finish(dop, box3d_solver(dop, merge(dop, [packed_object(dop, "box", path), static])))
-    track = step(dop, 72, lambda sim, f: packed_positions(sim, "box"))
+    # On the DOP the object is followed by OBJ Path; the Solver SOP gets its transform in the geometry.
+    dop, boxes, _, _ = _collider_scene("heightfield_animated", geo, sop, path, by_obj_path=PORTED == "dop",
+                                       animated=True)
+    track = step(dop, 72, lambda sim, f: packed_positions(sim, boxes))
     y = track[72][names[0]][1]
     return [Result("heightfield_animated", Result.PASS if close(y, 2.5, 0.03) else Result.FAIL,
                    f"box on the risen field at y={y:.3f} (expected 2.5)")]

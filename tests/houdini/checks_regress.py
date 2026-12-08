@@ -45,7 +45,8 @@ from b3dtest import (
     whole_object_points,
 )
 from checks_constraints import FACE, GROUND, hanging_pair
-from checks_sop_common import configured_boxes, PORTED, sop_net, unpacked
+from checks_sop_common import (configured_boxes, edit_each_step, plain_scene, PORTED, solver_net, sop_net, unpacked,
+                               static_object_net)
 
 BASELINE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "baseline.json")
 UPDATE_ENV = "BOX3D_TEST_UPDATE_BASELINE"  # set by run_tests.py --update-baseline
@@ -326,6 +327,11 @@ def static_slide(tag, static_friction):
     path, names = packed_boxes(f"static_mat_{tag}_box", [{"size": (1, 1, 1), "center": (0, 0.5, 0),
                                                           "attrs": {"active": 1, "friction": 1.0, "bounce": 0.0,
                                                                     "v": (3.0, 0.0, 0.0)}}])
+    if PORTED != "dop":  # the Static Object's settings are the Collision tab's
+        net = static_object_net(f"static_mat_{tag}", path, grid.path())
+        set_parm(net.sop, ["collision_friction"], static_friction)
+        set_parm(net.sop, ["collision_bounce"], 0.0)
+        return step(net, 48, lambda sim, f: packed_positions(sim, "pieces")[names[0]][0] if f == 48 else None)[48]
     dop = new_dopnet(f"static_mat_{tag}")
     static = create(dop, "staticobject", "ground")
     set_parm(static, ["soppath"], grid.path())
@@ -372,24 +378,21 @@ def test_body_types():
     static one (active 0) stays at 3 and a box dropped on it rests on top (4.0); a disabled one
     (enabled 0) stays at 3 and a box dropped on it falls through to the ground; a shapeless one
     (bullet_georep none) stays and a box falls through it too; a kinematic one (animated 1, moved
-    up 1 unit/s by a SOP Solver) follows its animation to y 5."""
+    up 1 unit/s by a SOP Solver) follows its animation to y 5. Every piece has Bounce 0: the boxes dropped from y 5
+    are still bouncing at 2 s with RBD Packed Object's default 0.5."""
     def box(x, y, **attrs):
-        base = {"active": 1, "animated": 0, "enabled": 1, "bullet_georep": "box"}
+        base = {"active": 1, "animated": 0, "enabled": 1, "bullet_georep": "box", "bounce": 0.0}
         base.update(attrs)
         return {"size": (1, 1, 1), "center": (x, y, 0), "attrs": base}
 
     labels = ["ground", "dynamic", "static", "on_static", "disabled", "through_disabled", "none", "through_none",
               "kinematic"]
-    pieces = [dict(GROUND, attrs={"active": 0, "animated": 0, "enabled": 1, "bullet_georep": "box"}),
+    pieces = [dict(GROUND, attrs={"active": 0, "animated": 0, "enabled": 1, "bullet_georep": "box", "bounce": 0.0}),
               box(-3, 3), box(0, 3, active=0), box(0, 5), box(3, 3, enabled=0), box(3, 5),
               box(6, 3, active=0, bullet_georep="none"), box(6, 5), box(9, 3, active=0, animated=1)]
-    path, names = packed_boxes("bodies_pieces", pieces)
+    dop, names = plain_scene("bodies", pieces)
     piece = dict(zip(labels, names))
-    dop = new_dopnet("bodies")
-    # Bounce 0: the boxes dropped from y 5 are still bouncing at 2 s with RBD Packed Object's default 0.5.
-    obj = packed_object(dop, "pieces", path, bounce=0.0)
-    mover = sop_solver(dop, f'if (s@name == "{piece["kinematic"]}") @P.y = 3 + @Time;')
-    finish(dop, multisolver(dop, obj, [mover, box3d_solver(dop, None)]))
+    edit_each_step(dop, f'if (s@name == "{piece["kinematic"]}") @P.y = 3 + @Time;')
     final = step(dop, 49, lambda sim, f: packed_positions(sim, "pieces") if f == 49 else None)[49]
     want = {"dynamic": (0.5, 0.05), "static": (3.0, 0.001), "on_static": (4.0, 0.05), "disabled": (3.0, 0.001),
             "through_disabled": (0.5, 0.05), "none": (3.0, 0.001), "through_none": (0.5, 0.05),
@@ -422,24 +425,40 @@ def cup_parts(geo):
     return m
 
 
-def cup_scene(tag, georep, cup_bounce=None, edit_vex=None, cup_active=0):
+def cup_scene(tag, georep, cup_bounce=None, edit_vex=None, cup_active=0, kind=PORTED):
     """A static cup (a 2 x 2 floor and two walls packed into ONE primitive, each a named piece)
     with bullet_georep `georep`, and a ball dropped into it. Returns (dop, ball name). cup_bounce: the cup's
     Bounce (the ball then has Bounce 1). edit_vex: VEX run over the points each step, to change the cup
-    mid-simulation. cup_active: its `active`."""
+    mid-simulation. cup_active: its `active`. kind "sop": in the Solver SOP, cup and ball both pieces (a SopNet stands
+    for dop, the object "pieces"); on the DOP they are objects "cup" and "ball"."""
     geo = new_geo(f"cup_{tag}")
     m = cup_parts(geo)
     pack = create(geo, "pack", "pack")
     pack.setInput(0, m)
     attrs = create(geo, "attribwrangle", "attrs")
     attrs.setInput(0, pack)
-    set_parm(attrs, ["snippet"], f's@name = "cup"; i@active = {cup_active}; i@animated = 0; s@bullet_georep = "{georep}"; '
-                                 'v@v = {0, 0, 0}; v@w = {0, 0, 0};')
-    display(attrs)
-    ball_path, ball = packed_boxes(f"cup_{tag}_ball", [{"size": (0.5, 0.5, 0.5), "center": (0, 2.5, 0),
-                                                        "attrs": {"active": 1, "bullet_georep": "sphere"}}])
-    dop = new_dopnet(f"cup_{tag}")
     bouncy = cup_bounce is not None
+    bounce_vex = f" f@bounce = {cup_bounce};" if bouncy and kind == "sop" else ""
+    set_parm(attrs, ["snippet"], f's@name = "cup"; i@active = {cup_active}; i@animated = 0; s@bullet_georep = "{georep}"; '
+                                 'v@v = {0, 0, 0}; v@w = {0, 0, 0};' + bounce_vex)
+    display(attrs)
+    ball_attrs = {"active": 1, "bullet_georep": "sphere"}
+    if bouncy and kind == "sop":
+        ball_attrs["bounce"] = 1.0
+    ball_path, ball = packed_boxes(f"cup_{tag}_ball",
+                                   [{"size": (0.5, 0.5, 0.5), "center": (0, 2.5, 0), "attrs": ball_attrs}])
+    if kind == "sop":
+        both = create(geo, "merge", "with_ball")
+        both.setInput(0, attrs)
+        incoming = create(geo, "object_merge", "ball")
+        set_parm(incoming, ["objpath1"], ball_path)
+        both.setInput(1, incoming)
+        display(both)
+        net = solver_net(f"cup_{tag}", both.path(), kind=kind)
+        if edit_vex:
+            edit_each_step(net, edit_vex)
+        return net, ball[0]
+    dop = new_dopnet(f"cup_{tag}")
     cup = packed_object(dop, "cup", attrs.path(), **({"bounce": cup_bounce} if bouncy else {}))
     ball_obj = packed_object(dop, "ball", ball_path, **({"bounce": 1.0} if bouncy else {}))
     both = merge(dop, [cup, ball_obj])
@@ -458,7 +477,8 @@ def test_shape_kinds():
     results = []
     for georep, inside in (("concave", True), ("compound", True), ("convexhull", False)):
         dop, ball = cup_scene(georep, georep)
-        y = step(dop, 48, lambda sim, f: packed_positions(sim, "ball")[ball][1] if f == 48 else None)[48]
+        obj = "pieces" if PORTED == "sop" else "ball"
+        y = step(dop, 48, lambda sim, f: packed_positions(sim, obj)[ball][1] if f == 48 else None)[48]
         ok = (y < 1.0) if inside else (y > 1.2)
         results.append(Result("shape_kinds", Result.PASS if ok else Result.FAIL,
                               f"{georep}: ball at y {y:.3f} (expected {'inside, about 0.63' if inside else 'on top, about 1.43'})"))
@@ -475,7 +495,8 @@ def test_compound_surface_midsim():
             ("0", 0.0, None, False), ("0.9", 0.9, None, True),
             ("0 then 0.9", 0.0, 'if (s@name == "cup") f@bounce = @Frame < 8 ? 0.0 : 0.9;', True)):
         dop, ball = cup_scene(f"surface_{label.replace(' ', '_').replace('.', '')}", "compound", cup_bounce, vex)
-        ys = step(dop, 90, lambda sim, f: packed_positions(sim, "ball")[ball][1])
+        obj = "pieces" if PORTED == "sop" else "ball"
+        ys = step(dop, 90, lambda sim, f: packed_positions(sim, obj)[ball][1])
         track = [ys[f] for f in range(1, 91)]
         low = min(range(len(track)), key=track.__getitem__)
         rise = max(track[low:]) - track[low]
@@ -492,7 +513,7 @@ def test_compound_retype():
     dynamic until frame 12 then static it freezes where it is (the same y on frames 36 and 60, below -0.2),
     with the ball held in it."""
     def cup_y(sim, f):
-        return packed_positions(sim, "cup")["cup"][1]
+        return packed_positions(sim, "pieces" if PORTED == "sop" else "cup")["cup"][1]
 
     results = []
     for label, active, vex, check in (
@@ -502,7 +523,7 @@ def test_compound_retype():
              lambda t: abs(t[36] - t[60]) < 1e-3 and t[60] < -0.2)):
         dop, ball = cup_scene(f"retype_{label.replace(' ', '_')}", "compound", edit_vex=vex, cup_active=active)
         t = step(dop, 60, cup_y)
-        ball_y = step(dop, 60, lambda sim, f: packed_positions(sim, "ball")[ball][1])[60]
+        ball_y = step(dop, 60, lambda sim, f: packed_positions(sim, "pieces" if PORTED == "sop" else "ball")[ball][1])[60]
         held = abs(ball_y - t[60]) < 1.5  # the ball stays with the cup (it would be far above or below)
         ok = check(t) and held
         results.append(Result("compound_retype", Result.PASS if ok else Result.FAIL,
@@ -654,7 +675,7 @@ def test_baseline():
     every piece within 1e-3 of where it was, and turned the same. Recorded on the first run (INFO);
     after an intended change of behaviour, run_tests.py --update-baseline records it again. A FAIL
     means something changed the simulation: the plugin, Box3D or Houdini."""
-    dop, label_of = baseline_scene()
+    dop, label_of = baseline_scene(PORTED)
     got = step(dop, 48, lambda sim, f: snapshot(sim, label_of) if f == 48 else None)[48]
     record = {"houdini": hou.applicationVersionString(), "frame": 48, "pieces": got}
     if os.environ.get(UPDATE_ENV) or not os.path.exists(BASELINE):
@@ -790,11 +811,12 @@ def test_solver_sop_joints_match_dop():
     return results
 
 
-def torus_scene(tag, georep, flip_frame=None):
+def torus_scene(tag, georep, flip_frame=None, kind=PORTED):
     """A static packed torus (major radius 1, tube 0.25, hole up, centre at y 2) with bullet_georep
     `georep`, a ball (AutoFit sphere, radius about 0.43) dropped through its hole from y 5, and a
     ground. flip_frame: a SOP Solver turns the torus active from that frame. Returns
-    (dop, ball name, solver)."""
+    (dop, ball name, solver). kind "sop": all pieces of the Solver SOP (a SopNet stands for dop, the object
+    "pieces"); on the DOP the torus is object "torus" and the others "ball"."""
     geo = new_geo(f"torus_{tag}")
     tor = create(geo, "torus", "torus")
     set_parm(tor, ["rad"], (1.0, 0.25))
@@ -809,13 +831,25 @@ def torus_scene(tag, georep, flip_frame=None):
     ball_path, names = packed_boxes(f"torus_{tag}_ball", [
         dict(GROUND, attrs={"active": 0, "bullet_georep": "box"}),
         {"size": (0.5, 0.5, 0.5), "center": (0, 5, 0), "attrs": {"active": 1, "bullet_georep": "sphere"}}])
+    flip_vex = f'if (@Frame >= {flip_frame} && s@name == "torus") i@active = 1;'
+    if kind == "sop":
+        both = create(geo, "merge", "with_ball")
+        both.setInput(0, attrs)
+        incoming = create(geo, "object_merge", "ball")
+        set_parm(incoming, ["objpath1"], ball_path)
+        both.setInput(1, incoming)
+        display(both)
+        net = solver_net(f"torus_{tag}", both.path(), kind=kind)
+        if flip_frame:
+            edit_each_step(net, flip_vex, after=True)
+        return net, names[1], net.node("box3d_solver")
     dop = new_dopnet(f"torus_{tag}")
     torus = packed_object(dop, "torus", attrs.path())
     ball = packed_object(dop, "ball", ball_path)
     both = merge(dop, [torus, ball])
     solver = box3d_solver(dop, None if flip_frame else both)
     if flip_frame:
-        flip = sop_solver(dop, f'if (@Frame >= {flip_frame} && s@name == "torus") i@active = 1;')
+        flip = sop_solver(dop, flip_vex)
         finish(dop, multisolver(dop, both, [solver, flip]))
     else:
         finish(dop, solver)
@@ -831,7 +865,8 @@ def test_concave_static_mesh():
     results = []
     for georep, through in (("concave", True), ("convexhull", False)):
         dop, ball, _ = torus_scene(georep, georep)
-        y = step(dop, 48, lambda sim, f: packed_positions(sim, "ball")[ball][1] if f == 48 else None)[48]
+        obj = "pieces" if PORTED == "sop" else "ball"
+        y = step(dop, 48, lambda sim, f: packed_positions(sim, obj)[ball][1] if f == 48 else None)[48]
         ok = (y < 1.0) if through else (y > 2.3)
         results.append(Result("concave_static_mesh", Result.PASS if ok else Result.FAIL,
                               f"static torus, {georep}: ball at y {y:.3f} (expected "
@@ -843,7 +878,8 @@ def test_concave_static_mesh():
     def sample(sim, f):
         if f in (29, 72):
             msgs.extend(node_messages(solver))
-        return packed_positions(sim, "torus")["torus"][1], packed_positions(sim, "ball")[ball][1]
+        torus_obj, ball_obj = ("pieces", "pieces") if PORTED == "sop" else ("torus", "ball")
+        return packed_positions(sim, torus_obj)["torus"][1], packed_positions(sim, ball_obj)[ball][1]
 
     track = step(dop, 72, sample)
     ball_y, torus_before, torus_after = track[29][1], track[29][0], track[72][0]

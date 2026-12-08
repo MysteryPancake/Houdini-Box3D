@@ -5,8 +5,9 @@ import math
 import os
 
 import hou
-from b3dtest import (append_sop, configure_node, constraint_lines, create, display, find_network_geometry, new_geo,
-                     packed_boxes, set_parm, SetupError)
+from b3dtest import (append_sop, box3d_data, box3d_packed_object, box3d_solver, box_sop, configure_node,
+                     constraint_lines, create, display, find_network_geometry, finish, GROUND, ground_object, merge,
+                     multisolver, new_dopnet, new_geo, packed_boxes, packed_object, set_parm, SetupError, sop_solver)
 
 # Which solver node a ported test's Box3D side runs on. BOX3D_TEST_KIND=dop reruns them on the DOP, to tell whether the
 # Solver SOP is the cause of a failure.
@@ -91,6 +92,9 @@ class SopNet:
         self.sop = sop
         self.dopnet = sop.node("dopnet")
         self.aliases = {}  # a DOP test's node names (sop_joints: "joint0")
+        # False where a per-step edit mirrors a packed transform: Transform Pieces moves the Geometry output by the
+        # points, which do not have the mirror.
+        self.check_geometry = True
 
     def node(self, name):
         return self.dopnet.node(self.aliases.get(name, name))
@@ -99,7 +103,7 @@ class SopNet:
         self.sop.cook(force=False)
         sim = self.dopnet.simulation()
         sim.objects()
-        check_outputs(self.sop, sim)
+        check_outputs(self.sop, sim, geometry=self.check_geometry)
         check_constraints_output(self.sop, sim)
         return sim
 
@@ -253,6 +257,131 @@ def set_solver(net, parm, value):
     set_parm(net.sop if isinstance(net, SopNet) else net.node("box3d_solver"), [parm], value)
 
 
+def solver_net(tag, sop_path, ground=None, gravity=None, parms=None, data=None, collision=None, box3d_object=False,
+               kind=PORTED):
+    """The Box3D side of a plain scene: the packed pieces at sop_path as object "pieces", in the Solver SOP (a SopNet),
+    or with kind "dop" an RBD Packed Object keeping the points' v and w. Either has node("box3d_solver"). ground: None,
+    or the settings ({"bounce": 0.0}) of a static ground box (GROUND) that is no piece of it: the Solver SOP's Collision
+    input, else a packed object of its own. parms: the solver's. data: Box3D Data's for the pieces, which on the Solver
+    SOP are its own parameters (Add Impact Data, Add Touch Data, Start Asleep ...). collision: the SOP path of static
+    packed colliders (active 0) in place of the ground box. box3d_object: the DOP's pieces are a Box3D Packed Object
+    (what the Solver SOP's are), with `data` as its parameters."""
+    if kind == "dop":
+        dop = new_dopnet(tag)
+        if box3d_object:
+            obj = box3d_packed_object(dop, "pieces", sop_path, **(data or {}))
+        else:
+            obj = packed_object(dop, "pieces", sop_path, keep_velocity=True)
+        parms = dict(parms or {})
+        if "solvefirstframe" in parms:  # the object's on the DOP
+            set_parm(obj, ["solvefirstframe"], parms.pop("solvefirstframe"))
+        if "startframe" in parms:  # the network's on the DOP
+            set_parm(dop, ["startframe"], parms.pop("startframe"))
+        if data and not box3d_object:
+            obj = box3d_data(dop, obj, "data", **data)
+        if ground is not None:
+            obj = merge(dop, [ground_object(dop, tag + "_ground", **ground), obj])
+        if collision is not None:
+            obj = merge(dop, [packed_object(dop, "collision", collision), obj])
+        solver = box3d_solver(dop, obj, gravity=gravity)
+        for parm, value in parms.items():
+            set_parm(solver, [parm], value)
+        finish(dop, solver)
+        return dop
+    settings = dict(data or {}, **(parms or {}))
+    net = sop_net(tag, sop_path, gravity=gravity, parms=settings)
+    if ground is not None:
+        collision = box_sop(tag + "_ground", GROUND["center"], GROUND["size"])
+    if collision is not None:
+        collider = create(net.sop.parent(), "object_merge", "collider")
+        set_parm(collider, ["objpath1"], collision)
+        net.sop.setInput(3, collider)
+        set_parm(net.sop, ["collisiontype"], 0)  # Static
+        for name, value in (ground or {}).items():
+            set_parm(net.sop, ["collision_" + name], value)
+    return net
+
+
+def edit_each_step(net, vex, after=False, name="sop_solver"):
+    """A SOP Solver running `vex` over the points every step, before the Box3D Solver, or after it (`after`). On a SopNet
+    it goes in the asset's FORCES (PRESOLVE or POSTSOLVE). On a DOP network whose output is the Box3D Solver on its
+    objects it goes in a Multiple Solver with it. Returns the SOP Solver."""
+    if isinstance(net, SopNet):
+        net.sop.allowEditingOfContents()
+        forces = net.node("FORCES")
+        edit = sop_solver(forces, vex, name)
+        forces.node("POSTSOLVE" if after else "PRESOLVE").setInput(0, edit)
+        return edit
+    out = net.node("output")
+    solver = out.inputs()[0]
+    objects = solver.inputs()[0]
+    solver.setInput(0, None)
+    edit = sop_solver(net, vex, name)
+    out.setInput(0, multisolver(net, objects, [solver, edit] if after else [edit, solver]))
+    return edit
+
+
+def write_checkpoints(net, folder):
+    """Makes net's DOP network write a checkpoint of every frame into `folder`: for a SopNet the Solver SOP's inner one
+    (the asset unlocked, as it has no parameters for this)."""
+    if isinstance(net, SopNet):
+        net.sop.allowEditingOfContents()
+    dop = net.dopnet if isinstance(net, SopNet) else net
+    set_parm(dop, ["explicitcache", "savecheckpoints"], 1)
+    set_parm(dop, ["explicitcachename", "checkpointname"], os.path.join(folder, "ckpt.$SF.sim").replace("\\", "/"))
+    try:
+        set_parm(dop, ["explicitcachensteps", "checkpointtrail"], 1)
+    except SetupError:
+        pass  # optional: how often to write a checkpoint
+
+
+def reopen(net, folder):
+    """Saves the scene into `folder`, loads it again and returns the network (or SopNet) in it."""
+    hip = os.path.join(folder, "saved.hip")
+    path = (net.sop if isinstance(net, SopNet) else net).path()
+    hou.hipFile.save(hip)
+    hou.hipFile.load(hip, suppress_save_prompt=True)
+    if not isinstance(net, SopNet):
+        return hou.node(path)
+    again = SopNet(hou.node(path))
+    again.aliases, again.check_geometry = net.aliases, net.check_geometry
+    return again
+
+
+def static_object_net(tag, pieces, collider, deforming=False):
+    """A SopNet of the packed pieces at `pieces` with the SOP at `collider` as the Collision input, Collide As Static
+    Object. Its object's transform comes with the geometry (the Object Merge's Into This Object). deforming: Collision
+    Type Deforming, which a Static Object needs to follow an input that moves or changes; else Static."""
+    net = solver_net(tag, pieces, collision=collider, kind="sop")
+    set_parm(net.sop.parent().node("collider"), ["xformtype"], 1)
+    set_parm(net.sop, ["collisionsource"], 1)
+    if deforming:
+        set_parm(net.sop, ["collisiontype"], 2)
+    return net
+
+
+def shape_import(name, net):
+    """Turns Export Collision Shapes on and returns a DOP Import of what the network's object "pieces" exports
+    (`Box3DShapes`)."""
+    set_solver(net, "exportshapes", 1)
+    geo = new_geo(name)
+    imp = create(geo, "dopimport", "import_shapes")
+    set_parm(imp, ["doppath"], (net.dopnet if isinstance(net, SopNet) else net).path())
+    set_parm(imp, ["objpattern"], "pieces")
+    set_parm(imp, ["geodatapath"], "Box3DShapes")
+    return imp
+
+
+def plain_scene(tag, pieces, ground=None, gravity=None, parms=None, data=None, edit=None, kind=PORTED):
+    """solver_net of packed boxes (`pieces`: packed_boxes specs, whose attrs hold what an RBD Packed Object's parameters
+    would write), set up by a Box3D Configure on the Solver SOP. edit: called with their SOP path, returns the one to
+    simulate. Returns (net, piece names)."""
+    path, names = (packed_boxes if kind == "dop" else configured_boxes)(tag + "_pieces", pieces)
+    if edit:
+        path = edit(path)
+    return solver_net(tag, path, ground=ground, gravity=gravity, parms=parms, data=data, kind=kind), names
+
+
 def match_dop_defaults(sop):
     """Where the Solver SOP's defaults are its own, sets the DOP nodes' (read off the nodes inside the asset), so a test
     moved onto the SOP keeps its numbers: Pieces Bounce and Group Connected, the SideFX constraints' settings and the
@@ -385,11 +514,12 @@ def _differs(a, b, tolerance):
     return any(abs(x - y) > tolerance * max(1.0, abs(x)) for x, y in zip(a, b))
 
 
-def check_outputs(sop, sim, tolerance=1e-4):
+def check_outputs(sop, sim, tolerance=1e-4, geometry=True):
     """Raises OutputMismatch unless, on this frame, every simulated piece is on the Solver SOP's outputs as the
     simulation has it: the Geometry output's packed pieces (position and transform; unpacked ones by their points'
     mean) and the Simulation Points (position, orient, pivot, v, w). Pieces sharing a name are not compared, nor is
-    anything with World Scale (the simulation is then in other units)."""
+    anything with World Scale (the simulation is then in other units). Of the Geometry output's `deforming` pieces that
+    are not animated only the position is: it draws their input. geometry False: the Simulation Points only."""
     obj = sim.findObject("pieces")
     simulated = obj.geometry() if obj is not None else None
     if simulated is None or sop.parm("scale").eval() != 1.0:
@@ -411,12 +541,21 @@ def check_outputs(sop, sim, tolerance=1e-4):
                 raise OutputMismatch(f"{where}: Simulation Points '{name}' has {label} {tuple(b)}, "
                                      f"the simulation {tuple(a)}")
 
+    if not geometry:
+        return
     geometry = sop.geometry(0)
     drawn = _points_by_name(geometry)
     packed = {name: _packed_transform(pt) for name, pt in drawn.items()}
     centroids = None
+    flags = [simulated.findPointAttrib(a) is not None for a in ("deforming", "animated")]
     for name, pt in wanted.items():
         other, full = drawn.get(name), _packed_transform(pt)
+        if flags[0] and pt.attribValue("deforming") and not (flags[1] and pt.attribValue("animated")):
+            # Drawn from its input (now, or at the Start Frame), whose transform is not the simulation's: its place is.
+            if other is None or _differs(pt.position(), other.position(), tolerance):
+                raise OutputMismatch(f"{where}: Geometry output deforming piece '{name}' at "
+                                     f"{other and tuple(other.position())}, the simulation at {tuple(pt.position())}")
+            continue
         if other is not None and packed[name] is not None and full is not None:
             if _differs(pt.position(), other.position(), tolerance) or _differs(full, packed[name], tolerance):
                 raise OutputMismatch(f"{where}: Geometry output piece '{name}' at {tuple(other.position())} with "
@@ -433,8 +572,9 @@ def check_outputs(sop, sim, tolerance=1e-4):
 def check_constraints_output(sop, sim, tolerance=1e-3):
     """Raises OutputMismatch unless, on this frame, the Constraints output holds the simulation's constraints: the broken
     ones left out unless Export Broken Constraints is on, each with its constraint_name, force, torque and angle, and
-    each unbroken line's anchors on pieces (not anchor_id ones) at the simulation's current_P, which a broken line has
-    none of, nor one the solver has not written (current_orient all zero). Nothing is compared with World Scale."""
+    each unbroken line's anchors on pieces and packed colliders (not anchor_id ones) at the simulation's current_P, which
+    a broken line has none of, nor one the solver has not written (current_orient all zero), nor one with a piece that is
+    gone (deleted: its joint is, so current_P stays where it was). Nothing is compared with World Scale."""
     network = find_network_geometry(sim)
     if network is None or sop.parm("scale").eval() != 1.0:
         return
@@ -452,16 +592,33 @@ def check_constraints_output(sop, sim, tolerance=1e-3):
     anchored = (network.findPointAttrib("current_P") is not None and network.findPointAttrib("anchor_id") is None
                 and network.findPointAttrib("current_orient") is not None
                 and network.findPointAttrib("name") is not None)
+    present = {"", "-1"}
+    pieces = sim.findObject("pieces")
+    moved_names = set()  # of the bodies the output carries anchors with
+    if anchored:
+        carriers = [pieces]
+        if not sop.parm("collisionsource").eval():  # packed colliders (a Static Object's anchors are left)
+            carriers.append(sim.findObject("collision"))
+        for obj in carriers:
+            geo = obj.geometry() if obj is not None else None
+            if geo is not None and geo.findPointAttrib("name") is not None:
+                moved_names.update(geo.pointStringAttribValues("name"))
+    if anchored:
+        for obj in sim.objects():
+            geo = obj.geometry()
+            if geo is not None and geo.findPointAttrib("name") is not None:
+                present.update(geo.pointStringAttribValues("name"))
     for i, (prim, other) in enumerate(zip(wanted, out.prims())):
         for attr in names:
             a, b = prim.attribValue(attr), other.attribValue(attr)
             if a != b and (isinstance(a, str) or _differs((a,), (b,), tolerance)):
                 raise OutputMismatch(f"{where}: Constraints output line {i} has {attr} {b}, the simulation {a}")
-        if not anchored or prim.number() in gone:
+        if (not anchored or prim.number() in gone
+                or any(v.point().attribValue("name") not in present for v in prim.vertices())):
             continue
         for vertex, moved in zip(prim.vertices(), other.vertices()):
             point = vertex.point()
-            if point.attribValue("name") in ("", "-1") or not any(point.attribValue("current_orient")):
+            if point.attribValue("name") not in moved_names or not any(point.attribValue("current_orient")):
                 continue
             a, b = point.attribValue("current_P"), moved.point().position()
             if _differs(a, b, tolerance):

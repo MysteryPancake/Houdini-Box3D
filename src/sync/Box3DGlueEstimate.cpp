@@ -1,14 +1,15 @@
 // Box3DGlueEstimate.cpp
 //
-// Glue's break estimate (core/Box3DGlueEstimate.h) for the contact points of a
-// Box3D step: what RBD Bullet Solver breaks glue on before its step, worked out
-// here from the contacts the step had. The speed of a contact is its hit
-// event's approach speed (the contacts that came together faster than Box3D's
-// hit threshold; the slower ones are left to their real impulse, which is what
-// a resting body's weight is), plus the step's gravity, as Bullet reads the
-// speeds after integrating it. A glued piece is the rigid body of its whole
-// group (the pieces merged by mergePieces), whether the group runs as a
-// compound or as welds.
+// Glue's break estimate (core/Box3DGlueEstimate.h): what RBD Bullet Solver
+// breaks glue on before its step. Once a frame, before the steps, each glue
+// group that has a bond left is moved a whole frame on with its velocity and
+// gravity, with every other awake body (Box3DWorld::trialContacts), and every
+// point where it would sink into something it already approaches faster than
+// Box3D's hit threshold (the frame's gravity left out) gets the estimate, with
+// the speed the gravity adds. The slower ones are left to their real impulse,
+// which is what a resting body's weight is. A glued piece is the rigid body of
+// its whole group (the pieces merged by mergePieces), whether the group runs as
+// a compound or as welds.
 #include "core/Box3DGlueEstimate.h"
 
 #include "Box3DCompoundInternal.h"
@@ -18,6 +19,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <map>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -36,7 +38,6 @@ struct Side
 	BodyHandle body = 0;
 	Box3DBodyMirror* entry = nullptr; // the body's (a glued piece's) entry
 	int node = -1;					  // the glue node of the piece, or -1
-	bool awake = false;
 };
 
 class Estimator
@@ -46,26 +47,33 @@ public:
 		: myState( st )
 	{
 		for ( const auto& c : st.compounds )
+		{
 			myCompounds[c->body] = c.get();
-		for ( int i = 0; i < 3; ++i )
-			myGravityStep[i] = st.world.settings().gravity[i] * st.stepDt;
+			for ( const Box3DCompoundMember& m : c->members )
+				myCarrier[m.body] = c->body;
+		}
 	}
 
-	void run( const std::vector<b3dop::ContactImpulse>& events, const std::vector<b3dop::HitContact>& hits );
+	void run();
 
 private:
-	Side resolve( BodyHandle body, void* userData, uint64_t shape, bool awake );
+	Side resolve( BodyHandle body, void* userData, uint64_t shape );
+	void makeGroupNodes();
 	const b3dop::GlueBody* groupBody( int group );
 	const b3dop::GlueBody* plainBody( const Side& s );
 	float restitutionOf( const Side& s ) const;
 	// The body of a piece or a plain body as the estimate takes it, from a
 	// dynamic body's pose and mass.
 	bool rigidPiece( BodyHandle h, b3dop::RigidPiece& out ) const;
+	// The fastest any point of a body moves at (m/s) as the frame begins: as the
+	// last step left it (its move events) or as given since.
+	float fastestPointSpeed() const;
 
 	Box3DSharedState& myState;
-	float myGravityStep[3] = { 0, 0, 0 };
 	std::unordered_map<BodyHandle, const Box3DCompound*> myCompounds;
-	// A compound body's shapes (as the events name them) -> the glue node of
+	// A compound piece's body -> the compound body that carries it.
+	std::unordered_map<BodyHandle, BodyHandle> myCarrier;
+	// A compound body's shapes (as the trial names them) -> the glue node of
 	// the piece that owns each.
 	std::unordered_map<BodyHandle, std::unordered_map<uint64_t, int>> myShapes;
 	// The merged bodies worked out this call; a group with no usable body (a
@@ -73,37 +81,13 @@ private:
 	std::unordered_map<int, b3dop::GlueBody> myGroups;
 	std::unordered_map<int, bool> myGroupBad;
 	// The glue nodes of each group (the nodes of group g are myGroupFlat from
-	// myGroupStart[g] to myGroupStart[g + 1]), made on the first group body asked
-	// for.
+	// myGroupStart[g] to myGroupStart[g + 1]).
 	std::vector<size_t> myGroupStart;
 	std::vector<size_t> myGroupFlat;
-	bool myGroupNodesMade = false;
 	std::unordered_map<BodyHandle, b3dop::GlueBody> myBodies;
 	// Dynamic bodies that have no usable rigid body (not a glued piece).
 	std::unordered_set<BodyHandle> myBodyBad;
 	std::vector<uint64_t> myKeys;
-};
-
-// A contact is the same whichever way round its shapes are named.
-struct PairKey
-{
-	uint64_t lo, hi;
-	PairKey( uint64_t a, uint64_t b )
-		: lo( std::min( a, b ) )
-		, hi( std::max( a, b ) )
-	{
-	}
-	bool operator==( const PairKey& o ) const
-	{
-		return lo == o.lo && hi == o.hi;
-	}
-};
-struct PairHash
-{
-	size_t operator()( const PairKey& k ) const
-	{
-		return static_cast<size_t>( b3dop::mixHash( k.lo, k.hi ) );
-	}
 };
 
 bool Estimator::rigidPiece( BodyHandle h, b3dop::RigidPiece& out ) const
@@ -128,11 +112,10 @@ bool Estimator::rigidPiece( BodyHandle h, b3dop::RigidPiece& out ) const
 	return true;
 }
 
-Side Estimator::resolve( BodyHandle body, void* userData, uint64_t shape, bool awake )
+Side Estimator::resolve( BodyHandle body, void* userData, uint64_t shape )
 {
 	Side s;
 	s.body = body;
-	s.awake = awake;
 	s.entry = static_cast<Box3DBodyMirror*>( userData );
 	const auto n = myState.glueNodeOf.find( body );
 	if ( n != myState.glueNodeOf.end() )
@@ -168,6 +151,25 @@ Side Estimator::resolve( BodyHandle body, void* userData, uint64_t shape, bool a
 	return s;
 }
 
+// A counting sort of the nodes by group (the numbers run from 0).
+void Estimator::makeGroupNodes()
+{
+	int groups = 0;
+	for ( const int g : myState.glueGroup )
+		groups = std::max( groups, g + 1 );
+	myGroupStart.assign( static_cast<size_t>( groups ) + 1, 0 );
+	for ( const int g : myState.glueGroup )
+		if ( g >= 0 )
+			++myGroupStart[static_cast<size_t>( g ) + 1];
+	for ( size_t g = 0; g < static_cast<size_t>( groups ); ++g )
+		myGroupStart[g + 1] += myGroupStart[g];
+	myGroupFlat.resize( myGroupStart.back() );
+	std::vector<size_t> next( myGroupStart.begin(), myGroupStart.end() - 1 );
+	for ( size_t i = 0; i < myState.glueGroup.size(); ++i )
+		if ( myState.glueGroup[i] >= 0 )
+			myGroupFlat[next[static_cast<size_t>( myState.glueGroup[i] )]++] = i;
+}
+
 // The rigid body a glue group makes: every piece merged.
 const b3dop::GlueBody* Estimator::groupBody( int group )
 {
@@ -177,25 +179,6 @@ const b3dop::GlueBody* Estimator::groupBody( int group )
 	if ( myGroupBad.count( group ) )
 		return nullptr;
 	myGroupBad[group] = true;
-	if ( !myGroupNodesMade )
-	{
-		myGroupNodesMade = true;
-		// A counting sort of the nodes by group (the numbers run from 0).
-		int groups = 0;
-		for ( const int g : myState.glueGroup )
-			groups = std::max( groups, g + 1 );
-		myGroupStart.assign( static_cast<size_t>( groups ) + 1, 0 );
-		for ( const int g : myState.glueGroup )
-			if ( g >= 0 )
-				++myGroupStart[static_cast<size_t>( g ) + 1];
-		for ( size_t g = 0; g < static_cast<size_t>( groups ); ++g )
-			myGroupStart[g + 1] += myGroupStart[g];
-		myGroupFlat.resize( myGroupStart.back() );
-		std::vector<size_t> next( myGroupStart.begin(), myGroupStart.end() - 1 );
-		for ( size_t i = 0; i < myState.glueGroup.size(); ++i )
-			if ( myState.glueGroup[i] >= 0 )
-				myGroupFlat[next[static_cast<size_t>( myState.glueGroup[i] )]++] = i;
-	}
 	if ( group < 0 || static_cast<size_t>( group ) + 1 >= myGroupStart.size() )
 		return nullptr;
 	const size_t first = myGroupStart[static_cast<size_t>( group )];
@@ -261,94 +244,112 @@ float Estimator::restitutionOf( const Side& s ) const
 	return restitution;
 }
 
-void Estimator::run( const std::vector<b3dop::ContactImpulse>& events, const std::vector<b3dop::HitContact>& hits )
+float Estimator::fastestPointSpeed() const
+{
+	const b3dop::Box3DWorld& w = myState.world;
+	float fastest = w.speedSetSinceStep();
+	for ( const b3dop::BodyMove& m : myState.moves )
+	{
+		const float lin = std::sqrt( b3dop::dot3( m.lin, m.lin ) );
+		// The reach is read only for a body that turns.
+		const float speed = b3dop::dot3( m.ang, m.ang ) > 0.0f ? w.pointSpeedByHandle( m.handle, m.lin, m.ang ) : lin;
+		if ( std::isfinite( speed ) )
+			fastest = std::max( fastest, std::max( speed, lin ) );
+	}
+	return fastest;
+}
+
+void Estimator::run()
 {
 	Box3DSharedState& st = myState;
-	std::unordered_map<PairKey, float, PairHash> speed;
-	speed.reserve( hits.size() * 2 );
-	for ( const b3dop::HitContact& h : hits )
-		speed[PairKey( h.shapeA, h.shapeB )] = h.approachSpeed;
-	const std::unordered_set<int> earlier = st.glueEstimated;
-	std::vector<int> touched;
-	for ( const b3dop::ContactImpulse& ev : events )
+	const float dt = st.stepDt;
+	if ( !( dt > 0.0f ) )
+		return;
+	const float threshold = st.world.hitSpeedThreshold();
+	const float fastest = fastestPointSpeed();
+	// No two bodies can close as fast as a hit: nothing to estimate.
+	if ( !( 2.0f * fastest > threshold ) )
+		return;
+	makeGroupNodes();
+	// How far (m) a body may move into a group's bounds in the trial: the
+	// fastest, with a frame of gravity.
+	const float* gravity = st.world.settings().gravity;
+	const float fall = std::sqrt( b3dop::dot3( gravity, gravity ) ) * dt;
+	const float margin = ( std::isfinite( fall ) ? fastest + fall : fastest ) * dt;
+	std::vector<BodyHandle> carriers;
+	// Each set of carriers' trial points: a compound that carries several
+	// groups is tried once.
+	std::map<std::vector<BodyHandle>, std::vector<b3dop::TrialContact>> tried;
+	const size_t groups = myGroupStart.empty() ? 0 : myGroupStart.size() - 1;
+	for ( size_t g = 0; g < groups; ++g )
 	{
-		if ( !( ev.impulse > 0.0f ) )
+		const int group = static_cast<int>( g );
+		const size_t* const nodes = myGroupFlat.data() + myGroupStart[g];
+		const size_t count = myGroupStart[g + 1] - myGroupStart[g];
+		// A group with no bond left has nothing to break.
+		if ( std::none_of( nodes, nodes + count, [&st]( size_t i ) { return !st.glueNodes[i].bonds.empty(); } ) )
 			continue;
-		const auto hit = speed.find( PairKey( ev.shapeA, ev.shapeB ) );
-		if ( hit == speed.end() )
-			continue;
-		Side a = resolve( ev.a, ev.userDataA, ev.shapeA, ev.awakeA );
-		Side b = resolve( ev.b, ev.userDataB, ev.shapeB, ev.awakeB );
-		if ( a.node < 0 && b.node < 0 )
-			continue;
-		int groupA = -1, groupB = -1;
-		if ( a.node >= 0 )
-			groupA = st.glueGroup[static_cast<size_t>( a.node )];
-		if ( b.node >= 0 )
-			groupB = st.glueGroup[static_cast<size_t>( b.node )];
-		if ( a.node >= 0 && b.node >= 0 && groupA == groupB )
-			continue;
-		// A group that has its estimate from an earlier step of the frame has it.
-		if ( ( groupA >= 0 && earlier.count( groupA ) ) || ( groupB >= 0 && earlier.count( groupB ) ) )
-			continue;
-		// A body of the other side's own group (a compound's body against a held
-		// piece of it) is no contact either.
-		if ( ( a.node >= 0 && glueIgnoresContact( st, b.body, groupA ) ) ||
-			 ( b.node >= 0 && glueIgnoresContact( st, a.body, groupB ) ) )
-			continue;
-		const b3dop::GlueBody* bodyA = a.node >= 0 ? groupBody( groupA ) : plainBody( a );
-		const b3dop::GlueBody* bodyB = b.node >= 0 ? groupBody( groupB ) : plainBody( b );
-		if ( !bodyA || !bodyB )
-			continue;
-		// The step's gravity speeds up what moves, as Bullet's trial step has it.
-		float approach = hit->second;
-		for ( int i = 0; i < 3; ++i )
-			approach += static_cast<float>(
-				( ( bodyA->moves ? myGravityStep[i] : 0.0f ) - ( bodyB->moves ? myGravityStep[i] : 0.0f ) ) *
-				ev.normal[i] );
-		const float impulse = b3dop::glueContactEstimate( *bodyA, *bodyB, ev.pos, ev.normal, approach,
-														  restitutionOf( a ) * restitutionOf( b ) );
-		if ( !( impulse > 0.0f ) )
-			continue;
-		if ( a.node >= 0 && a.awake )
+		// The bodies that carry the group's shapes: its pieces, or the compound
+		// body a piece is in.
+		carriers.clear();
+		for ( size_t k = 0; k < count; ++k )
 		{
-			st.glueNodes[static_cast<size_t>( a.node )].estimateStep += impulse;
-			touched.push_back( a.node );
+			const BodyHandle h = st.glueNodes[nodes[k]].body;
+			const auto c = myCarrier.find( h );
+			carriers.push_back( c != myCarrier.end() ? c->second : h );
 		}
-		if ( b.node >= 0 && b.awake )
+		std::sort( carriers.begin(), carriers.end() );
+		carriers.erase( std::unique( carriers.begin(), carriers.end() ), carriers.end() );
+		auto found = tried.find( carriers );
+		if ( found == tried.end() )
 		{
-			st.glueNodes[static_cast<size_t>( b.node )].estimateStep += impulse;
-			touched.push_back( b.node );
+			found = tried.emplace( carriers, std::vector<b3dop::TrialContact>() ).first;
+			st.world.trialContacts( carriers, dt, margin, found->second, threshold );
 		}
-	}
-	// One estimate for the frame, as Bullet makes one from the speeds the frame
-	// begins with: a group takes the first step that has one. A later step's
-	// contacts are moving because of what the earlier ones did (a row a hit has
-	// pushed into the ground), which Bullet's trial does not see. Taking the
-	// largest of the steps' instead holds a box dropped on a row 1.7x to 2x
-	// looser than Bullet (`glue_break_match`).
-	for ( const int i : touched )
-	{
-		Box3DGlueNode& n = st.glueNodes[static_cast<size_t>( i )];
-		n.estimate += n.estimateStep;
-		n.estimateStep = 0.0f;
-		st.glueEstimated.insert( st.glueGroup[static_cast<size_t>( i )] );
+		const std::vector<b3dop::TrialContact>& points = found->second;
+		if ( points.empty() )
+			continue;
+		const b3dop::GlueBody* bodyA = groupBody( group );
+		if ( !bodyA )
+			continue;
+		for ( const b3dop::TrialContact& p : points )
+		{
+			// Gravity alone brings a resting body in at g * dt: not a hit.
+			if ( !( p.ownApproach > threshold ) )
+				continue;
+			const Side a = resolve( p.body, st.world.bodyUserDataByHandle( p.body ), p.shape );
+			// A compound may carry pieces of another group.
+			if ( a.node < 0 || st.glueGroup[static_cast<size_t>( a.node )] != group )
+				continue;
+			const Side b = resolve( p.other, p.otherUserData, p.otherShape );
+			const int groupB = b.node >= 0 ? st.glueGroup[static_cast<size_t>( b.node )] : -1;
+			// A body of the group's own (a compound's body against a held piece of
+			// it), or a moving kinematic one, is no contact for the glue.
+			if ( groupB == group || glueIgnoresContact( st, p.other, group ) )
+				continue;
+			const b3dop::GlueBody* bodyB = b.node >= 0 ? groupBody( groupB ) : plainBody( b );
+			if ( !bodyB )
+				continue;
+			const float impulse = b3dop::glueContactEstimate( *bodyA, *bodyB, p.pos, p.normal, p.approach,
+															  restitutionOf( a ) * restitutionOf( b ) );
+			if ( impulse > 0.0f )
+				st.glueNodes[static_cast<size_t>( a.node )].estimate += impulse;
+		}
 	}
 }
 
 } // namespace
 
-void estimateGlueHits( Box3DSharedState& st )
+void estimateGlueBreaks( Box3DSharedState& st )
 {
-	if ( st.glueNodes.empty() || st.glueGroup.size() != st.glueNodes.size() )
+	if ( st.glueNodes.empty() )
 		return;
-	// Nothing came together fast this step (a body at rest): nothing to estimate.
-	thread_local std::vector<b3dop::HitContact> hits;
-	if ( st.world.getHitContacts( hits ) == 0 )
+	refreshGlueGroups( st );
+	if ( st.glueGroup.size() != st.glueNodes.size() )
 		return;
 	// No bond that can still break (all broken, or none with a finite Strength):
 	// the estimate would be read by nothing. Worked out again when the bonds
-	// changed (glueEpoch), not every step.
+	// changed (glueEpoch), not every frame.
 	if ( st.glueCanBreakEpoch != st.glueEpoch )
 	{
 		st.glueCanBreakEpoch = st.glueEpoch;
@@ -359,9 +360,5 @@ void estimateGlueHits( Box3DSharedState& st )
 	}
 	if ( !st.glueCanBreak )
 		return;
-	// Only the contacts of the hits' shape pairs are read: the rest of a wall's
-	// thousands of contact points are never estimated.
-	thread_local std::vector<b3dop::ContactImpulse> events;
-	st.world.getContactImpulseEventsFor( hits, events );
-	Estimator( st ).run( events, hits );
+	Estimator( st ).run();
 }

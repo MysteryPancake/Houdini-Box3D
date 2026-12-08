@@ -321,15 +321,6 @@ void toContactImpulse( const b3ContactImpulseEvent& e, ContactImpulse& c )
 	c.awakeB = e.awakeB;
 }
 
-// getContactImpulseEventsFor's table of shape keys: a slot per key, hashed.
-constexpr int kShapeSlotBits = 12;
-constexpr size_t kShapeSlots = static_cast<size_t>( 1 ) << kShapeSlotBits;
-
-size_t shapeSlot( uint64_t key )
-{
-	return static_cast<size_t>( ( key * 0x9E3779B97F4A7C15ull ) >> ( 64 - kShapeSlotBits ) );
-}
-
 } // namespace
 
 int Box3DWorld::getContactImpulseEvents( std::vector<ContactImpulse>& out ) const
@@ -346,46 +337,6 @@ int Box3DWorld::getContactImpulseEvents( std::vector<ContactImpulse>& out ) cons
 	for ( int i = 0; i < ev.impulseCount; ++i )
 		toContactImpulse( ev.impulseEvents[i], out[static_cast<size_t>( i )] );
 	return ev.impulseCount;
-}
-
-int Box3DWorld::getContactImpulseEventsFor( const std::vector<HitContact>& hits,
-											std::vector<ContactImpulse>& out ) const
-{
-	out.clear();
-	if ( !isValid() || hits.empty() )
-		return 0;
-	const b3ContactEvents ev = b3World_GetContactEvents( myImpl->worldId );
-	// The hits' shape pairs, each as (smaller key, larger key), sorted; and a bit
-	// per shape key hashed into a small table, which turns nearly every other
-	// point away with no search.
-	thread_local std::vector<std::pair<uint64_t, uint64_t>> pairs;
-	pairs.clear();
-	pairs.reserve( hits.size() );
-	uint64_t seen[kShapeSlots / 64] = {};
-	const auto mark = [&seen]( uint64_t key ) { seen[shapeSlot( key ) >> 6] |= 1ull << ( shapeSlot( key ) & 63 ); };
-	const auto marked = [&seen]( uint64_t key ) {
-		return ( seen[shapeSlot( key ) >> 6] >> ( shapeSlot( key ) & 63 ) & 1ull ) != 0;
-	};
-	for ( const HitContact& h : hits )
-	{
-		pairs.emplace_back( std::min( h.shapeA, h.shapeB ), std::max( h.shapeA, h.shapeB ) );
-		mark( h.shapeA );
-		mark( h.shapeB );
-	}
-	std::sort( pairs.begin(), pairs.end() );
-	pairs.erase( std::unique( pairs.begin(), pairs.end() ), pairs.end() );
-	for ( int i = 0; i < ev.impulseCount; ++i )
-	{
-		const b3ContactImpulseEvent& e = ev.impulseEvents[i];
-		const uint64_t a = b3StoreShapeId( e.shapeIdA );
-		const uint64_t b = b3StoreShapeId( e.shapeIdB );
-		if ( !marked( a ) || !marked( b ) ||
-			 !std::binary_search( pairs.begin(), pairs.end(), std::make_pair( std::min( a, b ), std::max( a, b ) ) ) )
-			continue;
-		out.emplace_back();
-		toContactImpulse( e, out.back() );
-	}
-	return static_cast<int>( out.size() );
 }
 
 int Box3DWorld::getContactImpulseSums( std::vector<ContactImpulseSum>& out ) const
@@ -483,26 +434,6 @@ int Box3DWorld::touchingByHandle( BodyHandle h, std::vector<TouchingBody>& out )
 		out.push_back( t );
 	}
 	return static_cast<int>( out.size() );
-}
-
-int Box3DWorld::getHitContacts( std::vector<HitContact>& out ) const
-{
-	out.clear();
-	if ( !isValid() )
-		return 0;
-	const b3ContactEvents ev = b3World_GetContactEvents( myImpl->worldId );
-	out.resize( static_cast<size_t>( ev.hitCount ) );
-	for ( int i = 0; i < ev.hitCount; ++i )
-	{
-		const b3ContactHitEvent& e = ev.hitEvents[i];
-		HitContact& h = out[static_cast<size_t>( i )];
-		h.a = b3StoreBodyId( b3Shape_GetBody( e.shapeIdA ) );
-		h.b = b3StoreBodyId( b3Shape_GetBody( e.shapeIdB ) );
-		h.shapeA = b3StoreShapeId( e.shapeIdA );
-		h.shapeB = b3StoreShapeId( e.shapeIdB );
-		h.approachSpeed = e.approachSpeed;
-	}
-	return ev.hitCount;
 }
 
 void Box3DWorld::updateHitEvents( bool append )

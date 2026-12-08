@@ -5,14 +5,12 @@ import math
 import hou
 
 from b3dtest import (
-    box3d_data,
     box3d_solver,
     close,
     create,
     display,
     finish,
     GROUND,
-    merge,
     new_dopnet,
     new_geo,
     packed_boxes,
@@ -26,6 +24,7 @@ from b3dtest import (
     vex_value,
 )
 from checks_common import G, box3d_messages
+from checks_sop_common import plain_scene, solver_net
 
 
 # ---------------------------------------------------------------------------
@@ -45,9 +44,7 @@ def test_friction_slope():
                    "attrs": {"active": 0, "friction": 1.0, "bounce": 0.0, "bullet_georep": "convexhull"}},
                   {"size": (1, 1, 1), "center": tuple(0.501 * c for c in n), "rotate": (0, 0, angle),
                    "attrs": {"active": 1, "friction": 0.5, "bounce": 0.0, "bullet_georep": "convexhull"}}]
-        path, names = packed_boxes(f"slope_{int(angle)}_pieces", pieces)
-        dop = new_dopnet(f"slope_{int(angle)}")
-        finish(dop, box3d_solver(dop, packed_object(dop, "pieces", path)))
+        dop, names = plain_scene(f"slope_{int(angle)}", pieces)
         track = step(dop, 48, lambda sim, f: packed_positions(sim, "pieces")[names[1]])
         moved = (track[48] - track[2]).length()
         expected = 0.5 * G * (math.sin(t) - 0.5 * math.cos(t)) * (46 / hou.fps()) ** 2
@@ -65,11 +62,7 @@ def ccd_run(name, wall_active, fast, continuous=True):
                "attrs": {"active": wall_active, "fastobject": 0, "v": (0.0, 0.0, 0.0)}},
               {"size": (0.2, 0.2, 0.2), "center": (-3, 0, 0),
                "attrs": {"active": 1, "fastobject": fast, "v": (200.0, 0.0, 0.0)}}]
-    path, names = packed_boxes(name + "_pieces", pieces)
-    dop = new_dopnet(name)
-    solver = box3d_solver(dop, packed_object(dop, "pieces", path, keep_velocity=True), gravity=(0, 0, 0))
-    set_parm(solver, ["enablecontinuous"], 1 if continuous else 0)
-    finish(dop, solver)
+    dop, names = plain_scene(name, pieces, gravity=(0, 0, 0), parms={"enablecontinuous": 1 if continuous else 0})
     pos = step(dop, 6, lambda sim, f: packed_positions(sim, "pieces"))[6]
     return pos[names[1]][0], pos[names[0]][0]
 
@@ -94,17 +87,14 @@ def test_ccd():
 
 def test_sleep():
     """A box resting on the ground falls asleep (its awake attribute is written 0); with Box3D Data's
-    Allow Sleeping off it stays awake. A box with Start Asleep hangs in the air until another box
+    Allow Sleeping off (the Configure's enablesleep) it stays awake. A box with Start Asleep hangs in the air until another box
     lands on it, then both fall."""
     results = []
     awake = {}
     for allow in (1, 0):
-        pieces = [dict(GROUND, attrs={"active": 0, "awake": 1}),
-                  {"size": (1, 1, 1), "center": (0, 0.5, 0), "attrs": {"active": 1, "awake": 1}}]
-        path, names = packed_boxes(f"sleep_{allow}_pieces", pieces)
-        dop = new_dopnet(f"sleep_{allow}")
-        data = box3d_data(dop, packed_object(dop, "pieces", path), "data", enablesleep=allow)
-        finish(dop, box3d_solver(dop, data))
+        pieces = [dict(GROUND, attrs={"active": 0, "awake": 1, "enablesleep": allow}),
+                  {"size": (1, 1, 1), "center": (0, 0.5, 0), "attrs": {"active": 1, "awake": 1, "enablesleep": allow}}]
+        dop, names = plain_scene(f"sleep_{allow}", pieces)
         awake[allow] = step(dop, 96, lambda sim, f: point_attributes(sim, "pieces", names[1], ["awake"])["awake"])[96]
     ok = awake[1] == 0 and awake[0] == 1
     results.append(Result("sleep", Result.PASS if ok else Result.FAIL,
@@ -113,15 +103,11 @@ def test_sleep():
 
     heights = {}
     for hit in (0, 1):
-        path_a, names_a = packed_boxes(f"asleep_{hit}_a", [{"size": (1, 1, 1), "center": (0, 3, 0)}])
-        dop = new_dopnet(f"asleep_{hit}")
-        sleeper = box3d_data(dop, packed_object(dop, "sleeper", path_a), "data", startasleep=1)
-        objs = [sleeper]
+        pieces = [{"size": (1, 1, 1), "center": (0, 3, 0), "attrs": {"awake": 0}}]
         if hit:
-            path_b, _ = packed_boxes("asleep_hammer", [{"size": (1, 1, 1), "center": (0, 6, 0)}])
-            objs.append(packed_object(dop, "hammer", path_b))
-        finish(dop, box3d_solver(dop, merge(dop, objs)))
-        heights[hit] = step(dop, 48, lambda sim, f: packed_positions(sim, "sleeper")[names_a[0]][1])[48]
+            pieces.append({"size": (1, 1, 1), "center": (0, 6, 0), "attrs": {"awake": 1}})
+        dop, names = plain_scene(f"asleep_{hit}", pieces)
+        heights[hit] = step(dop, 48, lambda sim, f: packed_positions(sim, "pieces")[names[0]][1])[48]
     ok = close(heights[0], 3.0, 0.01) and heights[1] < 2.0
     results.append(Result("sleep", Result.PASS if ok else Result.FAIL,
                           f"Start Asleep box in the air after 2 s: y={heights[0]:.2f} alone (expected 3), "
@@ -139,9 +125,7 @@ def test_rolling_resistance():
                   {"size": (1, 1, 1), "center": (0, 0.5, 0),
                    "attrs": {"active": 1, "rollingresistance": rr, "bullet_georep": "sphere", "bullet_autofit": 1,
                              "bounce": 0.0, "v": (3.0, 0.0, 0.0), "w": (0.0, 0.0, -6.0)}}]
-        path, names = packed_boxes(f"rolling_{int(rr * 10)}_pieces", pieces)
-        dop = new_dopnet(f"rolling_{int(rr * 10)}")
-        finish(dop, box3d_solver(dop, packed_object(dop, "pieces", path, keep_velocity=True)))
+        dop, names = plain_scene(f"rolling_{int(rr * 10)}", pieces)
         v = step(dop, 48, lambda sim, f: point_attributes(sim, "pieces", names[1], ["v"])["v"])[48]
         speeds[rr] = math.hypot(v[0], v[2])
         rows.append(f"rolling resistance {rr:g}: speed {speeds[rr]:.2f} after 2 s")
@@ -178,9 +162,7 @@ def test_shape_types():
                        "attrs": {"active": 1, "bullet_georep": rep, "bullet_autofit": fit, "bullet_primS": prim_s,
                                  "bullet_radius": radius, "bullet_length": length,
                                  "bullet_primR": tuple(float(a) for a in prim_r), "bounce": 0.0}})
-    path, names = packed_boxes("shapes_pieces", pieces)
-    dop = new_dopnet("shapes")
-    finish(dop, box3d_solver(dop, packed_object(dop, "pieces", path)))
+    dop, names = plain_scene("shapes", pieces)
     final = step(dop, 72, lambda sim, f: packed_positions(sim, "pieces"))[72]
     rows, ok = [], True
     for i, shape in enumerate(SHAPES):
@@ -192,10 +174,9 @@ def test_shape_types():
 
 
 
-def run_with_solver(name, path, frames=24, keep_velocity=False):
-    dop = new_dopnet(name)
-    solver = box3d_solver(dop, packed_object(dop, "pieces", path, keep_velocity=keep_velocity))
-    finish(dop, solver)
+def run_with_solver(name, path, frames=24):
+    dop = solver_net(name, path)
+    solver = dop.node("box3d_solver")
     track = step(dop, frames, lambda sim, f: packed_positions(sim, "pieces"))
     return track, box3d_messages(solver)
 
@@ -266,6 +247,8 @@ def autofit_scene(name, solver_kind, georep, rotate_before_pack, size=AUTOFIT_SI
     m.setInput(1, piece)
     display(m)
 
+    if solver_kind == "box3d":
+        return solver_net(name, m.path())
     dop = new_dopnet(name)
     obj = packed_object(dop, "pieces", m.path(), keep_velocity=True)
     finish(dop, solver_for(solver_kind, dop, obj))
@@ -351,10 +334,13 @@ def capsule_top(solver_kind, frames=48):
                "attrs": dict(base, active=0, bullet_georep="capsule")},
               {"size": (0.6, 0.1, 0.6), "center": (0, 2.5, 0),
                "attrs": dict(base, active=1, bullet_georep="box")}]
-    path, names = packed_boxes(f"capsule_top_{solver_kind}_pieces", pieces)
-    dop = new_dopnet(f"capsule_top_{solver_kind}")
-    obj = packed_object(dop, "pieces", path, keep_velocity=True)
-    finish(dop, solver_for(solver_kind, dop, obj))
+    if solver_kind == "box3d":
+        dop, names = plain_scene(f"capsule_top_{solver_kind}", pieces)
+    else:
+        path, names = packed_boxes(f"capsule_top_{solver_kind}_pieces", pieces)
+        dop = new_dopnet(f"capsule_top_{solver_kind}")
+        obj = packed_object(dop, "pieces", path, keep_velocity=True)
+        finish(dop, solver_for(solver_kind, dop, obj))
     ys = step(dop, frames, lambda sim, f: packed_positions(sim, "pieces")[names[1]][1])
     for f in range(3, frames + 1):
         fall, before = ys[f - 1] - ys[f], ys[f - 2] - ys[f - 1]

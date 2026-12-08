@@ -78,22 +78,13 @@ What is still to do: [todo.md](todo.md). Index and rules: [CLAUDE.md](../../CLAU
     ours has `scale` 1 and the unscaled one.
   * A following piece whose input changes size later: our joint keeps the anchor it was made with, while the
     Constraints output scales it with the point. Not compared with Bullet.
-* Glue's break estimate (`core/Box3DGlueEstimate.h`, `Box3DGlueEstimate.cpp`, tests `glue_break_match`,
-  `glue_break_substeps`, `glue_fracture_vs_bullet`): Bullet breaks glue before its step on an impulse estimate at every contact point of the
-  glued body ([joints-sidefx.md](joints-sidefx.md)), the HDK's `SIM_BulletState` (`preBreakGlue`, `updateGlue`).
-  Box3D's, from the step's contacts, holds from the same Strength as Bullet's in the landing and dropped-box scenes
-  (within about 15%, a row of 4 hit by a box 1.3x). Not matched: Bullet's trial moves the body a whole step
-  forward, so an edge landing sinks into the ground and more pieces have points than Box3D's contacts after the step: a
-  fractured block holds 7 to 10 times better here on welds, 16 to 22 as one body (`glue_fracture_vs_bullet`). Only
-  contacts above Box3D's hit
-  threshold (`impactMinSpeed`, else Box3D's default) are estimated; slower ones count by their real impulse, as a
-  resting body's weight does. A kinematic piece in a group, or one whose mass is not finite, leaves its group out of the
-  estimate. Cost (`wall` of 4000 bricks,
-  `bench.py`): the estimate adds 0.4 to 0.8 ms to a 11 to 14 ms frame while the wall is hit or falling apart (one glued
-  block, or groups of 5), and nothing when no contact is fast. Substeps 4 and 8 (`glue_break_substeps`): Bullet makes
-  one estimate a frame whatever the Substeps, and Box3D's first estimate is the same at 2 and 4 (a box landing on a row:
-  about 5.4k a contact point); the landing and dropped-box scenes hold from 0.9x to 1.1x of Bullet's Strength. Not
-  matched: a box dropped 4 m on a row of 4 holds from 1.2x (Substeps 8) to 1.7x (4) of Bullet's. The peak impacts agree
-  and the first estimates are the same, so it comes from the later contacts at 1 to 4 m/s that follow the hit (a
-  second estimate on a bond that still carries the first's impact); not traced further.
+* Glue's break estimate (`core/Box3DGlueEstimate.h`, `Box3DGlueEstimate.cpp`, the trial in `Box3DWorldTrial.cpp`;
+  tests `glue_break_match`, `glue_break_substeps`, `glue_fracture_vs_bullet`; how it works:
+  [joints-sidefx.md](joints-sidefx.md)), after the HDK's `SIM_BulletState` (`preBreakGlue`, `updateGlue`). Measured
+  2026-12-09: landings hold from Bullet's Strength (1.0x), a box dropped on a pair 1.0x, on a row of 4 0.81x; at
+  Substeps 4 and 8, 0.87x to 1.0x. A fractured cube landing on an edge still holds better than Bullet's: Box3D's
+  equivalent Strength is 0.20, 0.36 and 0.58 of Bullet's 100, 300 and 1000 on welds, 0.12, 0.14 and 0.38 as one
+  body; not traced. Not covered: the cost (the `wall` and `fracture` benchmarks), a capsule against a mesh and any
+  shape against a height field or a Box3D compound shape (the trial collides them; no test does), and joints that
+  keep two bodies apart (the trial does not ask them).
 * What the precompiled headers (`BOX3DDOP_PCH`) save: not measured.

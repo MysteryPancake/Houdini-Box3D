@@ -19,10 +19,11 @@ Sub-stages are written out with their whole path (opening an event inside anothe
   Bodies; Updating Constraints (Reading Networks, which makes the joints, Updating Glue Graph,
   Dropping Sticky Welds (only with welds to drop), Planning Groups, Merging Groups, Applying Glue Materials, Filtering
   Glue Contacts); Driving Joints (motors, re-aimed joints, moving world anchors); Updating Motion Limits (the drag, wind
-  and limit attributes); Updating Sticky Collisions (and which points have a `__pin`).
+  and limit attributes); Estimating Glue Breaks (`estimateGlueBreaks`, Glue's trial step); Updating Sticky
+  Collisions (and which points have a `__pin`).
 * Stepping Simulation: Applying Forces (per object: Reading Point Forces, Applying Point Forces for an object of point
   forces alone, else Reading Bodies, Evaluating Forces, Applying to Box3D; Clearing Point Forces, Recording Clears),
-  Compound Motion, Glue Hits (`collectGlueHits`: Preparing, Contact Events, Compound Pieces, Loose Pieces, Estimating),
+  Compound Motion, Glue Hits (`collectGlueHits`: Preparing, Contact Events, Compound Pieces, Loose Pieces),
   Sticky Collisions (`collectSticky`, only while a point asks: Finding Contacts, Deciding, only for a step with hits,
   with its Counting Lines, Sorting Hits, Reading Pairs and Making Lines (Copying Geometry: `writableNetworkGeometry`,
   once per network a pair goes to)), Reading Moves, Collecting Contacts (the per-step contacts for Recording

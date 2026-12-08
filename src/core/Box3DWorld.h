@@ -240,13 +240,22 @@ struct ContactImpulse
 	bool awakeA = false, awakeB = false;			 // in the awake set when it was made
 };
 
-// A contact of the last step whose shapes came together faster than the hit
-// threshold (getHitContacts): the speed they approached at when the step began.
-struct HitContact
+// One point of trialContacts: where a shape of the trial's bodies would sink
+// into another shape after the trial step.
+struct TrialContact
 {
-	BodyHandle a = 0, b = 0;
-	uint64_t shapeA = 0, shapeB = 0; // as ContactImpulse names them
-	float approachSpeed = 0.0f;		 // m/s, > 0
+	BodyHandle body = 0, other = 0;		// the trial's body, the one it would touch
+	uint64_t shape = 0, otherShape = 0; // as shapeKeysByHandle lists them
+	void* otherUserData = nullptr;		// of the other body
+	double pos[3] = { 0, 0, 0 };		// world space, where the trial step left the bodies
+	float normal[3] = { 0, 1, 0 };		// from the trial's body into the other
+	float separation = 0.0f;			// < 0
+	// How fast the two would close along the normal there (m/s; > 0 is
+	// approaching), each moving as the trial moved it.
+	float approach = 0.0f;
+	// The same without the speed the trial step's gravity gave them: how fast
+	// they close already.
+	float ownApproach = 0.0f;
 };
 
 // A pair of shapes that began or stopped touching in the last step
@@ -865,12 +874,6 @@ public:
 	// contact). `out` is cleared first. Valid until the next step.
 	int getContactImpulseEvents( std::vector<ContactImpulse>& out ) const;
 
-	// Only the records of those points whose two shapes are a pair of `hits`
-	// (getHitContacts), in the same order: what a caller that reads nothing else
-	// needs, without converting the thousands of points of a resting structure.
-	// `out` is cleared first.
-	int getContactImpulseEventsFor( const std::vector<HitContact>& hits, std::vector<ContactImpulse>& out ) const;
-
 	// The pairs of shapes that began touching in the last step, then those that
 	// stopped (a destroyed shape or a contact Box3D destroyed between steps
 	// included). Box3D clears them every step, so `append` adds to `out` (the
@@ -927,10 +930,40 @@ public:
 	// `out` is resized to the shape count; returns it.
 	int shapeKeysByHandle( BodyHandle h, std::vector<uint64_t>& out ) const;
 
-	// The contacts of the last step that approached faster than the hit
-	// threshold (impactMinSpeed, or Box3D's default when that is 0), with the
-	// speed. Box3D clears them every step.
-	int getHitContacts( std::vector<HitContact>& out ) const;
+	// The speed (m/s) contacts must approach at to be hits: impactMinSpeed, or
+	// Box3D's default when that is 0.
+	float hitSpeedThreshold() const;
+
+	// The fastest a point of a body may move at (m/s) with these velocities:
+	// |linear| + |angular| times its reach from its centre of mass. 0 for a null
+	// handle or a body with no shapes.
+	float pointSpeedByHandle( BodyHandle h, const float linear[3], const float angular[3] ) const;
+
+	// The fastest point speed (as pointSpeedByHandle) given to a body since the
+	// last step: by setVelocityByHandle, or the velocity a target transform
+	// implies. With the velocities the last step left, it bounds every body's.
+	// Only while setTrackSetSpeeds is on (the default); 0 otherwise.
+	float speedSetSinceStep() const;
+	// Whether the setters note what speedSetSinceStep reports: off, they skip
+	// working out each body's reach. Set it before the velocities of a step.
+	void setTrackSetSpeeds( bool on );
+
+	// Bullet's trial step for Glue's break estimate (Box3DWorldTrial.cpp): every
+	// awake dynamic body moved `dt` on with its velocity and its gravity alone (no
+	// contacts or joints), the rest where they are. Appends to `out` every point
+	// where a shape of `bodies` (one glued structure: its pieces, or the
+	// compound body that carries them) would sink into a shape on none of them
+	// that it collides with (collision filters, no-collide groups and joints
+	// that turn collision off), and returns how many. The structure's hulls,
+	// spheres and capsules are collided with hulls, spheres, capsules, meshes,
+	// height fields and Box3D compound shapes (a mesh or height field one
+	// triangle at a time for a capsule). Bodies that are all asleep are only
+	// tried against a moving body. `margin` (m) widens the search, for bodies
+	// that move further than that into the structure's bounds. `minApproach`
+	// above 0 keeps only the points whose ownApproach exceeds it, and collides
+	// no pair whose points cannot.
+	int trialContacts( const std::vector<BodyHandle>& bodies, float dt, float margin, std::vector<TrialContact>& out,
+					   float minApproach = 0.0f ) const;
 
 	// Hit events of the last step (pairs that approached faster than
 	// impactMinSpeed).

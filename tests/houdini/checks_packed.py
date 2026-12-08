@@ -13,6 +13,7 @@ from b3dtest import (
     box3d_data,
     box3d_packed_object,
     box3d_solver,
+    bullet_solver,
     close,
     create,
     det3,
@@ -20,7 +21,6 @@ from b3dtest import (
     finish,
     ground_object,
     merge,
-    multisolver,
     new_dopnet,
     new_geo,
     node_messages,
@@ -32,21 +32,16 @@ from b3dtest import (
     point_attributes,
     set_expression,
     set_parm,
-    sop_solver,
     step,
     set_menu_token,
 )
+from checks_sop_common import PORTED, SopNet, configured_boxes, edit_each_step, shape_import, solver_net
 
 
-def drop_one(name, sop_path, frames=72, extra=None):
-    """Drops the pieces of sop_path onto a ground object; returns the DOP network and the track of
-    the object's bounding box."""
-    dop = new_dopnet(name)
-    obj = packed_object(dop, "piece", sop_path)
-    upstream = extra(dop, obj) if extra else obj
-    finish(dop, box3d_solver(dop, merge(dop, [ground_object(dop, name + "_ground"), upstream])))
-    track = step(dop, frames, lambda sim, f: object_bbox(sim, "piece"))
-    return dop, track
+def drop_one(name, sop_path, frames=72):
+    """Drops the pieces of sop_path onto a ground; returns the track of their bounding box."""
+    net = solver_net(name, sop_path, ground={})
+    return step(net, frames, lambda sim, f: object_bbox(sim, "pieces"))
 
 
 # ---------------------------------------------------------------------------
@@ -78,14 +73,12 @@ setpointattrib(0, "P", pt, point(0, "P", pt) + (piv - old) * m);
 """)
     display(wr)
     start_min = wr.geometry().boundingBox().minvec()[1]
-    dop = new_dopnet("pivot")
-    obj = packed_object(dop, "piece", wr.path())
-    finish(dop, box3d_solver(dop, merge(dop, [ground_object(dop, "pivot_ground"), obj])))
+    net = solver_net("pivot", wr.path(), ground={})
 
     def sample(sim, f):
-        return object_bbox(sim, "piece"), packed_transform(sim, "piece"), packed_positions(sim, "piece")
+        return object_bbox(sim, "pieces"), packed_transform(sim, "pieces"), packed_positions(sim, "pieces")
 
-    track = step(dop, 96, sample)
+    track = step(net, 96, sample)
     (lo, hi), r, pos = track[96]
     tilt = math.degrees(math.acos(max(-1.0, min(1.0, r[1][1] / max(1e-9, math.sqrt(sum(c * c for c in r[1])))))))
     p96, p95 = list(pos.values())[0], list(track[95][2].values())[0]
@@ -130,7 +123,7 @@ def test_packed_disk():
     set_menu_token(f, ["loadtype"], "delayed")  # Packed Disk Primitive
     out = named_and_placed(geo, f, "disk")
     kinds = sorted({p.type().name() if hasattr(p.type(), "name") else str(p.type()) for p in out.geometry().prims()})
-    _, track = drop_one("disk", out.path())
+    track = drop_one("disk", out.path())
     lo, hi = track[72]
     ok = close(lo[1], 0.0, 0.03) and close(hi[1], 1.0, 0.03)
     return [Result("packed_disk", Result.PASS if ok else Result.FAIL,
@@ -155,7 +148,7 @@ def test_packed_alembic():
     abc = create(geo, "alembic")
     set_parm(abc, ["fileName", "filename"], path)
     out = named_and_placed(geo, abc, "abc")
-    _, track = drop_one("alembic", out.path())
+    track = drop_one("alembic", out.path())
     lo, hi = track[72]
     ok = close(lo[1], 0.0, 0.03) and close(hi[1], 1.0, 0.03)
     return [Result("packed_alembic", Result.PASS if ok else Result.FAIL,
@@ -190,7 +183,7 @@ def test_odd_packed_contents():
         xf.setInput(0, asm)
         set_parm(xf, ["t"], (0, 2, 0))
         display(xf)
-        _, track = drop_one("odd_" + label.split()[0], xf.path())
+        track = drop_one("odd_" + label.split()[0], xf.path())
         lo, hi = track[72]
         ok = ok and close(lo[1], 0.0, 0.03) and close(hi[1], 1.0, 0.03)
         rows.append(f"{label}: rests spanning y {lo[1]:.2f} to {hi[1]:.2f} (expected 0 to 1)")
@@ -217,10 +210,8 @@ def test_packed_tube_taper():
         set_parm(xf, ["t"], (0, 2, 0))
         set_parm(xf, ["r"], (0, 0, 90))
         display(xf)
-        dop = new_dopnet("taper_" + item.lower())
-        obj = packed_object(dop, "piece", xf.path())
-        finish(dop, box3d_solver(dop, merge(dop, [ground_object(dop, "taper_ground_" + item.lower()), obj])))
-        turns[item] = step(dop, 96, lambda sim, f: packed_transform(sim, "piece"))[96]
+        net = solver_net("taper_" + item.lower(), xf.path(), ground={})
+        turns[item] = step(net, 96, lambda sim, f: packed_transform(sim, "pieces"))[96]
     # The tube settles on its slanted side, its axis tilted by the taper (about 14 degrees, so the Y row's
     # height is about 0.24 for the one end up and about -0.24 for the other); how far it rolled about the
     # axis is chaotic, so only the tilt is compared.
@@ -250,10 +241,8 @@ def test_mirrored_piece():
     set_parm(xf, ["s"], (-1, 1, 1))
     set_parm(xf, ["t"], (0, 2, 0))
     display(xf)
-    dop = new_dopnet("mirror")
-    obj = packed_object(dop, "piece", xf.path())
-    finish(dop, box3d_solver(dop, merge(dop, [ground_object(dop, "mirror_ground"), obj])))
-    track = step(dop, 48, lambda sim, f: (packed_transform(sim, "piece"), object_bbox(sim, "piece")))
+    net = solver_net("mirror", xf.path(), ground={})
+    track = step(net, 48, lambda sim, f: (packed_transform(sim, "pieces"), object_bbox(sim, "pieces")))
     d1, d48 = det3(track[1][0]), det3(track[48][0])
     lo, hi = track[48][1]
     return [Result("mirrored_piece", Result.INFO,
@@ -282,11 +271,11 @@ def test_mirrored_midsim():
     xf.setInput(0, asm)
     set_parm(xf, ["t"], (0, 5, 0))
     display(xf)
-    dop = new_dopnet("mirror_mid")
-    obj = packed_object(dop, "piece", xf.path())
-    solver = box3d_solver(dop, None, gravity=(0, 0, 0))
-    set_parm(solver, ["exportshapes"], 1)
-    flip = sop_solver(dop, "")
+    dop = solver_net("mirror_mid", xf.path(), gravity=(0, 0, 0))
+    if PORTED == "sop":
+        dop.check_geometry = False  # the flip is on the packed transform only
+    imp = shape_import("mirror_mid_read", dop)
+    flip = edit_each_step(dop, "", after=True)
     set_parm(flip.node("edit"), ["class"], "primitive")
     set_parm(flip.node("edit"), ["snippet"], """
 if (@Frame == 12) {
@@ -294,12 +283,6 @@ if (@Frame == 12) {
     setprimintrinsic(0, "transform", @primnum, s * matrix3(primintrinsic(0, "transform", @primnum)));
 }
 """)
-    finish(dop, multisolver(dop, obj, [solver, flip]))
-    reader = new_geo("mirror_mid_read")
-    imp = create(reader, "dopimport", "import_shapes")
-    set_parm(imp, ["doppath"], dop.path())
-    set_parm(imp, ["objpattern"], "piece")
-    set_parm(imp, ["geodatapath"], "Box3DShapes")
 
     def far(a, b):
         return max(min(max(abs(x - y) for x, y in zip(p, q)) for q in b) for p in a)
@@ -309,7 +292,7 @@ if (@Frame == 12) {
     for f in range(1, 21):
         hou.setFrame(f)
         sim = dop.simulation()
-        body = sim.findObject("piece").geometry()
+        body = sim.findObject("pieces").geometry()
         lines = imp.geometry()
         if f not in (11, 13, 14, 20):
             continue
@@ -354,16 +337,8 @@ def test_source_edit_hull():
     xf.setInput(0, asm)
     set_parm(xf, ["t"], (0, 5, 0))
     display(xf)
-    dop = new_dopnet("source_edit")
-    obj = packed_object(dop, "piece", xf.path())
-    solver = box3d_solver(dop, None, gravity=(0, 0, 0))
-    set_parm(solver, ["exportshapes"], 1)
-    finish(dop, multisolver(dop, obj, [solver]))
-    reader = new_geo("source_edit_read")
-    imp = create(reader, "dopimport", "import_shapes")
-    set_parm(imp, ["doppath"], dop.path())
-    set_parm(imp, ["objpattern"], "piece")
-    set_parm(imp, ["geodatapath"], "Box3DShapes")
+    net = solver_net("source_edit", xf.path(), gravity=(0, 0, 0))
+    imp = shape_import("source_edit_read", net)
 
     def far(a, b):
         return max(min(max(abs(x - y) for x, y in zip(p, q)) for q in b) for p in a)
@@ -371,8 +346,8 @@ def test_source_edit_hull():
     def shape_and_corners():
         for f in range(1, 5):
             hou.setFrame(f)
-            sim = dop.simulation()
-            body = sim.findObject("piece").geometry()
+            sim = net.simulation()
+            body = sim.findObject("pieces").geometry()
             lines = imp.geometry()
         pr = body.prims()[0]
         m = pr.intrinsicValue("packedfulltransform")
@@ -385,7 +360,7 @@ def test_source_edit_hull():
     rows, ok, shapes = [], True, []
     for label, snippet in (("first", first), ("second", second)):
         set_parm(wedge, ["snippet"], snippet)
-        resim = dop.parm("resimulate")
+        resim = (net.sop if isinstance(net, SopNet) else net).parm("resimulate")
         if resim is not None:
             resim.pressButton()
         corners, shape = shape_and_corners()
@@ -426,11 +401,9 @@ def test_instances_differ():
     box = create(geo, "box")
     set_parm(box, ["size"], (1.0, 1.0, 1.0))
     copy = copy_packed(geo, box, pts)
-    dop = new_dopnet("instances_differ")
     ground_path, _ = packed_boxes("instances_differ_ground", [dict(GROUND, size=(60, 1, 60))])
-    objs = [packed_object(dop, "pieces", copy.path()), packed_object(dop, "ground", ground_path)]
-    finish(dop, box3d_solver(dop, merge(dop, objs)))
-    final = step(dop, 90, lambda sim, f: packed_positions(sim, "pieces") if f == 90 else None)[90]
+    net = solver_net("instances_differ", copy.path(), collision=ground_path)
+    final = step(net, 90, lambda sim, f: packed_positions(sim, "pieces") if f == 90 else None)[90]
     worst = 0.0
     for i in range(60):
         want = 0.5 * (1 + i % 3)
@@ -457,15 +430,14 @@ def test_rest_reset():
     set_parm(stale, ["snippet"], 'matrix m = ident(); rotate(m, radians(90), {0, 0, 1}); 4@restxform = m; '
                                  'p@orient = {0, 0, 0, 1}; v@pivot = v@P;')
     display(stale)
-    dop = new_dopnet("rest_reset")
-    finish(dop, box3d_solver(dop, box3d_packed_object(dop, "piece", stale.path()), gravity=(0, 0, 0)))
+    net = solver_net("rest_reset", stale.path(), gravity=(0, 0, 0), box3d_object=True)
 
     def sample(sim, f):
         if f != 6:
             return None
-        return packed_transform(sim, "piece"), point_attributes(sim, "piece", names[0], ["restxform"])
+        return packed_transform(sim, "pieces"), point_attributes(sim, "pieces", names[0], ["restxform"])
 
-    r, attrs = step(dop, 6, sample)[6]
+    r, attrs = step(net, 6, sample)[6]
     rest = attrs["restxform"] if attrs else None
     upright = r is not None and close(r[0][0], 1.0, 1e-3) and close(r[1][1], 1.0, 1e-3)
     rest_own = rest is not None and close(rest[0], 1.0, 1e-3) and close(rest[5], 1.0, 1e-3)
@@ -773,8 +745,8 @@ def test_packed_object_initial_type():
 
 
 def test_packed_object_deforming():
-    """The Box3D Packed Object's Deforming toggle writes deforming 1 on the points (off: none) and reads
-    the SOP every step, as Overwrite Attributes from SOP does. A Kinematic piece whose SOP object rises
+    """The Box3D Packed Object's Deforming toggle writes deforming 1 on the points (off: none), as RBD Packed Object's
+    Create Deforming Objects. A Kinematic piece whose SOP object rises
     0.1 per frame follows it (y 3 + 1.2 on frame 13) with Deforming on, and also with it off: the solver
     reads the source SOP itself, as RBD Bullet Solver does."""
     results = []
@@ -788,11 +760,21 @@ def test_packed_object_deforming():
                           f"deforming attribute with Deforming off / on: {flags[0]} / {flags[1]} (expected none or 0 / 1)"))
     rows, ok = [], True
     for on in (0, 1):
-        path, names = packed_boxes(f"po_def_box{on}", [{"size": (1, 1, 1), "center": (0, 3, 0)}])
-        hou.node(path).parent().parm("ty").setExpression("($FF - 1) * 0.1", hou.exprLanguage.Hscript)
-        dop = new_dopnet(f"po_def_follow{on}")
-        obj = box3d_packed_object(dop, "pieces", path, usetransform=1, bodytype=1, deforming=on)
-        finish(dop, box3d_solver(dop, obj, gravity=(0, 0, 0)))
+        piece = {"size": (1, 1, 1), "center": (0, 3, 0)}
+        if PORTED == "dop":  # the SOP's object moves, read with Use Object Transform
+            path, names = packed_boxes(f"po_def_box{on}", [piece])
+            hou.node(path).parent().parm("ty").setExpression("($FF - 1) * 0.1", hou.exprLanguage.Hscript)
+            dop = new_dopnet(f"po_def_follow{on}")
+            obj = box3d_packed_object(dop, "pieces", path, usetransform=1, bodytype=1, deforming=on)
+            finish(dop, box3d_solver(dop, obj, gravity=(0, 0, 0)))
+        else:  # the Solver SOP takes its input as it is, so a Transform SOP moves it
+            piece["attrs"] = {"active": 0, "animated": 1, "deforming": on}
+            path, names = configured_boxes(f"po_def_box{on}", [piece])
+            xf = create(hou.node(path).parent(), "xform", "rise")
+            xf.setInput(0, hou.node(path))
+            xf.parm("ty").setExpression("($FF - 1) * 0.1", hou.exprLanguage.Hscript)
+            display(xf)
+            dop = solver_net(f"po_def_follow{on}", xf.path(), gravity=(0, 0, 0))
         y = step(dop, 13, lambda sim, f: packed_positions(sim, "pieces")[names[0]][1] if f == 13 else None)[13]
         good = close(y, 4.2, 0.05)
         rows.append(f"Deforming {'on' if on else 'off'}: y {y:.3f} on frame 13 (expected 4.2)")
@@ -801,10 +783,112 @@ def test_packed_object_deforming():
     return results
 
 
+def test_packed_object_deforming_kinematic():
+    """A Kinematic Box3D Packed Object whose SOP's box grows 0.1 wider a frame, over its place, and a small box dropped
+    1.2 to the side. With Deforming the piece takes each frame's shape as it follows (5.7 wide on frame 48), so the box
+    lands on it (y 0.75); without, it stays 1 wide and the box falls past."""
+    rows, ok = [], True
+    for on in (0, 1):
+        geo = new_geo(f"po_def_kin{on}")
+        box = create(geo, "box")
+        set_expression(box, ["sizex"], "1 + 0.1 * ($FF - 1)")
+        pack = create(geo, "pack")
+        pack.setInput(0, box)
+        name = create(geo, "attribwrangle", "name_piece")
+        name.setInput(0, pack)
+        set_parm(name, ["class"], 2)  # points
+        set_parm(name, ["snippet"], 's@name = "wide";')
+        display(name)
+        falling, names = packed_boxes(f"po_def_kin_box{on}", [{"size": (0.5, 0.5, 0.5), "center": (1.2, 3, 0)}])
+        dop = new_dopnet(f"po_def_kin{on}")
+        objects = [box3d_packed_object(dop, "wide", name.path(), bodytype=1, deforming=on),
+                   box3d_packed_object(dop, "pieces", falling)]
+        finish(dop, box3d_solver(dop, merge(dop, objects)))
+
+        def sample(sim, f):
+            return (sim.findObject("wide").geometry().prims()[0].boundingBox().sizevec()[0],
+                    packed_positions(sim, "pieces")[names[0]][1])
+
+        width, y = step(dop, 48, sample)[48]
+        good = close(width, 5.7, 1e-3) and close(y, 0.75, 0.02) if on else close(width, 1.0, 1e-3) and y < -5.0
+        rows.append(f"Deforming {'on' if on else 'off'}: {width:.3f} wide, box y {y:.3f} on frame 48 "
+                    f"(expected {'5.7 and 0.75' if on else '1 and below -5'})")
+        ok = ok and good
+    return [Result("packed_object_deforming_kinematic", Result.PASS if ok else Result.FAIL, "; ".join(rows))]
+
+
+def test_packed_object_deforming_points():
+    """A Box3D Packed Object of one loose point whose SOP grows its `pscale` 0.1 a frame from 0.5. With Deforming the
+    SOP is read again every step (1.5 on frame 11); without, the point keeps 0.5 and the SOP is not cooked again after
+    the object is made."""
+    rows, ok = [], True
+    for on in (0, 1):
+        geo = new_geo(f"po_def_point{on}")
+        point = create(geo, "add")
+        set_parm(point, ["points"], 1)
+        point.parm("usept0").set(1)
+        grow = create(geo, "attribwrangle", "grow")
+        grow.setInput(0, point)
+        set_parm(grow, ["class"], 2)  # points
+        set_parm(grow, ["snippet"], 'f@pscale = 0.5 + 0.1 * (@Frame - 1); s@name = "point";')
+        display(grow)
+        dop = new_dopnet(f"po_def_point{on}")
+        finish(dop, box3d_solver(dop, box3d_packed_object(dop, "pieces", grow.path(), bodytype=0, deforming=on)))
+        before = grow.cookCount()
+        size = step(dop, 11, lambda sim, f: point_attributes(sim, "pieces", names=["pscale"])["pscale"])[11]
+        cooks = grow.cookCount() - before
+        good = close(size, 1.5 if on else 0.5, 1e-5) and (on or cooks <= 2)
+        rows.append(f"Deforming {'on' if on else 'off'}: pscale {size:.3f} on frame 11 (expected "
+                    f"{1.5 if on else 0.5}), {cooks} cooks of the SOP" + ("" if on else " (expected at most 2)"))
+        ok = ok and good
+    return [Result("packed_object_deforming_points", Result.PASS if ok else Result.FAIL, "; ".join(rows))]
+
+
+def test_packed_object_deforming_keyed_off():
+    """Initial Object Type keyed from Deforming Static to Static on frame 6, on the Box3D Packed Object and on RBD Packed
+    Object in RBD Bullet Solver: a static piece whose SOP rises 0.1 and turns 5 degrees a frame. The menu acts on the
+    creation frame only, so the points keep `deforming` 1 and the piece goes on following its SOP in both: y 3 + 0.1 a
+    frame and the same rotation on frames 5 to 10, the two within 0.001."""
+    tracks = {}
+    for kind in ("box3d", "bullet"):
+        path, names = packed_boxes(f"po_def_off_{kind}", [{"size": (1, 1, 1), "center": (0, 3, 0)}])
+        move = create(hou.node(path).parent(), "xform", "move")
+        move.setInput(0, hou.node(path))
+        move.parm("ty").setExpression("($FF - 1) * 0.1", hou.exprLanguage.Hscript)
+        move.parm("ry").setExpression("($FF - 1) * 5", hou.exprLanguage.Hscript)
+        dop = new_dopnet(f"po_def_off_{kind}")
+        if kind == "box3d":
+            obj = box3d_packed_object(dop, "pieces", move.path())
+            solver = box3d_solver(dop, obj, gravity=(0, 0, 0))
+        else:
+            obj = packed_object(dop, "pieces", move.path())
+            solver = bullet_solver(dop, obj)
+        obj.parm("initialstate").setExpression("if($FF < 6, 3, 1)", hou.exprLanguage.Hscript)
+        finish(dop, solver)
+
+        def sample(sim, f):
+            prim = sim.findObject("pieces").geometry().prims()[0]
+            row = prim.fullTransform().asTuple()
+            return packed_positions(sim, "pieces")[names[0]][1], (row[0], row[2])
+
+        tracks[kind] = step(dop, 10, sample)
+    rows, ok = [], True
+    for f in range(5, 11):
+        (y, turn), (by, bturn) = tracks["box3d"][f], tracks["bullet"][f]
+        good = (close(y, 3.0 + 0.1 * (f - 1), 1e-3) and close(y, by, 1e-3)
+                and all(close(a, b, 1e-3) for a, b in zip(turn, bturn)))
+        ok = ok and good
+        rows.append(f"frame {f}: y {y:.3f} / {by:.3f}, row 0 x z ({turn[0]:.3f}, {turn[1]:.3f}) / "
+                    f"({bturn[0]:.3f}, {bturn[1]:.3f})")
+    return [Result("packed_object_deforming_keyed_off", Result.PASS if ok else Result.FAIL,
+                   "Box3D / Bullet: " + "; ".join(rows) + " (expected y 3 + 0.1 a frame, equal in both)")]
+
+
 def test_deforming_concave_piece():
     """A static concave packed piece (a triangle mesh) with Deforming on, whose points move inside the packed primitive:
     the middle of a grid sinks 0.01 a frame to -0.24 on frame 25 and is back at 0 on frame 49, its ends stay. A box on
-    the middle follows it down and up, so each frame's mesh has that frame's shape."""
+    the middle follows it down and up, so each frame's mesh has that frame's shape. On the Solver SOP the floor is its
+    Collision input, with Collision Type Deforming."""
     geo = new_geo("deforming_concave_floor")
     grid = create(geo, "grid", "floor_grid")
     set_parm(grid, ["size"], (6.0, 6.0))
@@ -820,12 +904,21 @@ def test_deforming_concave_piece():
     attrs.setInput(0, pack)
     set_parm(attrs, ["snippet"], 's@name = "floor"; i@active = 0; i@animated = 0; s@bullet_georep = "concave";')
     display(attrs)
-    box_path, names = packed_boxes("deforming_concave_box", [{"size": (0.5, 0.5, 0.5), "center": (0, 0.25, 0)}])
-    dop = new_dopnet("deforming_concave")
-    floor = box3d_packed_object(dop, "floor", attrs.path(), deforming=1)
-    solver = box3d_solver(dop, merge(dop, [floor, packed_object(dop, "box", box_path)]))
-    finish(dop, solver)
-    track = step(dop, 49, lambda sim, f: packed_positions(sim, "box")[names[0]][1])
+    box = {"size": (0.5, 0.5, 0.5), "center": (0, 0.25, 0)}
+    if PORTED == "dop":
+        box_path, names = packed_boxes("deforming_concave_box", [box])
+        dop = new_dopnet("deforming_concave")
+        floor = box3d_packed_object(dop, "floor", attrs.path(), deforming=1)
+        solver = box3d_solver(dop, merge(dop, [floor, packed_object(dop, "box", box_path)]))
+        finish(dop, solver)
+        box_object = "box"
+    else:  # the Solver SOP's deforming mesh is a collider: Collision Type Deforming
+        box_path, names = configured_boxes("deforming_concave_box", [box])
+        dop = solver_net("deforming_concave", box_path, collision=attrs.path())
+        set_parm(dop.sop, ["collisiontype"], 2)
+        solver = dop.sop
+        box_object = "pieces"
+    track = step(dop, 49, lambda sim, f: packed_positions(sim, box_object)[names[0]][1])
     ok = close(track[25], 0.01, 0.04) and close(track[49], 0.25, 0.04)
     messages = node_messages(solver)
     return [Result("deforming_concave_piece", Result.PASS if ok else Result.FAIL,
@@ -855,13 +948,13 @@ def follow_source_poses(kind, tag, count, source_vex="", start=None, moving_sop=
         xf.parm("ty").setExpression("($FF - 1) * 0.1", hou.exprLanguage.Hscript)
         xf.parm("ry").setExpression("($FF - 1) * 3", hou.exprLanguage.Hscript)
     display(xf)
-    dop = new_dopnet(f"follow_{kind}_{tag}")
-    if start is not None:
-        set_parm(dop, ["startframe"], start)
     if kind == "box3d":
-        obj = box3d_packed_object(dop, "pieces", xf.path())
-        finish(dop, box3d_solver(dop, obj, gravity=(0, 0, 0)))
+        dop = solver_net(f"follow_{kind}_{tag}", xf.path(), gravity=(0, 0, 0), box3d_object=True,
+                         parms=None if start is None else {"startframe": start})
     else:
+        dop = new_dopnet(f"follow_{kind}_{tag}")
+        if start is not None:
+            set_parm(dop, ["startframe"], start)
         obj = packed_object(dop, "pieces", xf.path())
         solver = create(dop, "bulletrbdsolver", "bullet_solver")
         solver.setInput(0, obj)
@@ -964,8 +1057,7 @@ def reordered_source(tag, build):
     set_parm(move, ["snippet"], "@P.y += 0.02 * (@ptnum + 1) * (@Frame - 1);")
     source = build(geo, move)
     display(source)
-    dop = new_dopnet(f"reordered_{tag}")
-    finish(dop, box3d_solver(dop, box3d_packed_object(dop, "pieces", source.path()), gravity=(0, 0, 0)))
+    dop = solver_net(f"reordered_{tag}", source.path(), gravity=(0, 0, 0), box3d_object=True)
     return dop, source, names
 
 
@@ -1064,10 +1156,10 @@ def nearest_approach(kind):
     set_parm(wr, ["class"], 2)
     set_parm(wr, ["snippet"], f'f@pscale = s@name == "{names[0]}" ? 2 : 1;')
     display(wr)
-    dop = new_dopnet(f"still_{kind}")
     if kind == "box3d":
-        finish(dop, box3d_solver(dop, box3d_packed_object(dop, "pieces", wr.path()), gravity=(0, 0, 0)))
+        dop = solver_net(f"still_{kind}", wr.path(), gravity=(0, 0, 0), box3d_object=True)
     else:
+        dop = new_dopnet(f"still_{kind}")
         solver = create(dop, "bulletrbdsolver", "bullet_solver")
         solver.setInput(0, packed_object(dop, "pieces", wr.path(), keep_velocity=True))
         finish(dop, solver)
@@ -1090,10 +1182,10 @@ def first_push(kind, pscale):
     xf.setInput(0, wr)
     xf.parm("tx").setExpression("($FF - 1) * 0.05", hou.exprLanguage.Hscript)
     display(xf)
-    dop = new_dopnet(tag)
     if kind == "box3d":
-        finish(dop, box3d_solver(dop, box3d_packed_object(dop, "pieces", xf.path()), gravity=(0, 0, 0)))
+        dop = solver_net(tag, xf.path(), gravity=(0, 0, 0), box3d_object=True)
     else:
+        dop = new_dopnet(tag)
         solver = create(dop, "bulletrbdsolver", "bullet_solver")
         solver.setInput(0, packed_object(dop, "pieces", xf.path()))
         finish(dop, solver)
@@ -1127,10 +1219,10 @@ def test_animated_scale_follows_source():
     runs = {}
     for kind in ("box3d", "bullet"):
         path, names = growing_source(f"grow_{kind}")
-        dop = new_dopnet(f"grow_{kind}")
         if kind == "box3d":
-            finish(dop, box3d_solver(dop, box3d_packed_object(dop, "pieces", path), gravity=(0, 0, 0)))
+            dop = solver_net(f"grow_{kind}", path, gravity=(0, 0, 0), box3d_object=True)
         else:
+            dop = new_dopnet(f"grow_{kind}")
             solver = create(dop, "bulletrbdsolver", "bullet_solver")
             solver.setInput(0, packed_object(dop, "pieces", path))
             finish(dop, solver)
@@ -1163,9 +1255,8 @@ def test_packed_object_hand_set_shape():
                           f" (expected 3), bullet_primS {size} (expected 0.5 0.25 0.5), unchanged settings not written"))
 
     path, names = packed_boxes("hand_set_drop", [{"size": (1, 1, 1), "center": (0, 3, 0)}])
-    dop = new_dopnet("hand_set_drop")
-    obj = box3d_packed_object(dop, "pieces", path, defaultshape=0, autofit=0, bullet_primS=(0.5, 0.25, 0.5))
-    finish(dop, box3d_solver(dop, merge(dop, [ground_object(dop, "hand_set_ground"), obj])))
+    dop = solver_net("hand_set_drop", path, ground={}, box3d_object=True,
+                     data={"defaultshape": 0, "autofit": 0, "bullet_primS": (0.5, 0.25, 0.5)})
     y = step(dop, 72, lambda sim, f: packed_positions(sim, "pieces"))[72][names[0]][1]
     results.append(Result("packed_object_hand_set_shape", Result.PASS if close(y, 0.25, 0.03) else Result.FAIL,
                           f"Box Size 0.5 0.25 0.5, Auto Fit off: the piece rests at y={y:.3f} (expected 0.25)"))
@@ -1210,6 +1301,23 @@ def test_default_shape_menus():
     return [Result("default_shape_menus", Result.PASS if ok else Result.FAIL, "; ".join(rows))]
 
 
+def _data_scene(tag, path, data, always=(), asset=None, ground=False, gravity=None):
+    """box3d_data_hand_set_shape's scene: `data` as the Solver SOP's Pieces tab settings, or, with BOX3D_TEST_KIND=dop,
+    on a Box3D Data DOP with `always` at Set Always, below a Box3D Packed Object with the parameters `asset`."""
+    if PORTED != "dop":
+        return solver_net(tag, path, ground={} if ground else None, gravity=gravity, data=dict(asset or {}, **data))
+    dop = new_dopnet(tag)
+    obj = box3d_packed_object(dop, "pieces", path, **(asset or {}))
+    if data:
+        obj = box3d_data(dop, obj, "data", **data)
+        for parm in always:
+            set_menu_token(obj, [f"parmop_{parm}"], "always")
+    if ground:
+        obj = merge(dop, [ground_object(dop, tag + "_ground"), obj])
+    finish(dop, box3d_solver(dop, obj, gravity=gravity))
+    return dop
+
+
 def test_box3d_data_hand_set_shape():
     """Box3D Data's hand-set shape and Rotational Stiffness set on a Box3D Data DOP itself, below a Box3D Packed Object
     left at its defaults (RBD Packed Object would stamp attributes that win over the node), at Set Always
@@ -1220,13 +1328,8 @@ def test_box3d_data_hand_set_shape():
     heights = {}
     for kind in ("plain", "shaped"):
         path, names = packed_boxes(f"data_shape_{kind}", [{"size": (1, 1, 1), "center": (0, 3, 0)}])
-        dop = new_dopnet(f"data_shape_{kind}")
-        obj = box3d_packed_object(dop, "pieces", path)
-        if kind == "shaped":
-            obj = box3d_data(dop, obj, "data", defaultshape=0, autofit=0, bullet_primS=(0.5, 0.25, 0.5))
-            for parm in ("defaultshape", "autofit", "bullet_primS"):
-                set_menu_token(obj, [f"parmop_{parm}"], "always")
-        finish(dop, box3d_solver(dop, merge(dop, [ground_object(dop, f"data_shape_{kind}_ground"), obj])))
+        data = {"defaultshape": 0, "autofit": 0, "bullet_primS": (0.5, 0.25, 0.5)} if kind == "shaped" else {}
+        dop = _data_scene(f"data_shape_{kind}", path, data, always=data, ground=True)
         heights[kind] = step(dop, 72, lambda sim, f: packed_positions(sim, "pieces"))[72][names[0]][1]
     ok = close(heights["plain"], 0.5, 0.03) and close(heights["shaped"], 0.25, 0.03)
     results.append(Result("box3d_data_hand_set_shape", Result.PASS if ok else Result.FAIL,
@@ -1237,11 +1340,8 @@ def test_box3d_data_hand_set_shape():
     for stiffness in (1.0, 4.0):
         path, names = packed_boxes(f"data_stiff_{int(stiffness)}",
                                    [{"size": (1, 1, 1), "center": (0, 0, 0), "attrs": {"torque": (0.0, 0.0, 1.0)}}])
-        dop = new_dopnet(f"data_stiff_{int(stiffness)}")
-        obj = box3d_packed_object(dop, "pieces", path, computemass=0, mass=1.0)
-        data = box3d_data(dop, obj, "data", inertialtensorstiffness=stiffness)
-        set_menu_token(data, ["parmop_inertialtensorstiffness"], "always")
-        finish(dop, box3d_solver(dop, data, gravity=(0, 0, 0)))
+        dop = _data_scene(f"data_stiff_{int(stiffness)}", path, {"inertialtensorstiffness": stiffness},
+                          always=("inertialtensorstiffness",), asset={"computemass": 0, "mass": 1.0}, gravity=(0, 0, 0))
         spins[stiffness] = step(dop, 2, lambda sim, f: point_attributes(sim, "pieces", names[0], ["w"])["w"][2]
                                 if f == 2 else None)[2]
     ok = close(spins[1.0], 0.25, 0.02) and close(spins[4.0], 0.0625, 0.01)
@@ -1294,8 +1394,7 @@ def test_packed_object_attributes():
     wr.setInput(0, src)
     set_parm(wr, ["snippet"], "p@orient = quaternion(radians(90), {0, 1, 0}); f@pscale = 0.5;")
     display(wr)
-    dop = new_dopnet("po_bake")
-    finish(dop, box3d_solver(dop, box3d_packed_object(dop, "pieces", wr.path()), gravity=(0, 0, 0)))
+    dop = solver_net("po_bake", wr.path(), gravity=(0, 0, 0), box3d_object=True)
 
     def sample(sim, f):
         if f != 3:
@@ -1373,6 +1472,9 @@ TESTS = {
     "packed_object_initial_state": test_packed_object_initial_state,
     "packed_object_initial_bullet": test_packed_object_initial_bullet,
     "packed_object_deforming": test_packed_object_deforming,
+    "packed_object_deforming_kinematic": test_packed_object_deforming_kinematic,
+    "packed_object_deforming_points": test_packed_object_deforming_points,
+    "packed_object_deforming_keyed_off": test_packed_object_deforming_keyed_off,
     "deforming_concave_piece": test_deforming_concave_piece,
     "animated_follows_source": test_animated_follows_source,
     "animated_reordered_source": test_animated_reordered_source,

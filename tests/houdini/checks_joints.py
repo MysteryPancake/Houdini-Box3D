@@ -16,7 +16,7 @@ from b3dtest import (
     step,
 )
 from checks_constraints import FACE, hanging_pair
-from checks_sop_common import PORTED
+from checks_sop_common import PORTED, set_solver
 
 
 # ---------------------------------------------------------------------------
@@ -73,7 +73,9 @@ def test_joint_attributes_replace():
 def test_joint_animated_setting():
     """A joint setting animated in the network SOP: a revolute joint's `target_angle` primitive attribute (Attributes
     Replace Values on, a stiff spring, no gravity) is 0 up to frame 24 and 60 degrees after. The piece holds still,
-    then turns to 60 degrees: the setting is read again each frame and the joint follows it."""
+    then turns to 60 degrees: the setting is read again each frame and the joint follows it. The Solver SOP reads its
+    constraints once, as RBD Bullet Solver's: it follows with Overwrite with SOP on, and with Enable Attribute Update
+    from SOPs listing target_angle; with neither the piece stays where it is."""
 
     def animate(network):
         wr = hou.node(network).parent().createNode("attribwrangle", "animated_target")
@@ -83,13 +85,27 @@ def test_joint_animated_setting():
         display(wr)
         return wr.path()
 
-    dop, names = hanging_pair("joint_animated_setting", None, gravity=(0, 0, 0), network_edit=animate,
-                              conrels=[("box3d_revoluteconrel", {"enable_spring": 1, "stiffness": 4.0,
-                                                                 "damping_ratio": 1.0, "attributes_replace": 1})])
-    track = step(dop, 96, lambda sim, f: swing_angle(packed_positions(sim, "pieces")[names[1]]))
-    ok = abs(track[24]) < 0.5 and close(track[96], 60.0, 2.0)
-    return [Result("joint_animated_setting", Result.PASS if ok else Result.FAIL,
-                   f"angle {track[24]:.2f} at frame 24 (expected 0), {track[96]:.2f} at 96 (expected 60)")]
+    # (label, the Solver SOP's parameters, the angle expected on frame 96)
+    cases = [("", {}, 60.0)]
+    if PORTED == "sop":
+        cases = [("Overwrite with SOP", {"constraint_reloadfromsops": 1}, 60.0),
+                 ("Enable Attribute Update from SOPs", {"enable_constraintupdates": 1,
+                                                        "constraint_attributes": "target_angle"}, 60.0),
+                 ("neither", {}, 0.0)]
+    results = []
+    for i, (label, parms, want) in enumerate(cases):
+        dop, names = hanging_pair(f"joint_animated_setting{i}", None, gravity=(0, 0, 0), network_edit=animate,
+                                  kind=PORTED,
+                                  conrels=[("box3d_revoluteconrel", {"enable_spring": 1, "stiffness": 4.0,
+                                                                     "damping_ratio": 1.0, "attributes_replace": 1})])
+        for parm, value in parms.items():
+            set_solver(dop, parm, value)
+        track = step(dop, 96, lambda sim, f: swing_angle(packed_positions(sim, "pieces")[names[1]]))
+        ok = abs(track[24]) < 0.5 and close(track[96], want, 2.0)
+        results.append(Result("joint_animated_setting", Result.PASS if ok else Result.FAIL,
+                              f"{label + ': ' if label else ''}angle {track[24]:.2f} at frame 24 (expected 0), "
+                              f"{track[96]:.2f} at 96 (expected {want:g})"))
+    return results
 
 
 def test_joint_revolute_motor():

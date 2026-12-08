@@ -20,7 +20,6 @@ from b3dtest import (
     display,
     finish,
     merge,
-    multisolver,
     new_dopnet,
     new_geo,
     node_messages,
@@ -30,10 +29,10 @@ from b3dtest import (
     point_attributes,
     set_parm,
     single_object_geo,
-    sop_solver,
     step,
 )
-from checks_sop_common import PORTED, sop_joints
+from checks_sop_common import (PORTED, bullet_sop, edit_each_step, plain_scene, play, shape_import, solver_net,
+                               solver_sop, sop_joints)
 
 
 # ---------------------------------------------------------------------------
@@ -57,10 +56,8 @@ def test_collision_masks():
         ground_group = attrs["collision_groupindex"]
         ground["attrs"] = {"active": 0, "collision_categorybits": 1, "collision_maskbits": -1, "collision_groupindex": ground_group}
         box = {"size": (1, 1, 1), "center": (0, 2, 0), "attrs": {"active": 1, **attrs}}
-        path, names = packed_boxes("masks_" + label.replace(" ", "_").replace(",", "").replace("-", "m"), [ground, box])
-        dop = new_dopnet("masks_" + str(len(rows)))
-        finish(dop, box3d_solver(dop, packed_object(dop, "pieces", path)))
-        y = step(dop, 48, lambda sim, f: packed_positions(sim, "pieces"))[48][names[1]][1]
+        net, names = plain_scene("masks_" + label.replace(" ", "_").replace(",", "").replace("-", "m"), [ground, box])
+        y = step(net, 48, lambda sim, f: packed_positions(sim, "pieces"))[48][names[1]][1]
         landed = y > 0.3
         rows.append(f"{label}: {'landed' if landed else 'passed through'} (y={y:.2f})")
         if landed != should_land:
@@ -123,8 +120,11 @@ def _lowest_y(sim, obj_name):
     """{'packed': the lowest packed point's y, 'other': the lowest other point's y} of the object."""
     obj = sim.findObject(obj_name)
     geo = obj.geometry() if obj is not None else None
-    if geo is None:
-        return None
+    return None if geo is None else _lowest_of(geo)
+
+
+def _lowest_of(geo):
+    """_lowest_y of a geometry."""
     packed = set()
     for prim in geo.prims():
         if isinstance(prim, hou.PackedPrim):
@@ -215,7 +215,8 @@ def test_unpacked_geometry_match():
     loose points) through Box3D and RBD Bullet Solver, compared: for polygons only and packed + polygons the two
     agree on what falls (the packed points, the other points, the valid box) and on whether the
     unsupported-geometry message appears. Loose points are INFO: Box3D simulates them and Bullet is documented
-    not to (status.md)."""
+    not to (status.md). Then the same inputs through the two Solver SOPs, which pack what is not packed: the same
+    pieces are simulated and the Geometry outputs' lowest packed and other points are within 0.05 on frame 25."""
     results = []
     for kind in ("polygons", "mixed", "points", "packedpoints"):
         runs = {name: _unpacked_run(f"match_{name}_{kind}", kind, bullet=(name == "bullet"))
@@ -235,6 +236,27 @@ def test_unpacked_geometry_match():
                               f"{kind}: (what fell, valid box fell, unsupported-geometry message) Box3D {got['box3d']}, "
                               f"Bullet {got['bullet']}; messages Box3D {runs['box3d'][3] or 'none'}, Bullet "
                               f"{runs['bullet'][3] or 'none'}"))
+    for kind in ("polygons", "mixed", "points", "packedpoints"):
+        got, messages = {}, {}
+        for name, make in (("box3d", solver_sop), ("bullet", bullet_sop)):
+            sop = make(f"unpacked_sop_{name}_{kind}", geometry=_unpacked_geometry(f"unpacked_sop_{name}_{kind}_in", kind))
+
+            def sample(s, f):
+                return (_lowest_of(s.geometry(0)), len(s.geometry(3).points())) if f == 25 else None
+
+            try:
+                got[name] = play(sop, 25, sample)[25]
+            except hou.Error as e:
+                got[name] = None
+                messages[name] = [f"cook failed: {e}"]
+                continue
+            messages[name] = [m.strip()[:120] for m in list(sop.errors()) + list(sop.warnings())]
+        a, b = got["box3d"], got["bullet"]
+        same = (a is not None and b is not None and a[1] == b[1] and a[0].keys() == b[0].keys()
+                and all(close(a[0][k], b[0][k], 0.05) for k in a[0]))
+        results.append(Result("unpacked_geometry_match", Result.PASS if same else Result.FAIL,
+                              f"Solver SOPs, {kind}: (lowest y per kind of point, pieces simulated) Box3D {a}, Bullet "
+                              f"{b}; messages Box3D {messages['box3d'] or 'none'}, Bullet {messages['bullet'] or 'none'}"))
     return results
 
 
@@ -304,17 +326,11 @@ def shape_lines(static_georep):
     dynamic 1 m box (a hull: 6 faces), read back through a DOP Import of the `Box3DShapes` data."""
     pieces = [{"size": (4, 0.4, 4), "center": (0, 0, 0), "attrs": {"active": 0, "bullet_georep": static_georep}},
               {"size": (1, 1, 1), "center": (0, 2, 0), "attrs": {"active": 1, "bullet_georep": "convexhull"}}]
-    path, _ = packed_boxes(f"shapes_{static_georep}_pieces", pieces)
-    dop = new_dopnet(f"shapes_{static_georep}")
-    finish(dop, box3d_solver(dop, packed_object(dop, "pieces", path, keep_velocity=True)))
-    set_parm(dop.node("box3d_solver"), ["exportshapes"], 1)
-    geo = new_geo(f"shapes_{static_georep}_read")
-    imp = create(geo, "dopimport", "import_shapes")
-    set_parm(imp, ["doppath"], dop.path())
-    set_parm(imp, ["objpattern"], "pieces")
-    set_parm(imp, ["geodatapath"], "Box3DShapes")
+    net, _ = plain_scene(f"shapes_{static_georep}", pieces)
+    imp = shape_import(f"shapes_{static_georep}_read", net)
     for f in (1, 2, 3):
         hou.setFrame(f)
+        net.simulation()
     return len(imp.geometry().prims())
 
 
@@ -337,21 +353,14 @@ def test_collision_shapes_follow():
     pieces = [dict(GROUND, attrs={"active": 0})] + [
         {"size": (1, 1, 1), "center": (1.5 * i - 1.5, 2.0 + i, 0),
          "attrs": {"active": 1, "w": (1.0 + i, 2.0, 0.5), "v": (0.0, 0.0, 0.0)}} for i in range(3)]
-    path, _ = packed_boxes("shapes_follow_pieces", pieces)
-    dop = new_dopnet("shapes_follow")
-    finish(dop, box3d_solver(dop, packed_object(dop, "pieces", path, keep_velocity=True)))
-    set_parm(dop.node("box3d_solver"), ["exportshapes"], 1)
-    geo = new_geo("shapes_follow_read")
-    imp = create(geo, "dopimport", "import_shapes")
-    set_parm(imp, ["doppath"], dop.path())
-    set_parm(imp, ["objpattern"], "pieces")
-    set_parm(imp, ["geodatapath"], "Box3DShapes")
+    net, _ = plain_scene("shapes_follow", pieces)
+    imp = shape_import("shapes_follow_read", net)
     worst, counts, bright, dim_end = 0.0, set(), None, None
     corners = [(x, y, z) for x in (-0.5, 0.5) for y in (-0.5, 0.5) for z in (-0.5, 0.5)]
     for f in range(1, 161):
         hou.setFrame(f)
+        body = net.simulation().findObject("pieces").geometry()
         lines = imp.geometry()
-        body = dop.simulation().findObject("pieces").geometry()
         if f < 3 or not lines.prims():
             continue
         # Each body is 6 polygons; the exact bounds of every 1 m box (its corners through the packed transform)
@@ -391,18 +400,9 @@ def test_collision_shapes_remove():
     pieces = [dict(GROUND, attrs={"active": 0})] + [
         {"size": (1, 1, 1), "center": (1.5 * i - 1.5, 2.0 + i, 0), "attrs": {"active": 1, "w": (1.0, 2.0, 0.5)}}
         for i in range(3)]
-    path, names = packed_boxes("shapes_remove_pieces", pieces)
-    dop = new_dopnet("shapes_remove")
-    objs = packed_object(dop, "pieces", path, keep_velocity=True)
-    solver = box3d_solver(dop, None)
-    set_parm(solver, ["exportshapes"], 1)
-    kill = sop_solver(dop, f'if (@Frame >= 20 && s@name == "{names[2]}") i@dead = 1;')
-    finish(dop, multisolver(dop, objs, [kill, solver]))
-    geo = new_geo("shapes_remove_read")
-    imp = create(geo, "dopimport", "import_shapes")
-    set_parm(imp, ["doppath"], dop.path())
-    set_parm(imp, ["objpattern"], "pieces")
-    set_parm(imp, ["geodatapath"], "Box3DShapes")
+    dop, names = plain_scene("shapes_remove", pieces)
+    imp = shape_import("shapes_remove_read", dop)
+    edit_each_step(dop, f'if (@Frame >= 20 && s@name == "{names[2]}") i@dead = 1;')
     corners = [(x, y, z) for x in (-0.5, 0.5) for y in (-0.5, 0.5) for z in (-0.5, 0.5)]
     counts, worst = {}, 0.0
     for f in range(1, 41):
@@ -542,16 +542,11 @@ def test_tapered_tube_hull():
     set_parm(conv, ["fromtype"], "tube")
     set_parm(conv, ["totype"], "poly")
     expect = _ring_radii([tuple(p.position()) for p in conv.geometry().points()])
-    dop = new_dopnet("taper_tube")
-    finish(dop, box3d_solver(dop, packed_object(dop, "piece", path), gravity=(0, 0, 0)))
-    set_parm(dop.node("box3d_solver"), ["exportshapes"], 1)
-    geo = new_geo("taper_tube_read")
-    imp = create(geo, "dopimport", "import_shapes")
-    set_parm(imp, ["doppath"], dop.path())
-    set_parm(imp, ["objpattern"], "piece")
-    set_parm(imp, ["geodatapath"], "Box3DShapes")
+    net = solver_net("taper_tube", path, gravity=(0, 0, 0))
+    imp = shape_import("taper_tube_read", net)
     for f in (1, 2, 3):
         hou.setFrame(f)
+        net.simulation()
     pts = [tuple(p.position()) for p in imp.geometry().points()]
     got = _ring_radii(pts) if pts else (0.0, 0.0)
     ok = close(got[0], expect[0], 0.02) and close(got[1], expect[1], 0.02) and abs(expect[0] - expect[1]) > 0.2
@@ -807,13 +802,17 @@ def _piece_rod(kind, how="packed"):
     tag = f"piece_rod_{how}_{kind or 'none'}"
     geo = new_geo(tag + "_geo")
     build = _rod_geometry(geo, kind, named=how != "connected")
-    dop = new_dopnet(tag)
     if how == "object":
+        dop = new_dopnet(tag)
         lift = create(geo, "xform", "lifted")
         lift.setInput(0, build)
         set_parm(lift, ["t"], (0.0, 0.8, 0.0))
         display(lift)
         obj = box3d_data(dop, rbd_object(dop, "rod", lift.path()), "rod_data", defaultshape=3)
+        finish(dop, box3d_solver(dop, merge(dop, [ground_object(dop, tag + "_ground"), obj])))
+        track = step(dop, 72, lambda sim, f: whole_object_points(sim, "rod") if f == 72 else None)
+        pts = track[72] or []
+        return (sum(q[1] for q in pts) / len(pts) if pts else float("nan")), float("nan")
     else:
         pack = create(geo, "pack")  # one packed primitive holding both pieces (Assemble would pack each name apart)
         pack.setInput(0, build)
@@ -821,15 +820,8 @@ def _piece_rod(kind, how="packed"):
         attrs.setInput(0, pack)
         set_parm(attrs, ["snippet"], 's@name = "rod"; s@bullet_georep = "concave"; @P = {0, 0.8, 0};')
         display(attrs)
-        obj = packed_object(dop, "rod", attrs.path())
-        if how == "connected":
-            obj = box3d_data(dop, obj, "rod_data", hullperconnected=1)
-    finish(dop, box3d_solver(dop, merge(dop, [ground_object(dop, tag + "_ground"), obj])))
-    if how == "object":
-        track = step(dop, 72, lambda sim, f: whole_object_points(sim, "rod") if f == 72 else None)
-        pts = track[72] or []
-        return (sum(q[1] for q in pts) / len(pts) if pts else float("nan")), float("nan")
-    track = step(dop, 72, lambda sim, f: point_attributes(sim, "rod", "rod", ["P", "mass"]) if f == 72 else None)
+        net = solver_net(tag, attrs.path(), ground={}, data={"hullperconnected": 1} if how == "connected" else None)
+    track = step(net, 72, lambda sim, f: point_attributes(sim, "pieces", "rod", ["P", "mass"]) if f == 72 else None)
     last = track[72] or {}
     p, mass = last.get("P"), last.get("mass")
     return (p[1] if p else float("nan")), (mass if mass is not None else float("nan"))

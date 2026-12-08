@@ -67,7 +67,8 @@ is updated: [bodies.md](bodies.md). Index and rules: [CLAUDE.md](../../CLAUDE.md
   still, as Bullet's; a state rebuilt later (a reloaded checkpoint) does not, so it leaves edits since alone,
   `sop_solver_edit_reload`. A moving piece read for the first time has its body, once the sync made it there, put
   back where the piece was a step earlier with its pose as the target (`startSourceVelocities`), so that step has
-  the animation's velocity; only `animated` pieces get it and the `v` / `w` write-back, not the other pieces of a
+  the animation's velocity; in a world rebuilt mid-simulation it is put back already before the joints are made
+  (`placeSourceStarts`), since their anchors were written there (`moving_collider_rebuild`); only `animated` pieces get it and the `v` / `w` write-back, not the other pieces of a
   Kinematic Box3D Data) gets P and `orient` (since rest) written as an edit, matched by `name`
   (looked up again only for the points whose name changed: `Box3DSourceCache`, test `animated_reordered_source`). The
   followers are found again only when `followersKey` (point counts, data ids of `name`, `restxform`, `active`,
@@ -85,6 +86,29 @@ is updated: [bodies.md](bodies.md). Index and rules: [CLAUDE.md](../../CLAUDE.md
   other edits (a SOP Solver) alone. Each call finds a SOP path once (`FoundSops`: an RBD Point Object's objects all
   name one SOP), and an object whose geometry has no `restxform` (an RBD Object's) is passed over before the rest is
   read (0.35 ms a step for the 1536 objects of `bench.py objects`).
+* **Deforming followers** also take their source piece's geometry and packed pivot when posed, and are posed when
+  these change alone (`writeFollowerShapes`); their `restxform` and `pivot` stay.
+* **Deforming pieces** without `animated` (static or dynamic) take their source piece's geometry in the same pass
+  whenever its pose, points, wiring or packed pivot change (`writeDeforms`, `packedShapeSignature`), as RBD Bullet
+  Solver: `restxform` and `pivot` become the source's now, `P` moves by what `pivot` did, `orient`, `pscale` and
+  `scale` stay. One that has just stopped following (`kSourceFollowed` in `box3d_sourcestate`) has made no motion of
+  its own, so it is put at its source with `orient`, `pscale` and `scale` reset. One that stopped following without
+  deforming is marked `kSourceReleased`: deforming later, it stays where it is, its `orient` taken against the new
+  rest. An inactive one its source has moved is kinematic from then on (`kSourceDeformMoved`, read by `readSlot` and,
+  in a world made anew, `addBody`; a mesh, baked compound or plane stays static), so it carries what rests on it from
+  its second move. A body made for a piece first read while moving (the object's first step, a rebuilt world) starts
+  that step where the piece was, its pose as the target (`startSourceVelocities`, as a follower), so it carries from
+  the first; its point is not marked `box3d_wasanimated` (`deformDriven`), so `animated` given later
+  still sends it to its source. One first read after the object's first step is also written if its rest is not where
+  the source has it (`restIsStale`): `deforming` was set after the source had moved. A `name` that two points of the
+  object or of the source have, or a source packed as another primitive type, is not taken: it is retried and
+  reported every step, even once the source stands still, and its point marked `box3d_sourcerefused` (the Solver SOP's outputs,
+  [solver-sop-io.md](solver-sop-io.md)). Geometry read whole every step (a Solver SOP Deforming collider: `reimported`
+  in the SourceObject data, [assets.md](assets.md)) is left to the import. A live joint on such a piece goes with it, on purpose: RBD Bullet Solver keeps the anchor at its
+  authored place, as does a joint made here afterwards. With `deforming` on the Proxy input only, the Geometry output
+  stays at its start place in both solvers. Tests `solver_sop_deforming_geometry`, `solver_sop_deforming_handover`, `solver_sop_deforming_shared_name`,
+  `solver_sop_deforming_late_bullet`, `solver_sop_deforming_refused`, `solver_sop_deforming_fragments`,
+  `solver_sop_deforming_rebuild`, `packed_object_deforming_keyed_off`.
 * **Drag and speed limits** (`airresist` ... `angaccelmax`): [motion-limits.md](motion-limits.md).
 * **Fast object** (`fastobject`): Box3D's `isBullet`, renamed (Houdini's `isbullet` means something else).
 * **Sleep and enable** (`enablesleep`, `awake`, `enabled`, Box3D's own model):

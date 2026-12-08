@@ -8,14 +8,11 @@ import hou
 from b3dtest import (
     Result,
     SetupError,
-    box3d_data,
+    append_sop,
     box3d_solver,
     close,
     create,
     finish,
-    ground_object,
-    merge,
-    multisolver,
     new_dopnet,
     packed_boxes,
     packed_object,
@@ -23,25 +20,23 @@ from b3dtest import (
     packed_transform,
     point_attributes,
     set_parm,
-    sop_solver,
     step,
 )
+from checks_sop_common import edit_each_step, plain_scene, solver_net
 
 
 G = 9.80665
+KILOGRAM = {"computemass": 0, "mass": 1.0}
+DROPPED = {"size": (1, 1, 1), "center": (0, 1.5, 0), "attrs": dict(KILOGRAM, bounce=0.0)}  # a box the impact tests drop
 
 
 def test_velocity_edit():
     """A SOP Solver that sets only `v` on a floating box (no gravity) on frame 10 changes its velocity and leaves it
     where it is: x stays 0 until the edit, then moves at 2 m/s (about 0.92 by frame 20: 11 steps at 24 fps), y stays
     5 throughout. An edit of v alone does not move the body (it is not set to a new transform)."""
-    path, names = packed_boxes("velocity_edit_pieces", [
-        {"size": (1, 1, 1), "center": (0, 5, 0), "attrs": {"active": 1, "v": (0.0, 0.0, 0.0)}}])
-    dop = new_dopnet("velocity_edit")
-    obj = packed_object(dop, "pieces", path, keep_velocity=True)
-    edit = sop_solver(dop, "if (@Frame == 10) v@v = {2, 0, 0};")
-    solver = box3d_solver(dop, None, gravity=(0, 0, 0))
-    finish(dop, multisolver(dop, obj, [edit, solver]))
+    dop, names = plain_scene("velocity_edit", [
+        {"size": (1, 1, 1), "center": (0, 5, 0), "attrs": {"active": 1, "v": (0.0, 0.0, 0.0)}}], gravity=(0, 0, 0))
+    edit_each_step(dop, "if (@Frame == 10) v@v = {2, 0, 0};")
     track = step(dop, 24, lambda sim, f: tuple(packed_positions(sim, "pieces")[names[0]]))
     x9, x20, y_all = track[9][0], track[20][0], [t[1] for t in track.values()]
     ok = abs(x9) < 1e-3 and close(x20, 2.0 * 11 / hou.fps(), 0.1) and all(close(y, 5.0, 1e-3) for y in y_all)
@@ -54,20 +49,17 @@ def test_written_velocity():
     """The solver writes v and w on the points: a falling box has v.y = -g t after one second, and
     a spinning box (no gravity) keeps w = 1 rad/s and turns 1 radian in a second."""
     results = []
-    path, names = packed_boxes("vel_fall", [{"size": (1, 1, 1), "center": (0, 50, 0)}])
-    dop = new_dopnet("vel_fall")
-    finish(dop, box3d_solver(dop, packed_object(dop, "piece", path)))
-    attrs = step(dop, 25, lambda sim, f: point_attributes(sim, "piece", names[0], ["v", "w"]))
+    dop, names = plain_scene("vel_fall", [{"size": (1, 1, 1), "center": (0, 50, 0)}])
+    attrs = step(dop, 25, lambda sim, f: point_attributes(sim, "pieces", names[0], ["v", "w"]))
     vy = attrs[25]["v"][1]
     results.append(Result("written_velocity", Result.PASS if close(vy, -G, 0.02 * G) else Result.FAIL,
                           f"falling box after 1 s: v.y = {vy:.3f} (expected {-G:.3f})"))
 
-    path, names = packed_boxes("vel_spin", [{"size": (1, 1, 1), "center": (0, 0, 0), "attrs": {"w": (0.0, 1.0, 0.0)}}])
-    dop = new_dopnet("vel_spin")
-    finish(dop, box3d_solver(dop, packed_object(dop, "piece", path, keep_velocity=True), gravity=(0, 0, 0)))
+    dop, names = plain_scene("vel_spin", [{"size": (1, 1, 1), "center": (0, 0, 0), "attrs": {"w": (0.0, 1.0, 0.0)}}],
+                             gravity=(0, 0, 0))
 
     def sample(sim, f):
-        return point_attributes(sim, "piece", names[0], ["w"]), packed_transform(sim, "piece")
+        return point_attributes(sim, "pieces", names[0], ["w"]), packed_transform(sim, "pieces")
 
     track = step(dop, 25, sample)
     w = track[25][0]["w"]
@@ -101,12 +93,8 @@ def impact_records(sim, obj_name):
 def test_impacts():
     """With Add Impact Data, a 1 kg box dropped 1 m records impacts whose impulses on the landing
     frame add up to about m*v (4.4 N*s), with its point number and a time."""
-    path, names = packed_boxes("impact_piece", [{"size": (1, 1, 1), "center": (0, 1.5, 0)}])
-    dop = new_dopnet("impacts")
-    obj = packed_object(dop, "piece", path, computemass=0, mass=1.0, bounce=0.0)
-    data = box3d_data(dop, obj, "data", addimpact=1)
-    finish(dop, box3d_solver(dop, merge(dop, [ground_object(dop, "impacts_ground", bounce=0.0), data])))
-    track = step(dop, 30, lambda sim, f: impact_records(sim, "piece"))
+    dop, _ = plain_scene("impacts", [DROPPED], ground={"bounce": 0.0}, data={"addimpact": 1})
+    track = step(dop, 30, lambda sim, f: impact_records(sim, "pieces"))
     first = next((f for f in sorted(track) if track[f]), None)
     if first is None:
         return [Result("impacts", Result.FAIL, "no Impacts records on any frame")]
@@ -140,14 +128,9 @@ def test_impacts_substeps():
     results, sums = [], {}
     for substeps in (1, 2, 4):
         tag = f"impacts_sub{substeps}"
-        path, _ = packed_boxes(tag + "_piece", [{"size": (1, 1, 1), "center": (0, 1.5, 0)}])
-        dop = new_dopnet(tag)
-        obj = packed_object(dop, "piece", path, computemass=0, mass=1.0, bounce=0.0)
-        data = box3d_data(dop, obj, "data", addimpact=1)
-        solver = box3d_solver(dop, merge(dop, [ground_object(dop, tag + "_ground", bounce=0.0), data]))
-        set_parm(solver, ["substeps"], substeps)
-        finish(dop, solver)
-        track = step(dop, 30, lambda sim, f: impact_records(sim, "piece"))
+        dop, _ = plain_scene(tag, [DROPPED], ground={"bounce": 0.0}, data={"addimpact": 1},
+                             parms={"substeps": substeps})
+        track = step(dop, 30, lambda sim, f: impact_records(sim, "pieces"))
         fields = next((list(r[0]) for r in track.values() if r), [])
         imp = next((n for n in fields if "impulse" in n.lower()), None)
         if imp is None:
@@ -170,16 +153,13 @@ def test_impacts_threads():
     from bench_scenes import lattice_geo
 
     path, _ = lattice_geo("impacts_threads_pieces", 18, 8, 18)
+    path = append_sop(path, "attribwrangle", lambda n: set_parm(n, ["snippet"], "f@bounce = 0.0;"))
     frames = 50
     runs = {}
     for workers in (1, 4):
-        dop = new_dopnet(f"impacts_threads_{workers}")
-        pieces = box3d_data(dop, packed_object(dop, "pieces", path, bounce=0.0), "data", addimpact=1)
-        solver = box3d_solver(dop, merge(dop, [ground_object(dop, f"impacts_threads_ground_{workers}", bounce=0.0), pieces]))
-        set_parm(solver, ["autothreads"], 0)
-        set_parm(solver, ["threads"], workers)
-        set_parm(solver, ["enablesleep"], 0)  # a sleeping pile records nothing
-        finish(dop, solver)
+        dop = solver_net(f"impacts_threads_{workers}", path, ground={"bounce": 0.0}, data={"addimpact": 1},
+                         parms={"autothreads": 0, "threads": workers,
+                                "enablesleep": 0})  # a sleeping pile records nothing
         runs[workers] = step(dop, frames, lambda sim, f: impact_records(sim, "pieces") if f == frames else None)[frames]
     one, four = runs[1], runs[4]
     if len(four) < 4 * 4096:
@@ -225,15 +205,10 @@ def test_touch_data():
     results, landed = [], {}
     for substeps in (1, 4):
         tag = f"touch{substeps}"
-        path, names = packed_boxes(tag + "_pieces", [
-            {"size": (1, 1, 1), "center": (0, 0.505, 0), "attrs": {"id": 10, "bounce": 0.0}},
-            {"size": (1, 1, 1), "center": (0, 1.9, 0), "attrs": {"id": 11, "bounce": 0.0}}])
-        dop = new_dopnet(tag)
-        obj = packed_object(dop, "pieces", path, computemass=0, mass=1.0)
-        data = box3d_data(dop, obj, "data", touchevents=1)
-        solver = box3d_solver(dop, merge(dop, [ground_object(dop, tag + "_ground", bounce=0.0), data]))
-        set_parm(solver, ["substeps"], substeps)
-        finish(dop, solver)
+        dop, names = plain_scene(tag, [
+            {"size": (1, 1, 1), "center": (0, 0.505, 0), "attrs": dict(KILOGRAM, id=10, bounce=0.0)},
+            {"size": (1, 1, 1), "center": (0, 1.9, 0), "attrs": dict(KILOGRAM, id=11, bounce=0.0)}],
+            ground={"bounce": 0.0}, data={"touchevents": 1}, parms={"substeps": substeps})
         track = step(dop, 24, lambda sim, f: touch_data(sim, "pieces", names))
         low, high = names
         land = next((f for f in sorted(track) if track[f][high]["touchids"] == (10,)), None)
@@ -255,10 +230,7 @@ def test_touch_data():
     if landed.get(1) and landed.get(4):
         results.append(Result("touch_data", Result.PASS if abs(landed[1] - landed[4]) <= 1 else Result.FAIL,
                               f"landing frame {landed[1]} with Substeps 1, {landed[4]} with Substeps 4"))
-    path, names = packed_boxes("touch_off_pieces", [{"size": (1, 1, 1), "center": (0, 0.505, 0)}])
-    dop = new_dopnet("touch_off")
-    finish(dop, box3d_solver(dop, merge(dop, [ground_object(dop, "touch_off_ground"),
-                                              packed_object(dop, "pieces", path)])))
+    dop, names = plain_scene("touch_off", [{"size": (1, 1, 1), "center": (0, 0.505, 0)}], ground={})
     off = step(dop, 3, lambda sim, f: touch_data(sim, "pieces", names))[3][names[0]]
     results.append(Result("touch_data", Result.PASS if all(v is None for v in off.values()) else Result.FAIL,
                           f"Add Touch Data off: {off}"))
@@ -270,27 +242,19 @@ def test_touch_data_ended():
     on the frame it leaves and touches nothing after, and a box resting on one that is deleted (aging) has the lower
     one's id in `touchended` when it goes, and never touches it again."""
     results = []
-    path, names = packed_boxes("touch_up_pieces", [
-        {"size": (1, 1, 1), "center": (0, 0.505, 0), "attrs": {"id": 10, "v": (0.0, 6.0, 0.0)}}])
-    dop = new_dopnet("touch_up")
-    obj = packed_object(dop, "pieces", path, keep_velocity=True)
-    data = box3d_data(dop, obj, "data", touchevents=1)
-    finish(dop, box3d_solver(dop, merge(dop, [ground_object(dop, "touch_up_ground"), data])))
+    dop, names = plain_scene("touch_up", [
+        {"size": (1, 1, 1), "center": (0, 0.505, 0), "attrs": {"id": 10, "v": (0.0, 6.0, 0.0)}}],
+        ground={}, data={"touchevents": 1})
     track = step(dop, 24, lambda sim, f: touch_data(sim, "pieces", names)[names[0]])
     left = next((f for f in sorted(track) if track[f]["touchended"] == (0,)), None)
     ok = left is not None and track[24]["touchids"] == () and track[24]["touchcount"] == 0
     results.append(Result("touch_data_ended", Result.PASS if ok else Result.FAIL,
                           f"thrown up: touchended (0,) on frame {left}; frame 24 {track[24]} (expected nothing touched)"))
 
-    path, names = packed_boxes("touch_gone_pieces", [
-        {"size": (1, 1, 1), "center": (0, 0.505, 0), "attrs": {"id": 10, "life": 0.5, "age": 0.0}},
-        {"size": (1, 1, 1), "center": (0, 1.51, 0), "attrs": {"id": 11, "life": 100.0, "age": 0.0}}])
-    dop = new_dopnet("touch_gone")
-    obj = packed_object(dop, "pieces", path, computemass=0, mass=1.0)
-    data = box3d_data(dop, obj, "data", touchevents=1)
-    solver = box3d_solver(dop, merge(dop, [ground_object(dop, "touch_gone_ground"), data]))
-    set_parm(solver, ["enableaging"], 1)
-    finish(dop, solver)
+    dop, names = plain_scene("touch_gone", [
+        {"size": (1, 1, 1), "center": (0, 0.505, 0), "attrs": dict(KILOGRAM, id=10, life=0.5, age=0.0)},
+        {"size": (1, 1, 1), "center": (0, 1.51, 0), "attrs": dict(KILOGRAM, id=11, life=100.0, age=0.0)}],
+        ground={}, data={"touchevents": 1}, parms={"enableaging": 1})
     track = step(dop, 30, lambda sim, f: touch_data(sim, "pieces", names)[names[1]])
     ended = next((f for f in sorted(track) if track[f] and 10 in (track[f]["touchended"] or ())), None)
     later = [track[f]["touchids"] for f in sorted(track) if ended and f > ended and track[f]]
@@ -306,16 +270,13 @@ def test_touch_data_ended():
 
 
 def test_mass_written():
-    """With Compute Mass on (density 500, set on RBD Packed Object, which writes them onto the
-    points), the solver writes mass = 500 for a 1 m cube; with it off the mass attribute (3) is
+    """With Compute Mass on (density 500, as point attributes), the solver writes mass = 500 for a 1 m cube; with it off the mass attribute (3) is
     left alone."""
     rows, ok = [], True
     for compute in (1, 0):
-        path, names = packed_boxes(f"mass_{compute}", [{"size": (1, 1, 1), "center": (0, 0.5, 0)}])
-        dop = new_dopnet(f"mass_{compute}")
-        obj = packed_object(dop, "piece", path, computemass=compute, density=500.0, mass=3.0)
-        finish(dop, box3d_solver(dop, merge(dop, [ground_object(dop, f"mass_ground_{compute}"), obj])))
-        attrs = step(dop, 3, lambda sim, f: point_attributes(sim, "piece", names[0], ["mass"]))
+        dop, names = plain_scene(f"mass_{compute}", [{"size": (1, 1, 1), "center": (0, 0.5, 0), "attrs": {
+            "computemass": compute, "density": 500.0, "mass": 3.0}}], ground={})
+        attrs = step(dop, 3, lambda sim, f: point_attributes(sim, "pieces", names[0], ["mass"]))
         before, after = attrs[1]["mass"], attrs[3]["mass"]
         rows.append(f"Compute Mass {'on' if compute else 'off'}: mass {before} on frame 1, {after} on frame 3")
         if compute and not (after is not None and close(after, 500.0, 1.0)):
@@ -339,12 +300,7 @@ def test_aging():
         {"size": (1, 1, 1), "center": (3, 0.5, 0), "attrs": {"life": 0.0, "age": 0.0}},
         {"size": (1, 1, 1), "center": (6, 0.5, 0), "attrs": {"life": 100.0, "age": 0.0}},
     ]
-    path, names = packed_boxes("aging_pieces", pieces)
-    dop = new_dopnet("aging")
-    obj = packed_object(dop, "pieces", path)
-    solver = box3d_solver(dop, merge(dop, [ground_object(dop, "aging_ground"), obj]))
-    set_parm(solver, ["enableaging"], 1)
-    finish(dop, solver)
+    dop, names = plain_scene("aging", pieces, ground={}, parms={"enableaging": 1})
 
     def sample(sim, f):
         return {n: point_attributes(sim, "pieces", n, ["age", "dead", "name"]) for n in names}
@@ -373,13 +329,12 @@ def test_point_force():
     """A point `force` of 24 N on a 1 kg box (no gravity) adds 1 m/s in its first 1/24 s step and
     is then zeroed; a `torque` of 1 N*m on a 1 kg unit box (I = 1/6) adds 0.25 rad/s."""
     pieces = [
-        {"size": (1, 1, 1), "center": (0, 0, 0), "attrs": {"force": (24.0, 0.0, 0.0), "torque": (0.0, 0.0, 0.0)}},
-        {"size": (1, 1, 1), "center": (5, 0, 0), "attrs": {"force": (0.0, 0.0, 0.0), "torque": (0.0, 0.0, 1.0)}},
+        {"size": (1, 1, 1), "center": (0, 0, 0),
+         "attrs": dict(KILOGRAM, force=(24.0, 0.0, 0.0), torque=(0.0, 0.0, 0.0))},
+        {"size": (1, 1, 1), "center": (5, 0, 0),
+         "attrs": dict(KILOGRAM, force=(0.0, 0.0, 0.0), torque=(0.0, 0.0, 1.0))},
     ]
-    path, names = packed_boxes("force_pieces", pieces)
-    dop = new_dopnet("force")
-    obj = packed_object(dop, "pieces", path, computemass=0, mass=1.0)
-    finish(dop, box3d_solver(dop, obj, gravity=(0, 0, 0)))
+    dop, names = plain_scene("force", pieces, gravity=(0, 0, 0))
 
     def sample(sim, f):
         return {n: point_attributes(sim, "pieces", n, ["v", "w", "force"]) for n in names}
@@ -403,12 +358,9 @@ def _point_forces_run(count, tag):
     for i in range(count):
         force = (24.0 * (1 + i % 5), 0.0, 0.0) if i % 3 else (0.0, 0.0, 0.0)
         torque = (0.0, 0.0, 1.0) if i % 7 == 0 else (0.0, 0.0, 0.0)
-        attrs = {"force": force, "torque": torque, "awake": 0 if i % 11 == 0 else 1}
+        attrs = dict(KILOGRAM, force=force, torque=torque, awake=0 if i % 11 == 0 else 1)
         pieces.append({"size": (1, 1, 1), "center": (3.0 * i, 50, 0), "attrs": attrs})
-    path, names = packed_boxes(f"force_points_{tag}", pieces)
-    dop = new_dopnet(f"force_points_{tag}")
-    obj = packed_object(dop, "pieces", path, computemass=0, mass=1.0)
-    finish(dop, box3d_solver(dop, obj, gravity=(0, 0, 0)))
+    dop, names = plain_scene(f"force_points_{tag}", pieces, gravity=(0, 0, 0))
 
     def sample(sim, f):
         if f not in (2, 5):

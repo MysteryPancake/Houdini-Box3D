@@ -317,7 +317,7 @@ void writePointAttrs( Box3DSharedState& st, SIM_ObjectArray& objects )
 				}
 				if ( ( w.flags & Box3DPointWrite::kWasAnimated ) && wasAnimated.isValid() )
 				{
-					wasAnimated.set( w.off, w.entry->animated ? 1 : 0 );
+					wasAnimated.set( w.off, w.entry->animated && !w.entry->deformDriven ? 1 : 0 );
 					wrote |= Box3DPointWrite::kWasAnimated;
 				}
 				if ( ( w.flags & Box3DPointWrite::kAnchorScale ) && anchorScale.isValid() )

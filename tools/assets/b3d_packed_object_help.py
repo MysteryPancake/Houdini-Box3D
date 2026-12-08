@@ -54,7 +54,8 @@ Overwrite Attributes from SOP:
 
 Deforming:
     #id: deforming
-    The pieces' shapes follow the SOP: it is read again every step and the shapes are rebuilt.
+    The pieces take their shapes and places from the SOP whenever these change there, as RBD Packed Object's
+    Create Deforming Objects. Each needs a unique `name`.
 
 Display Geometry:
     #id: displaygeo

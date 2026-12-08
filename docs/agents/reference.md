@@ -29,7 +29,7 @@ The list the sync reads by name is `Box3DAttribNames.h` (user reference: [attrib
 material values are clamped to 0, non-finite ones ignored (`gravityscale` may be negative). `name` is read for joint
 anchors. Identity is `(object id, id)`: an object with no `id` gets one (see "Ids" in [solver-sync.md](solver-sync.md)).
 
-Written: `P`, `orient`, `v`, `w` and packed transforms (awake dynamic bodies; animated pieces get `v` / `w` only, and `box3d_wasanimated`; `box3d_anchorscale` on some packed pieces, [joints.md](joints.md)), `awake` (if it exists), `restxform` /
+Written: `P`, `orient`, `v`, `w` and packed transforms (awake dynamic bodies; animated pieces get `v` / `w` only, and `box3d_wasanimated`; `box3d_sourcestate` on pieces that follow their source or are `deforming`, and `box3d_startrest` / `box3d_sourcerefused` on `deforming` ones, [body-features.md](body-features.md); `box3d_anchorscale` on some packed pieces, [joints.md](joints.md)), `awake` (if it exists), `restxform` /
 `pivot` / `orient` on new packed bodies without a rest ([bodies.md](bodies.md)), `bullet_autofit_valid`, `mass`
 (computemass), `age` / `dead` (aging), `compound_id` (Write Compound IDs: `queueCompoundIds`), `touchcount` / `touchids` / `touchbegan` / `touchended` (Add Touch
 Data: [touch-data.md](touch-data.md)), `force` / `torque`
@@ -46,7 +46,7 @@ could not become a body, duplicate `id`, non-finite `P`, non-finite `v` / `w` (r
 become a body or whose Position data cannot be written, affectors with no usable collision geometry, constraint
 primitives that name no known relationship, name a missing piece, carry `constraint_type` position / rotation on one
 of our nodes, are not two-point lines or could not be made, sticky lines and pins not made (no unique `name`, no
-network with the data), and point attributes that override a Box3D Data value
+network with the data), `deforming` pieces whose source is packed as another type or whose `name` is not unique, and point attributes that override a Box3D Data value
 changed from its default (once per object; RBD Packed Object writes several). Errors: world creation failed or the
 world limit was reached (`reportWorldCreationFailure`), step cancelled (a message). Also: non-finite solver Gravity
 (ignored, previous kept), non-finite forces from Force DOPs (skipped per body), and Box3D assertions that failed

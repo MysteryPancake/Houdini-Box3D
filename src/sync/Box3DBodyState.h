@@ -96,8 +96,11 @@ struct Box3DBodyMirror : Box3DBodyPose
 	bool glueEdited = false;
 	// The `compound_id` last queued for the point (-1: none shown).
 	int compoundShown = -1;
-	bool animated = false;	 // inactive + `animated`: kinematic, follows its point
-	bool driven = false;	 // given a target last step (velocity to clear)
+	bool animated = false; // inactive + `animated`: kinematic, follows its point
+	bool driven = false;   // given a target last step (velocity to clear)
+	// `animated` only as a source-moved `deforming` piece (kSourceDeformMoved): its point is not marked
+	// kWasAnimatedName, so given `animated` it still counts as joining the followers.
+	bool deformDriven = false;
 	bool shapeless = false;	 // `none`, or a rebuild left no shape: always static
 	bool meshShapes = false; // a mesh was built (static until rebuilt)
 	bool compound = false;	 // its shapes are baked compounds, whose surfaces are fixed: a change rebuilds them
@@ -131,6 +134,7 @@ struct Box3DBodyMirror : Box3DBodyPose
 	// meshShapes says a mesh was built (the body must then stay static until its
 	// shapes are rebuilt).
 	bool concave = false;
+	bool plane = false; // planned as `plane`: a ground box only while static
 	bool plannedStatic = false;
 
 	// A whole DOP object as one body (RBD Object etc., see syncWholeObject): no
@@ -425,8 +429,9 @@ struct Box3DPointSlot
 	bool ok = false;		  // readPointState succeeded (P is finite)
 	bool badVelocity = false; // v or w was not finite (read as zero)
 	bool active = true;
-	bool animated = false; // inactive and `animated`: a kinematic body
-	bool packed = false;   // the point belongs to a packed primitive
+	bool animated = false;	   // inactive and `animated`: a kinematic body
+	bool deformDriven = false; // `animated` only by kSourceDeformMoved
+	bool packed = false;	   // the point belongs to a packed primitive
 	// The point belongs to a primitive that is not packed (a polygon's point):
 	// no body, as RBD Bullet Solver (docs/agents/bodies.md, "Unpacked geometry").
 	bool unpackedPrim = false;
@@ -484,7 +489,7 @@ struct Box3DPointWrite
 		kRest = 4,
 		kCompound = 8,
 		kStill = 16,	   // `v` and `w` to zero
-		kWasAnimated = 32, // kWasAnimatedName to the entry's `animated`
+		kWasAnimated = 32, // kWasAnimatedName to the entry's `animated` (0 for `deformDriven`)
 		kAnchorScale = 64  // kAnchorScaleName to the entry's `anchorScale`
 	};
 	GA_Offset off = GA_INVALID_OFFSET;

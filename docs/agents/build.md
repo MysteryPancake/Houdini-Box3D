@@ -104,6 +104,7 @@ It is recorded with the default double-precision world (`BOX3DDOP_DOUBLE_PRECISI
 single-precision build ends the chain and pile up to about 0.1 m away and fails it, and must be compared with a
 baseline recorded with that build.
 
+Tests of the Solver SOP: [sop-tests.md](sop-tests.md).
 `checks_bullet.py` runs one scene in Box3D and in RBD Bullet Solver and compares the numbers (`solver_for`).
 `python -I tests/python/test_harness.py` needs no Houdini: it loads the Houdini checks against a stand-in `hou` and
 checks that every module is registered and every test named and documented, lint (pyflakes, if installed), the pure

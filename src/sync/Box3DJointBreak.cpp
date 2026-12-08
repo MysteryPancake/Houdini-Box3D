@@ -273,11 +273,6 @@ void collectGlueHits( Box3DSharedState& st, const SIM_Solver* solver )
 													weightPossible ? &sameGroup : nullptr );
 		}
 	}
-	if ( fromEvents )
-	{
-		UT_PerfMonAutoSolveEvent perf( solver, "Stepping Simulation}/{Glue Hits}/{Estimating" );
-		estimateGlueHits( st );
-	}
 }
 
 std::vector<b3dop::GlueBond> glueBondList( const Box3DSharedState& st, bool withParams, bool blankBroken )
@@ -338,7 +333,6 @@ bool anyImpact( const std::vector<b3dop::GlueBond>& bonds )
 
 void advanceGlue( Box3DSharedState& st, float dt )
 {
-	st.glueEstimated.clear();
 	if ( st.glueBonds.empty() )
 		return;
 	// The bonds as the spread reads them are copied again only when something

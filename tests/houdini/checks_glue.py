@@ -433,10 +433,9 @@ def test_glue_fracture_vs_bullet():
     different drop heights in FRACTURE_LIFTS (a single landing is chaotic). Reported as Box3D's
     equivalent / Bullet's, both with Glue as One Body off (a weld per bond) and on (its default): a ratio of 1 is
     the same stiffness, below 1 is Box3D stiffer (it needs less Strength to hold as much). Passes (per mode) when all
-    three are within 0.05 to 0.4. Box3D is stiffer here because the cube lands on an edge, and Bullet's trial step (the
-    estimate Glue breaks on) moves it a whole step forward, so the edge sinks into the ground and many more pieces
-    have contact points than Box3D's, which stops at touching. A flat landing has the same points either way
-    (glue_break_match)."""
+    three are within 0.08 to 1.25. Both estimates come from a trial step that moves the block a whole frame on and
+    collides it there (Box3D's in Box3DWorld::trialContacts); Box3D still holds better at low Strengths (see
+    status-areas.md)."""
     bullet = {s: fracture_glue_left_mean("bullet", s, f"frac_bullet_{int(s)}") for s in (100.0, 300.0, 1000.0)}
     grid = (1.0, 3.0, 10.0, 30.0, 100.0, 300.0, 1000.0)
     results = []
@@ -451,12 +450,12 @@ def test_glue_fracture_vs_bullet():
                 rows.append(f"Bullet {s:g} leaves {left:.0f}: Box3D never does (curve {[round(l) for _, l in curve]})")
                 continue
             ratio = equivalent / s
-            ok = ok and 0.05 <= ratio <= 0.4
+            ok = ok and 0.08 <= ratio <= 1.25
             rows.append(f"Bullet {s:g} leaves {left:.0f}, Box3D does at {equivalent:.0f} (Box3D / Bullet {ratio:.2f})")
         label = "glue_fracture_vs_bullet" + ("" if compound else "_welds")
         results.append(Result(label, Result.PASS if ok else Result.FAIL,
                               f"Glue as One Body {'on' if compound else 'off'}: " + "; ".join(rows) +
-                              " (expected Box3D / Bullet within 0.05 to 0.4)"))
+                              " (expected Box3D / Bullet within 0.08 to 1.25)"))
     return results
 
 

@@ -23,7 +23,6 @@ from b3dtest import (
     finish,
     ground_object,
     merge,
-    multisolver,
     new_dopnet,
     new_geo,
     node_messages,
@@ -39,19 +38,18 @@ from b3dtest import (
     SetupError,
     single_object_geo,
     solver_for,
-    sop_solver,
     step,
     whole_object_points,
     set_menu_token,
 )
-from checks_sop_common import configured_boxes, data_name, PORTED, sop_joints, SopNet
+from checks_sop_common import configured_boxes, data_name, edit_each_step, PORTED, set_solver, sop_joints, SopNet
 
 FACE = (0.5, 2, 0)  # the shared face of the fixed piece (0, 2, 0) and the hanging one (1, 2, 0)
 
 
 def hanging_pair(name, joints, line_attrs=None, conrels=None, gravity=None, solver_kind="box3d",
                  pieces=None, anchors=None, data_parms=None, keep_velocity=False, network_edit=None,
-                 net_parms=None, packed_parms=None, kind="dop", on_solver=False):
+                 net_parms=None, packed_parms=None, kind="dop", on_solver=False, world_anchor=False):
     """A piece hanging off a fixed one through a constraint network line.
     joints: constraint_name of the line (None: the first joint node's Data Name). conrels:
     [(node type, {parm: value})] wired into the network (merged if several). Returns (dop, piece
@@ -60,7 +58,7 @@ def hanging_pair(name, joints, line_attrs=None, conrels=None, gravity=None, solv
     net_parms: Constraint Network parameters ({candidate names tuple: value}).
     kind "sop": the Box3D side runs on the Solver SOP (sop_joints) and a SopNet stands for dop, the pieces set up by a
     Box3D Configure, which packed_parms go through too. data_parms and net_parms are DOP only. on_solver: sop_joints'.
-    Bullet stays a DOP."""
+    Bullet stays a DOP. world_anchor: there is one piece, and the line's first end is the world."""
     pieces = pieces or [
         {"size": (1, 1, 1), "center": (0, 2, 0), "attrs": {"active": 0}},
         {"size": (1, 1, 1), "center": (1, 2, 0), "attrs": {"active": 1}},
@@ -73,7 +71,8 @@ def hanging_pair(name, joints, line_attrs=None, conrels=None, gravity=None, solv
         path, names = configured_boxes(name + "_pieces", pieces)
         if joints is None:
             joints = data_name(conrels[0][0])
-        line = (names[0], pa, names[1], pb, joints) + ((line_attrs,) if line_attrs else ())
+        ends = [""] + names if world_anchor else names
+        line = (ends[0], pa, ends[1], pb, joints) + ((line_attrs,) if line_attrs else ())
         network_path = constraint_lines(name + "_network", [line])
         if network_edit:
             network_path = network_edit(network_path)
@@ -92,7 +91,8 @@ def hanging_pair(name, joints, line_attrs=None, conrels=None, gravity=None, solv
         nodes.append(node)
     if joints is None:
         joints = parm_value(nodes[0], ["dataname", "data_name", "DataName"])
-    line = (names[0], pa, names[1], pb, joints) + ((line_attrs,) if line_attrs else ())
+    ends = [""] + names if world_anchor else names
+    line = (ends[0], pa, ends[1], pb, joints) + ((line_attrs,) if line_attrs else ())
     network_path = constraint_lines(name + "_network", [line])
     if network_edit:
         network_path = network_edit(network_path)
@@ -402,27 +402,14 @@ def spring_mass_run(change):
     """A 1 kg piece hanging 1 below a fixed one by a SideFX Spring (Hooke's constant 200, damping 60, rest
     length 0, no collision between the two), anchors at the centres, in Box3D. With `change` its mass
     becomes 4 kg on frame 13 (a SOP Solver writes `mass`). Returns its height after 5 s."""
-    dop = new_dopnet(f"spring_mass_{int(change)}")
     pieces = [{"size": (1, 1, 1), "center": (0, 4, 0), "attrs": {"active": 0}},
               {"size": (1, 1, 1), "center": (0, 3, 0), "attrs": {"active": 1}}]
-    path, names = packed_boxes(f"spring_mass_{int(change)}_pieces", pieces)
-    obj = packed_object(dop, "pieces", path, computemass=0, mass=1.0)
-    spring = create(dop, "springconrel", "spring")
-    for parm, value in (("strength", 200.0), ("damping", 60.0), ("restlength", 0.0), ("disablecollisions", 1)):
-        set_parm(spring, [parm], value)
-    line = (names[0], (0, 4, 0), names[1], (0, 3, 0), parm_value(spring, ["dataname", "data_name", "DataName"]),
-            {"constraint_type": "position"})
-    net = create(dop, "constraintnetwork", "constraint_network")
-    net.setInput(0, obj)
-    set_parm(net, ["soppath", "constraintsoppath", "geosoppath"], constraint_lines(f"spring_mass_{int(change)}_net",
-                                                                                     [line]))
-    net.setInput(1, spring)
+    dop, names = hanging_pair(
+        f"spring_mass_{int(change)}", None, pieces=pieces, anchors=((0, 4, 0), (0, 3, 0)), kind=PORTED,
+        line_attrs={"constraint_type": "position"}, packed_parms={"computemass": 0, "mass": 1.0},
+        conrels=[("springconrel", {"strength": 200.0, "damping": 60.0, "restlength": 0.0, "disablecollisions": 1})])
     if change:
-        mover = sop_solver(dop, f'if (@Frame > 12 && s@name == "{names[1]}") f@mass = 4.0;')
-        last = multisolver(dop, net, [mover, box3d_solver(dop, None)])
-    else:
-        last = box3d_solver(dop, net)
-    finish(dop, last)
+        edit_each_step(dop, f'if (@Frame > 12 && s@name == "{names[1]}") f@mass = 4.0;')
     return step(dop, 120, lambda sim, f: packed_positions(sim, "pieces")[names[1]][1] if f == 120 else None)[120]
 
 
@@ -968,35 +955,34 @@ def test_moving_world_anchor():
     welded (Box3D Weld) to a world anchor 1 above it that moves along x at 2 m/s for 1 s, then stops, under gravity,
     with Substeps 1 and 4: the box keeps pace (within 0.02 of the anchor, v.x 2 within 0.05 at frame 24), stops with
     it (v.x within 0.05 of 0 and within 0.02 of x 2 at frame 48), falls asleep once it has stopped (`awake` 0 at
-    frame 72: a still anchor's body is not woken every frame), and the two Substeps agree within 0.01."""
+    frame 72: a still anchor's body is not woken every frame), and the two Substeps agree within 0.01. The Solver SOP
+    reads its constraints once, so it has Overwrite with SOP on."""
     rows, ok, ends = [], True, {}
     for substeps in (1, 4):
         tag = f"moving_world_anchor_{substeps}"
-        path, names = packed_boxes(tag + "_pieces", [{"size": (1, 1, 1), "center": (0, 3, 0),
-                                                          "attrs": {"active": 1, "awake": 1}}])
-        dop = new_dopnet(tag)
-        obj = packed_object(dop, "pieces", path)
-        node = create(dop, "box3d_weldconrel", "weld")
-        lines = hou.node(constraint_lines(tag + "_network", [("", (0, 4, 0), names[0], (0, 4, 0),
-                                                              parm_value(node, ["dataname", "data_name"]))]))
-        mover = lines.parent().createNode("attribwrangle", "move_world_anchor")
-        mover.setInput(0, lines)
-        set_parm(mover, ["snippet"], 'if (s@name == "") @P.x += 2.0 * min(@Time, 1.0);')
-        display(mover)
-        net = create(dop, "constraintnetwork", "constraint_network")
-        net.setInput(0, obj)
-        set_parm(net, ["soppath", "constraintsoppath", "geosoppath"], mover.path())
-        net.setInput(1, node)
-        solver = box3d_solver(dop, net)
-        set_parm(solver, ["substeps"], substeps)
-        finish(dop, solver)
+        def animate(network):
+            lines = hou.node(network)
+            mover = lines.parent().createNode("attribwrangle", "move_world_anchor")
+            mover.setInput(0, lines)
+            set_parm(mover, ["snippet"], 'if (s@name == "") @P.x += 2.0 * min(@Time, 1.0);')
+            display(mover)
+            return mover.path()
+
+        dop, names = hanging_pair(tag, None, kind=PORTED, network_edit=animate, conrels=[("box3d_weldconrel", {})],
+                                  pieces=[{"size": (1, 1, 1), "center": (0, 3, 0),
+                                           "attrs": {"active": 1, "awake": 1}}],
+                                  anchors=((0, 4, 0), (0, 4, 0)), world_anchor=True)
+        set_solver(dop, "substeps", substeps)
+        if PORTED == "sop":
+            set_solver(dop, "constraint_reloadfromsops", 1)
 
         def sample(sim, f):
             g = find_network_geometry(sim)
             ax = next((pt.position()[0] for pt in g.points() if pt.attribValue("name") == ""), float("nan"))
             x = packed_positions(sim, "pieces")[names[0]][0]
             attrs = point_attributes(sim, "pieces", names[0], ["v", "awake"])
-            return x, x - ax, attrs["v"][0], attrs["awake"]
+            v = attrs["v"] or (float("nan"),)  # the Solver SOP's pieces have no v on the first frame
+            return x, x - ax, v[0], attrs["awake"]
 
         t = step(dop, 72, sample)
         good = (abs(t[13][1]) < 0.02 and abs(t[24][1]) < 0.02 and abs(t[24][2] - 2.0) < 0.05

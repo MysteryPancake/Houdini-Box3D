@@ -36,6 +36,7 @@ src/                  The include root: includes are written "core/Box3DWorld.h"
                         copying and destroying them, outlines, filters, bounds
     Box3DWorldHulls.cpp   Hulls and fits: building a hull from points, the fit cache, pruning, statistics
     Box3DWorldContacts.cpp  Contact impulses and points, impulse / hit / move events
+    Box3DWorldTrial.cpp   The trial step Glue's break estimate collides (trialContacts)
     Box3DWorldJoints.cpp  Box3DWorld's joint methods
     Box3DWorldInternal.h  The world's private state (Impl) and the conversions the Box3DWorld*.cpp files share
     Box3DWorldHulls.h     The process-wide hull and fit caches (HullLibrary, FitLibrary) and hull-building helpers.
@@ -67,7 +68,7 @@ src/                  The include root: includes are written "core/Box3DWorld.h"
                            from it)
     Box3DSolverInternal.h  What the solver's parts share (namespace box3dsolver); only the solver's files
                            include it
-    Box3DSourceSync.cpp    Animated bodies following their source SOP (`followSourceSops`)
+    Box3DSourceSync.cpp    Animated and deforming bodies following their source SOP (`followSourceSops`)
     Box3DShapeBuild.cpp    Packed primitives, collision source geometry (pieces, summary cache), buildShapes
     Box3DPointSync.cpp     One body per point: point state, fingerprint, the slot passes, syncObject
     Box3DPointShapes.cpp   A point's shape plan (`planShapes`): size keys, primitive overrides, shape signature

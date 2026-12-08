@@ -18,7 +18,7 @@ geometry when the object is created:
 setup_velocities writes Velocity / Angular Velocity as v / w on the creation frame, unless Inherit
 Velocity keeps the points' own (off by default, as RBD Packed Object's; the Box3D Solver SOP turns it on
 for its pieces so Box3D Configure's Initial State reaches the simulation). Deforming writes the deforming
-attribute on every import and re-imports the SOP every step, as RBD Packed Object's Create Deforming Objects, so the solver rebuilds the shapes.
+attribute, as RBD Packed Object's Create Deforming Objects: the solver then gives the pieces their source's shapes.
 
 setup_defaults writes each per-body setting whose value differs from Box3D Data's default as a
 point attribute (b3d_settings.packed_defaults_vex), unless the points already have it, so a point
@@ -92,11 +92,8 @@ BODY_FROM_TYPE = (f'if(ch("{INITIAL_TYPE}") == 5, ch("bodytype"), '
                   f'if(ch("{INITIAL_TYPE}") == 0 || ch("{INITIAL_TYPE}") == 4, 2, if(ch("{INITIAL_TYPE}") == 2, 1, 0)))')
 DEFORM_FROM_TYPE = (f'if(ch("{INITIAL_TYPE}") == 5, ch("{DEFORMING}"), '
                     f'ch("{INITIAL_TYPE}") == 3 || ch("{INITIAL_TYPE}") == 4)')
-# Hidden, set by the Solver SOP for an animated collider: the whole SOP is read again every step, as with Deforming
-# but without writing the deforming attribute.
+# Hidden, set by the Solver SOP for a Deforming collider: the whole SOP is read again every step.
 REIMPORT_SOP = "reimportsop"
-# The re-import condition of the inner SOP Geometry: Overwrite Attributes from SOP, or Deforming.
-REIMPORT = f'ch("../{OVERWRITE_FROM_SOP}") || ch("../{EFFECTIVE_DEFORM}") || ch("../{REIMPORT_SOP}")'
 
 # Initial State, as RBD Packed Object's (same names).
 POS, ROT = "t", "r"
@@ -114,6 +111,7 @@ INITIAL_XFORM_VEX = """vector pivot = haspointattrib(1, "pivot") ? point(1, "piv
 """ % (INHERIT_PIVOT, PIVOT, POS, ROT)
 
 STAGE = "create_attributes"  # the SOP stage (a DOP SOP network), as RBD Packed Object's
+NO_SOURCE = "NO_SOURCE"  # an empty SOP in the stage (whole_sop)
 HIRES = "visualize_hires"  # the SOP Guide drawing the render geometry, as RBD Packed Object's
 
 # Box3D Data's Add Impact Data, which the asset shows on the Shape tab, as RBD Packed Object does with its shape
@@ -122,6 +120,15 @@ IMPACT_TOGGLE = "addimpact"
 
 # Display Geometry / Render SOP Path, as RBD Packed Object's (same names, so its expressions carry over).
 DISPLAY, DISPLAY_GEO, RENDER_PATH = "display", "displaygeo", "rendergeopath"
+
+
+def whole_sop(up):
+    """Whether the whole SOP is read again every step, for a node `up` ("../" per level) below the asset: Read SOP
+    Every Step, or Deforming on loose points, as the solver takes a source's shapes only into packed primitives."""
+    # An empty SOP while Deforming is off: HScript's && and if() evaluate both sides, and counting the source's points
+    # would cook it every step.
+    sop = f'ifs(ch("{up}{EFFECTIVE_DEFORM}"), chsop("{up}{EFFECTIVE_SOP}"), "{up}{STAGE}/{NO_SOURCE}")'
+    return f'ch("{up}{REIMPORT_SOP}") || (npoints({sop}) > 0 && nprims({sop}) == 0)'
 
 
 def initial_state_templates():
@@ -315,13 +322,14 @@ def build_stage(sub, rows):
     apply = net.createNode("xformbyattrib", "apply_initial_xform")
     apply.setInput(0, place)
     apply.parm("xformattrib").set("__initialxform")
+    net.createNode("null", NO_SOURCE)
     stamps = net.createNode("null", "STAMPS")
     for parm, key in (("frame", "SF"), ("objcf", "OBJCF"), ("objid", "OBJID")):
         stamps.addSpareParmTuple(hou.FloatParmTemplate(parm, key, 1))
         stamps.parm(parm).setExpression(f'stamp("..", "{key}", -1)', hou.exprLanguage.Hscript)
     # After the creation frame: the object's own simulated geometry (SIM_GEO) with the listed attributes copied from
     # the SOP by point name (Overwrite Attributes from SOP, as RBD Packed Object's copy_attribs), unless the whole SOP
-    # is read again (Deforming, or an animated collider).
+    # is read again (a Deforming collider).
     sim = net.createNode("object_merge", "SIM_GEO")
     copy = net.createNode("attribcopy", "copy_attribs")
     copy.setInput(0, sim)
@@ -369,8 +377,8 @@ def wire_stage(asset, sop_path_parm, transform_parm, objname_parm):
     sim = asset.node(f"{STAGE}/SIM_GEO")
     sim.parm("objpath1").set('../../..:`ch("../STAMPS/objid")`')
     asset.node(f"{STAGE}/copy_attribs").parm("attribname").set(f'`chs("../../{OVERWRITE_ATTRIBS}")`')
-    asset.node(f"{STAGE}/switch_reimport").parm("input").setExpression(
-        f'ch("../../{EFFECTIVE_DEFORM}") || ch("../../{REIMPORT_SOP}")', hou.exprLanguage.Hscript)
+    asset.node(f"{STAGE}/switch_reimport").parm("input").setExpression(whole_sop("../../"), hou.exprLanguage.Hscript)
+    asset.node("source_reimported").parm("valvaluef0").setExpression(whole_sop("../"), hou.exprLanguage.Hscript)
     asset.node(f"{STAGE}/create_name").parm("objname").setExpression(f'chs("../../{objname_parm}")',
                                                                        hou.exprLanguage.Hscript)
 
@@ -397,13 +405,14 @@ def stamp_sop_geometry(geo):
 
 def wire_overwrite(asset):
     """Every Parameter Operation of the inner SOP Geometry (and its Default Operation): Set Always
-    while Overwrite Attributes from SOP or Deforming is on, else Set Initial."""
+    while Overwrite Attributes from SOP is on or the whole SOP is read (whole_sop), else Set Initial."""
     geo = asset.node("geometry")
     ops = [p for p in geo.parms() if p.name().startswith("parmop") or p.name() == "defaultparmop"]
     if not ops:
         warn(f"{geo.path()} has no Parameter Operation menus: Overwrite Attributes from SOP does nothing")
+    reimport = f'ch("../{OVERWRITE_FROM_SOP}") || {whole_sop("../")}'
     for p in ops:
-        b3d_hda.menu_token_expr(p, REIMPORT, "always", "initial", warn)
+        b3d_hda.menu_token_expr(p, reimport, "always", "initial", warn)
 
 
 def add_display(sub, geo, data):
@@ -454,8 +463,16 @@ def build(out_path):
     attach.setInput(0, geo)
     attach.setInput(1, source_flag)
     attach.parm("activation").setExpression("$SF == $OBJCF", hou.exprLanguage.Hscript)
+    # Whether the whole SOP is read again, kept up to date every step: the solver then leaves the `deforming` pieces to
+    # the import (followSourceSops).
+    reimported = sub.createNode("modifydata", "source_reimported")
+    reimported.setInput(0, attach)
+    set_parm(reimported, "dataname", "SourceObject")
+    set_parm(reimported, "nummods", 1)
+    set_parm(reimported, "valname0", "reimported")
+    set_parm(reimported, "valtype0", "float")
     data = sub.createNode("box3d_data", "box3d_data")
-    data.setInput(0, attach)
+    data.setInput(0, reimported)
     add_display(sub, geo, data)
 
     # The parameters: the Object tab, then each Box3D Data folder as a tab.
@@ -503,11 +520,11 @@ def build(out_path):
         help="The point attributes copied from the SOP each step, matched by name. Wildcards work.")
     b3d_hda.attrib_menu(overwrite_attribs, classes="point", source=f"parm:{EFFECTIVE_SOP}")
     reimport = hou.ToggleParmTemplate(REIMPORT_SOP, "Read SOP Every Step", default_value=False,
-                                      help="Reads the whole SOP again every step (animated colliders).")
+                                      help="Reads the whole SOP again every step (Deforming colliders).")
     reimport.hide(True)
     deforming = hou.ToggleParmTemplate(
         DEFORMING, "Deforming", default_value=False,
-        help="The pieces' shapes follow the SOP: it is read again every step and the shapes are rebuilt.")
+        help="The pieces take their shapes and places from the SOP whenever these change there.")
 
     # Initial Object Type: Body Type and Deforming follow it, unless it is Custom (then they are the user's).
     initial_type = hou.MenuParmTemplate(
@@ -690,7 +707,7 @@ def check(out_path, dopnet):
     if own is None or abs(own - 0.75) > 1e-6:
         warn(f"probe: a point's own friction 0.75 came out as {own}")
     # Initial State: with Inherit Velocity on no v is written, Velocity / Angular Velocity once it is off (its default);
-    # Deforming writes deforming and re-imports.
+    # Deforming writes deforming and does not re-import (RBD Packed Object's does not).
     if probe.parm(INHERIT_VEL) is not None:
         probe.parm(INHERIT_VEL).set(1)
     g = out.geometry()
@@ -713,8 +730,8 @@ def check(out_path, dopnet):
         warn(f"probe: Angular Velocity 180 degrees per second wrote w {got['w']}, expected pi radians")
     if got["deforming"] != 1:
         warn(f"probe: Deforming wrote deforming {got['deforming']}, expected 1")
-    if ops and ops[0].evalAsString() != "always":
-        warn("probe: Deforming does not re-import the SOP (Set Always)")
+    if ops and ops[0].evalAsString() != "initial":
+        warn("probe: Deforming re-imports the SOP (Set Always); the solver follows the source itself")
     sop.destroy()
 
 

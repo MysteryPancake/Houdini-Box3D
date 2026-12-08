@@ -4,21 +4,15 @@ compound and the Solver SOP's World Scale."""
 
 import hou
 from b3dtest import (
-    box3d_data,
-    box3d_solver,
-    finish,
-    multisolver,
-    new_dopnet,
+    create,
     packed_boxes,
-    packed_object,
     packed_positions,
     Result,
     set_parm,
-    sop_solver,
     step,
 )
 from checks_glue_compound import glue_scene
-from checks_sop_common import named_positions, play, PORTED, set_solver, solver_sop
+from checks_sop_common import edit_each_step, named_positions, plain_scene, play, PORTED, set_solver, solver_sop
 
 RHO = 1.225  # Box3D's own air density (kg/m^3), what airdensity 1.225 matches
 EARLY, LATE = 6, 12  # the frames whose velocities give the acceleration
@@ -38,21 +32,26 @@ def acceleration(track, fps):
     return tuple((b[i] - a[i]) / span for i in range(3))
 
 
-def wind_run(tag, attrs, solver_parms=None, data_parms=None, each=None, size=(1, 1, 1), rotate=(0, 0, 0), mass=100.0):
+def wind_run(tag, attrs, solver_parms=None, data_parms=None, each=None, size=(1, 1, 1), rotate=(0, 0, 0), mass=100.0,
+             popwind=None):
     """One box of `size` (`mass` kg, no gravity) with point attributes `attrs`: its acceleration (x, y, z) between frames
     EARLY and LATE. solver_parms: the Box3D Solver's; data_parms: a Box3D Data node's; each: VEX a SOP Solver runs ahead
-    of the solver every frame (as a POP Wind writes targetv)."""
-    path, names = packed_boxes(f"wind_{tag}_pieces", [{"size": size, "center": (0, 10, 0), "rotate": rotate,
-                                                       "attrs": dict(attrs, active=1)}])
-    dop = new_dopnet(f"wind_{tag}")
-    up = packed_object(dop, "pieces", path, computemass=0, mass=mass)
-    if data_parms:
-        up = box3d_data(dop, up, "box3d_data", **data_parms)
-    solver = box3d_solver(dop, None if each else up, gravity=(0, 0, 0))
-    for k, v in (solver_parms or {}).items():
-        set_parm(solver, [k], v)
-    last = multisolver(dop, up, [sop_solver(dop, each), solver]) if each else solver
-    finish(dop, last)
+    of the solver every frame (as a POP Wind writes targetv). popwind: the Wind Velocity of a POP Wind (Air Resistance
+    1) wired into the Solver SOP's FORCES PRESOLVE."""
+    piece = {"size": size, "center": (0, 10, 0), "rotate": rotate,
+             "attrs": dict(attrs, active=1, computemass=0, mass=mass)}
+    dop, names = plain_scene(f"wind_{tag}", [piece], gravity=(0, 0, 0), parms=solver_parms, data=data_parms)
+    if each is not None:
+        edit_each_step(dop, each)
+    if popwind is not None:
+        dop.sop.allowEditingOfContents()
+        forces = dop.node("FORCES")
+        wind = create(forces, "popwind", "wind")
+        set_parm(wind, ["windx"], popwind[0])
+        set_parm(wind, ["windy"], popwind[1])
+        set_parm(wind, ["windz"], popwind[2])
+        set_parm(wind, ["airresist"], 1.0)
+        forces.node("PRESOLVE").setInput(0, wind)
     track = step(dop, LATE, lambda sim, f: tuple(packed_positions(sim, "pieces")[names[0]]))
     return acceleration(track, hou.fps())
 
@@ -96,7 +95,9 @@ def test_wind_lift_targetv():
     tilted 30 degrees about z, airdensity 1.225 and windlift 1, no gravity, moves the same with targetv (6, 0, 0)
     written every frame as with the point wind (6, 0, 0), and is pushed across the wind (y) as well as along it.
     Without lift, targetv is not the air (POP Wind's own drag already uses it): no push. Passes within 1 percent of the
-    wind attribute's acceleration, a y push of at least a tenth of the x one, and 1e-4 m/s^2 of no push."""
+    wind attribute's acceleration, a y push of at least a tenth of the x one, and 1e-4 m/s^2 of no push. On the Solver
+    SOP also with a POP Wind (6, 0, 0) in its FORCES: it moves the plate as targetv (6, 0, 0) and airresist 100 (its
+    Air Resistance 1 times the mass) written every step, within 1 percent."""
     plate = {"size": (2.0, 0.1, 2.0), "rotate": (0, 0, 30)}
     lifted = {"airdensity": RHO, "windlift": 1.0}
     by_wind = wind_run("lift_wind", dict(lifted, wind=(6.0, 0.0, 0.0)), **plate)
@@ -106,9 +107,17 @@ def test_wind_lift_targetv():
     across = abs(by_wind[1]) > 0.1 * abs(by_wind[0]) and by_wind[0] > 0
     still = all(abs(c) < 1e-4 for c in no_lift)
     ok = same and across and still
-    return [Result("wind_lift_targetv", Result.PASS if ok else Result.FAIL,
-                   f"wind attribute {fmt(by_wind)}, targetv {fmt(by_targetv)} (expected the same, with a y push), "
-                   f"targetv without lift {fmt(no_lift)} m/s^2 (expected none)")]
+    results = [Result("wind_lift_targetv", Result.PASS if ok else Result.FAIL,
+                      f"wind attribute {fmt(by_wind)}, targetv {fmt(by_targetv)} (expected the same, with a y push), "
+                      f"targetv without lift {fmt(no_lift)} m/s^2 (expected none)")]
+    if PORTED == "sop":
+        popped = wind_run("lift_popwind", lifted, popwind=(6.0, 0.0, 0.0), **plate)
+        by_hand = wind_run("lift_byhand", lifted, each="v@targetv = {6, 0, 0}; f@airresist = 100;", **plate)
+        ok = all(abs(a - b) < max(0.01 * abs(a), 1e-4) for a, b in zip(by_hand, popped)) and popped[0] > 0
+        results.append(Result("wind_lift_targetv", Result.PASS if ok else Result.FAIL,
+                              f"POP Wind in FORCES {fmt(popped)}, targetv and airresist by hand {fmt(by_hand)} m/s^2 "
+                              "(expected the same, along x)"))
+    return results
 
 
 def glued_wind_run(tag, compound, density_b):

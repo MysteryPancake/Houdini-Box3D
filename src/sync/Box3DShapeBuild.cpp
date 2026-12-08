@@ -5,6 +5,7 @@
 #include "Box3DSolverInternal.h"
 #include "core/Box3DQuadrics.h"
 
+#include <GA/GA_ATITopology.h>
 #include <GA/GA_PrimitiveTypes.h>
 #include <GEO/GEO_PrimTube.h>
 #include <GEO/GEO_Quadric.h>
@@ -598,6 +599,64 @@ std::shared_ptr<const SourceSummary> ShapeSources::summary( const GU_PrimPacked&
 	const GU_Detail* gdp = lock.getGdp();
 	return gdp ? SourceSummaryCache::instance().find( sourceIdentity( gdp, fragmentFirst( frag ), connected ) )
 			   : nullptr;
+}
+
+namespace
+{
+
+// Which points each primitive packed in `prim` joins, by their numbers from the lowest of them (a fragment's source
+// holds other pieces too, whose points shift its own). The pieces' hashes have the positions only.
+// The primitives are walked again only when the source's markers differ from `cache`'s.
+uint64_t packedWiringHash( const GU_PrimPacked& prim, Box3DWiringHash& cache )
+{
+	const GU_PackedFragment* frag = asFragment( prim );
+	GU_DetailHandleAutoReadLock lock( ShapeSources::sourceHandle( prim, frag ) );
+	const GU_Detail* gdp = lock.getGdp();
+	uint64_t h = b3dop::kHashSeed;
+	if ( !gdp )
+		return h;
+	// Not P or the primitive list: a deforming source changes them every cook.
+	uint64_t key = b3dop::mixHash( b3dop::kHashSeed, static_cast<uint64_t>( gdp->getUniqueId() ) );
+	key = b3dop::mixHash( key, static_cast<uint64_t>( gdp->getNumPoints() ) );
+	key = b3dop::mixHash( key, static_cast<uint64_t>( gdp->getNumPrimitives() ) );
+	key = b3dop::mixHash( key, static_cast<uint64_t>( gdp->getTopology().getPointRef()->getDataId() ) );
+	key = b3dop::mixHash( key, static_cast<uint64_t>( static_cast<int64_t>( ShapeSources::fragmentFirst( frag ) ) ) );
+	if ( key == cache.key )
+		return cache.hash;
+	const GA_Range prims = frag ? frag->getPrimitiveRange() : gdp->getPrimitiveRange();
+	GA_Index lowest = static_cast<GA_Index>( gdp->getNumPoints() );
+	for ( GA_Iterator it( prims ); !it.atEnd(); ++it )
+		if ( const GA_Primitive* p = gdp->getPrimitive( *it ) )
+			for ( GA_Size i = 0; i < p->getVertexCount(); ++i )
+				lowest = std::min( lowest, gdp->pointIndex( p->getPointOffset( i ) ) );
+	for ( GA_Iterator it( prims ); !it.atEnd(); ++it )
+		if ( const GA_Primitive* p = gdp->getPrimitive( *it ) )
+		{
+			const GA_Size n = p->getVertexCount();
+			h = b3dop::mixHash( h, static_cast<uint64_t>( n ) );
+			for ( GA_Size i = 0; i < n; ++i )
+				h = b3dop::mixHash( h, static_cast<uint64_t>( gdp->pointIndex( p->getPointOffset( i ) ) - lowest ) );
+		}
+	cache.key = key;
+	cache.hash = h;
+	return h;
+}
+
+} // namespace
+
+uint64_t packedShapeSignature( const GU_PrimPacked& prim, ShapeSources& sources, Box3DWiringHash& wiring )
+{
+	uint64_t h = 0;
+	if ( const std::shared_ptr<const SourceSummary> sum = ShapeSources::summary( prim, false ) )
+		h = sum->groupHash;
+	else if ( const PieceGroup* group = sources.innerPieces( prim, false ) )
+		h = group->hash;
+	h = b3dop::mixHash( h, packedWiringHash( prim, wiring ) );
+	UT_Vector3 pivot( 0, 0, 0 );
+	prim.getPivot( pivot );
+	for ( int i = 0; i < 3; ++i )
+		h = b3dop::mixHash( h, std::hash<float>()( pivot( i ) ) );
+	return h;
 }
 
 // The primitive's pieces (by `name`, or connected sets), or null. Records the

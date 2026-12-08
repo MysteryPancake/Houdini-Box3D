@@ -3,20 +3,16 @@
 import hou
 
 from b3dtest import (
-    box3d_solver,
     close,
-    finish,
     GROUND,
-    new_dopnet,
     packed_boxes,
-    packed_object,
     packed_positions,
     Result,
-    set_parm,
     SetupError,
     step,
 )
 from checks_solver import stack_scene
+from checks_sop_common import PORTED, set_solver, solver_net, SopNet
 
 
 # ---------------------------------------------------------------------------
@@ -57,30 +53,26 @@ def state_difference(a, b):
 
 
 def pile_run(name, path, solver_parms=None, frames=48):
-    dop = new_dopnet(name)
-    solver = box3d_solver(dop, packed_object(dop, "pieces", path))
-    for parm, value in (solver_parms or {}).items():
-        set_parm(solver, [parm], value)
-    finish(dop, solver)
+    dop = solver_net(name, path, parms=solver_parms)
     return dop, step(dop, frames, lambda sim, f: pile_state(sim) if f == frames else None)[frames]
 
 
 def test_determinism_repeat():
-    """The same 40-box pile run twice in one session (two DOP networks), and the first again after
-    Reset Simulation: all three end bit for bit the same."""
+    """The same 40-box pile run twice in one session (two solver nodes), and the first again after
+    its Reset Simulation: all three end bit for bit the same."""
     path, _ = packed_boxes("repeat_pieces", pile_pieces())
     dop_a, a = pile_run("repeat_a", path)
     _, b = pile_run("repeat_b", path)
-    try:
-        dop_a.parm("resimulate").pressButton()
-    except (AttributeError, hou.Error):
-        raise SetupError("the DOP network has no Reset Simulation (resimulate) button")
+    reset = (dop_a.sop if isinstance(dop_a, SopNet) else dop_a).parm("resimulate")
+    if reset is None:
+        raise SetupError("no Reset Simulation (resimulate) button")
+    reset.pressButton()
     hou.setFrame(1)
     c = step(dop_a, 48, lambda sim, f: pile_state(sim) if f == 48 else None)[48]
     d_ab, d_ac = state_difference(a, b), state_difference(a, c)
     ok = d_ab == 0.0 and d_ac == 0.0
     return [Result("determinism_repeat", Result.PASS if ok else Result.FAIL,
-                   f"frame 48: second network differs by {d_ab:.2e}, rerun after Reset Simulation by {d_ac:.2e} "
+                   f"frame 48: second node differs by {d_ab:.2e}, rerun after Reset Simulation by {d_ac:.2e} "
                    "(expected 0)")]
 
 
@@ -104,9 +96,8 @@ def test_substeps_fps():
     rows, ok = [], True
     for fps, substeps in ((24, 1), (24, 4), (48, 4)):
         hou.setFps(fps)
-        dop, names = stack_scene(f"substeps_{fps}_{substeps}")
-        solver = dop.node("box3d_solver")
-        set_parm(solver, ["solverpasses"], substeps)
+        dop, names = stack_scene(f"substeps_{fps}_{substeps}", kind=PORTED)
+        set_solver(dop, "solverpasses", substeps)
         frames = 4 * fps
         track = step(dop, frames, lambda sim, f: packed_positions(sim, "pieces")[names[3]])
         rest = track[frames][1]

@@ -417,41 +417,6 @@ int main()
 			}
 		}
 		CHECK( awake >= 2 && agree );
-
-		// The records of given shape pairs only (the Glue's break estimate reads
-		// those of its hits): each pair either way round, none for no hits.
-		std::vector<HitContact> hits;
-		for ( const ContactImpulse& e : events )
-		{
-			HitContact h;
-			h.a = e.b; // reversed on purpose: a pair is the same either way round
-			h.b = e.a;
-			h.shapeA = e.shapeB;
-			h.shapeB = e.shapeA;
-			if ( hits.empty() || hits[0].shapeA != h.shapeA || hits[0].shapeB != h.shapeB )
-				hits.push_back( h );
-			if ( hits.size() == 2 )
-				break;
-		}
-		std::vector<ContactImpulse> some;
-		const int found = w.getContactImpulseEventsFor( hits, some );
-		size_t expected = 0;
-		bool same = true;
-		for ( const ContactImpulse& e : events )
-		{
-			bool named = false;
-			for ( const HitContact& h : hits )
-				named = named || ( e.shapeA == h.shapeA && e.shapeB == h.shapeB ) ||
-						( e.shapeA == h.shapeB && e.shapeB == h.shapeA );
-			if ( !named )
-				continue;
-			same = same && expected < some.size() && some[expected].impulse == e.impulse &&
-				   some[expected].shapeA == e.shapeA && some[expected].shapeB == e.shapeB;
-			++expected;
-		}
-		CHECK( hits.size() == 2 && expected > 0 && static_cast<size_t>( found ) == expected && same );
-		CHECK( some.size() < events.size() );
-		CHECK( w.getContactImpulseEventsFor( {}, some ) == 0 && some.empty() );
 	}
 
 	// ---- contactImpulsesByShape: contacts the caller ignores are left out ----

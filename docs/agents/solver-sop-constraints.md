@@ -14,7 +14,8 @@ and rules: [CLAUDE.md](../../CLAUDE.md).
   promoted value. Each folder leads with Enable (`use<name>`, read by a Switch `switch_use_<name>` in front of the
   relationship node), Data Name (the node's `dataname`, which `constraint_name` matches) and Default Operation
   (`<name>_defaultparmop`, linked to the node's and driving each promoted setting's `parmop_*` menu: 0 initial, 1
-  always, 2 never, so a Set Always one acts every step). `SOP_DEFAULTS` gives the SideFX types' settings RBD Bullet
+  always, 2 never, so a Set Always one acts every step; a keyed setting left at Set Initial is read once, as RBD Bullet
+  Solver SOP's). `SOP_DEFAULTS` gives the SideFX types' settings RBD Bullet
   Solver's defaults (its SOP uses 1 where SideFX's nodes have their own), `SOP_DATA_NAMES` its Spring
   (named `Spring`; every relationship is enabled by default), `PIECE_DEFAULTS` the Pieces Bounce (0.25). A float
   attribute multiplies the setting in both solvers, so what a `strength` attribute, RBD Constraint Properties or RBD

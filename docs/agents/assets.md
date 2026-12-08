@@ -51,9 +51,13 @@ once the asset exists (`wire_stage`).
 * Overwrite Attributes from SOP, as RBD Packed Object's `copy_attribs`: after the creation frame the stage outputs the
   object's own simulated geometry (`SIM_GEO`, an Object Merge of `../../..:<$OBJID stamp>`) with the
   `overwriteattributes` list copied from the SOP by point name (`copy_attribs`, Attribute Copy, points); SOP Geometry
-  runs Set Always while it, Deforming or `reimportsop` is on (`REIMPORT`). Deforming, or `reimportsop` (set by the
-  Solver SOP for a Deforming collider), outputs the whole SOP instead (`switch_reimport`): changing shapes need the
-  full re-import. Poses do not: an Animated collider follows through `SourceObject`
+  runs Set Always while it or `reimportsop` is on (`REIMPORT`). `reimportsop` (set by the Solver SOP for a Deforming
+  collider) outputs the whole SOP instead (`switch_reimport`), and so does Deforming on loose points, which have no
+  packed primitive for the solver to give a shape (`whole_sop`). Whether the whole SOP is read is kept every step as `reimported` in
+  the SourceObject data (`source_reimported`, a Modify Data), so the solver does not also move the `deforming` pieces
+  to their source ([body-features.md](body-features.md)). On packed pieces Deforming does not re-import, as RBD Packed
+  Object's Create Deforming Objects: the solver gives the pieces their source's geometry.
+  Poses do not: an Animated collider follows through `SourceObject`
   (`reimportsop` is 0 for it, 1 for Deforming; both lift a box 1 m in `solver_sop_animated_collision`).
 * `initial_transform` (point wrangle, `INITIAL_XFORM_VEX`) writes the point matrix `__initialxform`: Position and
   Rotation about the pivot (the point's own `pivot` from before `set_rest`, which writes P there: its input 1; else P
@@ -82,8 +86,9 @@ once the asset exists (`wire_stage`).
   as RBD Bullet Solver reads the points' `v` / `w`, so Box3D Configure's Initial State reaches the simulation there
   and needs the toggle in a DOP network.
 * `setup_deforming` (an Attribute Create behind `switch_deforming`, skipped while Deforming is off): the Deforming
-  toggle writes `deforming` 1 on every import and, with Overwrite Attributes from SOP, sets the SOP Geometry to Set
-  Always (`REIMPORT`), as RBD's Create Deforming Objects.
+  toggle writes `deforming` 1 on every import, as RBD's Create Deforming Objects (`setup_packed_attribs`). On packed
+  pieces it leaves the SOP Geometry at Set Initial, so turning it off mid-simulation leaves the pieces' `deforming` and rest as they
+  are.
 * Initial Object Type (`initialstate`: Create Active / Static / Animated Static / Deforming Static / Deforming Active
   Objects, as RBD Packed Object, plus Custom): Body Type and Deforming follow it, through two hidden parameters the
   stage reads (`effectivebodytype`, `effectivedeforming`, expressions of the menu; Custom takes the visible `bodytype`

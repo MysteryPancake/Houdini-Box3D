@@ -43,8 +43,12 @@ and forces: [solver-sop.md](solver-sop.md). Index and rules: [CLAUDE.md](../../C
   does not go through them (below). The points carry Bullet's rest convention ([bodies.md](bodies.md), "Rest
   transform").
 * Geometry and Proxy outputs: Transform Pieces of the named Geometry / simulated source onto the simulation points by
-  `name`, no rest input, the source as of the Start Frame (`rest_source`: a Time Shift and a Switch If that takes the
-  current frame instead while the input has a `deforming` attribute, as Bullet's `timeshift1` / `switchif_deforming`;
+  `name`, no rest input, the source as of the Start Frame (`rest_source`: a Time Shift, and while the input has a
+  `deforming` attribute, the current frame's primitives for the pieces that have it set, put back in order
+  (`deforming_pieces`, which matches the two frames' pieces by `name`), as Bullet's `timeshift1` /
+  `solver_deforming_geo`; a piece that followed and was released without deforming (`kSourceReleased`) draws the Start
+  Frame's, as the current input holds motion its point already has. So does one whose change the solver refused
+  (`box3d_sourcerefused`), its point's `pivot` and `orient` taken against `box3d_startrest` (`refused_points`); tests `solver_sop_moving_deforming`, `solver_sop_deforming_topology`;
   the points carry the motion since then, so an input that moves itself would move twice; test
   `solver_sop_moving_input`; an animated, inactive piece with `deforming` follows its input in Box3D, so `drawn_points` holds its
   point still (pivot, no turn, no scale) while the pieces have `active`, `animated` and `deforming`: `hold_move_points` and `hold_sim_points`,
@@ -113,8 +117,13 @@ and forces: [solver-sop.md](solver-sop.md). Index and rules: [CLAUDE.md](../../C
 * Constraints output: DOP Import of the pieces object, Geometry Data Path `ConstraintGeometry`, nothing transformed,
   packed or tagged (`CONSTRAINTS_TOGGLES`), so it carries `broken`, `force` and the rest. The solver does not move its
   points, so a Transform Pieces onto the simulation points carries them with their pieces; world-anchored points
-  (`name` empty or `-1`) keep theirs, and so do those of collision pieces (not simulation points, so not moved, a
-  moving one included, as Bullet's; test `solver_sop_constraints_collision_bullet`). Export Broken Constraints (`KEEP_BROKEN`, Constraints tab after Break
+  (`name` empty or `-1`) keep theirs. Anchors on collision pieces are carried by a second pass
+  (`move_collision_anchors`: `box3d_move_pieces` by the collision object's points, bare points, which Transform Pieces
+  needs in the fallback; a name a piece also has stays the piece's), where the joints hold them. RBD Bullet Solver joins
+  no constraint to a collision piece and leaves them. Its Switch takes it only for packed colliders that can move or are
+  scaled (test `solver_sop_constraints_collision_bullet`). A source-moved `deforming` piece's rest moves with it
+  ([body-features.md](body-features.md)), so its anchors get the joints' `current_P` instead
+  (`deforming_anchors`; test `solver_sop_deforming_geometry`). Export Broken Constraints (`KEEP_BROKEN`, Constraints tab after Break
   Thresholds, off) removes the `broken` group's primitives first, as RBD Bullet Solver's `switchif_keepbroken`.
   `delete_internal_constraint_attribs` drops `__` primitive attributes, as Bullet's `attribdelete_primid`, and the
   Break Thresholds entries (`box3d_breaks`); test `solver_sop_constraint_attributes_bullet`.

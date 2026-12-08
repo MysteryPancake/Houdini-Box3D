@@ -156,13 +156,21 @@ struct Box3DSourcePose
 	double pos[3] = { 0, 0, 0 };
 	float rot[4] = { 0, 0, 0, 1 };
 	double scale[3] = { 1, 1, 1 }; // the packed transform's row lengths
+	uint64_t shape = 0;			   // a deforming piece: packedShapeSignature, else 0
 };
 
 // What followSourceSops keeps per object (Box3DSourceSync.cpp). Pieces are matched by name once, then by number: a
 // point's name is looked up again only when it differs from the one the point had before.
 
-// A piece that follows, or has followed, its source SOP. Its number is its place in Box3DSourceCache::pieces, kept for
-// as long as the object is.
+// packedShapeSignature's last walk of a source's primitives, and the markers of the geometry it read.
+struct Box3DWiringHash
+{
+	uint64_t key = 0;
+	uint64_t hash = 0;
+};
+
+// A piece that follows, or has followed, its source SOP, or is `deforming`. Its number is its place in
+// Box3DSourceCache::pieces, kept for as long as the object is.
 struct Box3DSourcePiece
 {
 	// The pose it had in the source when last read (`known`). The piece is moved only when this changes (and on its
@@ -170,10 +178,15 @@ struct Box3DSourcePiece
 	Box3DSourcePose pose;
 	bool known = false;
 	GA_Offset point = GA_INVALID_OFFSET; // its point in the source SOP, the last one of its name
-	bool follows = false;				 // in Box3DSourceCache::following
+	bool follows = false;				 // a follower's, and in Box3DSourceCache::following
+	bool deforms = false;				 // a `deforming` point's (its shape is read), and in `following` too
+	bool sourceShared = false;			 // the source has more than one point of its name
 	// This step: never read before it, in the source now, its pose changed, and the scale in it did.
 	bool fresh = false, read = false, moved = false, scaled = false;
+	bool reshaped = false;	// this step: a deforming piece's geometry or packed pivot changed
+	bool refused = false;	// this step: a deforming point of it did not take the source's change
 	Box3DSourcePose before; // the pose it had when read before this step's
+	Box3DWiringHash wiring; // a deforming piece's
 };
 
 // A piece read for the first time this step that was already moving: where it was a step earlier.
@@ -182,6 +195,7 @@ struct Box3DSourceStart
 	int objectId = 0;
 	GA_Offset off = GA_INVALID_OFFSET;
 	Box3DSourcePose before;
+	bool resumed = false; // not on the object's first step: a state rebuilt later reads its pieces anew
 };
 
 // A point's name and the number of the piece it names (-1: none, or not looked up).
@@ -191,7 +205,7 @@ struct Box3DSourceName
 	int piece = -1;
 };
 
-// A point of the object that follows.
+// A point of the object that follows, or a `deforming` one that does not.
 struct Box3DSourceFollower
 {
 	GA_Offset off = GA_INVALID_OFFSET;
@@ -200,13 +214,23 @@ struct Box3DSourceFollower
 	double restScale[3] = { 1, 1, 1 }; // the row lengths of its restxform
 	// Not marked kWasAnimatedName as the followers were found: it had just become `animated`.
 	bool joined = false;
+	bool deforms = false;
+	// Follows and is `deforming`: takes its source's geometry as it follows (writeFollowerShapes).
+	bool takesShape = false;
+	// `deforming` only, and marked kSourceRefusedName: tried again every step.
+	bool refused = false;
+	// `deforming` and still marked kSourceFollowed or kSourceReleased: it has stopped following, and is to be written.
+	bool released = false;
+	// `deforming` only: where its origin is at rest, and whether another point of the object has its name.
+	double restPos[3] = { 0, 0, 0 };
+	bool shared = false;
 };
 
 struct Box3DSourceCache
 {
 	std::vector<Box3DSourcePiece> pieces;
 	UT_StringMap<int> numbers;	// piece name -> its number
-	std::vector<int> following; // the pieces of `followers`, each once
+	std::vector<int> following; // the pieces of `followers` and `deforming`, each once
 	// The points that follow, and the markers of the geometry they were read
 	// from (not P or orient: the solver writes those every step).
 	bool followersKnown = false;
@@ -215,7 +239,8 @@ struct Box3DSourceCache
 	// (followersKey is recorded again after them), but deleted points must still make the followers be found again.
 	size_t followersPoints = 0, followersOffsets = 0;
 	std::vector<Box3DSourceFollower> followers;
-	std::vector<Box3DSourceName> names; // per point of the object
+	std::vector<Box3DSourceFollower> deforming; // static and dynamic `deforming` points
+	std::vector<Box3DSourceName> names;			// per point of the object
 	// The source's names, per point, the markers they were read from and how many pieces there were then.
 	bool sourceKnown = false;
 	uint64_t sourceKey = 0;
@@ -230,6 +255,8 @@ struct Box3DSharedState
 	Box3DMirrorMap mirror;									// key: makeBodyKey(object id, point id)
 	std::unordered_map<int, Box3DSourceCache> sourceCaches; // per object: what its animated pieces follow
 	std::vector<Box3DSourceStart> sourceStarts;				// this step's, for startSourceVelocities
+	int sourceTypeMismatches = 0; // this step's `deforming` pieces whose source is packed as another type
+	int sourceSharedNames = 0;	  // and those left alone because their name is not unique
 
 	// Bumped once per sync; stampedCount current entries (equal to mirror.size():
 	// nothing to remove).
@@ -363,7 +390,7 @@ struct Box3DSharedState
 	// from this without asking Box3D for anything.
 	std::vector<Box3DGlueMaterialPiece> glueMaterialPieces;
 	uint64_t glueMaterialPiecesVersion = ~0ull;
-	// estimateGlueHits: whether a bond can still break, for the bonds as of
+	// estimateGlueBreaks: whether a bond can still break, for the bonds as of
 	// glueEpoch.
 	uint64_t glueCanBreakEpoch = ~0ull;
 	bool glueCanBreak = false;
@@ -383,9 +410,6 @@ struct Box3DSharedState
 	size_t glueNoCollideBonds = 0;
 	uint64_t glueNoCollideCut = ~0ull;
 	uint64_t glueNoCollideBodyVersion = ~0ull;
-	// The glue groups that have their frame's break estimate (estimateGlueHits
-	// takes a group's from the first step that has one); cleared by advanceGlue.
-	std::unordered_set<int> glueEstimated;
 	std::vector<Box3DJointEntry*> glueBonds;
 	std::vector<std::pair<int, int>> glueBondNodes;
 	// The bonds that broke since the lists were made: syncJoints takes them out

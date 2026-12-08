@@ -7,6 +7,7 @@ import time
 import hou
 
 from b3dtest import (
+    append_sop,
     box3d_solver,
     close,
     constraint_lines,
@@ -30,7 +31,7 @@ from b3dtest import (
     set_menu_token,
 )
 from checks_constraints import FACE, broken_count, hanging_pair
-from checks_sop_common import PORTED, sop_joints
+from checks_sop_common import configured_boxes, edit_each_step, PORTED, solver_net, sop_joints, SopNet, unpacked
 from checks_common import box3d_messages
 from checks_contact import add_wrangle, run_with_solver
 
@@ -42,7 +43,8 @@ from checks_contact import add_wrangle, run_with_solver
 
 def test_bad_input():
     """No crash, and the good pieces still land, with: empty input geometry; a zero-size piece; a
-    piece at an infinite position and one with a NaN velocity; two pieces with the same name."""
+    piece at an infinite position and one with a NaN velocity; two pieces with the same name. The Solver SOP gets the
+    last three unpacked too, through its input preparation, which makes one piece of the shared name."""
     results = []
 
     geo = new_geo("bad_empty")
@@ -59,35 +61,58 @@ def test_bad_input():
         y = track[max(track)][name][1] if track[max(track)] and name in track[max(track)] else float("nan")
         return close(y, 0.5, 0.05), y
 
+    def unpacked_too(label, path, name):
+        if PORTED != "sop":
+            return
+        track, msgs = run_with_solver(f"bad_{label}_unpacked", unpacked(path), 48)
+        ok, y = lands(track, name)
+        results.append(Result("bad_input", Result.PASS if ok else Result.FAIL,
+                              f"{label}, unpacked input: the good box rests at y={y:.3f}; messages {msgs or 'none'}"))
+
     path, names = packed_boxes("bad_zero", [GROUND, good, {"size": (0, 0, 0), "center": (0, 2, 0)}])
     track, msgs = run_with_solver("bad_zero", path, 48)
     ok, y = lands(track, names[1])
     results.append(Result("bad_input", Result.PASS if ok else Result.FAIL,
                           f"zero-size piece: the good box rests at y={y:.3f}; messages {msgs or 'none'}"))
+    unpacked_too("zero", path, names[1])
 
     path, names = packed_boxes("bad_inf", [GROUND, good, {"size": (1, 1, 1), "center": (0, 2, 0)},
                                            {"size": (1, 1, 1), "center": (-3, 2, 0)}])
     path = add_wrangle(path, f'float big = 1e30; float inf = big * big * big;\n'
                              f'if (s@name == "{names[2]}") @P.x = inf;\n'
                              f'if (s@name == "{names[3]}") v@v = set(inf - inf, 0, 0);')
-    track, msgs = run_with_solver("bad_inf", path, 48, keep_velocity=True)
+    track, msgs = run_with_solver("bad_inf", path, 48)
     ok, y = lands(track, names[1])
     results.append(Result("bad_input", Result.PASS if ok else Result.FAIL,
                           f"infinite position and NaN velocity: the good box rests at y={y:.3f}; "
                           f"messages {msgs or 'none'}"))
+    unpacked_too("inf", path, names[1])
 
     path, names = packed_boxes("bad_dupe", [GROUND, {"size": (1, 1, 1), "center": (0, 2, 0)},
                                             {"size": (1, 1, 1), "center": (3, 2, 0)}])
     path = add_wrangle(path, f'if (s@name != "{names[0]}") s@name = "dupe";')
-    dop = new_dopnet("bad_dupe")
-    solver = box3d_solver(dop, packed_object(dop, "pieces", path))
-    finish(dop, solver)
+    dop = solver_net("bad_dupe", path)
+    solver = dop.node("box3d_solver")
     ys = step(dop, 48, lambda sim, f: [pt.position()[1] for pt in sim.findObject("pieces").geometry().points()
                                        if pt.attribValue("name") == "dupe"])[48]
     ok = len(ys) == 2 and all(close(y, 0.5, 0.05) for y in ys)
     results.append(Result("bad_input", Result.PASS if ok else Result.FAIL,
                           f"two pieces named 'dupe': rest at {[round(y, 3) for y in ys]} (expected both 0.5); "
                           f"messages {box3d_messages(solver) or 'none'}"))
+    if PORTED == "sop":
+        # Named on the primitives alone, as unpacked geometry is.
+        def rename(node):
+            set_parm(node, ["class"], 1)
+            set_parm(node, ["snippet"], f'removepointattrib(0, "name"); if (s@name != "{names[0]}") s@name = "dupe";')
+
+        source = unpacked(packed_boxes("bad_dupe_prims", [GROUND, {"size": (1, 1, 1), "center": (0, 2, 0)},
+                                                          {"size": (1, 1, 1), "center": (3, 2, 0)}])[0])
+        track, msgs = run_with_solver("bad_dupe_unpacked", append_sop(source, "attribwrangle", rename), 48)
+        got = {name: round(p[1], 3) for name, p in track[48].items()}
+        ok = set(got) == {names[0], "dupe"} and got["dupe"] < 1.9
+        results.append(Result("bad_input", Result.PASS if ok else Result.FAIL,
+                              f"two pieces named 'dupe', unpacked input: pieces {got} (expected the ground and one "
+                              f"'dupe', fallen from 2); messages {msgs or 'none'}"))
     return results
 
 
@@ -144,18 +169,18 @@ def test_large_scene():
     set_parm(copy, ["pack", "packgeo"], 1)
     display(copy)
     ground_path, _ = packed_boxes("large_ground", [dict(GROUND, size=(40, 1, 40))])
-    dop = new_dopnet("large")
-    objs = [packed_object(dop, "pieces", copy.path()), packed_object(dop, "ground", ground_path)]
-    finish(dop, box3d_solver(dop, merge(dop, objs)))
+    dop = solver_net("large", copy.path(), collision=ground_path)
+    # The Solver SOP is timed by cooking it, without a SopNet's checks of its outputs.
+    cook = dop.sop.cook if isinstance(dop, SopNet) else lambda: dop.simulation().objects()
     count = len(copy.geometry().prims())
     start = time.time()
     hou.setFrame(1)
-    dop.simulation().objects()
+    cook()
     first = time.time() - start
     start = time.time()
     for f in range(2, 49):
         hou.setFrame(f)
-        dop.simulation().objects()
+        cook()
     per_frame = (time.time() - start) / 47
     ys = [pt.position()[1] for pt in dop.simulation().findObject("pieces").geometry().points()]
     finite = all(math.isfinite(y) for y in ys)
@@ -226,12 +251,17 @@ def test_kinematic_anchor():
     1 unit/s: the welded piece follows, staying 1 to its right at y = 2."""
     pieces = [{"size": (1, 1, 1), "center": (0, 2, 0), "attrs": {"active": 0, "animated": 1}},
               {"size": (1, 1, 1), "center": (1, 2, 0), "attrs": {"active": 1, "animated": 0}}]
-    path, names = packed_boxes("kin_anchor_geo", pieces)
-    dop = new_dopnet("kinematic_anchor")
+    path, names = (configured_boxes if PORTED == "sop" else packed_boxes)("kin_anchor_geo", pieces)
     network = constraint_lines("kin_anchor_network", [(names[0], FACE, names[1], FACE, "Weld")])
-    net, _ = network_dop(dop, packed_object(dop, "pieces", path), network, "box3d_weldconrel")
-    mover = sop_solver(dop, f'if (s@name == "{names[0]}") @P.x = @Time;')
-    finish(dop, multisolver(dop, net, [mover, box3d_solver(dop, None)]))
+    mover_vex = f'if (s@name == "{names[0]}") @P.x = @Time;'
+    if PORTED == "sop":
+        dop = sop_joints("kinematic_anchor", path, network, [("box3d_weldconrel", {})])
+        edit_each_step(dop, mover_vex)
+    else:
+        dop = new_dopnet("kinematic_anchor")
+        net, _ = network_dop(dop, packed_object(dop, "pieces", path), network, "box3d_weldconrel")
+        mover = sop_solver(dop, mover_vex)
+        finish(dop, multisolver(dop, net, [mover, box3d_solver(dop, None)]))
     pos = step(dop, 49, lambda sim, f: packed_positions(sim, "pieces"))[49]
     kx, bx, by = pos[names[0]][0], pos[names[1]][0], pos[names[1]][1]
     ok = close(kx, 2.0, 0.05) and close(bx - kx, 1.0, 0.05) and close(by, 2.0, 0.05)
@@ -243,11 +273,15 @@ def test_kinematic_anchor():
 def test_joint_keyed_midsim():
     """A weld whose Breakable is keyed on at frame 24 (its operation menu at Set Always, Break Force
     1e-3): it holds until 24, then breaks; frames before 24 match a run that never breaks, and
-    scrubbing back to 12 shows it held."""
+    scrubbing back to 12 shows it held. On the Solver SOP the key is on its Weld's Breakable parameter, the Weld
+    folder's Default Operation at Set Always."""
     def build(tag, keyed):
-        dop, names = hanging_pair(f"keyed_{tag}", "Weld",
+        dop, names = hanging_pair(f"keyed_{tag}", None, kind=PORTED, on_solver=True,
                                   conrels=[("box3d_weldconrel", {"breakable": 0, "force_threshold": 1e-3})])
-        if keyed:
+        if keyed and PORTED == "sop":
+            set_expression(dop.sop, ["weld_breakable"], "$F >= 24")
+            set_parm(dop.sop, ["weld_defaultparmop"], 1)  # Set Always
+        elif keyed:
             joint = dop.node("joint0")
             if joint.parm("parmop_breakable") is None:
                 ops = ", ".join(p.name() for p in joint.parms() if p.name().startswith("parmop"))
@@ -281,7 +315,7 @@ def test_parallel_matches_serial():
     params = dict(SCENARIOS["pile"].defaults, n=3000, frames=40)
     got = {}
     for threads in (1, None):
-        record = run_isolated({"scenario": "pile", "kind": "box3d", "params": params, "threads": threads,
+        record = run_isolated({"scenario": "pile", "kind": "box3dsop" if PORTED == "sop" else "box3d", "params": params, "threads": threads,
                                "budget": 600, "no_perfmon": True, "no_rewind": True})
         if "error" in record:
             raise SetupError(f"benchmark run with threads={threads} failed: {record['error'][-300:]}")

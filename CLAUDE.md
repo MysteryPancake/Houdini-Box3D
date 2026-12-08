@@ -33,7 +33,7 @@ No TODO or "unverified" notes in code comments, the README or other docs (see Do
 Docs split by reader: `README.md` and `docs/*.md` are for people using the plugin in Houdini, `docs/agents/` is how the
 code works. Before editing any of them read [docs/agents/doc-rules.md](docs/agents/doc-rules.md): the README rules are
 hard limits (short, no implementation detail, the top part is the author's), and agent docs describe how the code works
-now, not its history. What is unverified, broken or still to do lives only in `status.md` and `todo.md`.
+now, not its history. What is unverified, broken or still to do lives only in `status*.md` and `todo.md`.
 
 ## Where to look
 
@@ -77,9 +77,10 @@ Load only the file for the area you are changing.
 | [docs/agents/solver-sop-constraints.md](docs/agents/solver-sop-constraints.md) | Solver SOP: joint settings, Break Thresholds, constraint attribute updates |
 | [docs/agents/constraint-properties.md](docs/agents/constraint-properties.md) | Box3D Constraint Properties asset |
 | [docs/agents/configure.md](docs/agents/configure.md) | Box3D Configure asset |
-| [docs/agents/status.md](docs/agents/status.md), [status-areas.md](docs/agents/status-areas.md) | Unverified |
+| [docs/agents/status.md](docs/agents/status.md), [status-areas.md](docs/agents/status-areas.md), [status-tests.md](docs/agents/status-tests.md) | Unverified; settings no test sets |
 | [docs/agents/todo.md](docs/agents/todo.md) | TODO, features to add to the Box3D fork |
-| [docs/agents/sop-test-plan.md](docs/agents/sop-test-plan.md) | Checklist for moving the Houdini tests onto the Solver SOP |
+| [docs/agents/glue-plan.md](docs/agents/glue-plan.md) | Plan to simplify Glue toward Bullet's single path (delete when done) |
+| [docs/agents/sop-tests.md](docs/agents/sop-tests.md) | Writing Houdini tests on the Solver SOP, and what stays on the DOP |
 | [docs/agents/piece-settings.md](docs/agents/piece-settings.md) | A piece's own shape, density, surface and filter; per-triangle mesh materials |
 | [docs/agents/sample-ports.md](docs/agents/sample-ports.md), [code](docs/agents/sample-ports-code.md) | Box3D's samples as example scenes: what is not ported, mapping a sample, checking a port, the helpers |
 

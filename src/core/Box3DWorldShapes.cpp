@@ -1414,12 +1414,6 @@ namespace
 
 using NoCollideTable = std::vector<NoCollideEntry>;
 
-int noCollideGroupOf( const NoCollideTable& table, BodyHandle h )
-{
-	const size_t i = static_cast<size_t>( b3LoadBodyId( h ).index1 );
-	return i < table.size() && table[i].body == h ? table[i].group : 0;
-}
-
 // Box3D's custom filter (setNoCollideGroups): called from its worker threads
 // for pairs the other filters let through; the table does not change in a step.
 bool filterNoCollide( b3ShapeId a, b3ShapeId b, void* context )

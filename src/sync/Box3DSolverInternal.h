@@ -452,6 +452,10 @@ struct ShapeSources
 	std::shared_ptr<const MeshPiece> innerTriangles( const GU_PrimPacked& prim );
 };
 
+// A value that changes with the points packed in `prim`, how its primitives join them, and its packed pivot.
+// `wiring` keeps the primitives' walk between calls.
+uint64_t packedShapeSignature( const GU_PrimPacked& prim, ShapeSources& sources, Box3DWiringHash& wiring );
+
 // One collision piece: a hull, a box / sphere / capsule, or (a static `concave`
 // point) a triangle mesh.
 struct Piece
@@ -603,6 +607,21 @@ inline constexpr int kAnimatedFromStart = 2;
 // piece's (one that follows its input takes the input's size), or a scaled one's whose rest was replaced. All zero:
 // none kept.
 inline constexpr const char* kAnchorScaleName = "box3d_anchorscale";
+// The point attribute followSourceSops keeps on the pieces that follow or are `deforming`, so that a world made anew
+// still knows it. kSourceFollowed: P and `orient` hold the source's motion since rest (the piece followed it), none of
+// which is the piece's own once it deforms without following. kSourceDeformMoved: its source has moved it while
+// `deforming`, so inactive it is kinematic and carries what rests on it, as in Bullet. kSourceReleased: it stopped
+// following without deforming, so where it is by now is its own: deforming later, it stays there.
+inline constexpr const char* kSourceStateName = "box3d_sourcestate";
+inline constexpr int kSourceFollowed = 1;
+inline constexpr int kSourceDeformMoved = 2;
+inline constexpr int kSourceReleased = 3;
+// Point attributes of a `deforming` piece for the Solver SOP's outputs. kSourceRefusedName: 1 while its source's
+// change is not taken (a shared name, another primitive type), so they draw its Start Frame geometry.
+// kStartRestName: its `restxform` before the first change taken, translated to its `pivot` then, which places that
+// geometry. All zero: none taken.
+inline constexpr const char* kSourceRefusedName = "box3d_sourcerefused";
+inline constexpr const char* kStartRestName = "box3d_startrest";
 
 // What every point of one syncObject() scan shares.
 struct ScanContext
@@ -628,6 +647,7 @@ struct ScanContext
 	GA_ROHandleV3D restPivot;
 	GA_ROHandleI wasAnimated;  // kWasAnimatedName
 	GA_ROHandleV3 anchorScale; // kAnchorScaleName
+	GA_ROHandleI sourceState;  // kSourceStateName
 	ShapeSources sources;
 	GeorepLookup georep;
 
@@ -643,6 +663,7 @@ struct ScanContext
 		restPivot = GA_ROHandleV3D( g, GA_ATTRIB_POINT, "pivot" );
 		wasAnimated = GA_ROHandleI( g, GA_ATTRIB_POINT, kWasAnimatedName );
 		anchorScale = GA_ROHandleV3( g, GA_ATTRIB_POINT, kAnchorScaleName );
+		sourceState = GA_ROHandleI( g, GA_ATTRIB_POINT, kSourceStateName );
 		georep.bind( a );
 		anyAgentPrims = hasAgentPrims( g );
 		activeAgent = GA_ROHandleIA( g->findIntArray( GA_ATTRIB_POINT, "active_agent" ) );
@@ -992,8 +1013,12 @@ void removeContactPoints( SIM_ObjectArray& objects );
 // Pieces are matched by `name`. `solver` is for Performance Monitor events.
 void followSourceSops( Box3DSharedState& st, SIM_ObjectArray& objects, double now, double dt,
 					   const SIM_Solver* solver );
-// After the sync: an `animated` body (no other) whose piece was read for the first time while moving is put where the
-// piece was a step earlier and given its pose as the target, so the first step has the animation's velocity.
+// In the sync, before the joints: in a world rebuilt mid-simulation, the bodies startSourceVelocities moves are put
+// back already, so a joint is made where its anchors were written.
+void placeSourceStarts( Box3DSharedState& st );
+// After the sync: an `animated` body, or a `deforming` one its source moved (kSourceDeformMoved), whose piece was read
+// for the first time while moving is put where the piece was a step earlier and given its pose as the target, so the
+// first step has the animation's velocity.
 void startSourceVelocities( Box3DSharedState& st );
 
 // ---- shared by the post-step files (Box3DPostStep.cpp, Box3DWriteBack.cpp,
