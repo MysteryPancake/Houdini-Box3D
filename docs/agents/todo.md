@@ -156,6 +156,19 @@ unverified: [status.md](status.md), [status-areas.md](status-areas.md). Index an
   joint or a custom inertia (they stay on welds, as does their whole group), a group changed only by editing a piece's settings
   while it never merged (it is worked out again when the Glue graph or the bodies change).
 
+## From upstream Box3D
+
+In the engine, not yet in the plugin.
+
+* Tire joint (`b3TireJoint`, experimental upstream; `docs/simulation.md` "Tire Joint"): a wheel with no wheel body. A
+  joint type is not enough: each step the solver would cast each wheel, move the contact (`b3TireJoint_SetContact`) and
+  remake the joint, carrying its impulses, when the ground body changes.
+* Max Spring Torque on revolute joints (`b3RevoluteJointDef::maxSpringTorque`): `max_spring_torque` is the motor
+  joint's only. Its default of 0 would turn a revolute spring off, where Box3D's revolute default is no limit.
+* Example ports: Vehicle / Wagon (`shared/wagon.c`: tire, motion lock and parallel joints, steered by keyboard, so it
+  needs the tire joint and a scripted drive), Robustness / Hinge Joint Motors and Bricard Linkage (stiff revolute
+  joints at 16 substeps), Issues / Bollard Twist Spring (spherical joint springs with twist limits).
+
 ## Box3D fork (`extern/box3d`)
 
 Features to add in the fork. Once one exists, the wrapper maps it and the entry leaves this list.

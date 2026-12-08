@@ -15,12 +15,13 @@ builder's `# Port notes:` comment says what differs from the sample. Index and r
   `UpdateGui()` sliders and `Keyboard()` change it live; `Render()` draws readouts. Box3D's sample app steps at 60 Hz
   with 4 substeps (`SampleContext` in `sample.h`) and gravity (0, -10, 0) (`b3DefaultWorldDef`).
   `AddGroundBox( extent )` is a static box whose top is at y = 0: the Solver SOP's Ground Box in the ports (`Bodies.ground`).
-* 209 registrations, two of them compiled out (`#if 0`: Benchmark / Large World's first copy, Ragdoll / Pose) and one
+* 213 registrations, two of them compiled out (`#if 0`: Benchmark / Large World's first copy, Ragdoll / Pose) and one
   only with `BOX3D_INTERNAL_BENCHMARKS` (Benchmark / SAT vs GJK).
 
 ## What is not ported
 
-Every sample that simulates something is ported. The rest have no builder, by reason:
+Every sample that simulates something is ported, apart from those [todo.md](todo.md) lists to port. The rest have no
+builder, by reason:
 
 * No simulation, only queries or geometry tools: all of Collision, Manifold, Geometry, Tree and Replay; Benchmark's
   Height Field, Hull and SAT vs GJK (the last only with `BOX3D_INTERNAL_BENCHMARKS`); Bodies / Cast; Mesh's Height
