@@ -15,8 +15,8 @@ matching `docs/agents/` file.
 The README holds the install, build and quick start, and links to the user reference in `docs/` (`attributes.md`,
 `shapes.md`, `static-objects.md`, `joints.md`, `nodes.md`, `notes.md`). The README rules below apply to all of them.
 
-What is unverified, broken or still to do lives only in [status.md](status.md), [status-areas.md](status-areas.md),
-[status-tests.md](status-tests.md) and [todo.md](todo.md):
+What is unverified, broken or still to do lives only in [status.md](status.md), [status-areas.md](status-areas.md)
+and [todo.md](todo.md):
 no TODO or "unverified" notes in code comments, the README or other docs.
 
 ## README rules (hard limits, not suggestions)

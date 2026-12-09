@@ -120,6 +120,32 @@ def test_wind_lift_targetv():
     return results
 
 
+def test_wind_data_defaults():
+    """Box3D Data's Lift and Max Wind Speed (Solver SOP's Properties / Wind) as the defaults for points without `windlift` /
+    `windmaxspeed`, as the attributes are: Max Wind Speed 3 in an Ambient Wind of 6 m/s along x gives a quarter of the push
+    of 6, within 5 percent; Lift 1 on the tilted plate of `wind_lift_targetv` with a point wind of (6, 0, 0) moves it as
+    the `windlift` attribute does within 1 percent, with a push across the wind (y) of at least a tenth of the one along
+    it, and with the default lift of 0 there is none (1e-4 m/s^2)."""
+    ambient = {"ambientwind": (6.0, 0.0, 0.0)}
+    capped = wind_run("data_maxspeed", {"airdensity": RHO}, ambient, {"windmaxspeed": 3.0})
+    want = (push(9.0, 100.0), 0, 0)
+    ok = all(abs(g - w) < max(0.05 * abs(w), 1e-4) for g, w in zip(capped, want))
+    results = [Result("wind_data_defaults", Result.PASS if ok else Result.FAIL,
+                      f"Max Wind Speed 3: {fmt(capped)} m/s^2 (expected {fmt(want)})")]
+    plate = {"size": (2.0, 0.1, 2.0), "rotate": (0, 0, 30)}
+    air = {"airdensity": RHO, "wind": (6.0, 0.0, 0.0)}
+    by_attribute = wind_run("data_lift_attribute", dict(air, windlift=1.0), **plate)
+    by_default = wind_run("data_lift_default", air, data_parms={"windlift": 1.0}, **plate)
+    none = wind_run("data_lift_none", air, **plate)
+    same = all(abs(a - b) < max(0.01 * abs(a), 1e-4) for a, b in zip(by_attribute, by_default))
+    across = abs(by_default[1]) > 0.1 * abs(by_default[0]) and by_default[0] > 0
+    still = abs(none[1]) < 1e-4
+    results.append(Result("wind_data_defaults", Result.PASS if same and across and still else Result.FAIL,
+                          f"Lift 1 {fmt(by_default)}, the windlift attribute {fmt(by_attribute)} (expected the same, with a "
+                          f"y push), default lift 0 {fmt(none)} m/s^2 (expected no y push)"))
+    return results
+
+
 def glued_wind_run(tag, compound, density_b):
     """Two 1 m boxes of 100 kg glued side by side along x (nothing breaks them), airdensity 1.225 on the first and
     `density_b` on the second, in an Ambient Wind of 6 m/s along z, no gravity: their mean acceleration along z.
@@ -187,6 +213,7 @@ def test_solver_sop_world_scale_wind():
 TESTS = {
     "wind_force": test_wind_force,
     "wind_lift_targetv": test_wind_lift_targetv,
+    "wind_data_defaults": test_wind_data_defaults,
     "wind_glue_compound": test_wind_glue_compound,
     "solver_sop_world_scale_wind": test_solver_sop_world_scale_wind,
 }

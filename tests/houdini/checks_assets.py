@@ -830,6 +830,77 @@ def test_configure_use_bounds():
                    "; ".join(rows) + " (expected the piece inside active 0 and at y 3, the other active 1 and fallen)")]
 
 
+def test_configure_packing_settings():
+    """Box3D Configure's packing settings, as RBD Configure's: two unnamed polygon boxes come out as packed fragments
+    named `piece0` and `piece1`; Name Prefix `chunk` renames them `chunk0` and `chunk1`; Create Path Attribute adds a
+    `path` primitive attribute (`op:` and the node's path, then the name, by default; Path Attribute `my/path` gives
+    `my/path/chunk0`) and has none without; and without Create Packed Fragments the pieces are packed geometry
+    instead."""
+    geo = new_geo("cfg_packing")
+    merge = create(geo, "merge", "boxes")
+    for i in range(2):
+        box = create(geo, "box", f"box{i}")
+        set_parm(box, ["t"], (3.0 * i, 3.0, 0.0))
+        merge.setInput(i, box)
+    cfg = create(geo, "box3d_configure", "configure")
+    cfg.setInput(0, merge)
+    display(cfg)
+
+    def read():
+        g = cfg.geometry()
+        path = g.findPrimAttrib("path")
+        return (sorted({p.type().name() for p in g.prims()}), sorted(pt.attribValue("name") for pt in g.points()),
+                sorted(pr.attribValue(path) for pr in g.prims()) if path is not None else None)
+
+    results = []
+    steps = (("defaults", {}, (["PackedFragment"], ["piece0", "piece1"], None)),
+             ("Name Prefix chunk", {"nameprefix": "chunk"}, (["PackedFragment"], ["chunk0", "chunk1"], None)),
+             ("Create Path Attribute", {"createpath": 1},
+              (["PackedFragment"], ["chunk0", "chunk1"], [f"op:{cfg.path()}/chunk0", f"op:{cfg.path()}/chunk1"])),
+             ("Path Attribute my/path", {"path": "my/path"},
+              (["PackedFragment"], ["chunk0", "chunk1"], ["my/path/chunk0", "my/path/chunk1"])),
+             ("no Packed Fragments", {"createpackedfragments": 0},
+              (["PackedGeometry"], ["chunk0", "chunk1"], ["my/path/chunk0", "my/path/chunk1"])))
+    for label, settings, want in steps:
+        for name, value in settings.items():
+            set_parm(cfg, [name], value)
+        got = read()
+        results.append(Result("configure_packing_settings", Result.PASS if got == want else Result.FAIL,
+                              f"{label} (each added to the ones before): primitive types, point names, `path` on the "
+                              f"primitives {got} (expected {want})"))
+    return results
+
+
+def test_configure_bounds_rotation():
+    """Box3D Configure's Bounding Box Rotation (`bboxr`, Bounds folder): with Body Type Static and Use Bounds a 4 x 1 x 0.5 m
+    box centred on (0, 3, 0) holds the point (1.2, 3, 0) (static, `active` 0) and neither (1.2, 3, 1.2) nor (1.2, 3, -1.2).
+    Turned 45 degrees about y its long side runs along a diagonal: it holds one of those two instead (which depends on
+    the turn's sign), and not the point on the x axis."""
+    centres = {"axis": (1.2, 3, 0), "diagonal": (1.2, 3, 1.2), "other_diagonal": (1.2, 3, -1.2)}
+    pieces, names = packed_boxes("cfg_bboxr_pieces", [{"size": (0.1, 0.1, 0.1), "center": c} for c in centres.values()])
+    by_name = dict(zip(centres, names))
+    results = []
+    for label, rotation, want in (("no turn", 0.0, {"axis"}), ("turned 45 degrees", 45.0, None)):
+        geo = new_geo(f"cfg_bboxr_{int(rotation)}")
+        src = create(geo, "object_merge", "pieces")
+        set_parm(src, ["objpath1"], pieces)
+        cfg = create(geo, "box3d_configure", "configure")
+        cfg.setInput(0, src)
+        for n, v in (("boundingtype", 0), ("bboxsize", (4.0, 1.0, 0.5)), ("bboxcenter", (0, 3, 0)),
+                     ("bboxr", (0.0, rotation, 0.0)), ("group1", ""), ("addbodytype1", 1), ("bodytype1", 0),
+                     ("usebodytypebounds1", 1)):
+            set_parm(cfg, [n], v)
+        g = cfg.geometry()
+        active = {p.attribValue("name"): p.attribValue("active") for p in g.points()}
+        inside = {label_ for label_, name in by_name.items() if active.get(name) == 0}
+        ok = inside == want if want is not None else (
+            len(inside) == 1 and inside <= {"diagonal", "other_diagonal"})
+        results.append(Result("configure_bounds_rotation", Result.PASS if ok else Result.FAIL,
+                              f"Bounding Box {label}: static (inside) {sorted(inside)} (expected "
+                              f"{sorted(want) if want is not None else 'one of the two diagonal points'})"))
+    return results
+
+
 def test_configure_emit():
     """Box3D Configure's Emission folder (RBD Configure's RBD Bullet Emit): with no group both pieces get the same
     `rbdbullet_emit` as from RBD Configure (0), and with Use Bounds the same per piece (the piece inside the bounds
@@ -1103,6 +1174,8 @@ TESTS = {
     "packed_object_display_geometry": test_packed_object_display_geometry,
     "configure_packs": test_configure_packs,
     "configure_use_bounds": test_configure_use_bounds,
+    "configure_packing_settings": test_configure_packing_settings,
+    "configure_bounds_rotation": test_configure_bounds_rotation,
     "configure_emit": test_configure_emit,
     "constraint_properties_scaling": test_constraint_properties_scaling,
     "constraint_properties_closest_surface": test_constraint_properties_closest_surface,

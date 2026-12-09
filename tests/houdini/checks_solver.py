@@ -552,8 +552,66 @@ def test_forces_wake():
                    f"(expected about 2.3)")]
 
 
+def test_solver_contact_settings():
+    """The solver's Overlap Push Speed, Near-Sphere Tolerance, Bounce Iterations and Bounce Propagation (Solver tab's
+    Contacts, Advanced's Mass & Inertia and Forces tab's Bounce / Friction). A 1 m box starting half sunk in the ground
+    is pushed out slowly with a push speed of 0.5 (under 0.2 m high after 0.25 s) and fast with 10 (over 0.45).
+    A 1 x 1.3 x 1 box spinning at (5, 5, 0) rad/s with no gravity keeps its spin when its inertia is taken as a
+    sphere's (tolerance 0.2, the default, within 0.01) and has it change by more than 0.5 with tolerance 0. Three stacked
+    spheres of bounce 0.9 dropped from 3 m: the top one rises higher with 8 Bounce Iterations than with 0 (0.15 or more).
+    Three stacked boxes with a bounce of 0.9, 0 and 0.9 from the bottom: with Bounce Propagation the top box rises at
+    least 0.3 higher than without."""
+    results = []
+    rise = {}
+    for speed in (0.5, 10.0):
+        net, names = plain_scene(f"contact_push_{int(speed * 10)}", [
+            {"size": (1, 1, 1), "center": (0, 0.0, 0), "attrs": {"active": 1, "bounce": 0.0}}],
+                                 ground={"bounce": 0.0}, parms={"contactpushspeed": speed})
+        rise[speed] = step(net, 6, lambda sim, f: packed_positions(sim, "pieces")[names[0]][1])[6]
+    ok = rise[0.5] < 0.2 and rise[10.0] > 0.45
+    results.append(Result("solver_contact_settings", Result.PASS if ok else Result.FAIL,
+                          f"box starting half sunk, height after 0.25 s: {rise[0.5]:.3f} with Overlap Push Speed 0.5 "
+                          f"(expected under 0.2), {rise[10.0]:.3f} with 10 (expected over 0.45)"))
+
+    change = {}
+    for tol in (0.2, 0.0):
+        net, names = plain_scene(f"contact_iso_{int(tol * 10)}", [
+            {"size": (1, 1.3, 1), "center": (0, 10, 0), "attrs": {"active": 1, "w": (5.0, 5.0, 0.0)}}],
+                                 gravity=(0, 0, 0), parms={"isotropicinertia": tol})
+        track = step(net, 12, lambda sim, f: point_attributes(sim, "pieces", names[0], ["w"])["w"])
+        change[tol] = max(max(abs(a - b) for a, b in zip(track[f], (5.0, 5.0, 0.0))) for f in track)
+    ok = change[0.2] < 0.01 and change[0.0] > 0.5
+    results.append(Result("solver_contact_settings", Result.PASS if ok else Result.FAIL,
+                          f"spinning 1 x 1.3 x 1 box, largest change of w over 0.5 s: {change[0.2]:.4f} with "
+                          f"Near-Sphere Tolerance 0.2 (expected under 0.01), {change[0.0]:.3f} with 0 (expected over 0.5)"))
+
+    def stack_peak(tag, shape, bounces, parms):
+        pieces = [{"size": (1, 1, 1), "center": (0, 3.0 + 1.01 * k + 0.5, 0),
+                   "attrs": {"active": 1, "bounce": bounces[k], "bullet_georep": shape, "friction": 0.0}}
+                  for k in range(3)]
+        net, names = plain_scene(tag, pieces, ground={"bounce": 0.9, "friction": 0.0},
+                                 parms=dict(parms, bouncethreshold=0.2))
+        track = step(net, 72, lambda sim, f: packed_positions(sim, "pieces")[names[2]][1])
+        return max(track[f] for f in range(14, 73))
+
+    peaks = {n: stack_peak(f"contact_iter_{n}", "sphere", (0.9, 0.9, 0.9), {"restitutioniterations": n})
+             for n in (0, 8)}
+    ok = peaks[8] >= peaks[0] + 0.15
+    results.append(Result("solver_contact_settings", Result.PASS if ok else Result.FAIL,
+                          f"stacked spheres, top one's highest point after the landing: {peaks[0]:.3f} with Bounce "
+                          f"Iterations 0, {peaks[8]:.3f} with 8 (expected 0.15 or more higher)"))
+    peaks = {on: stack_peak(f"contact_prop_{on}", "box", (0.9, 0.0, 0.9),
+                            {"restitutionpropagation": on, "restitutioniterations": 4}) for on in (0, 1)}
+    ok = peaks[1] >= peaks[0] + 0.3
+    results.append(Result("solver_contact_settings", Result.PASS if ok else Result.FAIL,
+                          f"stacked boxes of bounce 0.9, 0, 0.9, top one's highest point after the landing: "
+                          f"{peaks[0]:.3f} without Bounce Propagation, {peaks[1]:.3f} with it (expected 0.3 or more higher)"))
+    return results
+
+
 TESTS = {
     "ui": test_ui,
+    "solver_contact_settings": test_solver_contact_settings,
     "messages": test_messages,
     "cache": test_cache,
     "memory_estimate": test_memory_estimate,

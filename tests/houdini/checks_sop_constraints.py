@@ -401,6 +401,130 @@ def _first_break(kind, tag, cname, anchors, hang=None, enable=(), parms=None, na
     return gone[0] if gone else None
 
 
+# Break Thresholds scenes on the Box3D Solver SOP alone: a fixed box over a free one on a line `cname` (anchors together,
+# so a Soft line has Rest Length 0), the free box set by `hang`, and the thresholds' peak readings in them (frames 2 to 16).
+# key: (Constraint Names, free box's attributes, line attributes, frames, the reading's peak)
+BREAK_SCENES = {
+    "force": ("Hard", {}, {}, 8, 9806.65),
+    "angle": ("Soft", {"w": (0, 0, 6)}, {"restlength": 0.0}, 16, 0.377),
+    "torque": ("Soft", {"w": (0, 0, 6)}, {"restlength": 0.0}, 16, 2283.0),
+}
+
+
+def _destroy(tag):
+    keep_scene()
+    for node in [n for n in hou.node("/obj").children() if n.name().startswith(tag)]:
+        node.destroy()
+
+
+def _variance_survivors(tag, key, count, threshold, variance):
+    """How many of `count` lines are left at the end of BREAK_SCENES[key] (impact: Glue pairs of Strength 1e12 landing from
+    3 on a ground, 48 frames) with only that Threshold on, with `variance` on it: one scene of `count` copies, each 5 apart
+    (3 apart landing)."""
+    if key == "impact":
+        cname, frames, spacing = "Glue", 48, 3
+        boxes = []
+        for i in range(count):
+            boxes += [{"size": (1, 1, 1), "center": (spacing * i, 3, 0), "attrs": {"active": 1}},
+                      {"size": (1, 1, 1), "center": (spacing * i + 1, 3, 0), "attrs": {"active": 1}}]
+        pieces, pnames = packed_boxes(f"{tag}_pieces", boxes)
+        lines = constraint_lines(f"{tag}_network", [(pnames[2 * i], (spacing * i + 0.5, 3, 0), pnames[2 * i + 1],
+                                                      (spacing * i + 0.5, 3, 0), "Glue", {"strength": 1e12})
+                                                     for i in range(count)])
+        wide = dict(GROUND, size=(spacing * count + 20, 1, 20), center=(spacing * count / 2, -0.5, 0))
+        collision = packed_boxes(f"{tag}_ground", [wide])[0]
+    else:
+        cname, hang, line_attrs, frames, _ = BREAK_SCENES[key]
+        spacing = 5
+        boxes = []
+        for i in range(count):
+            boxes += [{"size": (1, 1, 1), "center": (spacing * i, 4, 0), "attrs": {"active": 0}},
+                      {"size": (1, 1, 1), "center": (spacing * i, 2, 0), "attrs": dict(hang, active=1)}]
+        pieces, pnames = packed_boxes(f"{tag}_pieces", boxes)
+        attrs = dict(HARD_HOLDS if cname == "Hard" else {}, **line_attrs)
+        lines = constraint_lines(f"{tag}_network", [(pnames[2 * i], (spacing * i, 3.5, 0), pnames[2 * i + 1],
+                                                      (spacing * i, 3.5, 0), cname, attrs) for i in range(count)])
+        collision = None
+    sop = solver_sop(f"{tag}_sop", geometry=pieces, constraints=lines, collision=collision)
+    set_parm(sop, ["enable_constraintbreaks"], 1)
+    set_parm(sop, ["constraint_names1"], cname)
+    for other in ("angle", "distance", "force", "impact", "torque"):
+        set_parm(sop, [f"constraint_use{other}1"], 1 if other == key else 0)
+    for name, value in {f"constraint_{key}threshold1": threshold, f"constraint_use{key}var1": 1,
+                        f"constraint_{key}var1": variance}.items():
+        set_parm(sop, [name], value)
+    left = play(sop, frames, lambda s, f: len(s.geometry(1).prims()))[frames]
+    _destroy(tag)
+    return left
+
+
+def test_solver_sop_break_variance_keys():
+    """Break Thresholds, Variance on the Force, Angle, Torque and Impact Thresholds (the Distance one is
+    `solver_sop_break_variance_bullet`'s): 24 lines (12 landing Glue pairs for Impact) read the same value, and each
+    threshold is scaled by a number of its own from 1 - Variance to 1 + Variance. A range wholly below the reading breaks
+    every line (0.4 times the peak reading, Variance 0.2), one wholly above it none (1000 times the peak, Variance 0.5) and one across it some but not all (the peak, Variance 0.9). The peaks: a Hard line holding
+    a 1000 kg box reads 9806.65 N, a Soft one on a box spinning at 6 rad/s 0.377 rad and 2283 N m, Glue pairs landing 19300."""
+    peaks = {key: scene[4] for key, scene in BREAK_SCENES.items()}
+    peaks["impact"] = 19300.0
+    cases = (("all", 0.4, 0.2), ("none", 1000.0, 0.5), ("some", 1.0, 0.9))
+    results = []
+    for key, peak in peaks.items():
+        count = 12 if key == "impact" else 24
+        left = {}
+        for label, scale, variance in cases:
+            left[label] = _variance_survivors(f"sop_vark_{key}_{label}", key, count, peak * scale, variance)
+        ok = left["all"] == 0 and left["none"] == count and 0 < left["some"] < count
+        results.append(Result("solver_sop_break_variance_keys", Result.PASS if ok else Result.FAIL,
+                              f"{key.capitalize()} Threshold, lines left of {count}: {left['all']} with {peaks[key] * 0.4:g} "
+                              f"and Variance 0.2 (expected 0), {left['none']} with {peaks[key] * 1000:g} and 0.5 "
+                              f"(expected {count}), {left['some']} with {peaks[key]:g} and 0.9 (expected some)"))
+    return results
+
+
+def test_solver_sop_break_attribute_scaling():
+    """Break Thresholds, Scale by Attribute on the Force, Angle and Torque Thresholds (the Impact one is
+    `solver_sop_break_impact_bullet`'s): a threshold that breaks a line goes on the same frame (within 1) when it is scaled
+    by an attribute (`mult`, here 1) and holds the line for the whole run when the line's attribute is 100."""
+    thresholds = {"force": 8000.0, "angle": 0.2, "torque": 1000.0}
+    results = []
+    for key, threshold in thresholds.items():
+        cname, hang, line_attrs, frames, _ = BREAK_SCENES[key]
+        if key == "force":  # a Hard line's force never changes: a Soft one's builds up over the run
+            cname, line_attrs = "Soft", {"restlength": 0.0}
+        gone = {}
+        for label, scaled, mult in (("unscaled", 0, 1.0), ("scaled by 1", 1, 1.0), ("scaled by 100", 1, 100.0)):
+            parms = {f"constraint_{key}threshold1": threshold, f"constraint_scale{key}1": scaled,
+                     f"constraint_{key}attrib1": "mult"}
+            gone[label] = _first_break("box3d", f"sop_scalek_{key}_{label.replace(' ', '_')}", cname,
+                                       ((0, 3.5, 0), (0, 3.5, 0)), hang=hang, enable=(key,), parms=parms, names=cname,
+                                       frames=frames, line_attrs=dict(line_attrs, mult=mult))
+        base = gone["unscaled"]
+        ok = (base is not None and gone["scaled by 1"] is not None and abs(gone["scaled by 1"] - base) <= 1
+              and gone["scaled by 100"] is None)
+        results.append(Result("solver_sop_break_attribute_scaling", Result.PASS if ok else Result.FAIL,
+                              f"{key.capitalize()} Threshold {threshold:g}, gone on frame: {base} unscaled, "
+                              f"{gone['scaled by 1']} scaled by an attribute of 1 (expected within 1 of it), "
+                              f"{gone['scaled by 100']} scaled by 100 (expected none)"))
+    return results
+
+
+def test_solver_sop_break_relative_from_frame():
+    """Break Thresholds, From Frame with Relative to Start Frame: a Hard line whose anchors are 2 apart, Distance Threshold
+    0.2 (it would go on the first frame), with From Frame 5 goes on frame 5 or 6, also with a Start Frame of 3, and with
+    Relative to Start Frame and a Start Frame of 3 on frame 8 or 9."""
+    results = []
+    for label, start, relative, want in (("Start Frame 1", 1, 0, 5), ("Start Frame 3", 3, 0, 5),
+                                         ("Start Frame 3, relative", 3, 1, 8)):
+        parms = {"constraint_distancethreshold1": 0.2, "constraint_usefromframe1": 1, "constraint_fromframe1": 5,
+                 "constraint_relfromframe1": relative, "startframe": start}
+        gone = _first_break("box3d", f"sop_relfrom_{start}{relative}", "Hard", ((0, 3.5, 0), (0, 1.5, 0)),
+                            enable=("distance",), parms=parms, names="Hard", frames=16)
+        results.append(Result("solver_sop_break_relative_from_frame",
+                              Result.PASS if gone is not None and want <= gone <= want + 1 else Result.FAIL,
+                              f"From Frame 5, {label}: gone on frame {gone} (expected {want} or {want + 1})"))
+    return results
+
+
 def test_solver_sop_break_atframe_bullet():
     """Break Thresholds, At Frame, against the RBD Bullet Solver SOP: a Glue too strong to break (Strength 1e12) with no
     threshold on goes at Frame 5 in both: the frame it is gone on differs by at most 1. Relative to Start Frame
@@ -1017,6 +1141,9 @@ def test_solver_sop_scaled_anchors_bullet():
 TESTS = {
     "solver_sop_scaled_anchors_bullet": test_solver_sop_scaled_anchors_bullet,
     "solver_sop_break_variance_bullet": test_solver_sop_break_variance_bullet,
+    "solver_sop_break_variance_keys": test_solver_sop_break_variance_keys,
+    "solver_sop_break_attribute_scaling": test_solver_sop_break_attribute_scaling,
+    "solver_sop_break_relative_from_frame": test_solver_sop_break_relative_from_frame,
     "solver_sop_break_scale_bullet": test_solver_sop_break_scale_bullet,
     "solver_sop_keep_broken_bullet": test_solver_sop_keep_broken_bullet,
     "solver_sop_break_impact_bullet": test_solver_sop_break_impact_bullet,

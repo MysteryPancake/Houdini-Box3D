@@ -136,6 +136,82 @@ def test_solver_sop_contacts():
     return results
 
 
+def test_solver_sop_false_color():
+    """Constraint Geometry's False Color Mode and Attribute (Visualization tab, `vis_mode`, `customattrib`) colour the
+    constraint lines in the guide by one attribute, as RBD Bullet Solver's: of two Soft lines on a 1 m box spinning at 6 rad/s
+    and a 0.6 m one spinning at 3 (each also carrying `mine` 1 and 4), the line with the larger absolute value of the
+    mode's attribute (Angle, Force, Torque, Custom `mine`) is red (1, 0.1, 0) and the other is blended from blue (0, 0.4, 1)
+    by its share of it (within 0.02), and with False Color Mode None both keep the colour they had (no blend)."""
+    boxes = []
+    for i, (size, spin) in enumerate(((1.0, 6.0), (0.6, 3.0))):
+        boxes += [{"size": (1, 1, 1), "center": (5 * i, 4, 0), "attrs": {"active": 0}},
+                  {"size": (size,) * 3, "center": (5 * i, 2, 0), "attrs": {"active": 1, "w": (0, 0, spin)}}]
+    pieces, names = packed_boxes("sop_falsecolor_pieces", boxes)
+    lines = constraint_lines("sop_falsecolor_network", [
+        (names[2 * i], (5 * i, 3.5, 0), names[2 * i + 1], (5 * i, 3.5, 0), "Soft", {"restlength": 0.0, "mine": mine})
+        for i, mine in enumerate((1.0, 4.0))])
+    results = []
+    blue, red = (0.0, 0.4, 1.0), (1.0, 0.1, 0.0)
+    for label, mode, attrib in (("None", 0, None), ("Angle", 1, "angle"), ("Force", 3, "force"),
+                                ("Torque", 5, "torque"), ("Custom mine", 6, "mine")):
+        sop = solver_sop(f"sop_falsecolor_{mode}", geometry=pieces, constraints=lines)
+        set_parm(sop, ["showconstraints"], 1)
+        set_parm(sop, ["vis_mode"], mode)
+        set_parm(sop, ["customattrib"], "mine")
+
+        def sample(s, f):
+            if f != 6:
+                return None
+            geo = s.node("switch_false_color").geometry()
+            return [(abs(prim.attribValue(attrib)) if attrib else 0.0, tuple(prim.attribValue("Cd")) if geo.findPrimAttrib("Cd") else None)
+                    for prim in geo.prims()]
+
+        rows = play(sop, 6, sample)[6]
+        if attrib is None:
+            colours = {row[1] for row in rows}
+            ok = len(rows) == 2 and len(colours) == 1 and (None in colours or red not in colours)
+            results.append(Result("solver_sop_false_color", Result.PASS if ok else Result.FAIL,
+                                  f"False Color Mode {label}: the two lines' colours {sorted(colours, key=str)} "
+                                  f"(expected one and the same, not red)"))
+            continue
+        top = max(value for value, _ in rows)
+        want = [tuple(b + (r - b) * value / top for b, r in zip(blue, red)) for value, _ in rows] if top > 0 else []
+        ok = (len(rows) == 2 and top > 0 and all(colour is not None and all(abs(a - b) < 0.02 for a, b in zip(colour, w))
+                                                 for (_, colour), w in zip(rows, want))
+              and rows[0][0] != rows[1][0])
+        results.append(Result("solver_sop_false_color", Result.PASS if ok else Result.FAIL,
+                              f"False Color Mode {label}: (value, colour) of the two lines {rows} (expected the larger "
+                              f"one red and the other blended from blue by its share)"))
+    return results
+
+
+def test_solver_sop_show_impacts():
+    """Show Impacts (Visualization tab, `showimpacts`, off by default) draws the impact points in the guide, in orange red
+    (1, 0.2, 0): a box landing on the ground with Add Impact Data on has some on the frames after, none with Show Impacts
+    off, and none with Visualize Geometries off."""
+    pieces, _ = packed_boxes("sop_showimpacts_pieces", [{"size": (1, 1, 1), "center": (0, 1, 0)}])
+    ground, _ = packed_boxes("sop_showimpacts_ground", [GROUND])
+    results = []
+    for label, show, visualize, want_points in (("on", 1, 1, True), ("off", 0, 1, False), ("Visualize Geometries off", 1, 0, False)):
+        sop = solver_sop(f"sop_showimpacts_{len(results)}", geometry=pieces, collision=ground)
+        set_parm(sop, ["addimpact"], 1)
+        set_parm(sop, ["showimpacts"], show)
+        set_parm(sop, ["visualizegeometries"], visualize)
+
+        def sample(s, f):
+            geo = s.node("switch_show_impacts").geometry()
+            return [tuple(round(c, 4) for c in pt.attribValue("Cd")) for pt in geo.points()]                 if geo.findPointAttrib("Cd") else [None] * len(geo.points())
+
+        seen = play(sop, 24, sample)
+        counts = [len(v) for v in seen.values()]
+        colours = {c for v in seen.values() for c in v}
+        ok = (max(counts) > 0 and colours == {(1.0, 0.2, 0.0)}) if want_points else max(counts) == 0
+        results.append(Result("solver_sop_show_impacts", Result.PASS if ok else Result.FAIL,
+                              f"Show Impacts {label}: most points in the guide in a frame {max(counts)} (expected "
+                              f"{'some' if want_points else 'none'}), colours {sorted(colours, key=str)}"))
+    return results
+
+
 def test_solver_sop_forces():
     """A POP Force inside the FORCES subnet (the asset's dive target and an editable node, so the
     asset stays locked) wired to PRESOLVE pushes a
@@ -1672,6 +1748,33 @@ def test_solver_sop_proxy():
                    f"rests at y={end[1][1]:.3f} (expected 0.5)" if end else "no matching piece in the outputs")]
 
 
+def test_solver_sop_transfer_to_proxy():
+    """Transfer to Proxy Geometry (Output / Attribute Transfer, `transfertoproxy`) copies the Transfer Attributes (here `id`,
+    which the Proxy input lacks) from the simulated pieces onto the Proxy output's packed pieces: with it on (the default)
+    the Proxy output has `id`, with it off (only `w` is copied then) it does not. The Geometry output (Transfer to
+    Geometry on) has it either way."""
+    results = []
+    for tag, on in (("on", 1), ("off", 0)):
+        proxy, names = packed_boxes(f"sop_proxyattr_{tag}_proxy", [GROUND, {"size": (1, 1, 1), "center": (0, 3, 0)}])
+        hires = new_geo(f"sop_proxyattr_{tag}_hires")
+        merge_in = create(hires, "object_merge", "proxy_in")
+        set_parm(merge_in, ["objpath1"], proxy)
+        unpack = create(hires, "unpack", "unpack")
+        unpack.setInput(0, merge_in)
+        set_parm(unpack, ["transfer_attributes", "transferattributes"], "name")
+        display(unpack)
+        sop = solver_sop(f"sop_proxyattr_{tag}", geometry=unpack.path(), proxy=proxy)
+        set_parm(sop, ["transferattributes"], "id")
+        set_parm(sop, ["transfertoproxy"], on)
+        got = play(sop, 3, lambda s, f: (s.geometry(2).findPointAttrib("id") is not None,
+                                         s.geometry(0).findPointAttrib("id") is not None))[3]
+        ok = got == (bool(on), True)
+        results.append(Result("solver_sop_transfer_to_proxy", Result.PASS if ok else Result.FAIL,
+                              f"Transfer to Proxy Geometry {on}: `id` on the Proxy output {got[0]} (expected {bool(on)}), "
+                              f"on the Geometry output {got[1]} (expected True)"))
+    return results
+
+
 def move_path(sop, node="move_pieces_geometry"):
     """1 if box3d_move_pieces (`node` in the Solver SOP `sop`) moved the pieces itself at its last cook, 0 if it took its
     fallback input (Transform Pieces), which it says in a node message, None if it never cooked or has errors."""
@@ -3157,4 +3260,7 @@ TESTS = {
     "solver_sop_pop_drag_bullet": test_solver_sop_pop_drag_bullet,
     "solver_sop_layout": test_solver_sop_layout,
     "solver_sop_proxy": test_solver_sop_proxy,
+    "solver_sop_false_color": test_solver_sop_false_color,
+    "solver_sop_show_impacts": test_solver_sop_show_impacts,
+    "solver_sop_transfer_to_proxy": test_solver_sop_transfer_to_proxy,
 }

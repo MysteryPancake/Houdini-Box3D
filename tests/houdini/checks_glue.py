@@ -5,6 +5,7 @@ import itertools
 
 import hou
 from b3dtest import (
+    box3d_solver,
     GROUND,
     close,
     constraint_lines,
@@ -857,9 +858,98 @@ def test_sticky_unequal_minimums():
                    f"alone; (impulse, normal x, first box's P x, second's) {shown} (expected normal x 1, P x 0.5 and 1)")]
 
 
+def sticky_networks_run(tag, sticky_network, use_internal, internal_on):
+    """Where the sticky lines of a box thrown onto the ground go in a DOP network of one object with two Constraint Networks,
+    `network_a` and `network_b`, each holding a Glue line between two far-off pieces, with the solver's External Constraint
+    Network `sticky_network` and Use Internal Constraint Networks `use_internal`. internal_on: "none" (both networks
+    external), "a" (Attach Internal Constraints to Object on `network_a` only) or "both". Returns {where: (lines, sticky
+    lines)} for each external network (`network_a`) and the object's internal one (`pieces`), those that exist."""
+    def piece(center, active, **extra):
+        return {"size": (1, 1, 1), "center": center,
+                "attrs": dict({"active": active, "minstickycollisionimpulse": -1.0, "maxstickycollisionpoints": 1,
+                               "stickycollisionignore": ""}, **extra)}
+
+    pieces = [piece((0, 0.5, 8), 0), piece((1, 0.5, 8), 1), piece((0, 0.5, 12), 0), piece((1, 0.5, 12), 1),
+              piece((0, 1.5, 0), 1, v=(4.0, 0.0, 0.0), minstickycollisionimpulse=0.0),
+              dict(GROUND, attrs={"active": 0, "minstickycollisionimpulse": -1.0, "maxstickycollisionpoints": 1,
+                                  "stickycollisionignore": ""})]
+    dop = new_dopnet(tag)
+    path, names = packed_boxes(tag + "_pieces", pieces)
+    last = packed_object(dop, "pieces", path, keep_velocity=True)
+    for key, (a, b, z) in (("a", (0, 1, 8)), ("b", (2, 3, 12))):
+        glue = create(dop, "glueconrel", f"glue_{key}")
+        set_parm(glue, ["strength"], 1e7)
+        lines = constraint_lines(f"{tag}_lines_{key}", [(names[a], (0, 0.5, z), names[b], (1, 0.5, z), "Glue")])
+        net = create(dop, "constraintnetwork", f"network_{key}")
+        net.setInput(0, last)
+        set_parm(net, ["soppath", "constraintsoppath", "geosoppath"], lines)
+        net.setInput(1, glue)
+        if internal_on == "both" or (internal_on == "a" and key == "a"):
+            set_parm(net, ["attachinternal", "internalconstraints", "useinternal", "attachtoobject",
+                           "attachinternalconstraints"], 1)
+        last = net
+    solver = box3d_solver(dop, last)
+    set_parm(solver, ["stickynetwork"], sticky_network)
+    set_parm(solver, ["stickyinternal"], use_internal)
+    finish(dop, solver)
+
+    def sample(sim, f):
+        if f != 40:
+            return None
+        found = {}
+        for rel in sim.relationships():
+            for data in [rel] + list(rel.findAllSubData("*", recurse=True).values()):
+                try:
+                    geo = data.geometry()
+                except Exception:
+                    continue
+                if geo is not None and geo.findPrimAttrib("constraint_name") is not None:
+                    group = geo.findPrimGroup("stickycollisions")
+                    found[rel.name()] = (len(geo.prims()), len(group.prims()) if group is not None else 0)
+                    break
+        for obj in sim.objects():
+            geo = obj.geometry("ConstraintGeometry") if obj.findSubData("ConstraintGeometry") is not None else None
+            if geo is not None and geo.findPrimAttrib("constraint_name") is not None:
+                group = geo.findPrimGroup("stickycollisions")
+                found[obj.name()] = (len(geo.prims()), len(group.prims()) if group is not None else 0)
+        return found
+
+    return step(dop, 40, sample)[40]
+
+
+def test_sticky_networks():
+    """The Box3D Solver's External Constraint Network and Use Internal Constraint Networks (Advanced / Sticky Collisions)
+    choose which network takes a sticky collision's Glue line, in a DOP network with two Constraint Networks: with a name
+    the line goes into that network (`network_a`, then `network_b`) and the other has none, and with none into one of them.
+    With Attach Internal Constraints to Object on `network_a` only, the line goes into the object's internal network when
+    Use Internal Constraint Networks is on, whatever External Constraint Network says (`network_b`), and into `network_b`
+    when it is off."""
+    results = []
+
+    def sticky(found, where):
+        return found.get(where, (0, 0))[1]
+
+    for label, name, internal, attach, want in (
+            ("External Constraint Network network_a", "network_a", 1, "none", {"network_a": 1, "network_b": 0}),
+            ("External Constraint Network network_b", "network_b", 1, "none", {"network_a": 0, "network_b": 1}),
+            ("no External Constraint Network", "", 1, "none", None),
+            ("internal on, network_a attached, External network_b", "network_b", 1, "a", {"pieces": 1, "network_b": 0}),
+            ("internal off, network_a attached, External network_b", "network_b", 0, "a", {"pieces": 0, "network_b": 1})):
+        found = sticky_networks_run(f"sticky_net_{len(results)}", name, internal, attach)
+        got = {where: sticky(found, where) for where in ("network_a", "network_b", "pieces")}
+        if want is None:  # one network, one line
+            ok = sum(got.values()) == 1 and got["pieces"] == 0
+        else:
+            ok = all(got[where] == count for where, count in want.items()) and sum(got.values()) == sum(want.values())
+        results.append(Result("sticky_networks", Result.PASS if ok else Result.FAIL,
+                              f"{label}: sticky lines {got} (expected {want or 'one in one of the two networks'})"))
+    return results
+
+
 TESTS = {
     "sticky_collisions": test_sticky_collisions,
     "sticky_unequal_minimums": test_sticky_unequal_minimums,
+    "sticky_networks": test_sticky_networks,
     "sidefx_glue": test_sidefx_glue,
     "glue_impact": test_glue_impact,
     "glue_strength_attribute": test_glue_strength_attribute,

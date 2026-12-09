@@ -79,7 +79,7 @@ Load only the file for the area you are changing.
 | [docs/agents/solver-sop-constraints.md](docs/agents/solver-sop-constraints.md) | Solver SOP: joint settings, Break Thresholds, constraint attribute updates |
 | [docs/agents/constraint-properties.md](docs/agents/constraint-properties.md) | Box3D Constraint Properties asset |
 | [docs/agents/configure.md](docs/agents/configure.md) | Box3D Configure asset |
-| [docs/agents/status.md](docs/agents/status.md), [status-areas.md](docs/agents/status-areas.md), [status-tests.md](docs/agents/status-tests.md) | Unverified; settings no test sets |
+| [docs/agents/status.md](docs/agents/status.md), [status-areas.md](docs/agents/status-areas.md) | Unverified |
 | [docs/agents/todo.md](docs/agents/todo.md) | TODO, features to add to the Box3D fork |
 | [docs/agents/glue-plan.md](docs/agents/glue-plan.md) | Plan to simplify Glue toward Bullet's single path (delete when done) |
 | [docs/agents/sop-tests.md](docs/agents/sop-tests.md) | Writing Houdini tests on the Solver SOP, and what stays on the DOP |

@@ -4,10 +4,11 @@ colliders, the ground box and its guide."""
 import math
 
 import hou
-from b3dtest import (GROUND, Result, close, constraint_lines, create, display, new_geo, packed_boxes, set_expression,
-                     set_parm)
+from b3dtest import (GROUND, Result, close, constraint_lines, create, display, new_geo, packed_boxes, packed_positions,
+                     point_attributes, set_expression, set_parm, step)
 
-from checks_sop_common import _both_sops, bullet_sop, named_positions, play, solver_sop, unpacked
+from checks_sop_common import (_both_sops, bullet_sop, GEOREP_VALUES, named_positions, plain_scene, play, solver_sop,
+                               unpacked)
 
 
 def test_solver_sop_collision():
@@ -624,6 +625,139 @@ def test_solver_sop_unpacked_collision_attributes_bullet():
     return results
 
 
+def collision_shape_bounds(tag, settings, pair=False):
+    """(minimum, maximum) corners of what Export Collision Shapes draws for a static packed collider (a 1 m box at the
+    origin, or with `pair` two 1 m boxes at x = -2 and 2 in one packed primitive) with the Solver SOP's Collision
+    settings `settings`, and its number of polygons."""
+    if pair:
+        geo = new_geo(f"sop_cshape_{tag}_collider")
+        boxes = [create(geo, "box", f"box{i}") for i in range(2)]
+        merge = create(geo, "merge", "both")
+        for i, (box, x) in enumerate(zip(boxes, (-2.0, 2.0))):
+            set_parm(box, ["t"], (x, 0, 0))
+            merge.setInput(i, box)
+        pack = create(geo, "pack", "pack")
+        pack.setInput(0, merge)
+        wr = create(geo, "attribwrangle", "attributes")
+        wr.setInput(0, pack)
+        set_parm(wr, ["class"], 2)
+        set_parm(wr, ["snippet"], 's@name = "pair"; i@active = 0;')
+        display(wr)
+        collider = wr.path()
+    else:
+        collider, _ = packed_boxes(f"sop_cshape_{tag}_collider", [{"size": (1, 1, 1), "center": (0, 0, 0),
+                                                                    "attrs": {"active": 0}}])
+    pieces, _ = packed_boxes(f"sop_cshape_{tag}_pieces", [{"size": (1, 1, 1), "center": (0, 20, 0)}])
+    sop = solver_sop(f"sop_cshape_{tag}", geometry=pieces, collision=collider)
+    for name, value in dict(settings, exportshapes=1).items():
+        set_parm(sop, [name], value)
+    geo = sop.parent()
+    imp = create(geo, "dopimport", "import_shapes")
+    set_parm(imp, ["doppath"], sop.node("dopnet").path())
+    set_parm(imp, ["objpattern"], "collision")
+    set_parm(imp, ["geodatapath"], "Box3DShapes")
+    play(sop, 3, lambda s_, f: None)
+    lines = imp.geometry()
+    box = lines.boundingBox()
+    return tuple(box.minvec()), tuple(box.maxvec()), len(lines.prims())
+
+
+def test_solver_sop_collision_shape():
+    """The Collision tab's Shape settings (Default Shape, Auto Fit, Create Convex Hull per Set of Connected Primitives,
+    Box Size, Radius, Length, Offset and Rotation) shape a static packed collider as the Properties tab's do the pieces,
+    read back from Export Collision Shapes (within 0.03): the 1 m box is its own hull by default (0.5 each way), a
+    sphere fitted to it reaches its corners (0.866), by hand a sphere of radius 0.25, a box of half size 0.5 0.25 0.5
+    (also offset 0.5 up and, with half size 1 0.25 0.5, turned 90 degrees about z) and a capsule of radius 0.25 and a
+    straight part of 1.5 (a Length left at its default of 1 is not set, so Length 1.5). Two separate boxes in one
+    collider are two hulls with a hull per connected set (12 polygons) and one around both without it (6)."""
+    sphere, box, capsule = (GEOREP_VALUES.index(n) for n in ("sphere", "box", "capsule"))
+    cases = (
+        ("default hull", {}, (-0.5, -0.5, -0.5), (0.5, 0.5, 0.5)),
+        ("sphere fitted", {"collision_defaultshape": sphere}, (-0.866,) * 3, (0.866,) * 3),
+        ("sphere radius 0.25", {"collision_defaultshape": sphere, "collision_autofit": 0, "collision_bullet_radius": 0.25},
+         (-0.25,) * 3, (0.25,) * 3),
+        ("box half size 0.5 0.25 0.5", {"collision_defaultshape": box, "collision_autofit": 0,
+                                        "collision_bullet_primS": (0.5, 0.25, 0.5)}, (-0.5, -0.25, -0.5), (0.5, 0.25, 0.5)),
+        ("same offset 0.5 up", {"collision_defaultshape": box, "collision_autofit": 0,
+                                "collision_bullet_primS": (0.5, 0.25, 0.5), "collision_bullet_primT": (0, 0.5, 0)},
+         (-0.5, 0.25, -0.5), (0.5, 0.75, 0.5)),
+        ("box half size 1 0.25 0.5 turned 90 about z", {"collision_defaultshape": box, "collision_autofit": 0,
+                                                       "collision_bullet_primS": (1.0, 0.25, 0.5),
+                                                       "collision_bullet_primR": (0, 0, 90)},
+         (-0.25, -1.0, -0.5), (0.25, 1.0, 0.5)),
+        ("capsule radius 0.25 length 1.5", {"collision_defaultshape": capsule, "collision_autofit": 0,
+                                            "collision_bullet_radius": 0.25, "collision_bullet_length": 1.5},
+         (-0.25, -1.0, -0.25), (0.25, 1.0, 0.25)),
+    )
+    results = []
+    for i, (label, settings, low, high) in enumerate(cases):
+        got_low, got_high, _ = collision_shape_bounds(f"shape{i}", settings)
+        off = max(abs(a - b) for a, b in zip(got_low + got_high, low + high))
+        results.append(Result("solver_sop_collision_shape", Result.PASS if off < 0.03 else Result.FAIL,
+                              f"{label}: bounds {tuple(round(c, 3) for c in got_low)} to "
+                              f"{tuple(round(c, 3) for c in got_high)} (expected {low} to {high})"))
+    for per_set, want in ((1, 12), (0, 6)):
+        faces = collision_shape_bounds(f"pair{per_set}", {"collision_hullperconnected": per_set}, pair=True)[2]
+        results.append(Result("solver_sop_collision_shape", Result.PASS if faces == want else Result.FAIL,
+                              f"two separate boxes, Hull per Connected Set {per_set}: {faces} polygons (expected {want})"))
+    return results
+
+
+def test_solver_sop_collision_material():
+    """The Collision tab's Material and Contacts settings. All five (Rolling Resistance, Conveyor Velocity, Linear and
+    Angular Damping, Contact Recycling) reach the collider's points, which carry them as attributes. A ground box
+    collider with Conveyor Velocity (2, 0, 0) and friction 1 carries a resting box along x (more than 1 m in 2 s,
+    against under 0.05 without), and with Rolling Resistance 0.3 slows a ball rolling at 3 m/s on it to under 2 m/s
+    (about 3 without)."""
+    results = []
+    ground, _ = packed_boxes("sop_cmat_ground", [GROUND])
+    pieces, _ = packed_boxes("sop_cmat_pieces", [{"size": (1, 1, 1), "center": (0, 3, 0)}])
+    sop = solver_sop("sop_cmat", geometry=pieces, collision=ground)
+    settings = {"collision_rollingresistance": 0.2, "collision_tangentvelocity": (1.0, 0.0, 2.0),
+                "collision_lineardamping": 0.4, "collision_angulardamping": 0.6, "collision_contactrecycling": 0}
+    for name, value in settings.items():
+        set_parm(sop, [name], value)
+    play(sop, 2, lambda s_, f: None)
+    got = collider_points(sop)
+    attrs = got[0][0] if got and got[0] else {}
+    seen = {name: attrs.get(name[len("collision_"):]) for name in settings}
+
+    def same(a, b):
+        a, b = (v if isinstance(v, tuple) else (v,) for v in (a, b))
+        return len(a) == len(b) and all(abs(x - y) < 1e-5 for x, y in zip(a, b))
+
+    ok = all(seen[name] is not None and same(seen[name], value) for name, value in settings.items())
+    results.append(Result("solver_sop_collision_material", Result.PASS if ok else Result.FAIL,
+                          f"the collider's point attributes {seen} (expected {settings})"))
+
+    moved = {}
+    for belt in (0, 1):
+        net, names = plain_scene(f"cmat_belt_{belt}", [{"size": (1, 1, 1), "center": (0, 0.5, 0),
+                                                        "attrs": {"active": 1, "friction": 1.0, "bounce": 0.0}}],
+                                 ground={"friction": 1.0, "bounce": 0.0, "tangentvelocity": (2.0, 0.0, 0.0)} if belt
+                                 else {"friction": 1.0, "bounce": 0.0})
+        track = step(net, 48, lambda sim, f: packed_positions(sim, "pieces")[names[0]])
+        moved[belt] = abs(track[48][0] - track[1][0])
+    ok = moved[1] > 1.0 and moved[0] < 0.05
+    results.append(Result("solver_sop_collision_material", Result.PASS if ok else Result.FAIL,
+                          f"box moved {moved[1]:.3f} m along x in 2 s on a collider with Conveyor Velocity 2 "
+                          f"(expected over 1) and {moved[0]:.3f} m without (expected under 0.05)"))
+
+    speeds = {}
+    for rr in (0.0, 0.3):
+        net, names = plain_scene(f"cmat_roll_{int(rr * 10)}", [
+            {"size": (1, 1, 1), "center": (0, 0.5, 0), "attrs": {"active": 1, "bullet_georep": "sphere", "bounce": 0.0,
+                                                                  "v": (3.0, 0.0, 0.0), "w": (0.0, 0.0, -6.0)}}],
+                                 ground={"bounce": 0.0, "rollingresistance": rr})
+        v = step(net, 48, lambda sim, f: point_attributes(sim, "pieces", names[0], ["v"])["v"])[48]
+        speeds[rr] = math.hypot(v[0], v[2])
+    ok = speeds[0.0] > 2.8 and speeds[0.3] < 2.0
+    results.append(Result("solver_sop_collision_material", Result.PASS if ok else Result.FAIL,
+                          f"ball rolling at 3 m/s after 2 s: {speeds[0.0]:.2f} on a collider with Rolling Resistance 0, "
+                          f"{speeds[0.3]:.2f} with 0.3 (expected about 3 and under 2)"))
+    return results
+
+
 def test_solver_sop_ground():
     """The Ground Collision menu on the Box3D Solver SOP: None lets a box fall, Ground Box (Position and
     Rotation) holds it at the plane, Height Field holds it on a flat HeightField SOP (also with Use
@@ -789,6 +923,8 @@ TESTS = {
     "solver_sop_collision": test_solver_sop_collision,
     "solver_sop_collision_names": test_solver_sop_collision_names,
     "solver_sop_ground": test_solver_sop_ground,
+    "solver_sop_collision_shape": test_solver_sop_collision_shape,
+    "solver_sop_collision_material": test_solver_sop_collision_material,
     "solver_sop_collision_static": test_solver_sop_collision_static,
     "solver_sop_ground_guide": test_solver_sop_ground_guide,
     "solver_sop_collision_prim_names": test_solver_sop_collision_prim_names,
