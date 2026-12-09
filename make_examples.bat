@@ -8,9 +8,9 @@ rem   make_examples.bat --list            list the names
 rem   make_examples.bat --no-samples      only the scenes (--samples: only Box3D's samples)
 rem   make_examples.bat --check           also simulate each scene and print timings
 rem Build the plugin first (build.bat): the scenes need it loaded.
-rem Finds Houdini the same way as build.bat.
+rem Finds Houdini with tools\find_houdini.bat.
 
-rem --- Find Houdini: HFS, else the registry, else the newest install (tools\find_houdini.bat) ---
+rem --- Find Houdini: tools\find_houdini.bat (its header gives the order) ---
 call "%~dp0tools\find_houdini.bat"
 if errorlevel 1 exit /b 1
 set "HYTHON=!HFS!\bin\hython.exe"

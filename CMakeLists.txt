@@ -4,6 +4,17 @@ project(Box3DDOP LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
+# Every configure of this file caches B3DOP_CACHE_MARK, and every saved cache has CMAKE_CACHEFILE_DIR: a saved cache
+# without the mark was written by an older CMakeLists.txt (read by the Houdini section, B3DOP_AUTO_HOUDINI_DIR).
+# B3DOP_OLD_HOUDINI_DIR is its Houdini_DIR as saved, before the Houdini section changes it (read by the hython search).
+if(DEFINED CACHE{CMAKE_CACHEFILE_DIR} AND NOT DEFINED CACHE{B3DOP_CACHE_MARK})
+    set(B3DOP_OLD_CACHE ON)
+    set(B3DOP_OLD_HOUDINI_DIR "$CACHE{Houdini_DIR}")
+else()
+    set(B3DOP_OLD_CACHE OFF)
+endif()
+set(B3DOP_CACHE_MARK ON CACHE INTERNAL "Cached by every configure: a saved cache without it is from an older CMakeLists.txt")
+
 # compile_commands.json in the build folder, for clang-tidy and IDEs.
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
@@ -31,6 +42,24 @@ option(BOX3DDOP_WARNINGS_AS_ERRORS "Treat compiler warnings in our code as error
 # Where the Box3D source tree lives (the folder containing its CMakeLists.txt,
 # i.e. the INNER box3d folder if your zip unpacks as box3d/box3d/...).
 set(BOX3D_DIR "${CMAKE_CURRENT_SOURCE_DIR}/extern/box3d" CACHE PATH "Path to Box3D source")
+
+# A clone made without --recurse-submodules has an empty extern/box3d: fetch it (only the default folder:
+# a BOX3D_DIR given elsewhere is the user's to fix).
+if(NOT EXISTS "${BOX3D_DIR}/CMakeLists.txt" AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/.git"
+   AND "${BOX3D_DIR}" STREQUAL "${CMAKE_CURRENT_SOURCE_DIR}/extern/box3d")
+    find_package(Git QUIET)
+    if(GIT_FOUND)
+        message(STATUS "Fetching the Box3D submodule")
+        execute_process(COMMAND "${GIT_EXECUTABLE}" submodule update --init --recursive
+            WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" RESULT_VARIABLE B3DOP_SUBMODULE_RESULT)
+        if(NOT B3DOP_SUBMODULE_RESULT EQUAL 0)
+            message(FATAL_ERROR "git submodule update failed (${B3DOP_SUBMODULE_RESULT})")
+        endif()
+    else()
+        message(FATAL_ERROR "extern/box3d is empty and git was not found to fetch it: install git, or run "
+                            "'git submodule update --init --recursive'")
+    endif()
+endif()
 
 # ---------------------------------------------------------------------------
 # Box3D, built as a static library and linked into our plugin DLL.
@@ -193,19 +222,102 @@ b3dop_add_test(worlds)
 b3dop_add_test(quadrics)
 b3dop_add_test(breakrules)
 
+# The Houdini search's version sorting (cmake/HoudiniInstall.cmake), run against fake install folders: it is CMake
+# code the core-only CI build never loads otherwise.
+add_test(NAME cmake_houdini_install
+    COMMAND ${CMAKE_COMMAND} -DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}
+        -DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/houdini_install_test
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/cmake/test_houdini_install.cmake)
+
 if(BOX3DDOP_CORE_ONLY)
     return()
 endif()
 
 # ---------------------------------------------------------------------------
-# Houdini plugin. Run cmake from a shell with the Houdini environment set so
-# HFS is set (Windows: "Houdini Command Line Tools"; Linux: source houdini_setup),
-# or pass -DCMAKE_PREFIX_PATH=<HFS>/toolkit/cmake
+# Houdini plugin. Which Houdini: -DHoudini_ROOT=<HFS>/toolkit/cmake if given (find_package checks <Package>_ROOT
+# on its own, policy CMP0074), else HFS if it is set (Windows: "Houdini Command Line Tools"; Linux:
+# source houdini_setup), else -DCMAKE_PREFIX_PATH=<HFS>/toolkit/cmake, else the newest install
+# (cmake/HoudiniInstall.cmake). To pick one, pass -DHoudini_ROOT or set HFS.
 # ---------------------------------------------------------------------------
-# You can also skip HFS and pass -DHoudini_ROOT=<HFS>/toolkit/cmake: find_package
-# checks <Package>_ROOT on its own (policy CMP0074, CMake 3.12+).
-if(DEFINED ENV{HFS})
-    list(APPEND CMAKE_PREFIX_PATH "$ENV{HFS}/toolkit/cmake")
+# find_package caches Houdini_DIR: forget it when that folder is gone, or when Houdini_ROOT or HFS names another
+# install, so the choice above is made again. Only a Houdini_DIR the search itself cached (B3DOP_AUTO_HOUDINI_DIR,
+# set after find_package) is forgotten that way: one passed with -DHoudini_DIR is the user's pick and wins.
+# A cache from an older CMakeLists.txt (B3DOP_OLD_CACHE, at the top) has a Houdini_DIR the old scripts' search found
+# and no B3DOP_AUTO_HOUDINI_DIR: take it as the search's own. After find_package B3DOP_AUTO_HOUDINI_DIR is always
+# defined.
+# A Houdini_DIR passed with -D keeps CMake's "specified on the command line" help string in the cache (find_package
+# leaves it), so it is the user's pick even when it equals the value the search cached. One set in a cache editor
+# (cmake-gui, ccmake) keeps find_package's help string, but differs from the value the search cached.
+# A Houdini_DIR without HoudiniConfig.cmake (a folder that is gone, or the wrong one passed with -D) is dropped first,
+# so it is neither taken as the user's pick nor turns the search off.
+# hython (BOX3DDOP_HYTHON, below) is found again when Houdini_DIR changes, so the asset step runs the new install's.
+if(Houdini_DIR AND NOT EXISTS "${Houdini_DIR}/HoudiniConfig.cmake")
+    message(WARNING "Houdini_DIR (${Houdini_DIR}) has no HoudiniConfig.cmake: ignored, Houdini is looked for again")
+    unset(Houdini_DIR CACHE)
+endif()
+get_property(B3DOP_HOUDINI_DIR_HELP CACHE Houdini_DIR PROPERTY HELPSTRING)
+if(B3DOP_HOUDINI_DIR_HELP MATCHES "specified on the command line"
+   OR (Houdini_DIR AND B3DOP_AUTO_HOUDINI_DIR AND NOT "${Houdini_DIR}" STREQUAL "${B3DOP_AUTO_HOUDINI_DIR}"))
+    set(B3DOP_AUTO_HOUDINI_DIR "" CACHE INTERNAL "The Houdini_DIR the search cached itself")
+endif()
+if(Houdini_DIR AND NOT DEFINED B3DOP_AUTO_HOUDINI_DIR AND B3DOP_OLD_CACHE)
+    set(B3DOP_AUTO_HOUDINI_DIR "${Houdini_DIR}" CACHE INTERNAL "The Houdini_DIR the search cached itself")
+endif()
+# An HFS that is not an install with the HDK (stale, or another version's runtime only) is ignored, and must
+# not reach hconfig, which houdini_configure_target runs and which fails when HFS names another install.
+if(DEFINED ENV{HFS} AND NOT EXISTS "$ENV{HFS}/toolkit/cmake")
+    unset(ENV{HFS})
+endif()
+set(B3DOP_HOUDINI_HINTS "")
+# Houdini_ROOT (variable, then environment) counts only when it holds HoudiniConfig.cmake (<HFS>/toolkit/cmake), as
+# HFS counts only with toolkit/cmake: a stale one must not drop the cached Houdini_DIR or turn the search off.
+set(B3DOP_HOUDINI_ROOT "")
+foreach(B3DOP_ROOT_CANDIDATE IN ITEMS "${Houdini_ROOT}" "$ENV{Houdini_ROOT}")
+    file(TO_CMAKE_PATH "${B3DOP_ROOT_CANDIDATE}" B3DOP_ROOT_CANDIDATE)
+    if(NOT B3DOP_HOUDINI_ROOT AND B3DOP_ROOT_CANDIDATE AND EXISTS "${B3DOP_ROOT_CANDIDATE}/HoudiniConfig.cmake")
+        set(B3DOP_HOUDINI_ROOT "${B3DOP_ROOT_CANDIDATE}")
+    endif()
+endforeach()
+# The toolkit/cmake folder asked for, in find_package's order: Houdini_ROOT, then HFS.
+set(B3DOP_WANTED_CMAKE "")
+if(B3DOP_HOUDINI_ROOT)
+    set(B3DOP_WANTED_CMAKE "${B3DOP_HOUDINI_ROOT}")
+elseif(DEFINED ENV{HFS})
+    set(B3DOP_WANTED_CMAKE "$ENV{HFS}/toolkit/cmake")
+endif()
+if(B3DOP_WANTED_CMAKE AND Houdini_DIR)
+    file(TO_CMAKE_PATH "${B3DOP_WANTED_CMAKE}" B3DOP_WANTED_CMAKE)
+    # REALPATH, not ABSOLUTE: it expands Windows short names (an HFS of C:\PROGRA~1\...) to the long ones.
+    get_filename_component(B3DOP_WANTED_CMAKE "${B3DOP_WANTED_CMAKE}" REALPATH)
+    file(TO_CMAKE_PATH "${Houdini_DIR}" B3DOP_CACHED_CMAKE)
+    get_filename_component(B3DOP_CACHED_CMAKE "${B3DOP_CACHED_CMAKE}" REALPATH)
+    # Windows paths are case-insensitive: a case difference alone must not drop the cache.
+    if(WIN32)
+        string(TOLOWER "${B3DOP_WANTED_CMAKE}" B3DOP_WANTED_CMAKE)
+        string(TOLOWER "${B3DOP_CACHED_CMAKE}" B3DOP_CACHED_CMAKE)
+    endif()
+    if(NOT B3DOP_CACHED_CMAKE STREQUAL B3DOP_WANTED_CMAKE AND "${Houdini_DIR}" STREQUAL "${B3DOP_AUTO_HOUDINI_DIR}")
+        unset(Houdini_DIR CACHE)
+    endif()
+endif()
+if(DEFINED ENV{HFS} AND EXISTS "$ENV{HFS}/toolkit/cmake")
+    # Before any CMAKE_PREFIX_PATH given, so HFS wins over a Houdini named there (the order above).
+    list(PREPEND CMAKE_PREFIX_PATH "$ENV{HFS}/toolkit/cmake")
+elseif(NOT Houdini_DIR AND NOT B3DOP_HOUDINI_ROOT)
+    include(cmake/HoudiniInstall.cmake)
+    b3dop_find_houdini_install(B3DOP_FOUND_HFS)
+    if(B3DOP_FOUND_HFS)
+        message(STATUS "Houdini install search found: ${B3DOP_FOUND_HFS}")
+        # As a hint, which find_package tries after any CMAKE_PREFIX_PATH given (cache or environment), so a Houdini
+        # named there wins and unrelated prefix paths (conda, vcpkg) do not stop the search.
+        set(B3DOP_HOUDINI_HINTS HINTS "${B3DOP_FOUND_HFS}/toolkit/cmake")
+    elseif(CMAKE_PREFIX_PATH OR DEFINED ENV{CMAKE_PREFIX_PATH})
+        # find_package looks there and reports a failure itself.
+    else()
+        message(FATAL_ERROR "No Houdini install with the HDK (toolkit/cmake) was found. Set HFS (Windows: the "
+                            "Houdini Command Line Tools shell; Linux: source houdini_setup) or pass "
+                            "-DHoudini_ROOT=<HFS>/toolkit/cmake")
+    endif()
 endif()
 # On Windows Houdini uses $HOME as its preferences folder when it is set, and Git
 # Bash / MSYS set it, so a build from there installed into C:/Users/<you>/houdiniX.Y
@@ -214,7 +326,21 @@ endif()
 if(WIN32 AND DEFINED ENV{HOME} AND NOT DEFINED ENV{HOUDINI_USER_PREF_DIR})
     unset(ENV{HOME})
 endif()
-find_package(Houdini REQUIRED)
+set(B3DOP_HOUDINI_DIR_GIVEN "${Houdini_DIR}")
+find_package(Houdini REQUIRED ${B3DOP_HOUDINI_HINTS})
+if(NOT B3DOP_HOUDINI_DIR_GIVEN)
+    set(B3DOP_AUTO_HOUDINI_DIR "${Houdini_DIR}" CACHE INTERNAL "The Houdini_DIR the search cached itself")
+elseif(NOT DEFINED B3DOP_AUTO_HOUDINI_DIR)
+    # The user passed -DHoudini_DIR: defined but empty, so the build folder is never taken for an old one above.
+    set(B3DOP_AUTO_HOUDINI_DIR "" CACHE INTERNAL "The Houdini_DIR the search cached itself")
+endif()
+message(STATUS "Houdini: ${Houdini_DIR}")
+include(cmake/HoudiniCompiler.cmake)
+get_filename_component(B3DOP_HFS_ROOT "${Houdini_DIR}/../.." ABSOLUTE)
+# houdini_configure_target runs the install's own tools, which read HFS: make it the install found, whichever way
+# that was chosen (the search and a cached Houdini_DIR leave it unset).
+set(ENV{HFS} "${B3DOP_HFS_ROOT}")
+b3dop_check_houdini_compiler("${B3DOP_HFS_ROOT}")
 
 add_library(Box3DDOP SHARED
     # dop/: the DOP data types (nodes) and their registration
@@ -344,8 +470,40 @@ add_custom_command(TARGET Box3DDOP POST_BUILD
 # plugin is relinked or any script in tools/assets/ changes. Problems print a warning and never fail the build.
 option(BOX3DDOP_MAKE_HDA "Build the Box3D digital assets (Packed Object, Configure, Constraint Properties, Solver SOP) with hython after the plugin" ON)
 if(BOX3DDOP_MAKE_HDA)
+    # A hython the search cached (B3DOP_AUTO_HYTHON) belongs to the install it was found for: find it again when
+    # Houdini_DIR names another, or when that install is unknown (a cache from an older CMakeLists.txt has no
+    # B3DOP_HYTHON_HOUDINI_DIR). One the user passed (-DBOX3DDOP_HYTHON: another value than the search's, or any value
+    # on the first configure, or in an older cache one outside the bin folder of the install it was configured for) is
+    # kept.
+    set(B3DOP_HYTHON_GIVEN OFF)
+    if(BOX3DDOP_HYTHON AND DEFINED B3DOP_AUTO_HYTHON AND NOT "${BOX3DDOP_HYTHON}" STREQUAL "${B3DOP_AUTO_HYTHON}")
+        set(B3DOP_HYTHON_GIVEN ON)
+    elseif(BOX3DDOP_HYTHON AND NOT DEFINED B3DOP_HYTHON_HOUDINI_DIR AND NOT B3DOP_OLD_CACHE)
+        set(B3DOP_HYTHON_GIVEN ON)
+    elseif(BOX3DDOP_HYTHON AND NOT DEFINED B3DOP_HYTHON_HOUDINI_DIR)
+        # The older CMakeLists.txt looked for hython only in <its Houdini_DIR>/../../bin.
+        get_filename_component(B3DOP_HYTHON_BIN "${BOX3DDOP_HYTHON}" DIRECTORY)
+        get_filename_component(B3DOP_HYTHON_BIN "${B3DOP_HYTHON_BIN}" REALPATH)
+        get_filename_component(B3DOP_OLD_BIN "${B3DOP_OLD_HOUDINI_DIR}/../../bin" REALPATH)
+        if(WIN32)
+            string(TOLOWER "${B3DOP_HYTHON_BIN}" B3DOP_HYTHON_BIN)
+            string(TOLOWER "${B3DOP_OLD_BIN}" B3DOP_OLD_BIN)
+        endif()
+        if(NOT B3DOP_HYTHON_BIN STREQUAL B3DOP_OLD_BIN)
+            set(B3DOP_HYTHON_GIVEN ON)
+        endif()
+    endif()
+    if(NOT B3DOP_HYTHON_GIVEN AND NOT "${B3DOP_HYTHON_HOUDINI_DIR}" STREQUAL "${Houdini_DIR}")
+        unset(BOX3DDOP_HYTHON CACHE)
+    endif()
     find_program(BOX3DDOP_HYTHON NAMES hython
         HINTS "${Houdini_DIR}/../../bin" "$ENV{HFS}/bin" NO_DEFAULT_PATH)
+    set(B3DOP_HYTHON_HOUDINI_DIR "${Houdini_DIR}" CACHE INTERNAL "The Houdini_DIR BOX3DDOP_HYTHON was found for")
+    if(B3DOP_HYTHON_GIVEN)
+        set(B3DOP_AUTO_HYTHON "" CACHE INTERNAL "The BOX3DDOP_HYTHON the search cached itself")
+    else()
+        set(B3DOP_AUTO_HYTHON "${BOX3DDOP_HYTHON}" CACHE INTERNAL "The BOX3DDOP_HYTHON the search cached itself")
+    endif()
     if(BOX3DDOP_HYTHON)
         set(BOX3DDOP_OTLS_DIR "$<TARGET_FILE_DIR:Box3DDOP>/../otls")
         set(BOX3DDOP_HDAS box3d_packedobject.hda box3d_configure.hda box3d_constraint_properties.hda
@@ -359,9 +517,11 @@ if(BOX3DDOP_MAKE_HDA)
         # for the plugin in C:/Users/<you>/houdiniX.Y instead of Documents/houdiniX.Y. Whether it is set is known only
         # when the build runs (a folder configured from cmd is built from Git Bash, and configure has unset it above
         # by now), so the step always runs hython without it: with HOUDINI_USER_PREF_DIR set it is not read anyway.
-        set(BOX3DDOP_HYTHON_ENV "")
+        # HFS is set to the install found above (it need not be in the build's environment: build.sh no longer sets it).
+        get_filename_component(BOX3DDOP_HFS_DIR "${Houdini_DIR}/../.." ABSOLUTE)
+        set(BOX3DDOP_HYTHON_ENV ${CMAKE_COMMAND} -E env "HFS=${BOX3DDOP_HFS_DIR}")
         if(WIN32)
-            set(BOX3DDOP_HYTHON_ENV ${CMAKE_COMMAND} -E env --unset=HOME)
+            list(APPEND BOX3DDOP_HYTHON_ENV --unset=HOME)
         endif()
         add_custom_command(OUTPUT "${BOX3DDOP_ASSET_STAMP}"
             COMMAND ${BOX3DDOP_HYTHON_ENV} "${BOX3DDOP_HYTHON}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/assets/make_assets.py" "${BOX3DDOP_OTLS_DIR}"

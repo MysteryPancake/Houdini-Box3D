@@ -13,9 +13,9 @@ rem Results go to tests\houdini\out\bench\results\, a file per scenario: a run r
 rem tests\houdini\out\bench\latest.svg, is redrawn from all of them and copied to images\benchmark.svg. Hip files go
 rem to examples\bench\.
 rem Build the plugin first (build.bat): the scenes load it from the dso folder.
-rem Finds Houdini the same way as build.bat.
+rem Finds Houdini with tools\find_houdini.bat.
 
-rem --- Find Houdini: HFS, else the registry, else the newest install (tools\find_houdini.bat) ---
+rem --- Find Houdini: tools\find_houdini.bat (its header gives the order) ---
 call "%~dp0tools\find_houdini.bat"
 if errorlevel 1 exit /b 1
 set "HYTHON=!HFS!\bin\hython.exe"

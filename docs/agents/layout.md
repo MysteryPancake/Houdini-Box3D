@@ -4,7 +4,9 @@ Where each file lives and what it holds. Index and rules: [CLAUDE.md](../../CLAU
 
 ```
 CMakeLists.txt        Targets: b3dop_core, the core test exes, Box3DDOP (plugin)
-build.sh / build.bat  Convenience wrappers (HFS discovery, submodule fetch, stale build/ reset)
+cmake/                HoudiniInstall.cmake: finds the Houdini install when HFS is not set; HoudiniCompiler.cmake:
+                      compiler range check; PrintHoudiniInstall.cmake: prints that install for the test launchers
+build.sh / build.bat  Shortcuts for the two cmake commands (debug and RelWithDebInfo options, stale build/ reset)
 test.bat              Runs the Houdini checks (tests/houdini/run_tests.py) with hython (Windows)
 bench.bat             Runs the benchmarks (tests/houdini/bench.py) with hython (Windows)
 make_examples.bat     Builds the example scenes (tools/examples/make_examples.py) with hython (Windows)
@@ -121,14 +123,16 @@ tools/                A folder per job, and beside them find_houdini.bat (the .b
                       b3d_layouts.py (node placement)
   examples/           make_examples.py (the example scenes; its helpers scene_kit.py, and box3d_samples/: Box3D's
                       samples as scenes, a module per sample file)
-  dev/                b3d.py (finds Houdini; runs the checks, examples, benchmarks or ctest on any OS),
-                      check_docs.py, tidy.py (the `tidy` target), houdini_network_dump.py (dumps a node's
-                      networks to text)
+  dev/                b3d.py (takes Houdini from HFS, the build's CMake cache or the install search; runs the checks,
+                      examples, benchmarks or ctest on any OS), check_docs.py, tidy.py (the `tidy` target),
+                      houdini_network_dump.py (dumps a node's networks to text)
 docs/agents/          Technical notes by area; CLAUDE.md is the index ("Where to look")
 tests/
   core_*.cpp          One exe per area: smoke, physics (with physics_shapes.cpp and physics_bodies.cpp), mesh,
                       heightfield, ground, quadrics, threads, taskrunner, worlds, joints, glue, sidefx,
                       compound, rbdobject
+  cmake/              test_houdini_install.cmake: the Houdini install search's version sorting against fake folders
+                      (cmake -P)
   TestUtil.h, WorldTestUtil.h, KeyedWorld.h
                       Shared helpers: CHECK macro, box / joint / step helpers, a world keyed by caller ids
   houdini/            Houdini checks: run_tests.py (runner), checks_*.py (tests by area, listed in the runner's

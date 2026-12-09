@@ -7,9 +7,9 @@ rem   test.bat pscale network     some tests
 rem   test.bat --list             list the tests
 rem   test.bat --failed           only what failed (or never ran) last time; add --info for INFO too
 rem Build the plugin first (build.bat): the checks load it from the dso folder.
-rem Finds Houdini the same way as build.bat.
+rem Finds Houdini with tools\find_houdini.bat.
 
-rem --- Find Houdini: HFS, else the registry, else the newest install (tools\find_houdini.bat) ---
+rem --- Find Houdini: tools\find_houdini.bat (its header gives the order) ---
 call "%~dp0tools\find_houdini.bat"
 if errorlevel 1 exit /b 1
 set "HYTHON=!HFS!\bin\hython.exe"

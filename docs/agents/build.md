@@ -9,8 +9,9 @@ How the project is built, tested and packaged. The digital assets' own notes are
 ## Build system
 
 * `BOX3DDOP_CORE_ONLY=ON` builds only `box3d`, `b3dop_core` and the tests, then `return()`s before any HDK use.
-* Otherwise `find_package(Houdini)` (with `$HFS/toolkit/cmake`) and `houdini_configure_target`, which builds the plugin
-  into `~/houdiniX.Y/dso` (`Documents/houdiniX.Y/dso` on Windows; close Houdini to overwrite it there).
+* Otherwise `find_package(Houdini)` (which install: see the Houdini bullet below) and `houdini_configure_target`,
+  which builds the plugin into `~/houdiniX.Y/dso` (`Documents/houdiniX.Y/dso` on Windows; close Houdini to overwrite
+  it there).
 * Post-build steps:
   * `images/box3d.svg` to `<dso>/../config/Icons/DOP_<node name>.svg` for every node in `BOX3DDOP_NODES` (Houdini's
     default icon name is `<TABLE>_<name>`; renaming a node means renaming its icon). The three SOP assets reuse DOP
@@ -48,21 +49,24 @@ How the project is built, tested and packaged. The digital assets' own notes are
 * `BOX3DDOP_DOUBLE_PRECISION` (default ON) sets Box3D's `BOX3D_DOUBLE_PRECISION` (large world mode: world
   positions are double, everything else float). Positions cross the core's boundary as `double[3]` in both modes, so
   OFF builds too (CI builds both). How the plugin keeps the precision: [bodies.md](bodies.md), "Double precision".
-* Release or RelWithDebInfo only. RelWithDebInfo enables `B3_ENABLE_ASSERT`; `Box3DWorld::create` installs an assert
-  handler that logs and continues (Box3D's default breaks to the debugger and kills Houdini). Inputs Box3D asserts on
-  (non-finite velocities, gravity) are sanitized in the core.
-* Linux follows SideFX's HDK CMake route (`Box3DDOP.so`, no `lib` prefix, into `$HOME/houdiniX.Y/dso`). Use the gcc
-  version named in the Houdini download; never link an allocator (Houdini overrides malloc). `BUILD_TYPE=RelWithDebInfo
-  ./build.sh` for gdb: `gdb $HFS/bin/houdini-bin`, `run -foreground`; `HOUDINI_DSO_ERROR=1` says why a plugin failed to
-  load.
+* Release or RelWithDebInfo only (`build.bat relwithdebinfo`, `./build.sh relwithdebinfo`); why not Debug, and
+  stepping through the plugin in Visual Studio or gdb: [debugging.md](debugging.md).
+* Linux follows SideFX's HDK CMake route (`Box3DDOP.so`, no `lib` prefix, into `$HOME/houdiniX.Y/dso`).
 * Single-config generators default to `CMAKE_BUILD_TYPE=Release` when none is given.
-* `build.sh` and `build.bat` both wipe `build/` if the repository moved (`build/.configured_from`, rewritten every
-  build). `build.sh` finds `HFS` (env var, else the newest `/opt/hfs*` or macOS `/Applications/Houdini` install);
-  `build.bat` (env var, then the registry's ActiveVersion, then the newest `Program Files\Side Effects Software\Houdini
-  X.Y.Z`, in `tools\find_houdini.bat`, which `test.bat`, `bench.bat` and `make_examples.bat` share).
-* `python tools/dev/b3d.py test|examples|ctest|hfs` is the cross-platform launcher (`tools/dev/b3d.py`: the same HFS search
-  for Windows, Linux and macOS, then hython on `tests/houdini/run_tests.py` or `tools/examples/make_examples.py`, or
-  `ctest`). Its search duplicates `find_houdini.bat` and `build.sh`: change all three together.
+* `cmake -S . -B build` then `cmake --build build --config Release` is the whole build; on Windows a new `build/` is
+  configured with the generator and platform `build.bat` names (without them CMake takes the newest Visual Studio,
+  or ARM64 on an ARM host). The configure does the setup itself:
+  * Houdini (which install) and the compiler check against it: [houdini-install.md](houdini-install.md).
+  * The Box3D submodule: `git submodule update --init --recursive` when the default `extern/box3d/CMakeLists.txt` is
+    missing (not when `BOX3D_DIR` points elsewhere).
+* `build.sh` and `build.bat` are shortcuts for those two commands, with `debug` for `BOX3DDOP_DEBUG=ON` (they configure
+  on every run so a plain build clears a stale ON), `relwithdebinfo` for that configuration (also `BUILD_TYPE` on
+  `build.sh`), `--parallel`, and a wipe of `build/` if the repository moved (`build/.configured_from`, rewritten every
+  build; CMake refuses a cache from another folder). Any other argument is an error. They do not look for Houdini.
+* `test.bat`, `bench.bat` and `make_examples.bat` find Houdini with `tools\find_houdini.bat`, and
+  `python tools/dev/b3d.py test|examples|bench|ctest|hfs` is the cross-platform launcher (the same lookup, then hython
+  on `tests/houdini/run_tests.py` or `tools/examples/make_examples.py`, or `ctest`). The lookup:
+  [houdini-install.md](houdini-install.md).
 
 
 ## Example scenes
@@ -116,16 +120,13 @@ sidefx, glue, rbdobject, worlds, breakrules, taskrunner and threads (`[workers] 
 differ by more than 1e-4). The file's header comment says what it covers. The physics cases are in `core_physics.cpp`
 (case list and `main`), `physics_shapes.cpp` and `physics_bodies.cpp`, declared in `PhysicsCases.h`.
 
+`cmake_houdini_install` (`tests/cmake/test_houdini_install.cmake`, `cmake -P`) runs the install search's version
+sorting and `toolkit/cmake` check (`b3dop_pick_houdini_install`) against fake folders, so CI covers it without a
+Houdini. The registry, `/opt/hfs*` and `/Applications` lookups need a real machine.
+
 Benchmarks: [benchmarks.md](benchmarks.md).
 
-## Debug logging (`Box3DDebug.h`)
-
-`B3D_DEBUG_LOG` for one-off events (rebuilds, bodies added / removed, fallbacks); `B3D_DEBUG_LOG_VERBOSE` per step,
-printed only with `BOX3DDOP_VERBOSE=1`; `B3D_DEBUG_LOG_IF(cond, ...)` always when `cond`, else only when verbose. All
-compile to nothing without `BOX3DDOP_DEBUG`. Output: stderr, `[b3dop]`; `run_tests.py` drops a test's stderr, so set
-`BOX3DDOP_TEST_LOG=1` to print its `[b3dop]` lines. Other environment variables of debug builds (the header lists
-them): `BOX3DDOP_REQUESTED_CACHE` (what `getRequestedCacheSubclass` returns) and `BOX3DDOP_VERIFY_READBACK=1`
-([write-back.md](write-back.md)).
+Debug logging and debuggers: [debugging.md](debugging.md).
 
 ## Package
 

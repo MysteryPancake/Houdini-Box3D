@@ -1,25 +1,27 @@
 @echo off
+rem Shortcut for: cmake -S . -B build, then cmake --build build --config Release --parallel (or RelWithDebInfo).
+rem CMake finds Houdini and fetches the Box3D submodule itself (CMakeLists.txt).
+rem "build debug" turns on debug logging (prints to Houdini's console); a plain build turns it off again.
+rem "build relwithdebinfo" builds for Visual Studio's debugger (symbols, asserts on); the two words combine.
 setlocal enabledelayedexpansion
-
-rem --- Find Houdini: HFS, else the registry, else the newest install (tools\find_houdini.bat) ---
-call "%~dp0tools\find_houdini.bat"
-if errorlevel 1 exit /b 1
-echo Using Houdini: !HFS!
 
 cd /d "%~dp0"
 
-rem --- Debug logging (prints to Houdini's console): off unless you run "build debug" ---
 set "DBG=OFF"
-if /i "%~1"=="debug" set "DBG=ON"
-echo Debug logging: !DBG!
-
-rem --- Make sure the Box3D submodule is present ----------------------------
-if not exist "extern\box3d\CMakeLists.txt" (
-    echo Fetching Box3D submodule...
-    git submodule update --init --recursive
+set "CFG=Release"
+for %%A in (%*) do (
+    if /i "%%~A"=="debug" (
+        set "DBG=ON"
+    ) else if /i "%%~A"=="relwithdebinfo" (
+        set "CFG=RelWithDebInfo"
+    ) else (
+        echo Unknown argument "%%~A": use debug and / or relwithdebinfo.
+        exit /b 1
+    )
 )
+echo Debug logging: !DBG!, configuration: !CFG!
 
-rem --- Wipe build\ if this folder was moved or renamed ---------------------
+rem --- Wipe build\ if this folder was moved or renamed (CMake refuses a cache from another folder) ---
 set "MARKER=build\.configured_from"
 if exist "%MARKER%" (
     set "OLDDIR="
@@ -30,23 +32,17 @@ if exist "%MARKER%" (
     )
 )
 
-rem --- Configure (every build, so BOX3DDOP_DEBUG never keeps a stale cached value) ---
-if exist build\CMakeCache.txt goto :reconfigure
-cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -DBOX3DDOP_DEBUG=!DBG!
+rem --- Configure every time, so BOX3DDOP_DEBUG never keeps a stale cached value ---
+rem A new build\ names the generator and platform Houdini is built with; an existing one keeps its own.
+if exist build\CMakeCache.txt (
+    cmake -S . -B build -DBOX3DDOP_DEBUG=!DBG!
+) else (
+    cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -DBOX3DDOP_DEBUG=!DBG!
+)
 if not "%errorlevel%"=="0" goto :fail
-goto :marker
-
-:reconfigure
-cmake -S . -B build -DBOX3DDOP_DEBUG=!DBG!
-if not "%errorlevel%"=="0" goto :fail
-
-:marker
-rem --- Remember where build\ was configured (also for a build\ made without this script) ---
 >"%MARKER%" echo %CD%
 
-:build
-rem --- Build ---------------------------------------------------------------
-cmake --build build --config Release
+cmake --build build --config !CFG! --parallel
 if not "%errorlevel%"=="0" goto :fail
 
 echo.
