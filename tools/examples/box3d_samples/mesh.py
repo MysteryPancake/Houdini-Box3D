@@ -270,4 +270,4 @@ ragdolls drops across both buildings, and a sphere, a capsule and a box onto the
                   try_="""\
 turn Mirror X / Y / Z on the geometry object's Sample tab on and off and restart: the right building flips. With
 Mirror Y on it is upside down under the grid.""",
-                  joints=people.nodes(), lines=people.lines())
+                  joints=people.nodes(), network=people.network())

@@ -99,7 +99,7 @@ The port notes state only what that comparison showed.
 * Joints: one network polyline per joint, each end at its frame's world position (the same point but for a distance
   joint's anchors), `orient` the frames' rotation on both ends (a revolute turns about the frame's z, a prismatic
   slides along x, as in Box3D); frames that start apart (`localFrameA` and `localFrameB` not meeting, as the
-  ragdoll's) give each end its own (`network_sop`'s `orient_b`). Frames that differ only by a free turn (the wheel's spin axis) make the same joint.
+  ragdoll's) give each end its own (`orient_b`, and a position of its own). Frames that differ only by a free turn (the wheel's spin axis) make the same joint.
   A joint to the sample's ground or mesh body names that body (`ground0`, `drum`), not the world, when its other body
   touches it: a joint's bodies do not collide (Door's bottom edge, Spinner's paddle ends).
   One relationship node per distinct setting (`joints.node`: its Data Name its own name), which `finish` puts on the
@@ -108,8 +108,9 @@ The port notes state only what that comparison showed.
   Stiffness, angles and angular velocities in degrees, `constraintHertz` -> `constraint_stiffness`,
   `forceThreshold` / `torqueThreshold` -> Breakable (Box3D only reports them; the samples destroy the joint).
   A sample's joint sliders and checkboxes are the node's parameters, set to the sample's starting values.
-* World: `b3World_SetGravity` -> Gravity; `SetContactTuning` -> the contact parameters; restitution threshold ->
-  Bounce Threshold; Isotropic Inertia Tolerance -> Near-Sphere Tolerance; contact recycle distance -> Contact Recycle
+* World: `subStepCount` -> Constraint Iterations (Substeps stays 1: one Box3D step a frame; Hinge Joint Motors and Bricard
+  Linkage use 16, which lets a joint's 240 Hz Constraint Stiffness stand); `b3World_SetGravity` -> Gravity;
+  `SetContactTuning` -> the contact parameters; restitution threshold -> Bounce Threshold; Isotropic Inertia Tolerance -> Near-Sphere Tolerance; contact recycle distance -> Contact Recycle
   Distance. Joint tuning has no world setting: Constraint Stiffness per node.
 * GUI sliders: the defaults are baked in; the one worth playing with becomes a spare parameter on the pieces' object, as
   Count in `scene_many_bodies`. Radio buttons that pick a body are `Bodies.choice`: a stream per option (`merged=False`)

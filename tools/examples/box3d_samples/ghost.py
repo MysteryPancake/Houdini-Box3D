@@ -5,7 +5,8 @@ import math
 
 import hou
 
-from .common import Bodies, cache_geometry, contact_points, finish, hscript, num, sample
+from .common import (Bodies, cache_geometry, contact_points, create, finish, hscript, num, sample, set_menu_token,
+                     set_parm)
 
 SOURCE = "sample_ghost.cpp"
 B3_PI = 3.14159265359
@@ -67,26 +68,157 @@ def probe_bodies(s):
     return Bodies(s.tag, {"contactrecycling": 1, "enablesleep": 1})
 
 
-# AddGrid's triangles over the vertices `q` (points(p)) of an xs by zs grid, vertex (i, j) at q[i * len(zs) + j], rows
-# along x: a cell's diagonal from (i, j) to (i + 1, j + 1) (Along +x+z), from (i, j + 1) to (i + 1, j) (Along +x-z) or
-# the two in turn (Alternate), by `mode` (the Diagonals combo).
-GRID_TRIANGLES = """\
-int stride = len(zs);
-for (int i = 0; i < len(xs) - 1; ++i) for (int j = 0; j < stride - 1; ++j) {
-    int a = q[i * stride + j], b = q[i * stride + j + 1], c = q[(i + 1) * stride + j + 1], d = q[(i + 1) * stride + j];
-    if (mode == 0 || (mode == 2 && ((i + j) & 1) == 0)) { tri("ground", a, b, c); tri("ground", c, d, a); }
-    else { tri("ground", a, b, d); tri("ground", b, c, d); }
-}
-"""
+# A ground profile (a section of the ground, [(x, y)]) as nodes, then a grid mesh over it: AddStrip cuts each edge of
+# the profile into equal cells (as many as fit `cell`, at least one) and AddGrid / AddRail lays rows of points across or
+# along it, each cell two triangles split by `mode` (the Diagonals combo). Here an Add SOP makes the profile with one
+# two-point line per edge, a Resample SOP cuts every edge into equal pieces no longer than the cell and a Blast SOP
+# drops the points the edges share; a Grid SOP then makes the rows (its Triangles, Reverse Triangles or Alternating
+# Triangles are the splits) and a point wrangle moves each column to its profile point.
 
-# AddUpTriangle over a list of corner triples `corners` of the vertices `p` (points `q`): each wound to face up.
-UP_TRIANGLES = """\
-for (int t = 0; t < len(corners); t += 3) {
-    int a = corners[t], b = corners[t + 1], c = corners[t + 2];
-    if (cross(p[b] - p[a], p[c] - p[a]).y < 0.0) tri("ground", q[a], q[c], q[b]);
-    else tri("ground", q[a], q[b], q[c]);
-}
-"""
+
+def profile_line(b, tag, points, edges=True):
+    """An Add SOP of the profile's points: with `edges` a two-point line for each edge (so each is cut on its own),
+    otherwise one polyline through them."""
+    add = create(b.geo, "add", tag)
+    set_parm(add, "points", len(points))
+    for k, (x, y) in enumerate(points):
+        for axis, value in zip("xyz", (x, y, 0.0)):
+            set_parm(add, f"pt{k}{axis}", float(value))
+    lines = len(points) - 1 if edges else 1
+    set_parm(add, "prims", lines)
+    for k in range(lines):
+        set_parm(add, f"prim{k}", f"{k} {k + 1}" if edges else " ".join(str(i) for i in range(len(points))))
+        set_parm(add, f"closed{k}", 0)
+    return add
+
+
+def cut_profile(b, tag, profile, cell, tolerance=0.005, horizontal=False):
+    """Resample every edge of `profile` on its own into equal pieces no longer than `cell` (an HScript expression), as
+    AddStrip's ceil( length / cell - tolerance ) cuts it: the Resample's length is the cell widened by `tolerance` of a
+    cell (a ridge a hair longer than two cells is still cut in two). The point each edge shares with the next is kept
+    once, so the points run along the profile. `horizontal` measures the edges along x only (the profile is squashed
+    flat for the cut and stretched back)."""
+    squash = 0.001
+    first = profile
+    if horizontal:
+        first = create(b.geo, "xform", f"{tag}_flat")
+        first.setInput(0, profile)
+        set_parm(first, "s", (1.0, squash, 1.0))
+    cut = create(b.geo, "resample", f"{tag}_cut")
+    cut.setInput(0, first)
+    set_parm(cut, "dolength", 1)
+    set_parm(cut, "dosegs", 0)
+    set_parm(cut, "allequal", 1)
+    set_parm(cut, "docurveuattr", 1)
+    set_parm(cut, "docurvenumattr", 1)
+    cut.parm("length").setExpression(f"({cell}) * {1.0 + tolerance}", hou.exprLanguage.Hscript)
+    joins = create(b.geo, "groupexpression", f"{tag}_joins")
+    joins.setInput(0, cut)
+    set_menu_token(joins, "grouptype", "point")
+    set_parm(joins, "groupname1", "joins")
+    set_parm(joins, "snippet1", "@curveu == 0 && @curvenum > 0")  # the start of every edge but the first
+    joins.setComment("Each edge's first point is the last of the edge before it.")
+    joins.setGenericFlag(hou.nodeFlag.DisplayComment, True)
+    once = create(b.geo, "blast", f"{tag}_once")
+    once.setInput(0, joins)
+    set_parm(once, "group", "joins")
+    set_menu_token(once, "grouptype", "points")
+    if not horizontal:
+        return once
+    restored = create(b.geo, "xform", f"{tag}_restored")
+    restored.setInput(0, once)
+    set_parm(restored, "s", (1.0, 1.0 / squash, 1.0))
+    return restored
+
+
+def _grid(b, tag, columns, rows, width, depth, diagonals):
+    """A Grid SOP in the xz plane of `columns` by `rows` points (HScript expressions or numbers), its cells split as
+    `diagonals` says (0 corner (0, 0) to (1, 1), 1 the other way, 2 alternating; a number or a channel)."""
+    grid = create(b.geo, "grid", f"{tag}_grid")
+    set_menu_token(grid, "orient", "zx")
+    for parm, value in (("sizex", width), ("sizey", depth), ("cols", columns), ("rows", rows)):
+        grid.parm(parm).setExpression(hs(value), hou.exprLanguage.Hscript)
+    splits = ("triangles", "revtriangles", "alttriangles")
+    if isinstance(diagonals, str):
+        grid.parm("surftype").setExpression(f"3 + 3 * ({hs(diagonals)} == 1) + 2 * ({hs(diagonals)} == 2)",
+                                            hou.exprLanguage.Hscript)
+    else:
+        set_menu_token(grid, "surftype", splits[diagonals])
+    return grid
+
+
+def crest_profile():
+    """CrestLadder's section: 5 m of flat, then nine ridges (crest angles 1 to 20 degrees, 1.5 up and 1.5 down, 2.5 of
+    flat after each), and 5 m of flat."""
+    points, x = [(0.0, 0.0)], 5.0
+    for angle in (1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 8.0, 12.0, 20.0):
+        points += [(x, 0.0), (x + 1.5, 1.5 * math.tan(0.5 * math.radians(angle))), (x + 3.0, 0.0)]
+        x += 3.0 + 2.5
+    return points + [(x + 5.0, 0.0)]
+
+
+def strip_surface(b, tag, profile, half_width, rows, diagonals=0):
+    """The profile extruded across z (`half_width` either side, `rows` cells), a column of the grid at each of its
+    points: the grid's columns run along x, each point takes its column's profile point's x and y."""
+    grid = _grid(b, tag, f'npoints("../{profile.name()}")', f"({rows}) + 1", "1", f"2 * ({half_width})", diagonals)
+    shaped = create(b.geo, "attribwrangle", f"{tag}_profiled")
+    shaped.setInput(0, grid)
+    shaped.setInput(1, profile)
+    set_parm(shaped, "snippet", """// Each column of the grid is a point of the profile: its x and y.
+vector at = point(1, "P", @ptnum % npoints(1));
+@P = set(at.x, at.y, @P.z);
+""")
+    return shaped
+
+
+def rail_surface(b, tag, profile, half_length, columns, diagonals=0):
+    """The profile (z, y) extruded along x (`half_length` either side, `columns` cells): a row of the grid at each of
+    its points, the grid's rows running along z."""
+    grid = _grid(b, tag, f"({columns}) + 1", f'npoints("../{profile.name()}")', f"2 * ({half_length})", "1", diagonals)
+    shaped = create(b.geo, "attribwrangle", f"{tag}_profiled")
+    shaped.setInput(0, grid)
+    shaped.setInput(1, profile)
+    set_parm(shaped, "snippet", """// Each row of the grid is a point of the profile, (z, y): its z and y.
+int columns = npoints(0) / npoints(1);
+vector at = point(1, "P", @ptnum / columns);
+@P = set(@P.x, at.y, at.x);
+""")
+    return shaped
+
+
+def fan_mesh(b, tag, counts, index, rings, step, jitter, height):
+    """A fan of triangles about the origin: `rings` rings `step` apart, each with the same number of spokes at jittered
+    angles (counts[index] of them, `index` a menu's channel), each cell of the rings two triangles and the first
+    ring's cells single triangles that meet at the apex. A Grid SOP of the spokes by the rings, a point wrangle that
+    moves each point to its ring and spoke, and a Fuse SOP that closes the seam and the apex; every triangle faces up.
+    `jitter` is a VEX expression of how unevenly the spokes are spaced; `height` is VEX that sets the float h from r
+    (the ring's radius), k (its number), i (the spoke's number) and angle."""
+    choose = str(counts[-1])
+    for i in range(len(counts) - 2, -1, -1):
+        choose = f"if({hs(index)} == {i}, {counts[i]}, {choose})"
+    grid = _grid(b, tag, f"({choose}) + 1", str(rings + 1), "1", "1", 2)
+    shaped = create(b.geo, "attribwrangle", f"{tag}_fan")
+    shaped.setInput(0, grid)
+    units = ", ".join(num(u) for u in next_units(max(counts)))
+    set_parm(shaped, "snippet", f"""\
+// The spokes' angles are jittered by NextUnit from the samples' fixed seed (so slivers meet at the apex).
+int counts[] = array({", ".join(str(c) for c in counts)});
+int n = counts[{index}];
+float units[] = array({units});
+// The grid's first column is the last spoke again (the seam), which also flips its alternating diagonals to Box3D's.
+int i = (@ptnum % (n + 1) + n - 1) % n, k = @ptnum / (n + 1);
+float angle = 2.0 * PI * (float(i) + {jitter} * (units[i] - 0.5)) / float(n);
+float r = k * {num(step)}, h = 0.0;
+""" + height + """\
+@P = set(r * cos(angle), h, r * sin(angle));
+""")
+    welded = create(b.geo, "fuse", f"{tag}_welded")
+    welded.setInput(0, shaped)
+    set_parm(welded, "tol3d", 1.0e-5)
+    up = create(b.geo, "reverse", f"{tag}_up")  # the grid's winding, turned about the apex, faces down
+    up.setInput(0, welded)
+    return up
+
 
 DIAGONALS = [("forward", "Along +x+z"), ("backward", "Along +x-z"), ("alternate", "Alternate")]
 
@@ -112,39 +244,14 @@ def crest_ladder(s):
     b = probe_bodies(s)
     cell = b.slider("cell_size", "Cell Size", 0.25, 0.1, 1.0, "The mesh's cell size along x and z (m).")
     mode = b.menu("diagonals", "Diagonals", DIAGONALS, default=2, help_text="Which way each grid cell is split.")
-    b.mesh("ground", f"""\
-// CrestLadder::BuildGround: roof ridges of crest angles 1 to 20 degrees, each 1.5 up and 1.5 down, 2.5 of flat between,
-// 5 of flat before and after, 4 wide: a grid of AddGrid's whose rows meet every corner.
-float cell = {cell};
-int mode = {mode};
-float angles[] = array(1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 8.0, 12.0, 20.0);
-float cx[] = array(0.0), cy[] = array(0.0);
-float x = 5.0;
-foreach (float angle; angles) {{
-    float rise = 1.5 * tan(0.5 * angle * PI / 180.0);
-    push(cx, x); push(cy, 0.0);
-    push(cx, x + 1.5); push(cy, rise);
-    push(cx, x + 3.0); push(cy, 0.0);
-    x += 3.0 + 2.5;
-}}
-push(cx, x + 5.0); push(cy, 0.0);
-float xs[], ys[];
-for (int k = 0; k + 1 < len(cx); ++k) {{
-    int count = max(1, int(ceil((cx[k + 1] - cx[k]) / cell - 0.001)));
-    for (int n = 0; n < count; ++n) {{
-        float t = float(n) / float(count);
-        push(xs, cx[k] + t * (cx[k + 1] - cx[k]));
-        push(ys, cy[k] + t * (cy[k + 1] - cy[k]));
-    }}
-}}
-push(xs, cx[-1]); push(ys, cy[-1]);
-int zcount = max(1, int(ceil(4.0 / cell - 0.001)));
-float zs[];
-for (int n = 0; n <= zcount; ++n) push(zs, -2.0 + 4.0 * float(n) / float(zcount));
-vector p[];
-for (int n = 0; n < len(xs); ++n) foreach (float z; zs) push(p, set(xs[n], ys[n], z));
-int q[] = points(p);
-""" + GRID_TRIANGLES)
+    # CrestLadder::BuildGround: roof ridges of crest angles 1 to 20 degrees, each 1.5 up and 1.5 down, 2.5 of flat
+    # between, 5 of flat before and after, 4 wide: the profile cut into cells whose rows meet every corner, a grid of
+    # AddGrid's over it.
+    profile = profile_line(b, "ground_profile", crest_profile())
+    ladder = cut_profile(b, "ground", profile, cell, tolerance=0.001, horizontal=True)
+    rows = f"max(1, ceil(4 / ({hs(cell)}) - 0.001))"
+    b.mesh("ground", [b._mesh_piece("ground", strip_surface(b, "ground", ladder, 2.0, rows, mode),
+                                    "CrestLadder::BuildGround's mesh.")])
     speed = b.slider("speed", "Speed", 4.0, 0.5, 15.0, "The probe's starting speed (m/s).")
     yaw = b.slider("yaw", "Yaw", 0.0, 0.0, 45.0, "A box or cylinder's turn about y from the way it moves (degrees).")
     probe(b, f"""\
@@ -174,39 +281,18 @@ def hub_peak(s):
                  help_text="How many triangles share the apex.")
     slope = b.slider("slope", "Slope", 10.0, 1.0, 20.0, "The cone's slope (degrees).")
     jitter = b.slider("jitter", "Jitter", 0.3, 0.0, 0.45, "How unevenly the spokes are spaced.")
-    units = ", ".join(num(u) for u in next_units(48))
-    b.mesh("ground", f"""\
-// HubPeak::BuildGround: a cone of radius 3 in a flat disc of radius 10, rings 1 apart, every ring the same `fan`
-// spokes, their angles jittered by NextUnit from a fixed seed (so slivers meet at the apex); AddUpTriangle winds each
-// triangle to face up.
-int fans[] = array(6, 12, 24, 48);
-int n = fans[{fan}], hub = {hub};
-float slope = tan({slope} * PI / 180.0), jitter = {jitter};
-float units[] = array({units});
-float angles[];
-for (int i = 0; i < n; ++i) push(angles, 2.0 * PI * (float(i) + jitter * (units[i] - 0.5)) / float(n));
-vector p[];
-for (int k = 0; k <= 10; ++k) for (int i = 0; i < (k ? n : 1); ++i) {{
-    float r = k, angle = k ? angles[i] : 0.0, h = 0.0;
-    if (r < 3.0) {{
-        if (hub == 0) h = slope * (3.0 - r);
-        else if (hub == 1) h = -slope * (3.0 - r);
-        else h = slope * r * (1.0 - r / 3.0) * cos(3.0 * angle);
-    }}
-    push(p, set(r * cos(angle), h, r * sin(angle)));
+    # HubPeak::BuildGround: a cone of radius 3 in a flat disc of radius 10, rings 1 apart, every ring the same `fan`
+    # spokes.
+    height = f"""\
+float slope = tan({slope} * PI / 180.0);
+if (r < 3.0) {{
+    if ({hub} == 0) h = slope * (3.0 - r);
+    else if ({hub} == 1) h = -slope * (3.0 - r);
+    else h = slope * r * (1.0 - r / 3.0) * cos(3.0 * angle);
 }}
-int q[] = points(p);
-int corners[];
-for (int i = 0; i < n; ++i) push(corners, array(0, 1 + i, 1 + (i + 1) % n));
-for (int k = 1; k < 10; ++k) {{
-    int inner = 1 + (k - 1) * n, outer = inner + n;
-    for (int i = 0; i < n; ++i) {{
-        int a = inner + i, b = inner + (i + 1) % n, c = outer + (i + 1) % n, d = outer + i;
-        if ((i + k) & 1) push(corners, array(a, b, c, a, c, d));
-        else push(corners, array(a, b, d, b, c, d));
-    }}
-}}
-""" + UP_TRIANGLES)
+"""
+    mesh = fan_mesh(b, "ground", [6, 12, 24, 48], fan, 10, 1.0, jitter, height)
+    b.mesh("ground", [b._mesh_piece("ground", mesh, "HubPeak::BuildGround's mesh.")])
     heading = b.menu("heading", "Heading", [(str(45 * i), f"{45 * i} deg") for i in range(8)],
                      help_text="Which way the probe crosses the apex: the sample tries the eight in turn.")
     speed = b.slider("speed", "Speed", 5.0, 0.5, 15.0, "The probe's starting speed (m/s).")
@@ -241,26 +327,15 @@ def saddle_vertex(s):
     slope = b.slider("slope", "Slope", 20.0, 5.0, 30.0, "How steeply the fan falls from the hub (degrees).")
     gully = b.slider("gully", "Gully", 12.0, 0.0, 40.0, "How much steeper the gullies are than the ridges (degrees).")
     jitter = b.slider("jitter", "Jitter", 0.0, 0.0, 0.45, "How unevenly the spokes are spaced.")
-    units = ", ".join(num(u) for u in next_units(12))
     hub = f"1.5 * tan(({slope} + {gully}) * PI / 180.0)"
-    b.mesh("ground", f"""\
-// SaddleVertex::BuildGround: one fan of radius 1.5 about a hub, its spokes ridges (even) and gullies (odd); the lowest
-// gully end at y = 0. AddUpTriangle winds each triangle to face up.
-int counts[] = array(4, 6, 8, 12);
-int n = counts[{spokes}];
-float slope = {slope}, gully = {gully}, jitter = {jitter};
-float units[] = array({units});
-float hub = {hub};
-vector p[] = array(set(0.0, hub, 0.0));
-for (int i = 0; i < n; ++i) {{
-    float angle = 2.0 * PI * (float(i) + jitter * (units[i] - 0.5)) / float(n);
-    float elevation = (i & 1) ? -(slope + gully) : gully - slope;
-    push(p, set(1.5 * cos(angle), hub + 1.5 * tan(elevation * PI / 180.0), 1.5 * sin(angle)));
-}}
-int q[] = points(p);
-int corners[];
-for (int i = 0; i < n; ++i) push(corners, array(0, 1 + i, 1 + (i + 1) % n));
-""" + UP_TRIANGLES)
+    # SaddleVertex::BuildGround: one fan of radius 1.5 about a hub, its spokes ridges (even) and gullies (odd); the
+    # lowest gully end at y = 0.
+    height = f"""\
+float elevation = (i & 1) ? -({slope} + {gully}) : {gully} - {slope};
+h = k ? {hub} + 1.5 * tan(elevation * PI / 180.0) : {hub};
+"""
+    mesh = fan_mesh(b, "ground", [4, 6, 8, 12], spokes, 1, 1.5, jitter, height)
+    b.mesh("ground", [b._mesh_piece("ground", mesh, "SaddleVertex::BuildGround's mesh.")])
     upright = b.toggle("upright", "Upright", help_text="Stand a capsule on its end and a box or cylinder on its side.")
     drop = b.slider("drop_height", "Drop Height", 1.0, 0.0, 2.0, "How far above the hub the probe starts (m).")
     offset = b.slider("offset", "Offset", 0.0, 0.0, 0.5, "How far beside the hub the probe starts, along x (m).")
@@ -403,136 +478,99 @@ PEEL_PRESETS = [("4.1:-55", (4, 0.1, -55.0)), ("4.1:-54", (4, 0.1, -54.0)), ("4.
 GHOST_BODIES = [("box", "Box"), ("hcapsule", "H Capsule"), ("vcapsule", "V Capsule"), ("sphere", "Sphere"),
                 ("cylinder", "Cylinder")]
 
-# CreateGhostGround's profile: the ground's section in the xy-plane (in zy for Rail), as two arrays px, py; h the
-# ground's half length along x, hw its half width. Reads `scene`.
-GHOST_PROFILE = """\
-float h = scene == 7 ? 10.0 : 20.0, hw = scene == 7 ? 6.0 : 3.0;
-float px[], py[];
-float chamfer = 0.05, drop = 0.05 / 1.5;  // GHOST_CHAMFER_WIDTH, GHOST_CHAMFER_DROP: a 34 degree chamfer
-if (scene == 1) {  // Concave: an 8 degree slope down onto the flat
-    push(px, -h); push(py, h * tan(8.0 * PI / 180.0));
-    push(px, 0.0); push(py, 0.0);
-    push(px, h); push(py, 0.0);
-} else if (scene == 2) {  // Cliff: a 3 m vertical drop
-    push(px, -h); push(py, 3.0);
-    push(px, 0.0); push(py, 3.0);
-    push(px, 0.0); push(py, 0.0);
-    push(px, h); push(py, 0.0);
-} else if (scene == 3) {  // Crest: 1 m up over 10 m and down again
-    push(px, -h); push(py, 0.0);
-    push(px, -10.0); push(py, 0.0);
-    push(px, 0.0); push(py, 1.0);
-    push(px, 10.0); push(py, 0.0);
-    push(px, h); push(py, 0.0);
-} else if (scene == 4) {  // Bumps: folds of a few degrees
-    for (int i = 0; i <= 80; ++i) {
-        float x = -h + 0.5 * i;
-        push(px, x); push(py, x < -10.0 ? 0.0 : 0.05 * (1.0 - cos(PI * x)));
-    }
-} else if (scene == 5) {  // Internal: PEEL's curved mesh, 32 rows 4 m apart, each step up 1.25 times the last
-    for (int i = 31; i >= 0; --i) { push(px, 62.0 - 4.0 * i); push(py, 1.0 + 0.1 * pow(1.25, float(i))); }
-} else if (scene == 6) {  // Chamfer: flat tops at y = 0, a chamfered notch every metre
-    push(px, -h); push(py, 0.0);
-    for (int i = 0; i < 30; ++i) {
-        float x = -8.0 + i;
-        push(px, x); push(py, 0.0);
-        push(px, x + chamfer); push(py, -drop);
-        push(px, x + 2.0 * chamfer); push(py, -drop);
-        push(px, x + 3.0 * chamfer); push(py, 0.0);
-    }
-    push(px, h); push(py, 0.0);
-} else if (scene == 7) {  // Rail: the section in zy, floor, inner wall, top, outer skirt
-    push(px, -hw); push(py, 0.0);
-    push(px, 0.0); push(py, 0.0);
-    push(px, 0.0); push(py, 0.35);
-    push(px, 0.08); push(py, 0.35);
-    push(px, 0.08); push(py, -0.4);
-} else if (scene == 8) {  // Beams: 20 beams with chamfered tops over 0.8 m pits
-    push(px, -h); push(py, 0.0);
-    for (int i = 0; i + 1 < 20; ++i) {
-        float left = -8.0 + 0.75 * i + 0.4, right = -8.0 + 0.75 * (i + 1);
-        push(px, left - chamfer); push(py, 0.0);
-        push(px, left); push(py, -drop);
-        push(px, left); push(py, -0.8);
-        push(px, right); push(py, -0.8);
-        push(px, right); push(py, -drop);
-        push(px, right + chamfer); push(py, 0.0);
-    }
-    push(px, h); push(py, 0.0);
-} else {  // Flat
-    push(px, -h); push(py, 0.0);
-    push(px, h); push(py, 0.0);
-}
-"""
+# CreateGhostGround's profile: the ground's section as [(x, y)] in the xy-plane (in zy for Rail), the ground's half
+# length along x 20 (Rail 10) and half width 3 (Rail 6).
+GHOST_CHAMFER, GHOST_DROP = 0.05, 0.05 / 1.5  # GHOST_CHAMFER_WIDTH, GHOST_CHAMFER_DROP: a 34 degree chamfer
+GHOST_HALF_LENGTH, GHOST_HALF_WIDTH = 20.0, 3.0
+RAIL_HALF_LENGTH, RAIL_HALF_WIDTH = 10.0, 6.0
 
-# AddStrip, AddRail and AddGrid: the profile cut into cells, extruded across (along x for Rail), each grid cell two
-# triangles in Box3D's winding, the diagonals alternating (not for Internal). Mirror is left out: it builds the same
-# world triangles.
-GHOST_GROUND = """\
-int segments(float dx; float dy; float cell) { return max(1, int(ceil(sqrt(dx * dx + dy * dy) / cell - 0.01))); }
-if (GUARD) return;  // the other mesh's scenes
-float cell = CELL;
-int scene = SCENE;
-""" + GHOST_PROFILE + """\
-int count = len(px);
-vector p[];
-int rows, stride;
-if (scene == 7) {  // AddRail: the section's rows, each a line of points along x
-    int xcount = max(1, int(ceil(2.0 * h / cell - 0.01)));
-    stride = xcount + 1;
-    for (int k = 0; k < count; ++k) {
-        int n = k + 1 < count ? segments(px[k + 1] - px[k], py[k + 1] - py[k], cell) : 1;
-        for (int s = 0; s < n; ++s) {
-            float t = k + 1 < count ? float(s) / float(n) : 0.0;
-            float z = k + 1 < count ? px[k] + t * (px[k + 1] - px[k]) : px[k];
-            float y = k + 1 < count ? py[k] + t * (py[k + 1] - py[k]) : py[k];
-            for (int j = 0; j <= xcount; ++j) push(p, set(-h + 2.0 * h * float(j) / float(xcount), y, z));
-        }
-    }
-} else {  // AddGrid of the profile (cut into cells by AddStrip, but for Internal): lines of points across z
-    float sx[], sy[];
-    float width = hw;
-    int zcount;
-    if (scene == 5) {
-        int columns[] = array(4, 4, 4, 16);
-        float scales[] = array(0.1, 0.1, 0.01, 0.01);
-        zcount = columns[PRESET] - 1;
-        width = 20.0 * scales[PRESET] * zcount;
-        sx = px; sy = py;
-    } else {
-        push(sx, px[0]); push(sy, py[0]);
-        for (int k = 0; k + 1 < count; ++k) {
-            int n = segments(px[k + 1] - px[k], py[k + 1] - py[k], cell);
-            for (int s = 1; s <= n; ++s) {
-                float t = float(s) / float(n);
-                push(sx, px[k] + t * (px[k + 1] - px[k])); push(sy, py[k] + t * (py[k + 1] - py[k]));
-            }
-        }
-        zcount = max(1, int(ceil(2.0 * hw / cell - 0.01)));
-    }
-    stride = zcount + 1;
-    for (int i = 0; i < len(sx); ++i)
-        for (int j = 0; j <= zcount; ++j) push(p, set(sx[i], sy[i], -width + 2.0 * width * float(j) / float(zcount)));
-}
-rows = len(p) / stride;
-int q[] = points(p);
-for (int i = 0; i + 1 < rows; ++i) for (int j = 0; j + 1 < stride; ++j) {
-    int a = q[i * stride + j], b = q[i * stride + j + 1], c = q[(i + 1) * stride + j + 1], d = q[(i + 1) * stride + j];
-    int odd = (i + j) & 1;
-    if (scene == 7) {
-        if (odd) { tri("ground", a, d, b); tri("ground", d, c, b); }
-        else { tri("ground", a, d, c); tri("ground", c, b, a); }
-    } else if (odd && scene != 5) { tri("ground", a, b, d); tri("ground", b, c, d); }
-    else { tri("ground", a, b, c); tri("ground", c, d, a); }
-}
-"""
+
+def ghost_profile(scene):
+    h, hw = (RAIL_HALF_LENGTH, RAIL_HALF_WIDTH) if scene == RAIL else (GHOST_HALF_LENGTH, GHOST_HALF_WIDTH)
+    c, d = GHOST_CHAMFER, GHOST_DROP
+    if scene == 1:  # Concave: an 8 degree slope down onto the flat
+        return [(-h, h * math.tan(math.radians(8.0))), (0.0, 0.0), (h, 0.0)]
+    if scene == 2:  # Cliff: a 3 m vertical drop
+        return [(-h, 3.0), (0.0, 3.0), (0.0, 0.0), (h, 0.0)]
+    if scene == 3:  # Crest: 1 m up over 10 m and down again
+        return [(-h, 0.0), (-10.0, 0.0), (0.0, 1.0), (10.0, 0.0), (h, 0.0)]
+    if scene == 4:  # Bumps: folds of a few degrees
+        xs = [-h + 0.5 * i for i in range(81)]
+        return [(x, 0.0 if x < -10.0 else 0.05 * (1.0 - math.cos(math.pi * x))) for x in xs]
+    if scene == INTERNAL:  # PEEL's curved mesh, 32 rows 4 m apart, each step up 1.25 times the last
+        return [(62.0 - 4.0 * i, 1.0 + 0.1 * 1.25 ** i) for i in range(31, -1, -1)]
+    if scene == 6:  # Chamfer: flat tops at y = 0, a chamfered notch every metre
+        points = [(-h, 0.0)]
+        for i in range(30):
+            x = -8.0 + i
+            points += [(x, 0.0), (x + c, -d), (x + 2.0 * c, -d), (x + 3.0 * c, 0.0)]
+        return points + [(h, 0.0)]
+    if scene == RAIL:  # the section in zy: floor, inner wall, top, outer skirt
+        return [(-hw, 0.0), (0.0, 0.0), (0.0, 0.35), (0.08, 0.35), (0.08, -0.4)]
+    if scene == 8:  # Beams: 20 beams with chamfered tops over 0.8 m pits
+        points = [(-h, 0.0)]
+        for i in range(19):
+            left, right = -8.0 + 0.75 * i + 0.4, -8.0 + 0.75 * (i + 1)
+            points += [(left - c, 0.0), (left, -d), (left, -0.8), (right, -0.8), (right, -d), (right + c, 0.0)]
+        return points + [(h, 0.0)]
+    return [(-h, 0.0), (h, 0.0)]  # Flat
+
+
+def profile_vex():
+    """The profiles as VEX, for GHOST_LAUNCH: px and py of the scene `scene`, from the same table the meshes are made
+    from."""
+    lines = ["float px[], py[];"]
+    for scene in range(len(SCENES)):
+        points = ghost_profile(scene)
+        lines.append(f"{'if' if scene == 0 else 'else if'} (scene == {scene}) {{\n"
+                     f"    px = array({', '.join(num(x) for x, _ in points)});\n"
+                     f"    py = array({', '.join(num(y) for _, y in points)});\n}}")
+    return "\n".join(lines) + "\n"
+
+
+def ground_meshes(b, scene, preset, cell):
+    """CreateGhostGround's meshes as nodes: the scene's profile cut into cells and laid out as a grid (strip_surface;
+    rail_surface for Rail, its section across z), the diagonals alternating, and for Internal PEEL's own, a column of
+    cells across the profile as it stands. scene, preset and cell: the Sample tab's channels (VEX or HScript).
+    Returns (the ground's last node, PEEL's): each is empty in the other's scenes."""
+    scene, preset, cell = hs(scene), hs(preset), hs(cell)
+    profiles = create(b.geo, "switch", "ground_profiles")  # a profile for each scene, picked by Scene
+    profiles.parm("input").setExpression(scene, hou.exprLanguage.Hscript)
+    lines = {}
+    for index, (token, _) in enumerate(SCENES):
+        shown = 0 if index in (INTERNAL, RAIL) else index  # their meshes are made below
+        if shown not in lines:
+            lines[shown] = profile_line(b, f"ground_profile_{SCENES[shown][0]}", ghost_profile(shown))
+        profiles.setInput(index, lines[shown])
+    strip = strip_surface(b, "ground", cut_profile(b, "ground", profiles, cell), GHOST_HALF_WIDTH,
+                          f"max(1, ceil({2.0 * GHOST_HALF_WIDTH} / {cell} - 0.01))", diagonals=2)
+    rail_line = profile_line(b, "rail_profile", ghost_profile(RAIL))
+    rail = rail_surface(b, "rail", cut_profile(b, "rail", rail_line, cell), RAIL_HALF_LENGTH,
+                        f"max(1, ceil({2.0 * RAIL_HALF_LENGTH} / {cell} - 0.01))", diagonals=2)
+    columns = f"if({preset} == 3, 15, 3)"  # PEEL's presets: 4 or 16 points across
+    width = f"20 * if({preset} >= 2, 0.01, 0.1) * {columns}"
+    peel = strip_surface(b, "peel", profile_line(b, "peel_profile", ghost_profile(INTERNAL), edges=False), width,
+                         columns)
+    meshes = []
+    for tag, built, pick in (("ground", [strip, rail], f"if({scene} == {INTERNAL}, 0, if({scene} == {RAIL}, 2, 1))"),
+                             ("peel", [peel], f"if({scene} == {INTERNAL}, 1, 0)")):
+        nothing = create(b.geo, "add", f"{tag}_other_scenes")  # no points: the other mesh's scenes
+        set_parm(nothing, "points", 0)
+        set_parm(nothing, "prims", 0)
+        choose = create(b.geo, "switch", f"{tag}_scene")
+        choose.parm("input").setExpression(pick, hou.exprLanguage.Hscript)
+        for i, node in enumerate([nothing] + built):
+            choose.setInput(i, node)
+        meshes.append(choose)
+    return meshes
+
 
 # LaunchGhostBody: where the body starts, turned and moving. PEEL drops a larger body from rest (Internal); Rail drops
 # it across the rail top pitched 60 degrees; the rest start at x = -16 on the profile, turned to its slope, sliding
 # along it.
 GHOST_LAUNCH = """\
 int scene = SCENE;
-""" + GHOST_PROFILE + """\
+""" + profile_vex() + """\
 float yaw_degrees = YAW, speed = SPEED;
 vector4 yaw = quaternion(yaw_degrees * PI / 180.0, {0, 1, 0});
 vector p, v = 0;
@@ -573,11 +611,10 @@ def scenarios(s):
     yaw = b.slider("yaw", "Yaw", 0.0, 0.0, 45.0, "The body's turn about y from the way it moves (degrees).")
     friction = b.slider("friction", "Friction", 0.0, 0.0, 1.0, "The body's friction.")
     fixed = b.toggle("fixed_rotation", "Fixed Rotation", help_text="Keep the body from turning (fixedrotation).")
-    ground = GHOST_GROUND.replace("CELL", cell).replace("PRESET", preset).replace("SCENE", scene)
-    b.mesh("ground", ground.replace("GUARD", f"{scene} == {INTERNAL}"),
-           note="CreateGhostGround: the scene's profile as one mesh (b3MeshDef identifyEdges, welded at 1 mm)")
-    b.mesh("peel_mesh", ground.replace("GUARD", f"{scene} != {INTERNAL}"),
-           note="Internal: PEEL's mesh, frictionless", friction=0.0)
+    ground, peel = ground_meshes(b, scene, preset, cell)
+    b.mesh("ground", [b._mesh_piece("ground", ground, "CreateGhostGround: the scene's profile as one mesh (b3MeshDef "
+                                    "identifyEdges, welded at 1 mm)")])
+    b.mesh("peel_mesh", [b._mesh_piece("peel_mesh", peel, "Internal: PEEL's mesh, frictionless")], friction=0.0)
     b.stream("peel_floor", b.box("peel_floor", 140.0, 1.0, 30.0),
              "v@P = {65, -1, 0};\ni@group_static = 1;", f"{hs(scene)} == {INTERNAL}", cd=(0.35, 0.36, 0.38),
              note="Internal: b3MakeOffsetBoxHull( 140, 1, 30, (65, -1, 0) ), the plane under PEEL's mesh")

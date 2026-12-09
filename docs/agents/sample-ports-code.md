@@ -100,8 +100,16 @@ The modules and helpers that build the sample ports. The plan, output layout and
   * Random numbers: in VEX, `rand(index)` of the body's number (a vector or vector4 where assigned to one), with
     `fit01` for a range and `sample_orientation_uniform(rand3)` for a uniform rotation; a stream that only
     places bodies does it itself (Mesh Drop, Tile Floor, Wave Pile, Destruction). In Python, `Rng` (`vec3`, `quat`,
-    `float`, a fixed seed), where the builder needs the numbers itself (a launcher's targets, hull corners, ragdoll
-    spots);
+    `float`, a fixed seed), where the builder needs the numbers itself (a ragdoll's spots, Mesh Tile's heights);
+  * Compound pieces (`compound.py`): a shape (Box, Sphere, Tube) Copied to Points, the points from `piece_points` (Point
+    Generate and a wrangle that names them) or a Grid SOP of points, `copied_pieces` (Copy to Points unpacked, the
+    point's `name` promoted to the primitive) and `baked_compound` (pieces into one `compound` body). `launcher` takes
+    the pieces' points as its targets. Village's tiles, props and wave patches are one Grid sorted into point groups by a
+    wrangle and kept by Blast SOPs; Gear Lift's disks and axle are Tube SOPs, its teeth one tapered Box SOP Copied to a
+    ring of points, its stairwell an Add SOP polygon through PolyExtrude and Divide (`extruded_polygon`, which also makes Washer's wall
+    and paddle, Copied to rings of points as pieces of the kinematic drum's `concave` shape). Arch's stones are the
+    quads Skin joins between two Add SOP curves, each PolyExtruded as its own stone. `hull_points`, `prism` and `capsule`
+    stay for the hulls and capsule sets no node makes (Continuous' rock, Issues' hulls, Bands);
   * `box_impulse`: the velocity a `b3Body_ApplyLinearImpulse` before the first step gives a box;
     `complex_hull_points` and `rock_points`, for points a builder lists.
   * `finish(step=vex)`: `step_script`, a sample's `Step()` before `b3World_Step` (a SOP Solver in the Solver SOP's
@@ -112,8 +120,8 @@ The modules and helpers that build the sample ports. The plan, output layout and
     turn direction), declared among the stream's defaults; live sliders are read by absolute path (`chf("/obj/<tag>_sim/...")`).
   * Bodies that come and go with joints (Rain): Emit RBDs makes bodies again but not their joints, so every body is in the scene
     from the start, `enabled` 0 until its frame (the step script sets it), then `dead` when it is replaced.
-    `Humans(..., extra={attribute: [per person]})` writes such attributes on each bone (Configure's by `each`, the rest by the stream's VEX); `Humans.lines_vex()` is the
-    crowd's joints as one VEX loop for `network_sop`, which a call per joint (thousands) would be too much code for VEX to compile.
+    `Humans(..., extra={attribute: [per person]})` writes such attributes on each bone (Configure's by `each`, the rest by the stream's VEX); `Humans.network()` makes the crowd's
+    joints from the bones' own points, so any number of people costs the same few nodes.
   * `finish(after_step=vex)`: the same on POSTSOLVE, for what a `Step()` reads from the step just taken (Move colours by
     the written-back `awake`). `events.py`'s `_hit_markers`: an object keeping a run's first Impacts records (DOP Import
     Records of the SOP's `dopnet`, in a Solver SOP), as Hit keeps its first hit events.
@@ -150,14 +158,33 @@ The modules and helpers that build the sample ports. The plan, output layout and
     contact pushed, yellow where it is speculative, a line against `N` Normal Length long, or with `by_impulse` its
     impulse times Impulse Scale long).
   * `ghost.py`'s `probe`: `GhostSample::CreateProbe`, a stream per Probe combo shape (`Bodies.choice`) placed by the
-    sample's VEX; `GRID_TRIANGLES` and `UP_TRIANGLES` are `AddGrid`'s and `AddUpTriangle`'s triangles for mesh VEX,
-    `next_units` the samples' `NextUnit` jitter. `GHOST_PROFILE`, `GHOST_GROUND` and `GHOST_LAUNCH` are
-    `ghost_collisions.c`'s profiles, meshes (`AddStrip`, `AddRail`, `AddGrid`) and `LaunchGhostBody` in VEX
-    (Scenarios).
-  * `network_sop` takes a VEX string calling `joint(...)` in place of lines, for thousands of joints (Joint Grid).
+    sample's VEX; `GHOST_LAUNCH` is `ghost_collisions.c`'s `LaunchGhostBody` in VEX (Scenarios), reading the profiles
+    from `profile_vex()`. The meshes are nodes: `profile_line` (Add SOP: the profile, a line per edge) and `cut_profile`
+    (Resample the edges into cells no longer than the Cell Size, a Group Expression and Blast SOP keeping each shared
+    point once) are `AddStrip`; `strip_surface` and `rail_surface` (`AddGrid`, `AddRail`) lay a Grid SOP over the
+    profile, its Diagonals menu the Grid's Triangles, Reverse Triangles and Alternating Triangles, and a point wrangle
+    moves each column (row for Rail) onto its profile point. `cut_profile`'s `tolerance` widens the cell a little so a
+    ridge a hair over two cells is cut in two as `AddStrip`'s `ceil( length / cell - tolerance )` does; `horizontal`
+    measures the edges along x (Crest Ladder). `fan_mesh` is `HubPeak` and `SaddleVertex`: a Grid SOP of spokes by
+    rings, a point wrangle moving each to its ring and spoke (angles jittered from `next_units`, the samples'
+    `NextUnit`), a Fuse SOP closing the seam and apex and a Reverse SOP. `ghost_profile(scene)` is the profile table
+    (`GhostGround`'s) and `ground_meshes` the Scenarios' ground and PEEL's mesh, each a Switch SOP picked by Scene.
+  * `Bodies.joint_lines(tag, source, constraint_name, own_orient=, own_position=)` (also on `Pieces`, from `JointNetworks` in
+    `scene_kit.py`): joints from points, in place of `lines` (`finish(network=)`): `joint_points` runs a point wrangle on a stream's points (`Bodies.stream_points[tag]`, or an Add
+    SOP of corners through `make_points`) that sets `name_a`, `orient` (and `orient_b`, `pos_b`, the second end's own frame and
+    position) and moves each point to its joint, with a Blast SOP for the points that have none (a chain's top link).
+    `joint_lines` copies a two-point Line SOP of no length onto them, so a joint's line follows the bodies and needs no loop.
+    Without a `constraint_name` each point's own `constraint_name` picks the node (an Attribute Promote makes it the line's),
+    so one network holds joints of several nodes. Hinge Joint Motors, Bricard Linkage, Bollard Twist Spring, Joint Grid
+    (an up set and a left set, merged), Chains, Wind, Bridge (the joints along the deck copied onto a point at each side),
+    every ragdoll crowd and the Bridge and Chains scene (`bridge_chain`: a Line SOP bent into a parabola by a wrangle and
+    Resampled into equal links gives the hinge points, the planks sit between them) use it; `network_sop` stays for the few joints
+    a sample places by hand. `Bodies.integer` is `slider` for an int; `hscript(integer(...))` as a stream's count makes a Count slider
+    (one stream whose shape is a unit box scaled by each point's `v@scale`, as Cylinder Stack's).
   * `human.py`: `shared/human.c`'s ragdoll. `Humans(bodies, [(position, groupIndex)], frictionTorque, hertz,
-    dampingRatio)` makes a stream per bone for every person; `nodes()` / `lines()` are its joints for `finish`,
-    `motor_nodes()` each node's share of the friction torque (for keys), `poses()` the bones' starting poses. Capsules
+    dampingRatio)` makes a stream per bone for every person; `nodes()` / `network()` are its joints for `finish`
+    (`network(upright=quaternion)` adds a joint from the world to each bone), `motor_nodes()` each node's share of the
+    friction torque (for keys). Capsules
     off the body's axes are `bullet_primT` / `bullet_primR` (`capsule_shape`). The calf (shin and foot capsules, the
     foot at half density) is `Bodies.parts` of two capsule parts. A foot welded on instead flexes: Box3D caps a joint's
     Constraint Stiffness at a quarter of the substep rate (60 Hz here).

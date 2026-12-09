@@ -35,7 +35,7 @@ A ragdoll dropped from 2 m onto the ground: twelve capsules joined by ball joint
 and hinges (knees, elbows), each with limits, a spring towards the pose it starts in and some joint friction. It
 lands on its feet, stands a moment, topples over and lies still.""",
                   try_=RAGDOLL_TRY,
-                  joints=people.nodes(), lines=people.lines())
+                  joints=people.nodes(), network=people.network())
 
 
 @sample("Ragdoll", "Mesh", SOURCE, frames=300)
@@ -49,7 +49,6 @@ def mesh(s):
     people = Humans(b, [((0.0, 1.0, 0.0), 1)], friction_torque=5.0, hertz=2.0, damping_ratio=0.7)
     # Human_CreateParallelAnchors: each bone on a parallel joint (8 Hz, damping 1, at most 800 N m) to a kinematic
     # anchor at its starting pose, the frames turned so their z is the world's y: it keeps each bone's up as it was.
-    anchors = [("", p, name, p, "upright", Z_TO_Y) for name, p, _ in people.poses()]
     # Port notes: (see RAGDOLL_PORTED) Human_CreateParallelAnchors' kinematic anchors do not move, so the parallel
     # joints go to the world (the upright node). It follows Box3D's ragdoll to 0.1 mm.
     return finish(s, b, about="""\
@@ -60,7 +59,7 @@ swaying on its knee and spine springs.""",
                        + " Untick Limit Torque in upright_properties, or lower its Stiffness: the ragdoll falls.",
                   joints=people.nodes() + [node("parallel", "upright", stiffness=8.0, damping_ratio=1.0,
                                                 limit_torque=1, max_torque=800.0)],
-                  lines=people.lines() + anchors)
+                  network=people.network(upright=Z_TO_Y))
 
 
 @sample("Ragdoll", "Pile", SOURCE, frames=480)
@@ -83,7 +82,7 @@ def pile(s):
     return finish(s, b, about=f"""\
 {count} ragdolls dropped together at random spots within 2 m of the middle, all from 2 m up. They land in a heap
 on a grid mesh. Each ragdoll's spine and thighs are set not to collide with each other.""",
-                  try_=RAGDOLL_TRY, joints=crowd.nodes(), lines=crowd.lines())
+                  try_=RAGDOLL_TRY, joints=crowd.nodes(), network=crowd.network())
 
 
 @sample("Ragdoll", "Incline", SOURCE, frames=480)
@@ -109,4 +108,4 @@ def incline(s):
 A ragdoll dropped onto a 36 degree slope, held fairly stiff. After 2 s (frame 123) its joints go slack and it
 slides and tumbles down onto the floor.""",
                   try_="move the keys on Max Motor Torque and Stiffness in the joints' Box3D Constraint Properties nodes, or delete them.",
-                  joints=people.nodes(), lines=people.lines(), keys=keys)
+                  joints=people.nodes(), network=people.network(), keys=keys)

@@ -4,8 +4,9 @@ sample's sliders and checkboxes, live in Houdini as they are in the sample app."
 
 import math
 
-from .common import (POLYGON_FUNCTIONS, VEX_FUNCTIONS, Bodies, box_impulse, create, finish, height_field,
-                     motion_locks, num, rock_points, sample, set_parm, vec)
+from .common import (VEX_FUNCTIONS, Bodies, box_impulse, create, finish, height_field, make_points, motion_locks,
+                     num, rock_points, sample, set_menu_token, set_parm, vec)
+from .compound import copied_pieces
 
 SOURCE = "sample_joint.cpp"
 
@@ -314,19 +315,39 @@ def bridge(s):
 // {count} planks 0.25 wide, 20 m up, edge to edge along x.
 v@P = set({num(xbase)} + {num(a)} * (1 + 2 * @ptnum), 20, 0);
 """, count, cd=(0.65, 0.5, 0.35), density=20.0, lineardamping=0.1, angulardamping=0.1)
-    lines = []
-    for i in range(count + 1):
-        left, right = ("" if i == 0 else f"planks{i - 1}"), ("" if i == count else f"planks{i}")
-        for z in (-0.5, 0.5):  # a joint at each side of the deck
-            p = (xbase + 2 * a * i, 20.0, z)
-            lines.append((left, p, right, p, "deck_joints"))
+    # A ball joint between each pair of planks at its edge, and one from the last plank to the world: each plank's own
+    # point moved to its left edge (the world for the first plank's), and the last plank's to its right edge. The
+    # joints are made along the deck's middle, then copied onto a point at each side.
+    planks = b.stream_points["planks"]
+    between = b.joint_points("deck", planks, f"""// The joint at this plank's left edge, to the plank before it (the world for the first).
+s@name_a = @ptnum == 0 ? "" : sprintf("planks%d", @ptnum - 1);
+@P.x -= {num(a)};
+""")
+    ends = b.joint_points("deck_end", planks, f"""// The joint at the last plank's right edge, to the world.
+s@name_a = s@name;
+s@name = "";
+@P.x += {num(a)};
+if (@ptnum != npoints(0) - 1) i@group_other = 1;
+""", drop="other")
+    along = create(b.geo, "merge", "deck_joint_points")
+    along.setInput(0, between)
+    along.setInput(1, ends)
+    sides = create(b.geo, "add", "deck_sides")  # a point at each side of the deck
+    set_parm(sides, "points", 2)
+    set_parm(sides, "pt0z", -0.5)
+    set_parm(sides, "pt1z", 0.5)
+    both = create(b.geo, "copytopoints", "deck_sides_joint_points")
+    both.setInput(0, along)
+    both.setInput(1, sides)
+    set_parm(both, ["pack", "packgeo"], 0)
     return finish(s, b, about=f"""\
 A rope bridge of {count} planks, each joined to the next by two ball joints (one at each side), with the ends
 held by the world. Springs keep the planks level with each other and the joints are very stiff, so the bridge
 sags little.""",
                   try_=TRY_NODE.format(kind='Spherical', what='turn the spring off, or lower Constraint Stiffness'),
                   joints=[node("spherical", "deck_joints", constraint_stiffness=1000.0, enable_spring=1,
-                               stiffness=2.0, damping_ratio=1.0)], lines=lines)
+                               stiffness=2.0, damping_ratio=1.0)],
+                  network=b.joint_lines("deck", both, "deck_joints"))
 
 
 @sample("Joints", "Fold Out", SOURCE, frames=480)
@@ -524,8 +545,7 @@ Wheels shape on the geometry object's Sample tab (restart).""",
                         ("front_wheels", "target_steering_angle"): [(1, 0.0), (180, -45.0), (252, 0.0)]})
 
 
-# Gear Lift's stairwell: GearLift::CreateMesh's silhouette, a closed loop in xy extruded from z = -2 to 2, and the
-# triangles mapbox::earcut makes of it for the end caps (corner numbers of the loop, as the sample's build gets them).
+# Gear Lift's stairwell: GearLift::CreateMesh's silhouette, a closed loop in xy extruded from z = -2 to 2.
 STAIRWELL = [(-11.3, -0.2167), (9.3375, -0.2167), (9.3375, 7.1917), (8.8083, 7.1917), (8.8083, 0.3125),
              (0.3417, 0.3125), (0.3417, 0.8417), (-0.1875, 0.8417), (-0.1875, 1.3708), (-0.7167, 1.3708),
              (-0.7167, 1.9), (-1.2458, 1.9), (-1.2458, 2.4292), (-1.775, 2.4292), (-1.775, 2.9583),
@@ -533,11 +553,6 @@ STAIRWELL = [(-11.3, -0.2167), (9.3375, -0.2167), (9.3375, 7.1917), (8.8083, 7.1
              (-3.3625, 4.5458), (-3.8917, 4.5458), (-3.8917, 5.075), (-4.4208, 5.075), (-4.4208, 5.6042),
              (-4.95, 5.6042), (-4.95, 6.1333), (-5.4792, 6.1333), (-5.4792, 6.6625), (-6.0083, 6.6625),
              (-6.0083, 7.1917), (-11.3, 7.1917)]
-STAIRWELL_CAPS = [30, 31, 0, 1, 2, 3, 5, 6, 7, 7, 8, 9, 9, 10, 11, 11, 12, 13, 13, 14, 15, 15, 16, 17, 17, 18, 19, 19,
-                  20, 21, 21, 22, 23, 23, 24, 25, 25, 26, 27, 27, 28, 29, 29, 30, 0, 1, 3, 4, 5, 7, 9, 9, 11, 13, 15,
-                  17, 19, 21, 23, 25, 27, 29, 0, 0, 1, 4, 9, 13, 15, 15, 19, 21, 21, 25, 27, 0, 4, 5, 9, 15, 21, 21,
-                  27, 0, 0, 5, 9, 9, 21, 0]
-
 GEAR = dict(radius=1.0, half_depth=0.125, z=1.5, axle_radius=0.2, tooth_half_width=0.11, tooth_half_height=0.09,
             tooth_radius=0.03, sides=24, axle_sides=12)
 GEAR_LINKS, LINK_HALF, DOOR_HALF_HEIGHT = 40, 0.07, 1.5
@@ -545,44 +560,51 @@ GEAR_LINKS, LINK_HALF, DOOR_HALF_HEIGHT = 40, 0.07, 1.5
 
 def _gear_shape(b, tag, tooth_centre_radius):
     """GearLift::BuildGearBody's shapes in the body's frame, as named pieces of one packed shape (concave): a disk at
-    each depth and the axle between them (MakeZCylinder: rings at exact angles), and a ring of 16 tapered teeth at
-    each depth (AddTeeth: turned by b3MakeQuatFromAxisAngle, its angles at b3ComputeCosSin)."""
+    each depth and the axle between them (Tube SOPs), and a ring of 16 tapered teeth at each depth (one tooth, a Box
+    SOP narrowed at its tip, copied onto a ring of points)."""
     g = GEAR
-    build = create(b.geo, "attribwrangle", f"{tag}_shape")
-    set_parm(build, "class", 0)
-    set_parm(build, "snippet", VEX_FUNCTIONS + POLYGON_FUNCTIONS + f"""\
-// MakeZCylinder( radius, zMin, zMax, sides ): a ring at each end along z, from +x.
-void zcylinder(string nm; float r; float z0; float z1; int sides) {{
-    vector p[];
-    for (int i = 0; i < sides; ++i) {{ float a = 2.0 * PI * i / sides; push(p, set(r * cos(a), r * sin(a), z0)); }}
-    for (int i = 0; i < sides; ++i) {{ float a = 2.0 * PI * i / sides; push(p, set(r * cos(a), r * sin(a), z1)); }}
-    prism(nm, p);
-}}
-// AddTeeth( centerRadius, zCenter ): 16 teeth, each 2 x {num(g["tooth_half_width"])} deep radially, its base
-// 2 x {num(g["tooth_half_height"])} wide and its tip 2 x {num(g["tooth_half_height"] - g["tooth_radius"])}.
-void teeth(string side; float centre_radius; float zc) {{
-    float hx = {num(g["tooth_half_width"])}, hz = {num(g["half_depth"])};
-    float base = {num(g["tooth_half_height"])}, tip = {num(g["tooth_half_height"] - g["tooth_radius"])};
-    for (int i = 0; i < 16; ++i) {{
-        vector4 q = quaternion(i * (2.0 * PI / 16.0), {{0, 0, 1}});
-        vector centre = qrotate(q, set(centre_radius, 0, 0));
-        centre.z = zc;
-        vector local[] = array(set(-hx, -base, -hz), set(-hx, base, -hz), set(-hx, base, hz), set(-hx, -base, hz),
-                               set(hx, -tip, -hz), set(hx, tip, -hz), set(hx, tip, hz), set(hx, -tip, hz));
-        vector p[];
-        foreach (vector l; local) push(p, centre + qrotate(q, l));
-        prism(sprintf("tooth_%s%d", side, i), p);
-    }}
-}}
-float z = {num(g["z"])}, hd = {num(g["half_depth"])};
-zcylinder("disk_near", {num(g["radius"])}, -z - hd, -z + hd, {g["sides"]});
-zcylinder("disk_far", {num(g["radius"])}, z - hd, z + hd, {g["sides"]});
-zcylinder("axle", {num(g["axle_radius"])}, -z, z, {g["axle_sides"]});
-teeth("near", {num(tooth_centre_radius)}, -z);
-teeth("far", {num(tooth_centre_radius)}, z);
-""")
+    z, hd = g["z"], g["half_depth"]
+    pieces = create(b.geo, "merge", f"{tag}_pieces")
+
+    def tube(name, radius, z0, z1, sides):
+        """MakeZCylinder( radius, zMin, zMax, sides ): a capped Tube SOP along z, named as one piece."""
+        cylinder = create(b.geo, "tube", f"{tag}_{name}_tube")
+        set_menu_token(cylinder, "type", "poly")
+        set_menu_token(cylinder, "orient", "z")
+        set_parm(cylinder, "rad", (radius, radius))
+        set_parm(cylinder, "height", z1 - z0)
+        set_parm(cylinder, "rows", 2)
+        set_parm(cylinder, "cols", sides)
+        set_parm(cylinder, "cap", 1)
+        set_parm(cylinder, "t", (0.0, 0.0, 0.5 * (z0 + z1)))
+        piece = create(b.geo, "name", f"{tag}_{name}")
+        piece.setInput(0, cylinder)
+        set_parm(piece, "name1", name)
+        pieces.setInput(len(pieces.inputs()), piece)
+
+    tube("disk_near", g["radius"], -z - hd, -z + hd, g["sides"])
+    tube("disk_far", g["radius"], z - hd, z + hd, g["sides"])
+    tube("axle", g["axle_radius"], -z, z, g["axle_sides"])
+    # AddTeeth( centerRadius, zCenter ): a tooth 2 x tooth_half_width deep radially, its base 2 x tooth_half_height wide
+    # and its tip 2 x (tooth_half_height - tooth_radius): a box whose far end is narrowed.
+    hx, base, tip = g["tooth_half_width"], g["tooth_half_height"], g["tooth_half_height"] - g["tooth_radius"]
+    tooth = create(b.geo, "box", f"{tag}_tooth_box")
+    set_parm(tooth, "size", (2.0 * hx, 2.0 * base, 2.0 * hd))
+    taper = create(b.geo, "attribwrangle", f"{tag}_tooth")
+    taper.setInput(0, tooth)
+    set_parm(taper, "class", 2)  # points
+    set_parm(taper, "snippet", f"// The tooth's tip (its +x end) is narrower than its base.\nif (@P.x > 0) @P.y *= {num(tip / base)};")
+    ring = make_points(b.geo, f"{tag}_teeth", [(32, f"""\
+// 16 teeth at each depth, turned i / 16 of a turn about z: the first 16 at z = -{num(z)} (near), the rest at z = {num(z)}.
+int side = @ptnum / 16, i = @ptnum % 16;
+float angle = i * 2.0 * PI / 16.0;
+v@P = set({num(tooth_centre_radius)} * cos(angle), {num(tooth_centre_radius)} * sin(angle), side ? {num(z)} : -{num(z)});
+p@orient = quaternion(angle, {{0, 0, 1}});
+s@name = sprintf("tooth_%s%d", side ? "far" : "near", i);
+""")], lambda offset, number: "")
+    pieces.setInput(len(pieces.inputs()), copied_pieces(b, f"{tag}_teeth", taper, ring))
     named = create(b.geo, "attribwrangle", f"{tag}_parts")
-    named.setInput(0, build)
+    named.setInput(0, pieces)
     set_parm(named, "class", 1)  # primitives
     set_parm(named, "snippet", "f@densityscale = 1.0;")
     return named, "concave"
@@ -602,33 +624,28 @@ def gear_lift(s):
     b = Bodies(s.tag)
     b.ground(20.0)
     loop = ", ".join(f"{{{num(x)}, {num(y)}, 0}}" for x, y in STAIRWELL)
-    b.mesh("stairwell", f"""\
-// GearLift::CreateMesh: the silhouette of a stairwell, a closed loop in xy, extruded from z = -2 to 2: a point at
-// each depth per loop corner (corner i: points 2i at z = -2, 2i + 1 at z = 2). The solid is inside the loop.
-vector loop[] = array({loop});  // (x, y, 0)
-int n = len(loop);
-vector p[];
-foreach (vector c; loop) {{ push(p, set(c.x, c.y, -2.0)); push(p, set(c.x, c.y, 2.0)); }}
-int q[] = points(p);
-// The side walls: two triangles per loop edge, facing out of the solid.
-for (int i = 0; i < n; ++i) {{
-    int j = (i + 1) % n;
-    tri("stairwell", q[2 * i], q[2 * j], q[2 * j + 1]);
-    tri("stairwell", q[2 * i], q[2 * j + 1], q[2 * i + 1]);
-}}
-// The end caps: earcut's triangles of the loop, each wound (PushCap) so the z = 2 cap faces +z and the z = -2 cap -z.
-int caps[] = array({", ".join(str(i) for i in STAIRWELL_CAPS)});
-for (int k = 0; k < len(caps); k += 3) {{
-    int r0 = caps[k], r1 = caps[k + 1], r2 = caps[k + 2];
-    vector a = loop[r0], e1 = loop[r1] - a, e2 = loop[r2] - a;
-    int positive = e1.x * e2.y - e1.y * e2.x > 0.0;
-    if (positive) {{ tri("stairwell", q[2 * r0 + 1], q[2 * r1 + 1], q[2 * r2 + 1]);
-                    tri("stairwell", q[2 * r0], q[2 * r2], q[2 * r1]); }}
-    else {{ tri("stairwell", q[2 * r0 + 1], q[2 * r2 + 1], q[2 * r1 + 1]);
-           tri("stairwell", q[2 * r0], q[2 * r1], q[2 * r2]); }}
-}}
-""", cd=(0.56, 0.74, 0.56), note="the stairwell: a static triangle mesh (b3CreateMeshShape on a static body at the "
-                                 "origin)")
+    # GearLift::CreateMesh: the silhouette of a stairwell, a closed loop in xy, extruded from z = -2 to 2, its solid
+    # inside the loop: an Add SOP's closed polygon at z = 2 (its normal points to -z), PolyExtrude 4 m along it (front,
+    # back and sides) and Divide into triangles.
+    loop = create(b.geo, "add", "stairwell_loop")
+    set_parm(loop, "points", len(STAIRWELL))
+    for k, (x, y) in enumerate(STAIRWELL):
+        for axis, value in zip("xyz", (x, y, 2.0)):
+            set_parm(loop, f"pt{k}{axis}", float(value))
+    set_parm(loop, "prim0", " ".join(str(k) for k in range(len(STAIRWELL))))  # one polygon through every point
+    set_parm(loop, "closed0", 1)
+    extrude = create(b.geo, "polyextrude", "stairwell_extrude")
+    extrude.setInput(0, loop)
+    set_parm(extrude, "dist", 4.0)
+    for side in ("front", "back", "side"):
+        set_parm(extrude, f"output{side}", 1)
+    triangles = create(b.geo, "divide", "stairwell_triangles")
+    triangles.setInput(0, extrude)
+    set_parm(triangles, "removesh", 0)
+    set_parm(triangles, "convex", 1)
+    set_parm(triangles, "numsides", 3)
+    b.mesh("stairwell", [b._mesh_piece("stairwell", triangles, "the stairwell: a static triangle mesh "
+                                       "(b3CreateMeshShape on a static body at the origin)")], cd=(0.56, 0.74, 0.56))
     xs, ys = [x for x, _ in STAIRWELL], [y for _, y in STAIRWELL]
     half = (0.5 * (max(xs) - min(xs)), 0.5 * (max(ys) - min(ys)), 0.05)
     centre = (0.5 * (max(xs) + min(xs)), 0.5 * (max(ys) + min(ys)), -2.05)

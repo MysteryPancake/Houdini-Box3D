@@ -1,6 +1,6 @@
 """Box3D's Stacking samples (samples/sample_stacking.cpp). Each wrangle is the sample's C++ loop in VEX."""
 
-from .common import Bodies, box_impulse, finish, motion_locks, num, sample, vec
+from .common import Bodies, box_impulse, create, finish, motion_locks, num, sample, set_menu_token, set_parm, vec
 
 SOURCE = "sample_stacking.cpp"
 
@@ -205,32 +205,50 @@ def arch(s):
            (14.05325025774858, 29.57079353071012), (11.23551045834022, 35.13775818285372),
            (7.752568160730571, 40.30450679009583), (3.016931552701656, 44.28891593799322)]
 
-    def arr(points):
-        return "array(" + ", ".join(vec((x, y, 0.0)) for x, y in points) + ")"
-
     b = Bodies(s.tag)
     b.ground(40.0)
-    b.polygons("stones", f"""\
-// The arch's stones: hulls between an inner (ps1) and an outer (ps2) curve, scaled by 0.25, 1 deep.
-vector ps1[] = {arr(ps1)};
-vector ps2[] = {arr(ps2)};
-float scale = 0.25, d = 0.5;
-foreach (int i; vector p; ps1) ps1[i] = set(p.x * scale, p.y * scale, 0.0);
-foreach (int i; vector p; ps2) ps2[i] = set(p.x * scale, p.y * scale, 0.0);
-vector back = set(0, 0, -d), front = set(0, 0, d);
-for (int i = 0; i < 8; ++i) {{
-    // right side, then its mirror on the left
-    prism(sprintf("right%d", i), array(ps1[i] + back, ps2[i] + back, ps2[i + 1] + back, ps1[i + 1] + back,
-                                       ps1[i] + front, ps2[i] + front, ps2[i + 1] + front, ps1[i + 1] + front));
-    vector m = {{-1, 1, 1}};
-    prism(sprintf("left%d", i), array(ps2[i] * m + back, ps1[i] * m + back, ps1[i + 1] * m + back,
-                                      ps2[i + 1] * m + back, ps2[i] * m + front, ps1[i] * m + front,
-                                      ps1[i + 1] * m + front, ps2[i + 1] * m + front));
-}}
-vector m = {{-1, 1, 1}};
-prism("keystone", array(ps1[8] + back, ps2[8] + back, ps2[8] * m + back, ps1[8] * m + back,
-                        ps1[8] + front, ps2[8] + front, ps2[8] * m + front, ps1[8] * m + front));
-""", cd=(0.72, 0.66, 0.58), density=200.0)
+    # The arch's stones: the quads between an inner (ps1) and an outer (ps2) curve, each extruded 1 deep, the whole
+    # scaled by 0.25. Each curve is an Add SOP polyline over both halves (the left half's mirrored points
+    # from the bottom up, then the right half's from the top down, so the keystone is one more quad across the top),
+    # Skin joins the two into 17 quads and PolyExtrude makes each its own stone (a hull, as b3CreateHull of its 8 corners).
+    curves = []
+    for tag, half in (("inner", ps1), ("outer", ps2)):
+        corners = [(-x, y) for x, y in half] + [(x, y) for x, y in reversed(half)]
+        curve = create(b.geo, "add", f"arch_{tag}")
+        set_parm(curve, "points", len(corners))
+        for k, (x, y) in enumerate(corners):
+            for axis, value in zip("xyz", (x, y, 0.0)):
+                set_parm(curve, f"pt{k}{axis}", float(value))
+        set_parm(curve, "prim0", " ".join(str(k) for k in range(len(corners))))  # one open polyline
+        set_parm(curve, "closed0", 0)
+        curves.append(curve)
+    profiles = create(b.geo, "merge", "arch_curves")
+    for i, curve in enumerate(curves):
+        profiles.setInput(i, curve)
+    skin = create(b.geo, "skin", "arch_skin")
+    skin.setInput(0, profiles)
+    set_menu_token(skin, "surftype", "quads")
+    scaled = create(b.geo, "xform", "arch_scaled")
+    scaled.setInput(0, skin)
+    set_parm(scaled, "scale", 0.25)
+    named = create(b.geo, "attribwrangle", "arch_stone_names")
+    named.setInput(0, scaled)
+    set_parm(named, "class", 1)
+    set_parm(named, "snippet", """// Left to right: the left side's stones from the bottom up (left0 ...), the keystone, then the right side's
+// from the top down (right7 ... right0).
+int n = nprimitives(0) / 2;
+s@name = @primnum < n ? sprintf("left%d", @primnum) : @primnum == n ? "keystone" : sprintf("right%d", 2 * n - @primnum);
+""")
+    extrude = create(b.geo, "polyextrude", "arch_stones")
+    extrude.setInput(0, named)
+    set_menu_token(extrude, "splittype", "elements")  # each quad its own solid, along its normal (-z)
+    set_parm(extrude, "dist", 1.0)
+    for side in ("front", "back", "side"):
+        set_parm(extrude, f"output{side}", 1)
+    centred = create(b.geo, "xform", "arch_centred")  # the extrusion runs from z = 0 to -1 (the quads' normal): 0.5 deep each way
+    centred.setInput(0, extrude)
+    set_parm(centred, "t", (0.0, 0.0, 0.5))
+    b.polygons("stones", "", source=centred, cd=(0.72, 0.66, 0.58), density=200.0)
     b.stream("blocks", b.box("blocks", 2.0, 0.5, 0.5), f"""\
 // Four blocks stacked on the keystone.
 float top = {num(ps2[8][1] * 0.25)};

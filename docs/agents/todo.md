@@ -156,13 +156,6 @@ unverified: [status.md](status.md), [status-areas.md](status-areas.md). Index an
   joint or a custom inertia (they stay on welds, as does their whole group), a group changed only by editing a piece's settings
   while it never merged (it is worked out again when the Glue graph or the bodies change).
 
-## From upstream Box3D
-
-In the engine, not yet in the plugin.
-
-* Example ports: Robustness / Hinge Joint Motors and Bricard Linkage (stiff revolute joints at 16 substeps), Issues /
-  Bollard Twist Spring (spherical joint springs with twist limits).
-
 ## Box3D fork (`extern/box3d`)
 
 Features to add in the fork. Once one exists, the wrapper maps it and the entry leaves this list.

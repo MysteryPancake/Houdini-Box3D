@@ -226,13 +226,12 @@ s@name = sprintf("link%d", @ptnum);
     step = wind_step(f'ch("{b.geo.path()}/windspeed")', s.frames, lag=2, about="""\
 // Wind's Step(): after each step it sets the wind for the next one: the Wind slider's speed times its direction plus
 // a noise. So the step that makes frame F takes the wind of Step() call F - 2, and the first step has none.""")
-    joints = f"""\
-// A spherical joint from the world to link0's end at (0, 2, 0), then one between each pair of links where they meet.
-for (int i = 0; i < chi("{b.geo.path()}/count"); ++i) {{
-    vector p = set(2.0 * i * {num(radius)}, 2, 0);
-    joint(i == 0 ? "" : sprintf("link%d", i - 1), p, sprintf("link%d", i), p, "links");
-}}
-"""
+    # A spherical joint from the world to link0's end at (0, 2, 0), then one between each pair of links where they
+    # meet: each link's own point, moved back along the chain by the link's radius.
+    joint_points = b.joint_points("links", b.stream_points["box"], f"""\
+s@name_a = @ptnum == 0 ? "" : sprintf("link%d", @ptnum - 1);
+@P.x -= {num(radius)};
+""")
     # Port notes: the sample's wind noise (its random numbers) is listed in the step script, which writes each link's
     # wind before the step. The links follow Box3D's (the sample stepped by a program linked with Box3D) to 0.01 mm
     # through frame 600, with each Shape.
@@ -243,8 +242,8 @@ wind lifts it out downwind, where it flutters like a flag.""",
                   try_="""\
 change Shape, Count or Wind on the geometry object's Sample tab. Wind changes right away; Shape and Count need a
 restart.""",
-                  joints=[("box3d_sphericalconrel", "links", {"dataname": "links"}, "links")], lines=[joints],
-                  step=step)
+                  joints=[("box3d_sphericalconrel", "links", {"dataname": "links"}, "links")],
+                  network=b.joint_lines("links", joint_points, "links"), step=step)
 
 
 @sample("Shapes", "Wind Drop", SOURCE, frames=600)

@@ -4,9 +4,9 @@ kinematic bodies as animated pieces. Each is the C++ loop in VEX, at the sizes B
 
 import math
 
-from .common import (MESH_FUNCTIONS, POLYGON_FUNCTIONS, VEX_FUNCTIONS, Bodies, complex_hull_points, create, finish,
-                     make_points, num, rock_points, sample, set_parm, vec, wind_step)
-from .compound import baked_compound
+from .common import (Bodies, complex_hull_points, create, finish, make_points, num, rock_points, sample,
+                     set_menu_token, set_parm, vec, wind_step)
+from .compound import baked_compound, copied_pieces, extruded_polygon, piece_points
 from .human import Humans
 from .joints import node
 
@@ -112,28 +112,31 @@ v@P = set(float(k), -float(i), 0.0);
 if (i == 0) i@group_static = 1;
 """, n * n, cd=(0.4, 0.65, 0.9), note="radius 0.4, category 2 and mask ~2: the spheres never collide with each other",
              collision_categorybits=2, collision_maskbits=-3, enablesleep=0)
-    joint_vex = f"""\
-// A spherical joint from each sphere to the one above it (half a unit up) and to the one to its left (half a unit
-// left), where their surfaces would touch: the anchors of b3SphericalJointDef at (0, -0.5, 0) / (0, 0.5, 0) and
-// (0.5, 0, 0) / (-0.5, 0, 0).
-for (int k = 0; k < {n}; ++k)
-    for (int i = 0; i < {n}; ++i) {{
-        string name = sprintf("balls%d", k * {n} + i);
-        if (i > 0) {{
-            vector p = set(float(k), -float(i) + 0.5, 0.0);
-            joint(sprintf("balls%d", k * {n} + i - 1), p, name, p, "grid");
-        }}
-        if (k > 0) {{
-            vector p = set(float(k) - 0.5, -float(i), 0.0);
-            joint(sprintf("balls%d", (k - 1) * {n} + i), p, name, p, "grid");
-        }}
-    }}
-"""
+    # A spherical joint from each sphere to the one above it (half a unit up) and to the one to its left (half a unit
+    # left), where their surfaces would touch: the anchors of b3SphericalJointDef at (0, -0.5, 0) / (0, 0.5, 0) and
+    # (0.5, 0, 0) / (-0.5, 0, 0). Each is a copy of the spheres' points moved to its anchor, without the top row's
+    # (nothing above) or the left column's.
+    balls = b.stream_points["balls"]
+    up = b.joint_points("grid_up", balls, f"""\
+// The joint to the sphere above (the one before in its column), half a unit up.
+s@name_a = sprintf("balls%d", @ptnum - 1);
+@P.y += 0.5;
+if (@ptnum % {n} == 0) i@group_top = 1;
+""", drop="top")
+    left = b.joint_points("grid_left", balls, f"""\
+// The joint to the sphere on the left (the same row of the column before), half a unit left.
+s@name_a = sprintf("balls%d", @ptnum - {n});
+@P.x -= 0.5;
+if (@ptnum < {n}) i@group_first = 1;
+""", drop="first")
+    joint_points = create(b.geo, "merge", "grid_joint_points")
+    joint_points.setInput(0, up)
+    joint_points.setInput(1, left)
     # Port notes: the spheres never collide with each other (category 2, mask ~2), as in the sample.
     return finish(s, b, about=f"""\
 A {n} x {n} net of spheres joined by {2 * n * (n - 1)} ball joints, hung from its top row, which is held in
 place, with no ground. It swings like a cloth. It is a heavy test for joints, so playback is slow.""",
-                  joints=[node("spherical", "grid")], lines=[joint_vex])
+                  joints=[node("spherical", "grid")], network=b.joint_lines("grid", joint_points, "grid"))
 
 
 @sample("Benchmark", "Falling Boxes", SOURCE, frames=400)
@@ -232,80 +235,81 @@ VILLAGE_GRID, VILLAGE_TILE, VILLAGE_BODY_GRID = 100, 4.0, 70  # CreateVillage's 
 
 # The village's static body is turned about y by -1.15 pi, exactly (Box3D's b3MakeQuatFromAxisAngle uses approximate sines
 # and is 0.19 degrees off, which moves the far tiles by 0.2 m): the tiles and props are laid out in the body's frame, the
-# wave patches (separate bodies) in the world's.
+# wave patches (separate bodies) turned into the world's by a Transform SOP.
 VILLAGE_TURN = ((0.0, 1.0, 0.0), -1.15 * math.pi)
-VILLAGE_FRAME = """// The compound's body at the origin, turned -1.15 pi about y: pieces are laid out in its frame.
-vector4 frame = quaternion(-1.15 * PI, {0, 1, 0});
-float half_span = 0.5 * %s * %s;
-""" % (num(VILLAGE_TILE), VILLAGE_GRID)
 
 
 @sample("Benchmark", "Village", SOURCE, frames=600)
 def village(s):
     grid, tile, body_grid = VILLAGE_GRID, VILLAGE_TILE, VILLAGE_BODY_GRID
     b = Bodies(s.tag)
-    baked_vex = VILLAGE_FRAME + f"""\
-// The compound's tiles: a {grid} x {grid} grid of {num(tile)} x 1 x {num(tile)} boxes (their tops at y = 0), the tile
-// at (i, j) taking a wave patch instead when i and j are both 8 mod 16 (those are the separate wave meshes). Every
-// 8th tile of the rest also carries a prop: a sphere of radius 0.5 or, alternately, a capsule of radius 0.25 two metres
-// long along x.
-for (int i = 0; i < {grid}; ++i) {{
-    float x = -half_span + (i + 0.5) * {num(tile)};
-    for (int j = 0; j < {grid}; ++j) {{
-        float z = -half_span + (j + 0.5) * {num(tile)};
-        if (i % 16 == 8 && j % 16 == 8) continue;
-        int tile_index = i * {grid} + j;
-        vector c = set(x, -0.5, z);
-        vector e = set({num(0.5 * tile)}, 0.5, {num(0.5 * tile)});
-        prism(sprintf("tile%d", tile_index), array(
-            c + set(-e.x, -e.y, -e.z), c + set(e.x, -e.y, -e.z),
-            c + set(e.x, -e.y, e.z), c + set(-e.x, -e.y, e.z),
-            c + set(-e.x, e.y, -e.z), c + set(e.x, e.y, -e.z),
-            c + set(e.x, e.y, e.z), c + set(-e.x, e.y, e.z)));
-        if (tile_index % 8 != 0) continue;
-        if ((tile_index / 8) & 1) {{
-            float radius = 0.25;
-            capsule(sprintf("capsule%d", tile_index), set(x - 1.0, radius, z),
-                    set(x + 1.0, radius, z), radius);
-        }} else {{
-            float radius = 0.5;
-            int pt = addpoint(0, set(x, radius, z));
-            int pr = addprim(0, "sphere", pt);
-            setprimintrinsic(0, "transform", pr, matrix3(set(radius, 0, 0, 0, radius, 0, 0, 0, radius)));
-            setprimattrib(0, "name", pr, sprintf("sphere%d", tile_index));
-        }}
-    }}
-}}
-"""
-    baked_compound(b, "village", baked_vex, note="CreateVillage's baked compound of hulls, capsules and spheres on a "
-                   "static body turned -1.15 pi about y; the wave meshes are separate static bodies", cd=(0.55, 0.6, 0.65),
-                   turn=VILLAGE_TURN, named_vex="// The capsule props' polygons are fitted back as capsules.\n"
+    # One point per tile: a Grid SOP of points a tile apart. A wrangle sorts them into the tiles that carry a box, the
+    # props (every 8th tile of the rest, a sphere or a capsule in turn) and the wave patches (where i and j are both
+    # 8 mod 16), and a Blast SOP keeps each kind.
+    layout = create(b.geo, "grid", "village_grid")
+    set_menu_token(layout, "type", "points")
+    set_menu_token(layout, "orient", "zx")
+    set_parm(layout, "size", (tile * (grid - 1), tile * (grid - 1)))
+    set_parm(layout, "rows", grid)
+    set_parm(layout, "cols", grid)
+    sort = create(b.geo, "attribwrangle", "village_sorted")
+    sort.setInput(0, layout)
+    set_parm(sort, "snippet", f"""// Tile (i, j) of a {grid} x {grid} grid of {num(tile)} m tiles, numbered i * {grid} + j: from its Grid point.
+float half_span = {num(0.5 * tile * (grid - 1))};
+int i = int(rint((@P.x + half_span) / {num(tile)}));
+int j = int(rint((@P.z + half_span) / {num(tile)}));
+i@tile = i * {grid} + j;
+int wave = i % 16 == 8 && j % 16 == 8;
+int prop = !wave && i@tile % 8 == 0;
+i@group_wave = wave;
+i@group_tiles = !wave;
+i@group_capsule = prop && ((i@tile / 8) & 1);
+i@group_sphere = prop && !((i@tile / 8) & 1);
+""")
+
+    def only(group):
+        keep = create(b.geo, "blast", f"village_{group}_only")
+        keep.setInput(0, sort)
+        set_parm(keep, "group", group)
+        set_menu_token(keep, "grouptype", "points")
+        set_parm(keep, "negate", 1)
+        return keep
+
+    def named(group, prefix):
+        """The points of one kind, named `<prefix><tile number>`."""
+        points = create(b.geo, "attribwrangle", f"village_{group}_points")
+        points.setInput(0, only(group))
+        set_parm(points, "snippet", f's@name = sprintf("{prefix}%d", i@tile);')
+        return points
+
+    # The compound's pieces, in the body's frame: a box tile (its top at y = 0), a sphere prop (radius 0.5) or a
+    # capsule prop (radius 0.25, two metres long along x) standing on it.
+    tile_box, _ = b.box("village_tile", 0.5 * tile, 0.5, 0.5 * tile)
+    set_parm(tile_box, "t", (0.0, -0.5, 0.0))
+    ball, _ = b.sphere("village_ball", 0.5)
+    set_parm(ball, "t", (0.0, 0.5, 0.0))
+    rail, *_ = b.capsule("village_rail", 1.0, 0.25)
+    lay_rail = create(b.geo, "xform", "village_rail_along_x")
+    lay_rail.setInput(0, rail)
+    set_parm(lay_rail, "r", (0.0, 0.0, -90.0))  # along y to along x
+    set_parm(lay_rail, "t", (0.0, 0.25, 0.0))
+    pieces = create(b.geo, "merge", "village_pieces")
+    for k, (group, prefix, shape) in enumerate((("tiles", "tile", tile_box), ("sphere", "sphere", ball),
+                                                ("capsule", "capsule", lay_rail))):
+        pieces.setInput(k, copied_pieces(b, f"village_{group}", shape, named(group, prefix)))
+    baked_compound(b, "village", pieces, note="CreateVillage's baked compound of hulls, capsules and spheres on a "
+                   "static body turned -1.15 pi about y; the wave meshes are separate static bodies",
+                   cd=(0.55, 0.6, 0.65), turn=VILLAGE_TURN,
+                   named_vex="// The capsule props' polygons are fitted back as capsules.\n"
                              's@bullet_georep = startswith(s@name, "capsule") ? "capsule" : "";')
-    b.mesh("waves", VILLAGE_FRAME + f"""\
-// The compound's wave patches, b3CreateWaveMesh( 8, 8, {num(tile / 8.0)}, 0.25, 0.25, 0.25 ), one at every tile with i
-// and j both 8 mod 16, in the compound's frame and turned by it: one static body each.
-int cells = 8;
-float cell = {num(tile / 8.0)};
-float omega = 2.0 * PI * 0.25 * cell;
-for (int i = 8; i < {grid}; i += 16) {{
-    for (int j = 8; j < {grid}; j += 16) {{
-        vector centre = set(-half_span + (i + 0.5) * {num(tile)}, 0.0, -half_span + (j + 0.5) * {num(tile)});
-        string nm = sprintf("wave%d", i * {grid} + j);
-        vector p[];
-        for (int ix = 0; ix <= cells; ++ix)
-            for (int iz = 0; iz <= cells; ++iz)
-                push(p, qrotate(frame, centre + set((ix - 0.5 * cells) * cell, 0.25 * sin(omega * ix) * sin(omega * iz),
-                                                    (iz - 0.5 * cells) * cell)));
-        int q[] = points(p);
-        for (int ix = 0; ix < cells; ++ix)
-            for (int iz = 0; iz < cells; ++iz) {{
-                int i1 = iz + (cells + 1) * ix, i2 = i1 + 1, i3 = i2 + cells + 1, i4 = i3 - 1;
-                tri(nm, q[i1], q[i2], q[i3]);
-                tri(nm, q[i3], q[i4], q[i1]);
-            }}
-    }}
-}}
-""", cd=(0.45, 0.5, 0.55), note="the compound's 36 wave patches as static meshes")
+    # The compound's wave patches, b3CreateWaveMesh( 8, 8, tile / 8, 0.25, 0.25, 0.25 ), one at every tile with i and j
+    # both 8 mod 16, turned into the world by the body's turn: one static body each.
+    patch = b.wave_mesh("village_wave", 8, 8, tile / 8.0, 0.25, 0.25, 0.25)
+    waves = copied_pieces(b, "village_waves", patch, named("wave", "wave"))
+    world = create(b.geo, "xform", "village_waves_turned")
+    world.setInput(0, waves)
+    set_parm(world, "r", (0.0, math.degrees(VILLAGE_TURN[1]), 0.0))
+    b.mesh("waves", [world], cd=(0.45, 0.5, 0.55), note="the compound's 36 wave patches as static meshes")
     spacing = 1.6
     offset = 0.5 * spacing * (1 - body_grid)
     # The three shapes alternate by body number, so each stream loops over every body and makes its third.
@@ -433,28 +437,25 @@ def washer(s):
     grid, a = 20, 0.2
     b = Bodies(s.tag, {"animated": 0})
     b.ground(60.0)
-    drum = create(b.geo, "attribwrangle", "drum_shape")
-    set_parm(drum, "class", 0)
-    set_parm(drum, "snippet", VEX_FUNCTIONS + POLYGON_FUNCTIONS + MESH_FUNCTIONS + """\
-// CreateWasher's drum in its body's frame: a ring of 36 wall hulls between radii 16 and 18, 20 m deep along z, each
-// spanning 10 degrees (a tenth of that past each end, so neighbours overlap), and 4 paddles between radii 14 and 16
-// on every ninth. Each hull is b3CreateHull of 8 points, a named piece of one packed shape (bullet_georep concave).
-float r0 = 14.0, r1 = 16.0, r2 = 18.0;
-vector nd = {0, 0, -10}, pd = {0, 0, 10};
-float angle = PI / 18.0;
-vector4 q = quaternion(angle, {0, 0, 1}), qo = quaternion(0.1 * angle, {0, 0, 1});
-vector u1 = {1, 0, 0};
-for (int i = 0; i < 36; ++i) {
-    vector u2 = i == 35 ? set(1.0, 0.0, 0.0) : qrotate(q, u1);
-    vector a1 = qrotate(qinvert(qo), u1), a2 = qrotate(qo, u2);
-    hull_points(sprintf("wall%d", i), array(nd + r1 * a1, nd + r2 * a1, nd + r1 * a2, nd + r2 * a2,
-                                            pd + r1 * a1, pd + r2 * a1, pd + r1 * a2, pd + r2 * a2));
-    if (i % 9 == 0)
-        hull_points(sprintf("paddle%d", i / 9), array(nd + r0 * u1, nd + r1 * u1, nd + r0 * u2, nd + r1 * u2,
-                                                       pd + r0 * u1, pd + r1 * u1, pd + r0 * u2, pd + r1 * u2));
-    u1 = u2;
-}
-""")
+    # CreateWasher's drum in its body's frame: a ring of 36 wall hulls between radii 16 and 18, 20 m deep along z, each
+    # spanning 10 degrees (a tenth of that past each end, so neighbours overlap), and 4 paddles between radii 14 and 16
+    # on every ninth. Each hull is b3CreateHull of 8 points: one wall and one paddle (a trapezoid extruded along z),
+    # Copied to a ring of points turned about z, each copy a named piece of one packed shape (bullet_georep concave).
+    angle, overlap = math.pi / 18.0, 0.1 * math.pi / 18.0
+
+    def section(inner, outer, start, end):
+        return [(r * math.cos(t), r * math.sin(t)) for r, t in ((inner, start), (outer, start), (outer, end),
+                                                                (inner, end))]
+
+    wall = extruded_polygon(b, "wall", section(16.0, 18.0, -overlap, angle + overlap), 10.0, 20.0)
+    paddle = extruded_polygon(b, "paddle", section(14.0, 16.0, 0.0, angle), 10.0, 20.0)
+    walls = copied_pieces(b, "wall", wall, piece_points(
+        b, "wall", 36, f"p@orient = quaternion(@ptnum * {num(angle)}, {{0, 0, 1}});"))
+    paddles = copied_pieces(b, "paddle", paddle, piece_points(
+        b, "paddle", 4, f"p@orient = quaternion(@ptnum * {num(9 * angle)}, {{0, 0, 1}});"))
+    drum = create(b.geo, "merge", "drum_shape")
+    drum.setInput(0, walls)
+    drum.setInput(1, paddles)
     b.stream("drum", (drum, "concave"), """\
 // The kinematic drum (active 0, animated 1): it starts at (0, 21, 0) turning at 25 degrees a second about z, with a
 // small drift of (0.001, -0.002, 0) m/s, and nothing changes its velocity. A kinematic body has no mass, so it turns
@@ -532,16 +533,14 @@ if (i == {links - 1}) {{  // the bottom link: the Box3D Configure gives it the w
 }}
 """, grid * grid * links, cd=(0.6, 0.62, 0.66), note=f"b3Capsule {{ (0, -{num(extent)}, 0), (0, {num(extent)}, 0), 0.125 }}",
              groups={"bottom": {"airdensity": 1.225, "windlift": 1.0, "windmaxspeed": 20.0}})
-    joints = f"""\
+    joints = b.joint_points("links", b.stream_points["links"], f"""\
 // A spherical joint between each pair of links in a chain, where they meet (frame A 0.25 below the upper link's
-// centre, frame B 0.25 above the lower one's).
-for (int c = 0; c < {grid * grid}; ++c) {{
-    vector top = set(-{grid}.0 + 2.0 * (c / {grid}), 3.0, -{grid}.0 + 2.0 * (c % {grid}));
-    for (int i = 1; i < {links}; ++i)
-        joint(sprintf("chain%d_%d", c, i - 1), top + set(0, 0.5 - 0.5 * i, 0), sprintf("chain%d_%d", c, i),
-              top + set(0, 0.5 - 0.5 * i, 0), "links");
-}}
-"""
+// centre, frame B 0.25 above the lower one's): each link but the top one's own point, moved up by that.
+int i = @ptnum % {links};
+s@name_a = sprintf("chain%d_%d", @ptnum / {links}, i - 1);
+@P.y += {num(extent)};
+if (i == 0) i@group_top = 1;
+""", drop="top")
     step = wind_step("20.0", s.frames, lag=1, about="""\
 // Chains' Step(): before each step the wind on every chain's bottom link, 20 m/s along x plus a noise. The step
 // that makes frame F is Step() call F - 1.""")
@@ -557,7 +556,7 @@ make the wind stronger: raise the speed in the wrangle inside step_script (in th
 in links_points.""",
                   joints=[node("spherical", "links", enable_spring=1, stiffness=1.0, damping_ratio=0.7,
                                enable_motor=1, max_motor_torque=1.0)],
-                  lines=[joints], step=step)
+                  network=b.joint_lines("links", joints, "links"), step=step)
 
 
 @sample("Benchmark", "Explosion", SOURCE, frames=300)
@@ -804,7 +803,7 @@ them piles up.""",
                   try_="""\
 scrub past frame 322, when the first column is replaced. The joints' Max Motor Torque and Stiffness can be
 changed in their Box3D Constraint Properties nodes (restart).""",
-                  joints=crowd.nodes(), lines=[crowd.lines_vex()], step="""\
+                  joints=crowd.nodes(), network=crowd.network(), step="""\
 // StepRain: a column is made (its ragdolls enabled) or destroyed (dead) before the step that makes this frame.
 if (int(rint(@Frame)) >= i@born) i@enabled = 1;
 if (int(rint(@Frame)) >= i@dies) i@dead = 1;

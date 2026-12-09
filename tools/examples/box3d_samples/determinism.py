@@ -48,7 +48,7 @@ def falling_ragdolls(s):
 {RAGDOLL_GROUP_SIZE}, one group over each of four floor meshes, each with a ring standing across it. They land
 on and around the rings and lie still. In Box3D this scene is a determinism check: it must give the same result
 on every machine.""",
-                  try_=RAGDOLL_TRY, joints=crowd.nodes(), lines=crowd.lines())
+                  try_=RAGDOLL_TRY, joints=crowd.nodes(), network=crowd.network())
 
 
 # CreateWavePile: a 5 x 5 grid of bodies, 4 layers.

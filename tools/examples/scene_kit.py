@@ -181,6 +181,10 @@ def make_points(geo, tag, parts, header, note=""):
                 for axis, value in zip("xyz", position):
                     set_parm(source, f"pt{k}{axis}", float(value))
             number = len(count)
+        elif isinstance(count, hou.Node):  # the points of a SOP
+            if len(parts) > 1:
+                raise SetupError(f"{tag}: a part that is a SOP's points cannot be one of several")
+            source, number = count, None
         elif isinstance(count, str):
             if len(parts) > 1:
                 raise SetupError(f"{tag}: a part whose count is an expression cannot be one of several")
@@ -234,7 +238,70 @@ def terrain_geo(tag):
     return hou.node(f"/obj/{tag}_terrain") or create(hou.node("/obj"), "geo", f"{tag}_terrain")
 
 
-class Pieces:
+class JointNetworks:
+    """Joint lines made by nodes from the points of the bodies they join (needs `self.geo`, the geometry object)."""
+
+    def joint_points(self, tag, source, vex, drop=None):
+        """The points of a network's joints (joint_lines' `source`), made from the points of the bodies they join:
+        a point wrangle running `vex` on `source` (a stream's points, Bodies.stream_points), which moves each point to
+        its joint and sets `name_a` and the rest; `drop` is a point group the VEX puts points in (`i@group_top = 1`)
+        that have no joint, deleted by a Blast SOP. Returns the last node."""
+        wrangle = create(self.geo, "attribwrangle", f"{tag}_joint_points")
+        wrangle.setInput(0, source)
+        set_parm(wrangle, "snippet", vex.strip() + "\n")
+        if not drop:
+            return wrangle
+        blast = create(self.geo, "blast", f"{tag}_without_{drop}")
+        blast.setInput(0, wrangle)
+        set_parm(blast, "group", drop)
+        set_token(blast, "grouptype", "points")
+        return blast
+
+    def joint_lines(self, tag, source, constraint_name=None, own_orient=False, own_position=False):
+        """A constraint network from points, one joint for each point of `source` (a SOP with the point attributes
+        `name`, the body at the joint's second end, `name_a`, the body at its first ("" is the world), and `orient`,
+        the frames' rotation on both ends; with own_orient `orient_b` is the second end's, with own_position
+        `pos_b` is where the second end sits, the point's own position being the first's). A two-point Line SOP of no
+        length is copied onto the points, so each joint is a line of two points at its position; a point wrangle
+        then gives the first of each pair the first body's name and (own_orient, own_position) the second its own
+        frame and position. The joints' relationship node is `constraint_name`, or with None each point's own
+        `constraint_name` attribute (an Attribute Promote makes it the line's): the lines network_sop makes from a
+        list, from the bodies' own points. Returns the last node's path."""
+        line = create(self.geo, "line", f"{tag}_line")
+        set_parm(line, "points", 2)
+        set_parm(line, "dist", 0.0)
+        copy = create(self.geo, "copytopoints", f"{tag}_ends")
+        copy.setInput(0, line)
+        copy.setInput(1, source)
+        set_parm(copy, "targetattribs", 1)
+        carried = "name name_a orient orient_b pos_b" + ("" if constraint_name else " constraint_name")
+        set_parm(copy, "applyattribs1", carried)
+        ends = create(self.geo, "attribwrangle", f"{tag}_end_names")
+        ends.setInput(0, copy)
+        second = chr(10) + "if (@ptnum % 2 == 1) p@orient = p@orient_b;" if own_orient else ""
+        second += chr(10) + "if (@ptnum % 2 == 1) v@P = v@pos_b;" if own_position else ""
+        set_parm(ends, "snippet", f"""// Each joint is two points: the first holds the first body, the second the second (the point's own name).
+if (@ptnum % 2 == 0) s@name = s@name_a;{second}
+""")
+        if not constraint_name:
+            promote = create(self.geo, "attribpromote", f"{tag}_constraint_name")
+            promote.setInput(0, ends)
+            set_parm(promote, "inname", "constraint_name")
+            set_token(promote, "inclass", "point")
+            set_token(promote, "outclass", "primitive")
+            set_token(promote, "method", "first")
+            set_parm(promote, "deletein", 1)
+            return promote.path()
+        name = create(self.geo, "attribwrangle", f"{tag}_constraint_name")
+        name.setInput(0, ends)
+        set_parm(name, "class", 1)
+        set_parm(name, "snippet", f"""// The relationship node these joints' settings are on.
+s@constraint_name = "{constraint_name}";
+""")
+        return name.path()
+
+
+class Pieces(JointNetworks):
     """A scene's rigid bodies, nodes of its geometry object (sim_geo)."""
 
     def __init__(self, tag, **settings):
@@ -243,6 +310,7 @@ class Pieces:
         self.merge = create(self.geo, "merge", "all_pieces")
         self.settings = settings
         self.count = 0
+        self.stream_points = {}
 
     def shape_box(self, tag, size):
         box = create(self.geo, "box", f"{tag}_shape")
@@ -298,6 +366,7 @@ class Pieces:
         Type (active 0 is static), density and settings (point attributes by name: friction=0.5 ...)."""
         parts = vex if isinstance(vex, list) else [(count, vex)]
         pts = make_points(self.geo, tag, parts, pieces_header(tag), note)
+        self.stream_points[tag] = pts
         copy = create(self.geo, "copytopoints", f"{tag}_copy")
         copy.setInput(0, shape)
         copy.setInput(1, pts)

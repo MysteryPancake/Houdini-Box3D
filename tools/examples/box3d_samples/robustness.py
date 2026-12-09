@@ -1,6 +1,9 @@
 """Box3D's Robustness samples (samples/sample_robustness.cpp, shared/overflow_color.c)."""
 
-from .common import Bodies, finish, sample
+import math
+
+from .common import Bodies, create, finish, hscript, make_points, num, sample, set_parm
+from .joints import TRY_NODE, node
 
 SOURCE = "sample_robustness.cpp"
 
@@ -98,3 +101,84 @@ v@Cd = hsvtorgb(set(ring / 5.0, 0.6, 0.95));
     return finish(s, b, about="""\
 A heavy post with 25 small boxes around it, all touching it from the first step. So many contacts on one body is
 a special case for the solver. The pile should settle calmly.""")
+
+
+@sample("Robustness", "Hinge Joint Motors", SOURCE, frames=300)
+def hinge_joint_motors(s):
+    max_count = 10
+    b = Bodies(s.tag)
+    count = b.integer("count", "Count", 5, 1, max_count,
+                      "How many boxes are in the chain (restart the simulation after changing it).")
+    b.stream("anchor", b.box("anchor", 1.0, 1.0, 1.0), """// The static box the chain hangs from, half extents 1.
+v@P = {0, 1, 0};
+i@group_static = 1;
+""", cd=(0.55, 0.6, 0.65), note="b3MakeBoxHull( 1, 1, 1 ) on a static body at (0, 1, 0)")
+    # Each box is 50% longer along z than the one before, so box i is half extents (1, 1, 1.5^(i+1)) and its centre
+    # the sum of the two boxes' lengths further on: 5 * (1.5^(i+1) - 1). Its density gives it mass i + 1 (PEEL's).
+    densities = [100.0 * (i + 1.0) / (8.0 * 1.5 ** (i + 1)) for i in range(max_count)]
+    b.stream("boxes", b.box("boxes", 1.0, 1.0, 1.0), """// Box i: the unit box scaled to half extents (1, 1, 1.5^(i+1)), 2 m further along x than the box before.
+float ez = pow(1.5, @ptnum + 1);
+v@scale = set(1.0, 1.0, ez);
+v@P = set(2.0 * (@ptnum + 1), 1.0, 5.0 * (ez - 1.0));
+""", hscript(count), cd=(0.9, 0.6, 0.2), note="b3MakeBoxHull( 1, 1, 1.5^(i+1) ), mass i + 1", each={"density": densities})
+    hinges = create(b.geo, "attribwrangle", "hinge_points")
+    hinges.setInput(0, b.stream_points["boxes"])
+    set_parm(hinges, "snippet", """// A hinge for each box, at the edge it shares with the box before (the anchor for the first box), its axis along x.
+s@name_a = @ptnum == 0 ? "anchor0" : sprintf("boxes%d", @ptnum - 1);
+v@P -= set(1.0, 0.0, v@scale.z);
+p@orient = quaternion(dihedral({0, 0, 1}, {1, 0, 0}));
+""")
+    # Port notes: the boxes are one stream of Count points (an integer on the Sample tab, which the sample rebuilds
+    # the chain for), the unit box scaled by each point's scale, and the hinges are the bodies' own points moved to
+    # the shared edge. The motor's Speed and Torque are the hinges' Motor Speed (degrees per second) and Max Motor
+    # Torque. The sample steps with 16 substeps, as its stiff joints need: Constraint Iterations 16, which makes
+    # Constraint Stiffness 240 Hz the most the solver allows. The w readouts are not reproduced. The boxes follow
+    # Box3D's (the sample stepped by a program linked with Box3D) to 1 mm through frame 300, five boxes.
+    return finish(s, b, about="""A chain of boxes, each 50% longer than the one before, hinged edge to edge to a fixed box, in zero gravity. Every
+hinge has a strong motor (1 rad/s) and the boxes get heavier along the chain, so the joints must be stiff to keep
+the chain together as it winds round. This is how to tune Box3D for stiff joints: 16 substeps and a joint
+stiffness of 240 Hz.""",
+                  try_=TRY_NODE.format(kind='Revolute', what='change Motor Speed, Max Motor Torque or Constraint Stiffness'),
+                  joints=[node("revolute", "hinges", constraint_stiffness=240.0, enable_motor=1, max_motor_torque=1000000.0,
+                               motor_speed=math.degrees(1.0))],
+                  network=b.joint_lines("hinges", hinges, "hinges"), gravity=(0.0, 0.0, 0.0),
+                  solver={"solverpasses": 16})
+
+
+@sample("Robustness", "Bricard Linkage", SOURCE, frames=600)
+def bricard_linkage(s):
+    a, h = 2.0, 0.1
+    origin = (-0.5 * a, 4.0, -0.5 * a)
+    # The six corners of a cube the bars run along, in a skew hexagon (the sample's own list).
+    vertices = [(0, 0, 0), (a, 0, 0), (a, a, 0), (a, a, a), (0, a, a), (0, 0, a)]
+    b = Bodies(s.tag, {"collision_groupindex": 0})
+    b.ground(20.0)
+    b.stream("bars", b.box("bars", 1.0, 1.0, 1.0), f"""// Bar i runs along the edge from corner i to corner i + 1: the unit box scaled to half {num(0.5 * a + h)} along the
+// edge and {num(h)} across it, centred on the edge. Bar 0 is static.
+float a = {num(a)}, h = {num(h)};
+vector p1 = v@P, p2 = point(0, "P", (@ptnum + 1) % 6);
+vector d = p2 - p1;
+v@scale = set(d.x != 0.0 ? 0.5 * a + h : h, d.y != 0.0 ? 0.5 * a + h : h, d.z != 0.0 ? 0.5 * a + h : h);
+v@P = {{{', '.join(num(c) for c in origin)}}} + 0.5 * (p1 + p2);
+if (@ptnum == 0) i@group_static = 1;
+""", vertices, cd=(0.9, 0.6, 0.2), note="b3MakeBoxHull( 1.1, 0.1, 0.1 ) and its turns along the cube's edges; collision group -1: "
+                                         "the bars never touch each other", collision_groupindex=-1)
+    hinges = make_points(b.geo, "hinges", [(vertices, f"""// A hinge at each corner, between the bar ending there and the bar starting there. Its axis is perpendicular to
+// both bars: the cube's y, z or x in turn.
+vector axes[] = array({{0, 1, 0}}, {{0, 0, 1}}, {{1, 0, 0}}, {{0, 1, 0}}, {{0, 0, 1}}, {{1, 0, 0}});
+s@name = sprintf("bars%d", @ptnum);
+s@name_a = sprintf("bars%d", (@ptnum + 5) % 6);
+p@orient = quaternion(dihedral({{0, 0, 1}}, axes[@ptnum]));
+v@P += {{{', '.join(num(c) for c in origin)}}};
+""")], lambda offset, number: "", "the cube's corners, where the hinges are")
+    # Port notes: one bar is static, the other five hinged round a closed loop whose constraints are redundant. The
+    # bars are one stream on the cube's six corners (an Add SOP): each bar's point reads the next corner. The sample
+    # steps with 16 substeps: Constraint Iterations 16, which lets Constraint Stiffness 240 Hz stand. The angle and
+    # separation readouts are not reproduced. The bars follow Box3D's (the sample stepped by a program linked with
+    # Box3D) to 2 mm through frame 600.
+    return finish(s, b, about="""Six bars in a closed loop joined by six hinges, one bar fixed above the ground. Counting the hinges says the loop
+cannot move at all, yet it does, because the hinge axes are arranged so their constraints repeat each other. A
+solver that is not robust to redundant joints makes it lock up or shake.""",
+                  try_=TRY_NODE.format(kind='Revolute', what='change Constraint Stiffness'),
+                  joints=[node("revolute", "hinges", constraint_stiffness=240.0)],
+                  network=b.joint_lines("hinges", hinges, "hinges"), solver={"solverpasses": 16})

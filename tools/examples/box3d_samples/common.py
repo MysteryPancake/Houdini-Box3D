@@ -14,8 +14,9 @@ import shutil
 
 import hou
 
-from scene_kit import (Expr, SetupError, apply_joint_settings, configurable, configure, cooked_geometry, create,
-                       display, make_points, network_sop, num, place_above, set_parm, sim_geo, terrain_geo, tidy, vec)
+from scene_kit import (Expr, JointNetworks, SetupError, apply_joint_settings, configurable, configure,
+                       cooked_geometry, create, display, make_points, network_sop, num, place_above, set_parm, sim_geo,
+                       terrain_geo, tidy, vec)
 from b3dtest import set_menu_token  # on the path once scene_kit is imported
 
 # ---------------------------------------------------------------------------
@@ -452,7 +453,7 @@ v@w += cross(closest - com, impulse) / inertia * rot;
 """
 
 
-class Bodies:
+class Bodies(JointNetworks):
     """A sample's rigid bodies, nodes of its geometry object (sim_geo). Each stream is one shape copied onto points made
     by nodes (Point Generate, or an Add SOP), a point wrangle setting each body's attributes from its @ptnum. Every
     point carries the same attributes (`attribs` with Box3D's material defaults), so the Merge never fills one in
@@ -464,6 +465,7 @@ class Bodies:
         self.merge = create(self.geo, "merge", "all_bodies")
         self.attribs = {**BOX3D_MATERIAL, **(attribs or {})}
         self.streams = []  # (point wrangle or packed output, finish callback)
+        self.stream_points = {}  # stream tag -> its points' node (before the copy), for joints placed from the bodies
         self.count = 0
         self.explosion = None  # explode()'s settings
         self.offset = None  # far()'s world offset
@@ -801,6 +803,7 @@ v@w = {{0, 0, 0}};
         kinds = [group for group in BODY_GROUPS if f"group_{group}" in text]
         entries = self._entries(rep, prim, defaults, groups, each, kinds)
         pts = make_points(self.geo, tag, parts, self._header(tag, cd, defaults), note)
+        self.stream_points[tag] = pts
         if drop:
             blast = create(self.geo, "blast", f"{tag}_without_{drop}")
             blast.setInput(0, pts)
@@ -1044,6 +1047,13 @@ v@w = {{0, 0, 0}};
                                                   help=help_text or None)])
         return f'ch("../{name}")'
 
+    def integer(self, name, label, default, lo, hi, help_text=""):
+        """A sample's integer slider: an int on the Sample tab. Returns the VEX that reads it in a stream (restart the
+        simulation after changing it); hscript() turns it into an expression, for a stream's count."""
+        self._sample_parms([hou.IntParmTemplate(name, label, 1, default_value=(default,), min=lo, max=hi,
+                                                help=help_text or None)])
+        return f'chi("../{name}")'
+
     def toggle(self, name, label, default=False, help_text=""):
         """A sample's checkbox: a toggle on the Sample tab. Returns the VEX that reads it in a stream (restart the
         simulation after changing it)."""
@@ -1209,7 +1219,7 @@ SOLVER_NOTE = "The Box3D Solver is set up to match Box3D's own sample app, so th
 
 def finish(s, bodies, about, try_="", joints=None, lines=None, solver=None, gravity=GRAVITY,
            note_size=(10, 6), emit=False, statics=(), step=None, keys=None, network_vex=None, after_step=None,
-           transfer=""):
+           transfer="", network=None):
     """The scene around the bodies: the sample's one geometry object (sim_geo) holding the bodies, the joints and a Box3D
     Solver SOP (the bodies in, the joints in its second input, the simulated bodies out), set as Box3D runs, the frame
     range and the notes. Returns (the solver SOP, frames).
@@ -1223,15 +1233,16 @@ def finish(s, bodies, about, try_="", joints=None, lines=None, solver=None, grav
     sample's Step() presses). network_vex: a primitive wrangle after the network's lines, for joint settings as
     primitive attributes named like the setting (with the node's attributes_replace setting): a setting the sample's
     Step() changes every step, by @Frame. transfer: attributes the output bodies take from the simulation (a step script
-    that colours them: the Solver SOP's Transfer to Geometry list)."""
+    that colours them: the Solver SOP's Transfer to Geometry list). network: the path of a SOP making the lines
+    (Bodies.joint_lines), in place of `lines`."""
     source = hou.node(bodies.finish())
     keys = keys or {}
     sim = bodies.geo
     sop = create(sim, "box3d_solver", "box3d_solver")
     sop.setInput(0, source)
     set_parm(sop, "useemission", int(emit))
-    if lines:
-        network_out = network_sop(f"{s.tag}_network", lines, parent=sim)
+    if lines or network:
+        network_out = network or network_sop(f"{s.tag}_network", lines, parent=sim)
         if network_vex:
             lines_node = hou.node(network_out)
             settings = create(lines_node.parent(), "attribwrangle", "joint_settings")

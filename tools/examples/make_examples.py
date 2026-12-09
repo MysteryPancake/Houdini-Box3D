@@ -52,7 +52,7 @@ import hou  # noqa: E402
 
 from scene_kit import (  # noqa: E402  (the helpers the scenes share with box3d_samples)
     Pieces, SetupError, configure, cooked_geometry, create, display, finish_scene, ground, layout_scene, make_points, network_sop, num,
-    place_above, quat_about, rainbow, set_parm, solver_sop, terrain_geo, vec)
+    place_above, quat_about, rainbow, set_parm, set_token, solver_sop, terrain_geo, vec)
 
 # examples/ at the repository root holds only what this builds (the scenes, and cache/), and is git-ignored.
 OUT_DIR = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "examples"))
@@ -269,58 +269,66 @@ the number of chunks."""
     return finish_scene(sop, 240, note)
 
 
-def bridge_hinges(span=14.0, links=16, length=1.0, height=5.0):
-    """Hinge points of a sagging bridge: links+1 points from x = -span/2 to span/2, each
-    `length` apart, on a parabola deep enough to take up the slack."""
-
-    def walk(sag):
-        pts, x = [(-span / 2, height)], -span / 2
-        curve = lambda u: height - sag * (1 - (2 * u / span) ** 2)  # noqa: E731
-        for _ in range(links):
-            lo, hi = x, x + length
-            for _ in range(60):  # the next x one chord length away
-                mid = (lo + hi) / 2
-                if math.hypot(mid - x, curve(mid) - curve(x)) < length:
-                    lo = mid
-                else:
-                    hi = mid
-            x = (lo + hi) / 2
-            pts.append((x, curve(x)))
-        return pts
-
-    lo, hi = 0.0, span
-    for _ in range(60):  # the sag at which the last hinge lands on the far post
-        mid = (lo + hi) / 2
-        if walk(mid)[-1][0] > span / 2:
-            lo = mid
-        else:
-            hi = mid
-    return walk((lo + hi) / 2)
+def bridge_deck(p, span=14.0, links=16, height=5.0, sag=3.44):
+    """The hinge points of a sagging bridge, as nodes: a Line SOP across the span bent into a parabola by a point
+    wrangle (`sag` deep in the middle, deep enough to take up the slack of `links` one-metre planks) and a Resample SOP
+    cutting it into `links` segments of equal length, so it has links + 1 points from post to post. Returns the
+    Resample SOP."""
+    line = create(p.geo, "line", "bridge_curve")
+    set_parm(line, "origin", (-span / 2, height, 0.0))
+    set_parm(line, "dir", (1.0, 0.0, 0.0))
+    set_parm(line, "dist", span)
+    set_parm(line, "points", 200)
+    bend = create(p.geo, "attribwrangle", "bridge_sag")
+    bend.setInput(0, line)
+    set_parm(bend, "snippet", f"""// A parabola, {num(sag)} m lower in the middle than at the posts.
+@P.y = {num(height)} - {num(sag)} * (1.0 - pow(2.0 * @P.x / {num(span)}, 2));
+""")
+    hinges = create(p.geo, "resample", "bridge_hinges")
+    hinges.setInput(0, bend)
+    set_parm(hinges, "dolength", 0)
+    set_parm(hinges, "dosegs", 1)
+    set_parm(hinges, "segs", links)
+    return hinges
 
 
 def scene_bridge_chain():
     p = Pieces("bridge_chain")
     ground(p)
-    lines = []
     # Rope bridge: planks hinged to each other and to two static posts (revolute joints turn
     # about the joint's z axis, which runs across the bridge here).
-    hinges = bridge_hinges()
-    height = hinges[0][1]
+    planks, height = 16, 5.0
+    deck = bridge_deck(p, links=planks, height=height)
     p.boxes("posts", (1.0, height, 2.0),
             's@name = @ptnum == 0 ? "post_left" : "post_right";\nv@Cd = {0.5, 0.35, 0.25};',
             [(-7.5, height / 2, 0), (7.5, height / 2, 0)], "static posts", active=0)
-    centres, angles = [], []
-    for i in range(len(hinges) - 1):
-        (x0, y0), (x1, y1) = hinges[i], hinges[i + 1]
-        centres.append(((x0 + x1) / 2, (y0 + y1) / 2, 0))
-        angles.append(math.atan2(y1 - y0, x1 - x0))
+    # Each plank is centred between two hinges and turned to the chord between them; the last hinge has no plank
+    # after it.
+    between = create(p.geo, "attribwrangle", "plank_places")
+    between.setInput(0, deck)
+    set_parm(between, "snippet", """// The plank after this hinge: centred between it and the next, along the chord.
+vector next = point(0, "P", @ptnum + 1);
+v@dir = next - @P;
+@P = (@P + next) / 2;
+if (@ptnum == npoints(0) - 1) i@group_last = 1;
+""")
+    places = create(p.geo, "blast", "plank_places_without_last")
+    places.setInput(0, between)
+    set_parm(places, "group", "last")
+    set_token(places, "grouptype", "points")
     p.boxes("planks", (0.92, 0.1, 1.6),
-            f"// Each plank lies along the sagging curve: its angle about z.\nfloat angles[] = array({', '.join(num(a) for a in angles)});\n"
-            's@name = sprintf("plank%d", @ptnum);\np@orient = quaternion(angles[@ptnum], {0, 0, 1});\n'
-            "v@Cd = {0.75, 0.6, 0.4};", centres, "bridge planks, laid along the sagging curve")
-    names = ["post_left"] + [f"plank{i}" for i in range(len(hinges) - 1)] + ["post_right"]
-    for i, (x, y) in enumerate(hinges):
-        lines.append((names[i], (x, y, 0), names[i + 1], (x, y, 0), "hinges"))
+            "// Each plank lies along the sagging curve: its angle about z.\n"
+            's@name = sprintf("plank%d", @ptnum);\n'
+            "p@orient = quaternion(atan2(v@dir.y, v@dir.x), {0, 0, 1});\n"
+            "v@Cd = {0.75, 0.6, 0.4};", places, "bridge planks, laid along the sagging curve")
+    # The hinges are the deck's points: each joins the plank before it (the left post for the first) to the plank
+    # after it (the right post for the last).
+    hinges = p.joint_points("bridge", deck, """// The revolute hinge at this point of the curve, joining the body before it to the body at it.
+s@name = @ptnum == npoints(0) - 1 ? "post_right" : sprintf("plank%d", @ptnum);
+s@name_a = @ptnum == 0 ? "post_left" : sprintf("plank%d", @ptnum - 1);
+s@constraint_name = "hinges";
+p@orient = {0, 0, 0, 1};
+""")
     # 20 layers of 12 crates (6 across, 2 deep), each layer 0.8 higher and shifted a little
     ncrates = 240
     p.boxes("crates", (0.6, 0.6, 0.6), """\
@@ -336,12 +344,6 @@ v@Cd = hsvtorgb(set(i / 240.0, 0.65, 0.95));
     # Chain: links joined end to end by spherical joints, pinned to the world at one end,
     # starting straight out so it swings down into a small tower.
     chains, n, pitch = 4, 24, 0.5
-    for c in range(chains):
-        pivot = (-6.0, 13.0, -6.0 - 3.0 * c)
-        lines.append(("", pivot, f"link{c}_0", pivot, "ball_joints"))
-        for i in range(1, n):
-            at = (pivot[0] + i * pitch, pivot[1], pivot[2])
-            lines.append((f"link{c}_{i - 1}", at, f"link{c}_{i}", at, "ball_joints"))
     p.boxes("links", (0.44, 0.12, 0.12), f"""\
 // Chain c, link i: a row along x at the chain's pivot (-6, 13, -6 - 3 c).
 int c = @ptnum / {n}, i = @ptnum % {n};
@@ -349,6 +351,13 @@ v@P = set(-6.0 + (i + 0.5) * {num(pitch)}, 13.0, -6.0 - 3.0 * c);
 s@name = sprintf("link%d_%d", c, i);
 v@Cd = {{0.8, 0.8, 0.85}};
 """, chains * n, "chain links, four chains side by side")
+    # A ball joint at the start of each link: its own point moved back half a link, joining it to the link before
+    # (the world for the first).
+    ball_joints = p.joint_points("chain", p.stream_points["links"], f"""// The ball joint at the start of this link.
+s@name_a = @ptnum % {n} == 0 ? "" : sprintf("link%d_%d", @ptnum / {n}, @ptnum % {n} - 1);
+@P.x -= {num(pitch / 2)};
+s@constraint_name = "ball_joints";
+""")
     p.boxes("tower", (1, 1, 1), """\
 // Three boxes stacked in front of each chain's pivot.
 int c = @ptnum / 3, k = @ptnum % 3;
@@ -358,14 +367,18 @@ v@Cd = hsvtorgb(set(0.6 + k * 0.1, 0.65, 0.95));
 """, chains * 3, "a small tower in each chain's path")
 
     p.finish()
-    network = network_sop("bridge_chain_network", lines, parent=p.geo)
+    all_joints = create(p.geo, "merge", "joint_points")
+    all_joints.setInput(0, hinges)
+    all_joints.setInput(1, ball_joints)
+    network = p.joint_lines("bridge_chain", all_joints)
     sop = solver_sop(p, network=network, joints=[("box3d_revoluteconrel", "hinges", {}, "hinges"),
                                                  ("box3d_sphericalconrel", "ball_joints", {}, "ball_joints")])
-    note = f"""BRIDGE AND CHAINS: {p.count - 1} bodies, {len(lines)} of them joined by constraints.
+    note = f"""BRIDGE AND CHAINS: {p.count - 1} bodies, {planks + 1 + chains * n} of them joined by constraints.
 
-The constraint lines (constraint_lines) are a polyline per joint: each end names the
-piece it holds and sits where the joint is. An empty name pins the piece to the world.
-The polyline's constraint_name picks which of the Box3D Solver's joint settings it uses:
+The bridge's hinge points are a Line SOP bent into a parabola (bridge_sag) and cut into
+equal lengths by Resample (bridge_hinges); the planks sit between them. Each joint is a
+polyline (bridge_chain_line) copied onto a point that holds the body before it (name_a) and
+the body at it (name); an empty name pins to the world. The polyline's constraint_name picks which of the Box3D Solver's joint settings it uses:
   - the bridge planks use 'hinges', the Revolute settings (hinges turning about the
     joint's z axis);
   - the chain links use 'ball_joints', the Spherical settings, in four chains side by side.

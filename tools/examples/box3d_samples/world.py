@@ -122,7 +122,7 @@ def far_ragdolls(s):
 {count} ragdolls dropped in a rising diagonal line onto a grid mesh 1000 km from the origin: they fall one after
 another into a heap. The joints hold their bones together there just as at the origin.""",
                   try_=RAGDOLL_TRY + ' Also, ' + FRAME_IT.format(where='1000 km'), joints=crowd.nodes(),
-                  lines=crowd.lines())
+                  network=crowd.network())
 
 
 @sample("World", "Far Mesh Drop", SOURCE, frames=360)

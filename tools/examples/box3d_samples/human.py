@@ -12,7 +12,7 @@ import hou
 
 from scene_kit import configurable
 
-from .common import num, vec
+from .common import create, num, vec
 from .joints import node
 
 # Box3D quaternions are { v, s }; these tuples are (x, y, z, w), as orient is.
@@ -154,7 +154,7 @@ class Humans:
     every bone of the person (the Bodies attribs must hold them: Rain's born and dies frames)."""
 
     def __init__(self, b, people, friction_torque, hertz, damping_ratio, extra=None):
-        self.people = people
+        self.b, self.people = b, people
         self.friction_torque, self.hertz, self.damping_ratio = friction_torque, hertz, damping_ratio
         listed = ", ".join(vec(p) for p, _ in people)
         groups = ", ".join(str(int(g)) for _, g in people)
@@ -219,63 +219,53 @@ p@orient = {vec(bone.q)};
                 out.setdefault(name, bone.joint_friction)
         return out
 
-    def lines(self):
-        """The network lines: each bone's joint to its parent at its two frames (world positions and rotations as the
-        bodies start), and the filters."""
-        out = []
-        for n, (position, _) in enumerate(self.people):
-            for bone in BONES:
-                pose_p = add(position, bone.p)
-                if bone.parent is None:
-                    continue
-                parent = BY_NAME[bone.parent]
-                parent_p = add(position, parent.p)
-                (pa, qa), (pb, qb) = bone.frame_a, bone.frame_b
-                qa, qb = qnorm(qa), qnorm(qb)
-                out.append((f"{parent.name}{n}", add(parent_p, qrot(parent.q, pa)), f"{bone.name}{n}",
-                            add(pose_p, qrot(bone.q, pb)), JOINT_NODES[bone.name], qmul(parent.q, qa),
-                            qmul(bone.q, qb)))
-            for a, c in FILTERS:
-                pa, pc = add(position, BY_NAME[a].p), add(position, BY_NAME[c].p)
-                out.append((f"{a}{n}", pa, f"{c}{n}", pc, "no_collide"))
-        return out
-
-    def lines_vex(self):
-        """lines() as one VEX string for network_sop that loops over the people (a call per joint of a crowd of
-        hundreds is too much code for VEX to compile)."""
-        rows = []
+    def network(self, tag="ragdoll", upright=None):
+        """The joints as a constraint network (Bodies.joint_lines): the points of each bone's stream, moved to the
+        joint to its parent at the two frames (the world positions and rotations the bodies start in, as lines of
+        two points a little apart) and one for each of the filters, merged and made lines. upright: a rotation,
+        for one more joint to the world at each bone (the node `upright`, the frames turned by it). Returns the last
+        node's path."""
+        b = self.b
+        parts = []
         for bone in BONES:
             if bone.parent is None:
                 continue
             parent = BY_NAME[bone.parent]
             (pa, qa), (pb, qb) = bone.frame_a, bone.frame_b
-            rows.append((parent.name, add(parent.p, qrot(parent.q, pa)), bone.name, add(bone.p, qrot(bone.q, pb)),
-                         JOINT_NODES[bone.name], qmul(parent.q, qnorm(qa)), qmul(bone.q, qnorm(qb))))
-        filters = [(a, BY_NAME[a].p, c, BY_NAME[c].p) for a, c in FILTERS]
-        listed = ", ".join(vec(p) for p, _ in self.people)
-        out = [f"vector at[] = array({listed});",
-               "string pa[] = array(" + ", ".join(f'"{r[0]}"' for r in rows) + ");",
-               "vector oa[] = array(" + ", ".join(vec(r[1]) for r in rows) + ");",
-               "string pb[] = array(" + ", ".join(f'"{r[2]}"' for r in rows) + ");",
-               "vector ob[] = array(" + ", ".join(vec(r[3]) for r in rows) + ");",
-               "string node[] = array(" + ", ".join(f'"{r[4]}"' for r in rows) + ");",
-               "vector4 qa[] = array(" + ", ".join(vec(r[5]) for r in rows) + ");",
-               "vector4 qb[] = array(" + ", ".join(vec(r[6]) for r in rows) + ");",
-               "string fa[] = array(" + ", ".join(f'"{r[0]}"' for r in filters) + ");",
-               "vector fo[] = array(" + ", ".join(vec(r[1]) for r in filters) + ");",
-               "string fb[] = array(" + ", ".join(f'"{r[2]}"' for r in filters) + ");",
-               "vector fp[] = array(" + ", ".join(vec(r[3]) for r in filters) + ");",
-               "// Each person's joints: every bone's to its parent at the two frames, then the filters.",
-               "foreach (int n; vector o; at) {",
-               "    for (int j = 0; j < len(pa); ++j)",
-               '        joint_turned(sprintf("%s%d", pa[j], n), o + oa[j], sprintf("%s%d", pb[j], n), o + ob[j], node[j],'
-               " qa[j], qb[j]);",
-               "    for (int j = 0; j < len(fa); ++j)",
-               '        joint(sprintf("%s%d", fa[j], n), o + fo[j], sprintf("%s%d", fb[j], n), o + fp[j], "no_collide");',
-               "}"]
-        return "\n".join(out)
-
-    def poses(self):
-        """(body name, position, rotation) of every bone as it starts."""
-        return [(f"{bone.name}{n}", add(position, bone.p), bone.q) for n, (position, _) in enumerate(self.people)
-                for bone in BONES]
+            frame_a = add(parent.p, qrot(parent.q, pa))  # frame A in the person's space, the bone's own point
+            parts.append(b.joint_points(bone.name, b.stream_points[bone.name], f"""\
+// {bone.name}'s joint to the {parent.name}: from the parent's frame A to the bone's frame B (turned as the two
+// bodies start), the joint's settings on the node {JOINT_NODES[bone.name]}.
+s@name_a = sprintf("{parent.name}%d", @ptnum);
+v@pos_b = @P + {vec(qrot(bone.q, pb))};
+@P += {vec(tuple(x - y for x, y in zip(frame_a, bone.p)))};
+p@orient = {vec(qmul(parent.q, qnorm(qa)))};
+p@orient_b = {vec(qmul(bone.q, qnorm(qb)))};
+s@constraint_name = "{JOINT_NODES[bone.name]}";
+"""))
+        for a, c in FILTERS:
+            parts.append(b.joint_points(f"{a}_{c}", b.stream_points[c], f"""\
+// The filter joint between the {a} (the first body) and the {c}, each end at its body's centre.
+s@name_a = sprintf("{a}%d", @ptnum);
+v@pos_b = @P;
+@P += {vec(tuple(x - y for x, y in zip(BY_NAME[a].p, BY_NAME[c].p)))};
+p@orient = {{0, 0, 0, 1}};
+p@orient_b = {{0, 0, 0, 1}};
+s@constraint_name = "no_collide";
+"""))
+        if upright:
+            bones = create(b.geo, "merge", f"{tag}_bones")
+            for i, bone in enumerate(BONES):
+                bones.setInput(i, b.stream_points[bone.name])
+            parts.append(b.joint_points("upright", bones, f"""\
+// A joint from the world to each bone, at its centre, with both frames turned by {vec(upright)}.
+s@name_a = "";
+v@pos_b = @P;
+p@orient = {vec(upright)};
+p@orient_b = {vec(upright)};
+s@constraint_name = "upright";
+"""))
+        joints = create(b.geo, "merge", f"{tag}_joint_points")
+        for i, part in enumerate(parts):
+            joints.setInput(i, part)
+        return b.joint_lines(tag, joints, own_orient=True, own_position=True)

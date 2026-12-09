@@ -4,8 +4,8 @@ import math
 
 import hou
 
-from .common import Bodies, Every, finish, height_field, hscript, motion_locks, num, sample, vec
-from .joints import node
+from .common import Bodies, Every, Expr, create, finish, height_field, hscript, motion_locks, num, sample, set_parm, vec
+from .joints import TRY_NODE, node
 
 SOURCE = "sample_issues.cpp"
 
@@ -590,3 +590,43 @@ if (int(@Frame) == 12) {{
 }}""")
     sop.parm("addimpact").set(1)
     return sop, frames
+
+
+@sample("Issues", "Bollard Twist Spring", SOURCE, frames=300)
+def bollard_twist_spring(s):
+    count, spacing, hertz, damping = 19, 1.8, 1.5, 0.3
+    pivot = (-0.5 * spacing * (count - 1), 0.15, 0.0)
+    # The first bollard's twist: 180 degrees at the first of the sample's bollards down to 0 at the last, at most 176
+    # (the spherical joint's twist limit tops out at 0.99 pi). The sample's loop makes only the first bollard, but
+    # takes its twist from the tenth's place in the row.
+    twist = min(180.0 * (1.0 - 10.0 / (count - 1)), 176.0)
+    b = Bodies(s.tag)
+    slider = b.slider("twist", "Twist", twist, 0.0, 176.0,
+                      "How far the bollard starts twisted about its own axis, and the joint's twist limit each way "
+                      "(degrees; restart the simulation after changing it).")
+    b.stream("bollard", b.shifted(b.capsule("bollard", 0.45, 0.15), (0.0, 0.0, 0.45), (90.0, 0.0, 0.0)), f"""// Upright, then turned by the Twist about its own axis: the body's z is the bollard's axis, the capsule running
+// from the pivot (the body's origin) up to 0.9. The joint's frame A stands the z axis up.
+v@P = {{{', '.join(num(c) for c in pivot)}}};
+vector4 frame = quaternion(radians(-90.0), {{1, 0, 0}});
+p@orient = qmultiply(frame, quaternion(radians({slider}), {{0, 0, 1}}));
+""", cd=(0.9, 0.6, 0.2), note="b3Capsule { (0, 0, 0), (0, 0, 0.9), 0.15 }: built along y, turned to z and moved up",
+             friction=0.5)
+    joint = create(b.geo, "attribwrangle", "joint_points")
+    joint.setInput(0, b.stream_points["bollard"])
+    set_parm(joint, "snippet", """// The joint at the pivot, to the world. Frame A stands upright (the quarter turn about -x); frame B is the body's own.
+s@name_a = "";
+p@orient_b = p@orient;
+p@orient = quaternion(radians(-90.0), {1, 0, 0});
+""")
+    # Port notes: as the sample is checked in, which makes one bollard (its loop runs once, its ground, car and
+    # readouts are switched off): one capsule on a sprung ball joint to the world, in empty space. The Twist slider
+    # sets both the start and the limits, as the sample does. The bollard's twist follows Box3D's (the sample stepped
+    # by a program linked with Box3D) to 0.001 degrees through frame 300.
+    limit = hscript(slider)
+    return finish(s, b, about=f"""A bollard (a capsule 0.9 m tall) stands on a ball joint to the world, with a spring that wants it upright and
+untwisted. It starts upright but twisted {num(twist)} degrees about its own axis, and the joint's twist limit is
+{num(twist)} degrees each way. The spring pulls the twist out, overshooting a little before it settles.""",
+                  try_=TRY_NODE.format(kind='Spherical', what='change Stiffness, Damping Ratio or the Twist Limit angles'),
+                  joints=[node("spherical", "twist_spring", enable_spring=1, stiffness=hertz, damping_ratio=damping,
+                               enable_twist_limit=1, lower_twist_angle=Expr("-" + limit), upper_twist_angle=limit)],
+                  network=b.joint_lines("twist_spring", joint, "twist_spring", own_orient=True))
