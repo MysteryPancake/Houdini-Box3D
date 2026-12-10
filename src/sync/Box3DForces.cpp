@@ -580,8 +580,7 @@ void applyCompoundDrag( Box3DSharedState& st, float dt )
 		if ( !world.bodyStateByHandle( c.body, s ) || !s.awake )
 			continue;
 		float df[3] = { 0, 0, 0 }, dtq[3] = { 0, 0, 0 };
-		dragOn( world, g, dt, c.body, c.members[0].props.gravityScale, c.motion, s, c.pieceForce, c.pieceTorque, df,
-				dtq );
+		dragOn( world, g, dt, c.body, c.bodyProps.gravityScale, c.motion, s, c.pieceForce, c.pieceTorque, df, dtq );
 		if ( b3dop::finite3( df ) && b3dop::finite3( dtq ) )
 		{
 			world.applyForceByHandle( c.body, df, dtq, false );

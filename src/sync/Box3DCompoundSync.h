@@ -5,9 +5,12 @@
 // after the step. Both run with Box3DSharedState::mutex held.
 //
 // A group of pieces joined by Glue bonds becomes a compound when every piece is
-// a plain dynamic body with the same body-level settings, the default inertia
-// and no other joint. Each piece keeps its own Box3D body, disabled (Box3D
-// parks a disabled body's joints, so the welds sleep with it), and the
+// a plain dynamic body with no joint but its bonds; their body-level settings
+// are combined and their inertia summed. Static or animated pieces hold the
+// group instead of joining it: the others run as a static or kinematic compound
+// (a held compound), unless two animated pieces, or one and a static piece,
+// hold it, which stays on welds. Each piece keeps its own Box3D body, disabled
+// (Box3D parks a disabled body's joints, so the welds sleep with it), and the
 // compound body carries copies of the pieces' shapes. The per-point sync,
 // mirror entries and joints stay as they are. A group that changes is
 // dissolved: its pieces are enabled where the compound left them.
@@ -30,6 +33,10 @@ void syncCompounds( Box3DSharedState& st, const SIM_Solver* solver );
 // `compound_id` (the lowest point id in its compound; -1 once it is out of one)
 // as a point write, for the write-back.
 void queueCompoundIds( Box3DSharedState& st );
+
+// After startSourceVelocities has put animated pieces back a step: moves the kinematic held compounds back with their
+// holders and aims them again, so they move with them in the first step.
+void restartHeldCompounds( Box3DSharedState& st );
 
 // After the step, before the write-back: every moved compound adds a move
 // event for each of its pieces (pose = the compound's pose * the piece's
@@ -77,9 +84,10 @@ Box3DCompound* compoundOfPiece( const Box3DSharedState& st, b3dop::BodyHandle h,
 
 // After each Box3D step: the glue's hits on a compound's pieces, added to
 // their glue nodes' `hits`: a piece takes the impulse of the contacts on its
-// shapes. Nothing if the compound sleeps or is not dynamic (hits land on moving
-// bodies), so a sleeping compound costs one check. `group`: its glue group
-// (compoundGlueGroup), whose contacts are weight, not hits.
+// shapes. Nothing if a dynamic compound sleeps, so that one costs one check. A
+// held compound (a static one is never awake) is read while anything is awake,
+// leaving out sleeping bodies. `group`: its glue group (compoundGlueGroup),
+// whose contacts are weight, not hits.
 void addCompoundGlueHits( Box3DSharedState& st, Box3DCompound& c, int group );
 
 // What a force evaluation reads of a piece of a compound (awake, mass, its

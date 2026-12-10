@@ -455,7 +455,6 @@ void breakGlueBeforeStep( Box3DSharedState& st, const SIM_Solver* solver )
 	}
 	removeGlueBonds( st );
 	syncCompounds( st, solver );
-	applyGlueMaterials( st, false );
 	applyGlueNoCollide( st, false );
 }
 

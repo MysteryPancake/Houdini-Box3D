@@ -24,15 +24,15 @@ is updated: [bodies.md](bodies.md). Index and rules: [CLAUDE.md](../../CLAUDE.md
   inertia, `whole-object.md`, replaces it, and the RBD Bullet Solver reads neither that nor Compute Inertial Tensor:
   `rbd_object_inertia_bullet`). Left out are a body of one box (a hull of six perpendicular faces), sphere or capsule, a mesh, and bodies with a custom inertia. Measured against Bullet in `bullet_hull_inertia` (a tetrahedron
   within 1% and an icosahedron within 4% at 1 m, the tetrahedron within 1.2% from 0.2 to 5 times that size and the
-  icosahedron 14% off at 0.2). The pieces of a Glue as One Body compound keep the true inertia of the
-  merged shapes (`compoundsync::eligible` does not look at the flag), where Bullet sums its pieces' box inertias.
+  icosahedron 14% off at 0.2). A Glue as One Body compound sums its pieces' box
+  inertias, as Bullet's chunk does.
 * **CCD threshold** (`ccdthreshold`) -> `b3BodyDef::safetyFactor` (Box3D's name; negatives keep the default).
 * **Fast rotation** (`fastrotation`) -> `allowFastRotation`; without it Box3D caps spin at `B3_MAX_ROTATION` per Box3D
   step (the DOP step over Substeps).
 * **Fixed rotation** (`fixedrotation`) -> `b3BodyDef::fixedRotation`, live through `b3Body_SetFixedRotation`: a zero
   inverse inertia and the angular velocity held at zero, kept through `b3Body_SetMassData`. Box3D also zeroes the spin
-  a kinematic target asks for, so an animated piece with it on keeps its orientation. Body-level for Glue as One Body
-  (`sameBodyLevel`). Box3D's own; Bullet has no such attribute.
+  a kinematic target asks for, so an animated piece with it on keeps its orientation. A Glue as One Body compound
+  takes it from any of its pieces. Box3D's own; Bullet has no such attribute.
 * **Collision filtering** (`collision_categorybits`, `collision_maskbits` read as `GA_ROHandleID` so `-1` means every bit;
   `collision_groupindex`) -> the shapes' filter. Affector bodies use the defaults. Bullet's `collisiongroup` /
   `collisionignore` names become these bits in the Box3D Solver SOP (`collision_names` in `b3d_prepare.py`, a subnet

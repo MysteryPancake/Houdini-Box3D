@@ -854,6 +854,10 @@ public:
 	// inertiaOff (optional): the off-diagonal terms xy, xz, yz.
 	bool getMassDataByHandle( BodyHandle h, float& mass, float center[3], float inertiaDiag[3],
 							  float* inertiaOff = nullptr ) const;
+	// Mass, centre of mass and inertia about it (as getMassDataByHandle gives them), in place of the shapes'.
+	// A later applyMassFromShapes or type change computes them from the shapes again.
+	void setMassDataByHandle( BodyHandle h, float mass, const float center[3], const float inertiaDiag[3],
+							  const float inertiaOff[3] );
 
 	// Box3D's single sleep threshold on |v| + |w| * extent. Negative = Box3D's
 	// default.

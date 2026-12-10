@@ -167,7 +167,6 @@ int planSmallSplit( const Box3DSharedState& st, Box3DCompound& c, const std::vec
 struct LeavingGroup
 {
 	std::vector<Box3DBodyMirror*> pieces;
-	int lead = -1; // the first piece's node
 	bool ok = true;
 };
 
@@ -182,13 +181,8 @@ LeavingGroup leavingGroupOf( Box3DSharedState& st, const std::vector<int>& nodes
 			g.ok = false;
 			continue;
 		}
-		if ( g.pieces.empty() )
-			g.lead = node;
 		g.pieces.push_back( e );
 	}
-	for ( const Box3DBodyMirror* e : g.pieces )
-		if ( !sameBodyLevel( e->props, g.pieces[0]->props ) )
-			g.ok = false;
 	return g;
 }
 
@@ -239,8 +233,10 @@ void splitOffSmallPieces( Box3DSharedState& st )
 		b3dop::MergedBody mb;
 		bool awake = false;
 		int result = -1;
-		// shrink needs the body's pose and motion
-		if ( bodyPose( st.world, entry.first->body, cp ) && bodyMotion( st.world, entry.first->body, mb, awake ) )
+		// shrink needs the body's pose and motion. A held compound goes the full way: which part is still held is
+		// not known from the part walked.
+		if ( !entry.first->holder && bodyPose( st.world, entry.first->body, cp ) &&
+			 bodyMotion( st.world, entry.first->body, mb, awake ) )
 			result = planSmallSplit( st, *entry.first, entry.second, plan );
 		if ( result == 1 )
 			plans.push_back( std::move( plan ) );
@@ -282,7 +278,7 @@ void splitOffSmallPieces( Box3DSharedState& st )
 		}
 		// Each group that left is a component of its own (the glue sets follow).
 		for ( size_t k = 0; k < groups.size(); ++k )
-			setGlueSet( st, plan.leaving[k], !groups[k].ok, groups[k].lead );
+			setGlueSet( st, plan.leaving[k], !groups[k].ok );
 		for ( LeavingGroup& g : groups )
 		{
 			if ( !g.ok || g.pieces.size() < 2 )

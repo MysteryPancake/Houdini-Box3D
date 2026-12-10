@@ -78,6 +78,9 @@ What is still to do: [todo.md](todo.md). Index and rules: [CLAUDE.md](../../CLAU
     ours has `scale` 1 and the unscaled one.
   * A following piece whose input changes size later: our joint keeps the anchor it was made with, while the
     Constraints output scales it with the point. Not compared with Bullet.
+* Held compounds (pieces glued to a static or animated one, [glue-compound.md](glue-compound.md)): not run with Add
+  Touch Data, contact points, the collision guide, an animated piece driven by its input geometry, or on a large scene.
+  No test covers them with Add Impact Data or sticky collisions, nor a holder retyped or with `fixedrotation`.
 * Glue's break estimate (`core/Box3DGlueEstimate.h`, `Box3DGlueEstimate.cpp`; tests `glue_break_match`,
   `glue_break_substeps`, `glue_fracture_vs_bullet`, `glue_impact_trace`; how it works:
   [joints-sidefx.md](joints-sidefx.md)), after the HDK's `SIM_BulletState` (`preBreakGlue`, `updateGlue`). Not
@@ -86,9 +89,12 @@ What is still to do: [todo.md](todo.md). Index and rules: [CLAUDE.md](../../CLAU
     Box3D's holding Strength, breaks a frame late at Substeps 2 and not at 4 (`glue_row_scene`, no test).
   * `glue_fracture_vs_bullet`: 0.51 to 1.11 of Bullet's Strength.
   * `bullet_glue_corner`: 54 / 43 / 12 / 0 bonds broken against Bullet's 54 / 47 / 12 / 0.
-  * `bullet_glue_materials`: bounce 0.63 as one body and 0.68 on welds against 0.69.
+  * `bullet_glue_materials`: bounce 0.63 against 0.69.
   * A toppled glued column as one body (`glue_compound_kinematic`, INFO) breaks all three bonds by frame 14, Bullet
-    by frame 48 (two by 24). On welds it matches.
+    by frame 48 (two by 24). On welds the counts by frames 24 and 48
+    match, and the first comes after frame 2.
+  * On welds a piece's hits are its own, not its group's, by design: a 4 box row stops breaking at a fifth of one body's
+    Strength, and `glue_fracture_vs_bullet` with Glue as One Body off is at 0.11 to 0.33 of Bullet's.
   * Cost: the look-ahead (Updating Contacts, a second pair finding over every moving shape) is about 1 ms a frame in
     `wall:w=210,h=105,compound=1` and 5 to 7 ms in the falling `fracture:sep=0.0415,compound=1`.
 * What the precompiled headers (`BOX3DDOP_PCH`) save: not measured.

@@ -7,6 +7,7 @@
 // in a constraint network (writeSticky) with the contact's `collision_*` readings and, for a welded one, the weld's
 // frames as its anchors' `current_*`. The next step's joint sync makes the joint from the line like any other, exactly
 // where the weld held, and the weld is dropped (dropStickyWelds): a scrubbed or reloaded scene sticks the same pieces.
+#include "Box3DCompoundInternal.h" // memberOfHit
 #include "Box3DJointSyncInternal.h"
 #include "Box3DSolverInternal.h"
 
@@ -593,8 +594,10 @@ void decideHits( Box3DSharedState& st, SIM_ObjectArray& objects, bool weld, cons
 				for ( int j = 0; j < 3; ++j )
 					f.pos[j] = c.pos[j];
 				// Body A is the line's anchor A (first.a), whichever side read this point.
-				const b3dop::BodyHandle other = c.a == first.a ? c.other : c.a->handle;
-				line.weld = st.world.createJoint( b3dop::JointType::Weld, first.a->handle, other, f, f, kWeld );
+				// The contact's bodies: a piece in a compound has the compound's, its own is parked.
+				const bool fromA = c.a == first.a;
+				line.weld = st.world.createJoint( b3dop::JointType::Weld, fromA ? c.body : c.other,
+												  fromA ? c.other : c.body, f, f, kWeld );
 			}
 			st.stickyLines.push_back( std::move( line ) );
 			counts.add( first.keyA, first.keyB );
@@ -689,16 +692,76 @@ struct StickyBlock
 	std::vector<uint64_t> slotKeys;
 };
 
+// The hits of one body's contact points that make one, into `out`. `askerOf( point )` gives the asking piece the
+// point is on and its settings (nulls: none). A compound on the other side has no user data, so b is left null and
+// findStickyHits finds its piece by `otherShape`.
+template <typename AskerOf>
+void addStickyHits( const Box3DSharedState& st, const std::vector<b3dop::ManifoldPointInfo>& points,
+					const std::unordered_map<b3dop::BodyHandle, const std::string*>& colliders, const AskerOf& askerOf,
+					StickyBlock& out )
+{
+	uint64_t lastManifold = 0;
+	int ordinal = 0;
+	for ( const b3dop::ManifoldPointInfo& p : points )
+	{
+		// The same contact point over the frame's steps (and its sibling points) is one hit.
+		const uint64_t manifold = b3dop::mixHash( p.contact, static_cast<uint64_t>( p.manifold ) );
+		ordinal = manifold == lastManifold ? ordinal + 1 : 0;
+		lastManifold = manifold;
+		const std::pair<const Box3DBodyMirror*, const Box3DStickyEntry*> asker = askerOf( p );
+		if ( !asker.second || !( p.impulse > 0.0f ) || p.impulse < asker.second->minImpulse )
+			continue;
+		Box3DStickyHit h;
+		h.a = asker.first;
+		h.keyA = pieceKeyOf( *h.a );
+		h.body = p.body;
+		h.other = p.other;
+		h.otherShape = p.otherShape;
+		if ( p.otherUserData )
+		{
+			const Box3DBodyMirror* o = static_cast<const Box3DBodyMirror*>( p.otherUserData );
+			if ( !st.isLive( *o ) || o->agentBody )
+				continue;
+			h.b = o;
+			h.keyB = pieceKeyOf( *o );
+		}
+		else
+		{
+			const auto c = colliders.find( p.other );
+			h.colliderName = c != colliders.end() ? c->second : nullptr;
+			h.keyB = colliderKey( c != colliders.end() ? p.other : 0 );
+		}
+		const uint64_t slotKey = b3dop::mixHash( b3dop::mixHash( manifold, static_cast<uint64_t>( ordinal ) ), h.keyA );
+		if ( st.stickySlots.count( slotKey ) )
+			continue; // decided in an earlier step
+		for ( int i = 0; i < 3; ++i )
+		{
+			h.pos[i] = p.pos[i];
+			h.normal[i] = p.normal[i];
+		}
+		h.depth = std::max( 0.0f, -p.separation );
+		h.impulse = p.impulse;
+		out.hits.push_back( h );
+		out.slotKeys.push_back( slotKey );
+	}
+}
+
 // One step's contact points that carried enough impulse and were not decided in an earlier step of the frame: into
-// st.stickyHits, with their slot keys in `slotKeys`, in the order of the asking pieces. Only awake bodies: a sleeping
-// one was not solved in the step, so its contacts carried no impulse in it. The pieces are read in blocks on many
-// threads (Box3D's contact getters only read).
+// st.stickyHits, with their slot keys in `slotKeys`, in the order of the asking pieces, those in compounds last. Only
+// awake bodies: a sleeping one was not solved in the step, so its contacts carried no impulse in it. The loose pieces
+// are read in blocks on many threads (Box3D's contact getters only read), the compounds on this one.
 void findStickyHits( Box3DSharedState& st, std::vector<uint64_t>& slotKeys )
 {
-	// Compound bodies have no user data to tell their pieces apart by, and affectors are told apart by handle.
-	std::unordered_set<b3dop::BodyHandle> compoundBodies;
+	// Compound bodies have no user data: which piece a point is on is found by its shape (memberOfHit, `remade` its
+	// flag). Affectors are told apart by handle.
+	struct Compound
+	{
+		Box3DCompound* compound;
+		bool remade;
+	};
+	std::unordered_map<b3dop::BodyHandle, Compound> compounds;
 	for ( const auto& c : st.compounds )
-		compoundBodies.insert( c->body );
+		compounds.emplace( c->body, Compound{ c.get(), false } );
 	std::unordered_map<b3dop::BodyHandle, const std::string*> colliders;
 	for ( const auto& kv : st.affectors )
 		if ( kv.second.handle )
@@ -756,60 +819,63 @@ void findStickyHits( Box3DSharedState& st, std::vector<uint64_t>& slotKeys )
 					continue;
 				points.clear();
 				cst.world.manifoldPointsByHandle( m->handle, points );
-				uint64_t lastManifold = 0;
-				int ordinal = 0;
-				for ( const b3dop::ManifoldPointInfo& p : points )
-				{
-					// The same contact point over the frame's steps (and its sibling points) is one hit.
-					const uint64_t manifold = b3dop::mixHash( p.contact, static_cast<uint64_t>( p.manifold ) );
-					ordinal = manifold == lastManifold ? ordinal + 1 : 0;
-					lastManifold = manifold;
-					if ( !( p.impulse > 0.0f ) || p.impulse < e->minImpulse )
-						continue;
-					Box3DStickyHit h;
-					h.a = m;
-					h.keyA = pieceKeyOf( *m );
-					h.other = p.other;
-					if ( p.otherUserData )
-					{
-						const Box3DBodyMirror* o = static_cast<const Box3DBodyMirror*>( p.otherUserData );
-						if ( !cst.isLive( *o ) || o->agentBody )
-							continue;
-						h.b = o;
-						h.keyB = pieceKeyOf( *o );
-					}
-					else if ( compoundBodies.count( p.other ) )
-					{
-						continue; // which piece of the compound it is, is not known here
-					}
-					else
-					{
-						const auto c = colliders.find( p.other );
-						h.colliderName = c != colliders.end() ? c->second : nullptr;
-						h.keyB = colliderKey( c != colliders.end() ? p.other : 0 );
-					}
-					const uint64_t slotKey =
-						b3dop::mixHash( b3dop::mixHash( manifold, static_cast<uint64_t>( ordinal ) ), h.keyA );
-					if ( cst.stickySlots.count( slotKey ) )
-						continue; // decided in an earlier step
-					for ( int i = 0; i < 3; ++i )
-					{
-						h.pos[i] = p.pos[i];
-						h.normal[i] = p.normal[i];
-					}
-					h.depth = std::max( 0.0f, -p.separation );
-					h.impulse = p.impulse;
-					out.hits.push_back( h );
-					out.slotKeys.push_back( slotKey );
-				}
+				addStickyHits(
+					cst, points, colliders, [&]( const b3dop::ManifoldPointInfo& ) { return std::make_pair( m, e ); },
+					out );
 			}
 		},
 		kMinParallelStickyBlocks );
+	// The piece a shape of a compound's body is a copy of, if it can stick.
+	const auto pieceOfShape = [&]( Compound& c, uint64_t shape ) -> const Box3DBodyMirror* {
+		const int k = compoundsync::memberOfHit( st, *c.compound, shape, c.remade );
+		const Box3DBodyMirror* m = k < 0 ? nullptr : c.compound->members[static_cast<size_t>( k )].entry;
+		return m && st.isLive( *m ) && !m->agentBody ? m : nullptr;
+	};
+	const auto take = [&]( const StickyBlock& block ) {
+		for ( size_t i = 0; i < block.hits.size(); ++i )
+		{
+			Box3DStickyHit h = block.hits[i];
+			const auto c = compounds.find( h.other );
+			if ( c != compounds.end() )
+			{
+				h.b = pieceOfShape( c->second, h.otherShape );
+				if ( !h.b )
+					continue;
+				h.keyB = pieceKeyOf( *h.b );
+			}
+			st.stickyHits.push_back( h );
+			slotKeys.push_back( block.slotKeys[i] );
+		}
+	};
 	for ( size_t b = 0; b < blockCount; ++b )
+		take( blocks[b] );
+
+	// A piece in a compound asks through its body's contacts. A static compound is never awake itself: a held one is
+	// read while anything is, leaving out the points with sleeping bodies, whose impulses are old.
+	StickyBlock glued;
+	std::vector<b3dop::ManifoldPointInfo> points;
+	const auto entryOf = [&]( const Box3DBodyMirror* m ) { return m && st.isLive( *m ) ? stickyOf( *m ) : nullptr; };
+	for ( const auto& c : st.compounds )
 	{
-		st.stickyHits.insert( st.stickyHits.end(), blocks[b].hits.begin(), blocks[b].hits.end() );
-		slotKeys.insert( slotKeys.end(), blocks[b].slotKeys.begin(), blocks[b].slotKeys.end() );
+		if ( std::none_of( c->members.begin(), c->members.end(),
+						   [&]( const Box3DCompoundMember& m ) { return entryOf( m.entry ) != nullptr; } ) )
+			continue;
+		const bool awake = st.world.isAwakeByHandle( c->body );
+		if ( !awake && !( c->holder && st.world.anyAwake() ) )
+			continue;
+		points.clear();
+		st.world.manifoldPointsByHandle( c->body, points );
+		Compound& own = compounds.at( c->body );
+		addStickyHits(
+			st, points, colliders,
+			[&]( const b3dop::ManifoldPointInfo& p ) {
+				const Box3DBodyMirror* m =
+					!c->holder || st.world.isAwakeByHandle( p.other ) ? pieceOfShape( own, p.shape ) : nullptr;
+				return std::make_pair( m, entryOf( m ) );
+			},
+			glued );
 	}
+	take( glued );
 }
 
 } // namespace

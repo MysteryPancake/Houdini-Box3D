@@ -782,6 +782,21 @@ bool Box3DWorld::getMassDataByHandle( BodyHandle h, float& mass, float center[3]
 	return true;
 }
 
+void Box3DWorld::setMassDataByHandle( BodyHandle h, float mass, const float center[3], const float inertiaDiag[3],
+									  const float inertiaOff[3] )
+{
+	if ( !h || !( mass >= 0.0f ) || !std::isfinite( mass ) || !finite3( center ) || !finite3( inertiaDiag ) ||
+		 !finite3( inertiaOff ) )
+		return;
+	b3MassData md;
+	md.mass = mass;
+	md.center = makeVec3( center );
+	md.inertia.cx = { inertiaDiag[0], inertiaOff[0], inertiaOff[1] };
+	md.inertia.cy = { inertiaOff[0], inertiaDiag[1], inertiaOff[2] };
+	md.inertia.cz = { inertiaOff[1], inertiaOff[2], inertiaDiag[2] };
+	b3Body_SetMassData( b3LoadBodyId( h ), md );
+}
+
 void Box3DWorld::setCcdThresholdByHandle( BodyHandle h, float threshold )
 {
 	if ( !h )

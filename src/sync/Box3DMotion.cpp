@@ -278,6 +278,11 @@ void refreshCompoundMotion( Box3DSharedState& st )
 	for ( const auto& cp : st.compounds )
 	{
 		Box3DCompound& c = *cp;
+		if ( c.holder )
+		{
+			c.hasMotion = false; // a static or animated body takes no drag or limits
+			continue;
+		}
 		b3dop::MotionParams sum;
 		sum.dragExp = 0.0f;
 		double mass = 0.0;
@@ -431,7 +436,7 @@ void refreshAccelLimits( Box3DSharedState& st )
 	}
 	for ( const auto& c : st.compounds )
 		if ( c->hasMotion && c->motion.hasAccelLimits() && !c->members.empty() )
-			add( c->body, c->motion, c->members[0].props );
+			add( c->body, c->motion, c->bodyProps );
 }
 
 void beginAccelLimits( Box3DSharedState& st )

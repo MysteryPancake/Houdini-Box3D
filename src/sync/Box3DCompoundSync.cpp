@@ -114,18 +114,6 @@ bool bodyMotion( const b3dop::Box3DWorld& w, BodyHandle h, b3dop::MergedBody& mb
 	return true;
 }
 
-// The settings that belong to a body, not a shape: pieces that differ here
-// cannot share one.
-bool sameBodyLevel( const b3dop::BodyProps& a, const b3dop::BodyProps& b )
-{
-	using b3dop::sameFloat;
-	return sameFloat( a.linearDamping, b.linearDamping ) && sameFloat( a.angularDamping, b.angularDamping ) &&
-		   sameFloat( a.gravityScale, b.gravityScale ) && sameFloat( a.sleepThreshold, b.sleepThreshold ) &&
-		   sameFloat( a.ccdThreshold, b.ccdThreshold ) && a.contactRecycling == b.contactRecycling &&
-		   a.enableSleep == b.enableSleep && a.fastObject == b.fastObject && a.fastRotation == b.fastRotation &&
-		   a.fixedRotation == b.fixedRotation;
-}
-
 } // namespace compoundsync
 
 namespace
@@ -229,13 +217,18 @@ Reach reachFrom( const Box3DSharedState& st, const std::vector<int>& seeds )
 namespace compoundsync
 {
 
-// A piece the compound can carry: a plain dynamic body whose mass and inertia
-// come from its shapes.
+// A piece the compound can carry: a plain dynamic body.
 bool eligible( const Box3DBodyMirror& e )
 {
 	const b3dop::BodyProps& p = e.props;
-	return e.handle && !e.wholeObject && e.dynamic() && !e.animated && !e.shapeless && !e.meshShapes && p.enabled &&
-		   p.inertiaScale == 1.0f && !p.customInertia && !p.boundsInertia;
+	return e.handle && !e.wholeObject && e.dynamic() && !e.animated && !e.shapeless && !e.meshShapes && p.enabled;
+}
+
+bool holds( const Box3DBodyMirror& e )
+{
+	using Type = b3dop::BodySettings::Type;
+	return e.handle && !e.wholeObject && !e.agentBody && e.props.enabled &&
+		   ( e.type == Type::Static || ( e.type == Type::Kinematic && e.animated ) );
 }
 
 uint64_t keyOf( const Box3DBodyMirror& e )
@@ -346,6 +339,76 @@ int largestComponent( const std::unordered_map<int, size_t>& count, size_t& best
 	return stay;
 }
 
+// The compound's mass and inertia from its members' own, which hold their inertia scale or custom or bounding box
+// inertia. Left as the shapes give it if a member has no mass.
+void applyMemberMass( b3dop::Box3DWorld& w, const Box3DCompound& c )
+{
+	// In the compound body's space, at rest: only the mass properties are read.
+	std::vector<b3dop::RigidPiece> pieces( c.members.size() );
+	for ( size_t i = 0; i < c.members.size(); ++i )
+	{
+		const Box3DCompoundMember& m = c.members[i];
+		b3dop::RigidPiece& pc = pieces[i];
+		const double centre[3] = { m.centre[0], m.centre[1], m.centre[2] };
+		double offset[3];
+		b3dop::quatRotate( m.lq, centre, offset );
+		for ( int k = 0; k < 3; ++k )
+		{
+			pc.pos[k] = m.lp[k] + offset[k];
+			pc.inertia[k] = m.inertia[k];
+			pc.inertiaOff[k] = m.inertiaOff[k];
+		}
+		std::copy( m.lq, m.lq + 4, pc.rot );
+		pc.mass = m.mass;
+	}
+	const b3dop::MergedBody mb = b3dop::mergePieces( pieces );
+	if ( !mb.ok )
+		return;
+	float com[3], diag[3], off[3];
+	for ( int k = 0; k < 3; ++k )
+	{
+		com[k] = static_cast<float>( mb.com[k] );
+		diag[k] = static_cast<float>( mb.inertia[4 * k] );
+	}
+	off[0] = static_cast<float>( mb.inertia[1] ); // xy
+	off[1] = static_cast<float>( mb.inertia[2] ); // xz
+	off[2] = static_cast<float>( mb.inertia[5] ); // yz
+	w.setMassDataByHandle( c.body, mb.mass, com, diag, off );
+}
+
+// The compound's body-level settings again, from the members it has now.
+void updateBodyProps( b3dop::Box3DWorld& w, Box3DCompound& c )
+{
+	std::vector<std::pair<const b3dop::BodyProps*, float>> weighted;
+	weighted.reserve( c.members.size() );
+	for ( const Box3DCompoundMember& m : c.members )
+		weighted.emplace_back( &m.props, m.mass );
+	b3dop::BodyProps p = b3dop::mergedBodyProps( weighted );
+	p.fixedRotation = p.fixedRotation && !c.holder; // a held compound turns as its holder does
+	const b3dop::BodyProps& o = c.bodyProps;
+	if ( p.friction != o.friction || p.restitution != o.restitution )
+		w.setMaterialByHandle( c.body, p.friction, p.restitution );
+	if ( p.linearDamping != o.linearDamping || p.angularDamping != o.angularDamping )
+		w.setDampingByHandle( c.body, p.linearDamping, p.angularDamping );
+	if ( p.gravityScale != o.gravityScale )
+		w.setGravityScaleByHandle( c.body, p.gravityScale );
+	if ( p.ccdThreshold != o.ccdThreshold )
+		w.setCcdThresholdByHandle( c.body, p.ccdThreshold );
+	if ( p.sleepThreshold != o.sleepThreshold )
+		w.setSleepThresholdByHandle( c.body, p.sleepThreshold );
+	if ( p.fastRotation != o.fastRotation )
+		w.setFastRotationByHandle( c.body, p.fastRotation );
+	if ( p.fixedRotation != o.fixedRotation )
+		w.setFixedRotationByHandle( c.body, p.fixedRotation );
+	if ( p.fastObject != o.fastObject )
+		w.setBulletByHandle( c.body, p.fastObject );
+	if ( p.contactRecycling != o.contactRecycling )
+		w.setContactRecyclingByHandle( c.body, p.contactRecycling );
+	if ( p.enableSleep != o.enableSleep )
+		w.setSleepEnabledByHandle( c.body, p.enableSleep );
+	c.bodyProps = p;
+}
+
 } // namespace
 
 namespace compoundsync
@@ -361,6 +424,8 @@ void dissolve( Box3DSharedState& st, Box3DCompound& c )
 	b3dop::MergedBody mb;
 	bool awake = false;
 	const bool have = bodyPose( w, c.body, cp ) && bodyMotion( w, c.body, mb, awake );
+	// Held pieces simulate from here, though a static body is never awake.
+	awake = awake || c.holder;
 	++st.compoundsVersion;
 	for ( Box3DCompoundMember& m : c.members )
 	{
@@ -376,6 +441,12 @@ void dissolve( Box3DSharedState& st, Box3DCompound& c )
 bool resolveMembers( Box3DSharedState& st, Box3DCompound& c )
 {
 	bool changed = false;
+	for ( const auto& held : c.holding )
+	{
+		const Box3DBodyMirror* h = st.mirror.find( held.first );
+		changed =
+			changed || !h || h->handle != held.second || !st.isLive( *h ) || !holds( *h ) || h->type != c.holderType;
+	}
 	for ( Box3DCompoundMember& m : c.members )
 	{
 		Box3DBodyMirror* e = st.mirror.find( m.key );
@@ -399,7 +470,14 @@ void markCompoundBonds( Box3DSharedState& st, const std::vector<int>* nodes )
 	auto mark = [&st]( Box3DJointEntry* e ) {
 		const auto a = st.compoundOf.find( e->bodyA );
 		const auto b = st.compoundOf.find( e->bodyB );
-		e->inCompound = a != st.compoundOf.end() && b != st.compoundOf.end() && a->second.first == b->second.first;
+		// A bond to what holds a compound is inside it too: it reads nothing.
+		const auto held = [&st]( const auto& in, b3dop::BodyHandle other ) {
+			return in != st.compoundOf.end() && in->second.first->holder && other &&
+				   st.world.typeByHandle( other ) != b3dop::BodySettings::Type::Dynamic;
+		};
+		e->inCompound =
+			( a != st.compoundOf.end() && b != st.compoundOf.end() && a->second.first == b->second.first ) ||
+			held( a, e->bodyB ) || held( b, e->bodyA );
 	};
 	if ( !nodes )
 	{
@@ -447,6 +525,7 @@ bool shrink( Box3DSharedState& st, Box3DCompound& c, const std::vector<int>& cid
 	bool awake = false;
 	if ( !bodyPose( w, c.body, cp ) || !bodyMotion( w, c.body, was, awake ) )
 		return false;
+	awake = awake || c.holder; // as dissolve
 
 	++st.compoundsVersion;
 	std::vector<Box3DCompoundMember> kept;
@@ -477,11 +556,14 @@ bool shrink( Box3DSharedState& st, Box3DCompound& c, const std::vector<int>& cid
 	c.shapeMembers.clear();
 	c.shapeMembersCount = -1;
 	w.applyMassFromShapes( c.body );
+	if ( !c.holder )
+		applyMemberMass( w, c );
+	updateBodyProps( w, c );
 
 	// The pieces that stay move as a rigid body with the old motion: its
 	// centre of mass moved, so its velocity is v + w x (new centre - old centre).
 	b3dop::BodyState now;
-	if ( awake && w.bodyStateByHandle( c.body, now ) )
+	if ( !c.holder && awake && w.bodyStateByHandle( c.body, now ) )
 	{
 		float lin[3], ang[3];
 		b3dop::pieceVelocity( was, now.com, lin, ang );
@@ -532,6 +614,8 @@ bool readMergePiece( const b3dop::Box3DWorld& w, Box3DBodyMirror& e, const Pose&
 	b3dop::sanitizeQuat( m.lq );
 	w.bakeShapesByHandle( e.handle, m.lp, m.lq, baked );
 	std::copy( centre, centre + 3, m.centre );
+	std::copy( inertia, inertia + 3, m.inertia );
+	std::copy( off, off + 3, m.inertiaOff );
 	m.mass = mass;
 	m.props = e.props;
 	m.shapeSig = e.shapeSig;
@@ -555,19 +639,26 @@ bool readMergePiece( const b3dop::Box3DWorld& w, Box3DBodyMirror& e, const Pose&
 // The compound body of `group`, with the pieces still simulated beside it
 // (parkPieces makes it take their place). Null, with nothing changed, if Box3D
 // refuses a shape.
-std::unique_ptr<Box3DCompound> buildCompound( Box3DSharedState& st, const std::vector<Box3DBodyMirror*>& group )
+std::unique_ptr<Box3DCompound> buildCompound( Box3DSharedState& st, const std::vector<Box3DBodyMirror*>& group,
+											  const Box3DBodyMirror* holder )
 {
 	b3dop::Box3DWorld& w = st.world;
-	Pose lead;
-	if ( !bodyPose( w, group[0]->handle, lead ) )
+	Pose lead; // the compound body's origin: the holder's, to follow it exactly
+	if ( !bodyPose( w, holder ? holder->handle : group[0]->handle, lead ) )
 		return nullptr;
 
 	b3dop::BodySettings bs = b3dop::nodeBodyDefaults();
-	bs.type = b3dop::BodySettings::Type::Dynamic;
-	bs.props = group[0]->props;
+	bs.type = holder ? holder->type : b3dop::BodySettings::Type::Dynamic;
 	bs.startAwake = false;
+	std::vector<std::pair<const b3dop::BodyProps*, float>> weighted;
+	weighted.reserve( group.size() );
 	for ( const Box3DBodyMirror* e : group )
-		bs.startAwake = bs.startAwake || e->awake;
+	{
+		bs.startAwake = bs.startAwake || e->awake || w.isAwakeByHandle( e->handle );
+		weighted.emplace_back( &e->props, w.massByHandle( e->handle ) );
+	}
+	bs.props = b3dop::mergedBodyProps( weighted );
+	bs.props.fixedRotation = bs.props.fixedRotation && !holder;
 	const BodyHandle body = w.createBody( bs, lead.p, lead.q );
 	if ( !body )
 		return nullptr;
@@ -575,6 +666,14 @@ std::unique_ptr<Box3DCompound> buildCompound( Box3DSharedState& st, const std::v
 	auto c = std::make_unique<Box3DCompound>();
 	c->body = body;
 	c->serial = ++st.compoundSerial;
+	c->bodyProps = bs.props;
+	if ( holder )
+	{
+		c->holder = holder->handle;
+		c->holderKey = keyOf( *holder );
+		c->holderType = holder->type;
+		c->writePieces = holder->type == b3dop::BodySettings::Type::Static;
+	}
 	float conj[4];
 	b3dop::quatConj( lead.q, conj );
 	// Read and bake the pieces first, on many threads: moving each hull is most
@@ -607,7 +706,13 @@ std::unique_ptr<Box3DCompound> buildCompound( Box3DSharedState& st, const std::v
 		return nullptr;
 	}
 
+	// The copied shapes have their pieces' materials: the body's is the pieces' mean.
+	w.setMaterialByHandle( body, bs.props.friction, bs.props.restitution );
+	// The body's extents come with it: a kinematic compound without them looks still while it turns, and sleeps.
 	w.applyMassFromShapes( body );
+	if ( holder )
+		return c; // no mass or velocity of its own
+	applyMemberMass( w, *c );
 	const b3dop::MergedBody mb = b3dop::mergePieces( pieces );
 	if ( !bs.startAwake )
 		w.sleepByHandle( body );
@@ -650,7 +755,7 @@ namespace compoundsync
 // compound's origin). False, with nothing changed, if Box3D refuses a shape.
 bool merge( Box3DSharedState& st, const std::vector<Box3DBodyMirror*>& group )
 {
-	std::unique_ptr<Box3DCompound> c = buildCompound( st, group );
+	std::unique_ptr<Box3DCompound> c = buildCompound( st, group, nullptr );
 	if ( !c )
 		return false;
 	parkPieces( st, std::move( c ) );
@@ -720,13 +825,35 @@ struct GroupPlan
 	b3dop::GlueComponents comp; // all the nodes' components
 	Reach reach;				// or only those of the touched nodes
 	std::vector<std::vector<Box3DBodyMirror*>> groups;
-	std::vector<int> leads; // each group's first piece's node (-1: none)
+	// Each group's static and animated pieces, the one its compound follows first.
+	std::vector<std::vector<Box3DBodyMirror*>> holders;
 	std::vector<char> ok, covered;
 	int componentOf( int node ) const
 	{
 		return partial ? reach.componentOf( node ) : comp.of[static_cast<size_t>( node )];
 	}
 };
+
+// A holder of group `g`: static ones hold together (the first by key is followed), but two animated pieces, or
+// one and a static one, may move apart: such a group is left to the welds.
+void addHolder( GroupPlan& plan, size_t g, Box3DBodyMirror* e )
+{
+	using Type = b3dop::BodySettings::Type;
+	std::vector<Box3DBodyMirror*>& h = plan.holders[g];
+	if ( !h.empty() && ( e->type == Type::Kinematic || h.front()->type == Type::Kinematic ) )
+		plan.ok[g] = 0;
+	h.push_back( e );
+	if ( keyOf( *e ) < keyOf( *h.front() ) )
+		std::swap( h.front(), h.back() );
+}
+
+// The holders compound `c` watches: its group's.
+void setHolding( Box3DCompound& c, const std::vector<Box3DBodyMirror*>& holders )
+{
+	c.holding.clear();
+	for ( const Box3DBodyMirror* h : holders )
+		c.holding.emplace_back( keyOf( *h ), h->handle );
+}
 
 // 1. Compounds whose pieces changed since they were merged. Only a full
 // scan of an object (or a body added or removed) can change a piece's entry,
@@ -813,20 +940,17 @@ void planPartialGroups( Box3DSharedState& st, GroupPlan& plan )
 {
 	plan.reach = reachFrom( st, st.glueTouched );
 	plan.groups.resize( plan.reach.nodes.size() );
-	plan.leads.assign( plan.reach.nodes.size(), -1 );
+	plan.holders.assign( plan.reach.nodes.size(), {} );
 	plan.ok.assign( plan.reach.nodes.size(), 1 );
 	for ( size_t g = 0; g < plan.reach.nodes.size(); ++g )
 		for ( const int n : plan.reach.nodes[g] )
 		{
-			Box3DBodyMirror* e = compoundPiece( st, n );
-			if ( !e )
-			{
+			if ( Box3DBodyMirror* e = compoundPiece( st, n ) )
+				plan.groups[g].push_back( e );
+			else if ( Box3DBodyMirror* h = holderPiece( st, n ) )
+				addHolder( plan, g, h );
+			else
 				plan.ok[g] = 0;
-				continue;
-			}
-			if ( plan.groups[g].empty() )
-				plan.leads[g] = n;
-			plan.groups[g].push_back( e );
 		}
 }
 
@@ -860,36 +984,19 @@ void planAllGroups( Box3DSharedState& st, GroupPlan& plan )
 
 	const size_t groupCount = static_cast<size_t>( plan.comp.count );
 	plan.groups.resize( groupCount );
-	plan.leads.assign( groupCount, -1 );
+	plan.holders.assign( groupCount, {} );
 	plan.ok.assign( groupCount, 1 );
 	for ( size_t i = 0; i < st.glueNodes.size(); ++i )
 	{
 		const size_t g = static_cast<size_t>( plan.comp.of[i] );
 		const BodyHandle h = st.glueNodes[i].body;
 		const auto it = byHandle.find( h );
-		if ( it == byHandle.end() || !eligible( *it->second ) || st.tiedBodies.count( h ) )
-		{
+		if ( it != byHandle.end() && eligible( *it->second ) && !st.tiedBodies.count( h ) )
+			plan.groups[g].push_back( it->second );
+		else if ( it != byHandle.end() && holds( *it->second ) )
+			addHolder( plan, g, it->second ); // its other joints stay on its own body
+		else
 			plan.ok[g] = 0;
-			continue;
-		}
-		if ( plan.groups[g].empty() )
-			plan.leads[g] = static_cast<int>( i );
-		plan.groups[g].push_back( it->second );
-	}
-}
-
-// A group is only merged when its pieces are alike.
-void checkGroupsAlike( GroupPlan& plan )
-{
-	const size_t groupCount = plan.groups.size();
-	plan.covered.assign( groupCount, 0 );
-	for ( size_t g = 0; g < groupCount; ++g )
-	{
-		if ( !plan.ok[g] )
-			continue;
-		for ( const Box3DBodyMirror* e : plan.groups[g] )
-			if ( !sameBodyLevel( e->props, plan.groups[g][0]->props ) )
-				plan.ok[g] = 0;
 	}
 }
 
@@ -921,16 +1028,22 @@ void keepShrinkOrDissolve( Box3DSharedState& st, GroupPlan& plan,
 		}
 		size_t best = 0;
 		const int stay = largestComponent( count, best );
+		const std::vector<Box3DBodyMirror*>* holders = stay >= 0 ? &plan.holders[static_cast<size_t>( stay )] : nullptr;
+		const BodyHandle holder = holders && !holders->empty() ? holders->front()->handle : 0;
+		// A single piece is a compound only when held.
+		const size_t fewest = c.holder ? 1 : 2;
 		const bool usable = stay >= 0 && plan.ok[static_cast<size_t>( stay )] &&
-							plan.groups[static_cast<size_t>( stay )].size() == best && best >= 2 &&
-							best * 2 >= c.members.size();
+							plan.groups[static_cast<size_t>( stay )].size() == best && best >= fewest &&
+							best * 2 >= c.members.size() && c.holder == holder;
 		if ( usable && best == c.members.size() )
 		{
+			setHolding( c, *holders ); // one may have joined
 			plan.covered[static_cast<size_t>( stay )] = 1;
 			++i;
 		}
 		else if ( usable && shrink( st, c, cid, stay ) )
 		{
+			setHolding( c, *holders );
 			plan.covered[static_cast<size_t>( stay )] = 1;
 			membership = true;
 			++i;
@@ -947,15 +1060,15 @@ void keepShrinkOrDissolve( Box3DSharedState& st, GroupPlan& plan,
 // 3. New compounds from the groups no compound covers.
 void mergeNewGroups( Box3DSharedState& st, GroupPlan& plan, bool& membership )
 {
-	std::vector<const std::vector<Box3DBodyMirror*>*> fresh;
+	std::vector<size_t> fresh;
 	size_t pieces = 0;
 	for ( size_t g = 0; g < plan.groups.size(); ++g )
 	{
-		if ( plan.covered[g] || !plan.ok[g] || plan.groups[g].size() < 2 )
+		if ( plan.covered[g] || !plan.ok[g] || plan.groups[g].size() < ( plan.holders[g].empty() ? 2u : 1u ) )
 			continue;
 		std::sort( plan.groups[g].begin(), plan.groups[g].end(),
 				   []( const Box3DBodyMirror* a, const Box3DBodyMirror* b ) { return keyOf( *a ) < keyOf( *b ); } );
-		fresh.push_back( &plan.groups[g] );
+		fresh.push_back( g );
 		pieces += plan.groups[g].size();
 	}
 	// Much of the world merges (a first frame, a rebuild): the copied shapes'
@@ -966,9 +1079,15 @@ void mergeNewGroups( Box3DSharedState& st, GroupPlan& plan, bool& membership )
 		st.world.beginBulkCreate();
 	std::vector<std::unique_ptr<Box3DCompound>> made;
 	made.reserve( fresh.size() );
-	for ( const std::vector<Box3DBodyMirror*>* group : fresh )
-		if ( std::unique_ptr<Box3DCompound> c = buildCompound( st, *group ) )
+	for ( const size_t g : fresh )
+	{
+		Box3DBodyMirror* holder = plan.holders[g].empty() ? nullptr : plan.holders[g].front();
+		if ( std::unique_ptr<Box3DCompound> c = buildCompound( st, plan.groups[g], holder ) )
+		{
+			setHolding( *c, plan.holders[g] );
 			made.push_back( std::move( c ) );
+		}
+	}
 	if ( bulk )
 		st.world.endBulkCreate();
 	membership = membership || !made.empty();
@@ -976,9 +1095,40 @@ void mergeNewGroups( Box3DSharedState& st, GroupPlan& plan, bool& membership )
 		parkPieces( st, std::move( c ) );
 }
 
-} // namespace
+// Held compounds follow their holder: a kinematic one to the target its animated piece was given this step, a
+// static one wherever its piece was put.
+void driveHeldCompounds( Box3DSharedState& st )
+{
+	b3dop::Box3DWorld& w = st.world;
+	for ( const std::unique_ptr<Box3DCompound>& c : st.compounds )
+	{
+		if ( !c->holder )
+			continue;
+		const Box3DBodyMirror* h = st.mirror.find( c->holderKey );
+		if ( !h || h->handle != c->holder )
+			continue;
+		if ( c->holderType == b3dop::BodySettings::Type::Kinematic )
+		{
+			// A holder with fixed rotation does not turn with its point: no more does what is glued to it.
+			Pose held;
+			const bool fixed = w.fixedRotationByHandle( c->holder ) && bodyPose( w, c->holder, held );
+			w.setTargetTransformByHandle( c->body, h->pos, fixed ? held.q : h->rot, st.stepDt );
+			continue;
+		}
+		Pose at, to;
+		if ( !bodyPose( w, c->body, at ) || !bodyPose( w, c->holder, to ) )
+			continue;
+		bool moved = b3dop::quatsDiffer( at.q, to.q, 1e-5 );
+		for ( int i = 0; i < 3; ++i )
+			moved = moved || std::fabs( at.p[i] - to.p[i] ) > 1e-5;
+		if ( !moved )
+			continue;
+		w.setTransformByHandle( c->body, to.p, to.q );
+		c->writePieces = true;
+	}
+}
 
-void syncCompounds( Box3DSharedState& st, const SIM_Solver* solver )
+void groupCompounds( Box3DSharedState& st, const SIM_Solver* solver )
 {
 	if ( !st.glueCompounds )
 	{
@@ -1034,7 +1184,7 @@ void syncCompounds( Box3DSharedState& st, const SIM_Solver* solver )
 			planPartialGroups( st, plan );
 		else
 			planAllGroups( st, plan );
-		checkGroupsAlike( plan );
+		plan.covered.assign( plan.groups.size(), 0 );
 	}
 
 	UT_PerfMonAutoSolveEvent perf( solver, "Pre-Solve}/{Updating Constraints}/{Merging Groups" );
@@ -1066,11 +1216,31 @@ void syncCompounds( Box3DSharedState& st, const SIM_Solver* solver )
 	if ( plan.partial )
 	{
 		for ( size_t g = 0; g < plan.reach.nodes.size(); ++g )
-			setGlueSet( st, plan.reach.nodes[g], blocked[g] != 0, plan.leads[g] );
+			setGlueSet( st, plan.reach.nodes[g], blocked[g] != 0 );
 		noteGlueSetsCurrent( st );
 	}
 	else
 	{
-		resetGlueSets( st, plan.comp.of, plan.comp.count, blocked, plan.leads );
+		resetGlueSets( st, plan.comp.of, plan.comp.count, blocked );
 	}
+}
+
+} // namespace
+
+void syncCompounds( Box3DSharedState& st, const SIM_Solver* solver )
+{
+	groupCompounds( st, solver );
+	driveHeldCompounds( st );
+}
+
+void restartHeldCompounds( Box3DSharedState& st )
+{
+	b3dop::Box3DWorld& w = st.world;
+	for ( const std::unique_ptr<Box3DCompound>& c : st.compounds )
+	{
+		Pose at;
+		if ( c->holder && c->holderType == b3dop::BodySettings::Type::Kinematic && bodyPose( w, c->holder, at ) )
+			w.setTransformByHandle( c->body, at.p, at.q );
+	}
+	driveHeldCompounds( st );
 }

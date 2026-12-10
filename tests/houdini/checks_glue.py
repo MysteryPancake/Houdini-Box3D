@@ -162,9 +162,9 @@ def test_glue_global_iterations():
 
 def test_glue_compound_vs_welds():
     """Glue as One Body against the same scene on weld joints (the switch off): a row of 4 glued boxes landing from 3
-    at a Strength that never breaks it stays one row on the ground (spacing 1, resting at y 0.5) in both, and the
-    Strength at which it stops breaking agrees within a factor of 1.5 (Glue's break estimate, which the landing
-    is judged on, is the same for both)."""
+    at a Strength that never breaks it stays one row on the ground (spacing 1, resting at y 0.5) in both. The welds
+    stop breaking at under half the Strength of one body: Glue's break estimate, which the landing is judged on, reads
+    a welded piece on its own and a compound's pieces as the whole row."""
     rows, ok = [], True
     for compound in (True, False):
         dop = glue_row_scene(f"glue_vs_welds_{int(compound)}", "box3d", 1e12, n=4, height=3.0, compound=compound,
@@ -184,9 +184,9 @@ def test_glue_compound_vs_welds():
         rows.append(f"no breaking threshold found: {strength}")
     else:
         ratio = strength[True] / strength[False]
-        ok = ok and 1 / 1.5 <= ratio <= 1.5
+        ok = ok and ratio > 2.0
         rows.append(f"Strength at which it stops breaking {strength[True]:.0f} as one body, {strength[False]:.0f} on welds "
-                    f"(ratio {ratio:.2f}, expected 0.67 to 1.5)")
+                    f"(ratio {ratio:.2f}, expected over 2)")
     return [Result("glue_compound_vs_welds", Result.PASS if ok else Result.FAIL, "; ".join(rows))]
 
 

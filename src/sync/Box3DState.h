@@ -87,6 +87,8 @@ struct Box3DStickyHit
 	const Box3DBodyMirror* b = nullptr; // the other side if it is a piece, else null
 	const std::string* colliderName = nullptr; // the other side if it is a static collider object
 	b3dop::BodyHandle other = 0;			   // the other side's body (a static one for a collider or the ground)
+	b3dop::BodyHandle body = 0;				   // a's side of the contact: its own body, or the compound it is in
+	uint64_t otherShape = 0;				   // the point's shape on `other`: which piece of a compound it is
 	double pos[3] = { 0, 0, 0 };
 	float normal[3] = { 0, 1, 0 }; // from a into the other side
 	float depth = 0.0f;			   // how far the point is inside, 0 or more
@@ -379,19 +381,6 @@ struct Box3DSharedState
 	uint64_t glueGroupSignature = 0;
 	size_t glueGroupNodes = 0;
 	bool glueGroupKnown = false;
-	// applyGlueMaterials: the glue state it last ran for, and the pieces it gave
-	// a group's material (mirror keys, sorted).
-	uint64_t glueMaterialSignature = 0;
-	size_t glueMaterialNodes = 0;
-	size_t glueMaterialCompounds = 0;
-	bool glueMaterialKnown = false;
-	std::vector<uint64_t> glueMaterialKeys;
-	// What the full pass read of each node's body and gave it (parallel to
-	// glueNodes), good for the nodes it was made for (glueNodesVersion): while no
-	// body changed, a bond that broke only moves the averages, and the pass works
-	// from this without asking Box3D for anything.
-	std::vector<Box3DGlueMaterialPiece> glueMaterialPieces;
-	uint64_t glueMaterialPiecesVersion = ~0ull;
 	// estimateGlueBreaks: whether a bond can still break, for the bonds as of
 	// glueEpoch.
 	uint64_t glueCanBreakEpoch = ~0ull;

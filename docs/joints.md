@@ -8,7 +8,7 @@ Joints use Houdini's **Constraint Network** DOP: wire Box3D Constraint Relations
 - Each end's `name` picks a piece (empty = the world). Its `P` and `orient` set where the joint is and which way its axes point, on the pieces as they were at the start (like Bullet).
 - Weld's Hold Separation keeps the pieces as far apart as they start, for anchors at the pieces' centres (Connect Adjacent Pieces). Off, the weld pulls the anchors together.
 - **Motion Lock** holds a piece to a point, line or plane of its first anchor's frame, and can keep it from tilting. It replaces Box3D's per-body axis locks.
-- **Write Compound IDs** (Forces tab, Glue folder, off by default) writes `compound_id` on the points of glued pieces that move as one body: the lowest point number in the group (-1: not in one).
+- **Write Compound IDs** (Forces tab, Glue folder, off by default) writes `compound_id` on the points of glued pieces that move as one body: the lowest point number in the group (-1: not in one). A static or animated piece holding the group shows -1.
 
 ## Constraint attributes
 

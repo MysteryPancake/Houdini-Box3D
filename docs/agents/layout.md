@@ -100,7 +100,6 @@ src/                  The include root: includes are written "core/Box3DWorld.h"
     Box3DJointThresholds.cpp  Break Thresholds: a network's entries from its SOP, the primitives they take
     Box3DGlueEstimate.cpp  Glue's break estimate for a step's contacts (what Bullet breaks glue on)
     Box3DGlueFilter.cpp    No contacts between the pieces of a glue group (`applyGlueNoCollide`)
-    Box3DGlueMaterial.cpp  A glue group's mass-weighted friction and bounce, as Bullet's (`applyGlueMaterials`)
     Box3DJointNetwork.h    What those two share: attribute names, network geometry and fingerprint helpers
     Box3DAffectors.*       Affector objects (Static Object DOP etc.) -> static colliders
     Box3DPointAffectors.cpp Affectors that are points only (POP particles) -> a sphere per point

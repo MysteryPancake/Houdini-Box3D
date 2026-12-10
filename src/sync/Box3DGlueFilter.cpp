@@ -90,12 +90,12 @@ bool joinNoCollideGroups( Box3DSharedState& st )
 	bodies.reserve( moved.size() );
 	for ( const int n : moved )
 		bodies.emplace_back( st.glueNodes[static_cast<size_t>( n )].body, of[static_cast<size_t>( n )] );
-	// A compound's pieces are all of one group.
+	// A compound's pieces are all of one group. A held one has no number: it never moves of its own.
 	for ( const auto& c : st.compounds )
 		for ( const Box3DCompoundMember& m : c->members )
 		{
 			const auto n = st.glueNodeOf.find( m.body );
-			if ( n == st.glueNodeOf.end() )
+			if ( c->holder || n == st.glueNodeOf.end() )
 				continue;
 			const int number = of[static_cast<size_t>( n->second )];
 			if ( number > 0 && w.noCollideGroupByHandle( c->body ) != number )
@@ -115,8 +115,9 @@ void applyGlueNoCollide( Box3DSharedState& st, bool retyped )
 	// The same bonds, but a compound was made or its body replaced since: its
 	// new body has no number yet.
 	const bool bodiesKnown = w.noCollideBodyCount() == st.glueNoCollideBodies &&
-							 std::all_of( st.compounds.begin(), st.compounds.end(),
-										  [&w]( const auto& c ) { return w.noCollideGroupByHandle( c->body ) != 0; } );
+							 std::all_of( st.compounds.begin(), st.compounds.end(), [&w]( const auto& c ) {
+								 return c->holder || w.noCollideGroupByHandle( c->body ) != 0;
+							 } );
 	if ( !retyped && st.glueNoCollideKnown && bodiesKnown && st.glueNoCollideSignature == st.glueSignature &&
 		 st.glueNoCollideNodes == st.glueNodes.size() )
 		return;
@@ -161,12 +162,12 @@ void applyGlueNoCollide( Box3DSharedState& st, bool retyped )
 	for ( size_t i = 0; i < numbers.size(); ++i )
 		if ( numbers[i] > 0 )
 			bodies.emplace_back( st.glueNodes[i].body, numbers[i] );
-	// A compound's pieces are all of one group.
+	// A compound's pieces are all of one group. A held one has no number: it never moves of its own.
 	for ( const auto& c : st.compounds )
 		for ( const Box3DCompoundMember& m : c->members )
 		{
 			const auto n = st.glueNodeOf.find( m.body );
-			if ( n == st.glueNodeOf.end() )
+			if ( c->holder || n == st.glueNodeOf.end() )
 				continue;
 			bodies.emplace_back( c->body, numbers[static_cast<size_t>( n->second )] );
 			break;

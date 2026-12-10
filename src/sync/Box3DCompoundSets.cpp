@@ -29,15 +29,6 @@ int newSet( Box3DGlueSets& s )
 	return static_cast<int>( s.sets.size() - 1 );
 }
 
-// A node of set `id` that is still in it (-1: none).
-int liveNode( const Box3DGlueSets& s, int id )
-{
-	for ( const int n : s.sets[static_cast<size_t>( id )].nodes )
-		if ( s.of[static_cast<size_t>( n )] == id )
-			return n;
-	return -1;
-}
-
 // Takes `node` out of its set: an emptied set is free to reuse, and one that
 // holds many nodes that left is compacted.
 void leaveSet( Box3DGlueSets& s, int node )
@@ -53,12 +44,19 @@ void leaveSet( Box3DGlueSets& s, int node )
 		s.unused.push_back( id );
 		return;
 	}
-	if ( set.lead == node )
-		set.lead = liveNode( s, id );
 	if ( set.nodes.size() > 2 * set.size + 16 )
 		set.nodes.erase( std::remove_if( set.nodes.begin(), set.nodes.end(),
 										 [&s, id]( int n ) { return s.of[static_cast<size_t>( n )] != id; } ),
 						 set.nodes.end() );
+}
+
+// A node of set `id` that is still in it (-1: none).
+int liveNode( const Box3DGlueSets& s, int id )
+{
+	for ( const int n : s.sets[static_cast<size_t>( id )].nodes )
+		if ( s.of[static_cast<size_t>( n )] == id )
+			return n;
+	return -1;
 }
 
 void addToSet( Box3DGlueSets& s, int id, int node )
@@ -77,15 +75,13 @@ int ensureSet( Box3DSharedState& st, int node )
 		return s.of[static_cast<size_t>( node )];
 	const int id = newSet( s );
 	addToSet( s, id, node );
-	Box3DGlueSet& set = s.sets[static_cast<size_t>( id )];
-	set.blocked = !compoundPiece( st, node );
-	set.lead = set.blocked ? -1 : node;
+	s.sets[static_cast<size_t>( id )].blocked = !compoundPiece( st, node ) && !holderPiece( st, node );
 	return id;
 }
 
 // Joins the sets of `a` and `b`, the larger taking in the smaller: the set they
 // are in if that changed anything, else -1. The two can be one compound only if
-// both could and their pieces are alike.
+// both could.
 int joinSets( Box3DSharedState& st, int a, int b )
 {
 	Box3DGlueSets& s = st.glueSets;
@@ -96,13 +92,7 @@ int joinSets( Box3DSharedState& st, int a, int b )
 		std::swap( big, small );
 	Box3DGlueSet& into = s.sets[static_cast<size_t>( big )];
 	Box3DGlueSet& from = s.sets[static_cast<size_t>( small )];
-	bool blocked = into.blocked || from.blocked || into.lead < 0 || from.lead < 0;
-	if ( !blocked )
-	{
-		const Box3DBodyMirror* ea = compoundPiece( st, into.lead );
-		const Box3DBodyMirror* eb = compoundPiece( st, from.lead );
-		blocked = !ea || !eb || !sameBodyLevel( ea->props, eb->props );
-	}
+	const bool blocked = into.blocked || from.blocked;
 	for ( const int n : from.nodes )
 		if ( s.of[static_cast<size_t>( n )] == small )
 		{
@@ -121,6 +111,13 @@ int joinSets( Box3DSharedState& st, int a, int b )
 namespace compoundsync
 {
 
+Box3DBodyMirror* holderPiece( Box3DSharedState& st, int node )
+{
+	const BodyHandle h = st.glueNodes[static_cast<size_t>( node )].body;
+	Box3DBodyMirror* e = static_cast<Box3DBodyMirror*>( st.world.bodyUserDataByHandle( h ) );
+	return e && e->handle == h && st.isLive( *e ) && holds( *e ) ? e : nullptr;
+}
+
 Box3DBodyMirror* compoundPiece( Box3DSharedState& st, int node )
 {
 	const BodyHandle h = st.glueNodes[static_cast<size_t>( node )].body;
@@ -130,8 +127,7 @@ Box3DBodyMirror* compoundPiece( Box3DSharedState& st, int node )
 	return e;
 }
 
-void resetGlueSets( Box3DSharedState& st, const std::vector<int>& of, int count, const std::vector<char>& blocked,
-					const std::vector<int>& leads )
+void resetGlueSets( Box3DSharedState& st, const std::vector<int>& of, int count, const std::vector<char>& blocked )
 {
 	Box3DGlueSets& s = st.glueSets;
 	s.of.assign( of.size(), -1 );
@@ -143,7 +139,6 @@ void resetGlueSets( Box3DSharedState& st, const std::vector<int>& of, int count,
 	for ( size_t g = 0; g < s.sets.size(); ++g )
 	{
 		s.sets[g].blocked = blocked[g] != 0;
-		s.sets[g].lead = blocked[g] ? -1 : leads[g];
 		if ( s.sets[g].size == 0 )
 			s.unused.push_back( static_cast<int>( g ) );
 	}
@@ -151,7 +146,7 @@ void resetGlueSets( Box3DSharedState& st, const std::vector<int>& of, int count,
 	noteGlueSetsCurrent( st );
 }
 
-void setGlueSet( Box3DSharedState& st, const std::vector<int>& nodes, bool blocked, int lead )
+void setGlueSet( Box3DSharedState& st, const std::vector<int>& nodes, bool blocked )
 {
 	Box3DGlueSets& s = st.glueSets;
 	if ( !s.known || nodes.empty() )
@@ -165,9 +160,7 @@ void setGlueSet( Box3DSharedState& st, const std::vector<int>& nodes, bool block
 			leaveSet( s, n );
 			addToSet( s, id, n );
 		}
-	Box3DGlueSet& set = s.sets[static_cast<size_t>( id )];
-	set.blocked = blocked || lead < 0;
-	set.lead = set.blocked ? -1 : lead;
+	s.sets[static_cast<size_t>( id )].blocked = blocked;
 }
 
 void noteGlueSetsCurrent( Box3DSharedState& st )
@@ -202,10 +195,10 @@ void joinAddedBonds( Box3DSharedState& st, std::vector<int>& seeds, bool& member
 	{
 		const int id = ensureSet( st, n );
 		Box3DGlueSet& set = s.sets[static_cast<size_t>( id )];
-		if ( !set.blocked && st.tiedBodies.count( st.glueNodes[static_cast<size_t>( n )].body ) )
+		if ( !set.blocked && !holderPiece( st, n ) &&
+			 st.tiedBodies.count( st.glueNodes[static_cast<size_t>( n )].body ) )
 		{
 			set.blocked = true;
-			set.lead = -1;
 			changed.push_back( id );
 		}
 	}

@@ -29,7 +29,7 @@ rebuild if invalid / thread count changed / stamp mismatch -> createFreshWorld
 lock st->mutex
 stepDt = dt * timescale; world.applyTuning(currentWorldSettings())   (stepDt stays the whole frame's time)
 followSourceSops   animated pieces take their source SOP's pose (body-features.md)
-syncFromGeometry   per object syncObject(); syncAffectorBodies (Static Objects); remove gone bodies; placeSourceStarts; syncJoints; syncCompounds; applyGlueMaterials; applyGlueNoCollide;
+syncFromGeometry   per object syncObject(); syncAffectorBodies (Static Objects); remove gone bodies; placeSourceStarts; syncJoints; syncCompounds; applyGlueNoCollide;
                    pruneHulls; warnings
 startSourceVelocities  bodies just made for moving followers and deforming pieces start a step back, with their pose as the target
 estimateGlueBreaks, advanceGlue, breakGlueBeforeStep   Glue breaks on the contacts as the frame begins, so the steps

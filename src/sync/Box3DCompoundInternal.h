@@ -2,7 +2,7 @@
 //
 // What the Box3DCompound*.cpp files share (the sync, the splits, the
 // per-step queries): helpers that used to be local to one file.
-// Only those files include it.
+// Only those files and Box3DSticky.cpp (memberOfHit) include it.
 #pragma once
 
 #include "Box3DCompoundSync.h"
@@ -29,13 +29,11 @@ void centreOf( const Pose& pp, const Box3DCompoundMember& m, double out[3] );
 // A body's centre of mass and velocity, as the rigid body pieceVelocity needs.
 bool bodyMotion( const b3dop::Box3DWorld& w, BodyHandle h, b3dop::MergedBody& mb, bool& awake );
 
-// The settings that belong to a body, not a shape: pieces that differ here
-// cannot share one.
-bool sameBodyLevel( const b3dop::BodyProps& a, const b3dop::BodyProps& b );
-
-// A piece the compound can carry: a plain dynamic body whose mass and inertia
-// come from its shapes.
+// A piece the compound can carry: a plain dynamic body.
 bool eligible( const Box3DBodyMirror& e );
+
+// A piece that holds a group: static, or animated (its compound is kinematic).
+bool holds( const Box3DBodyMirror& e );
 
 uint64_t keyOf( const Box3DBodyMirror& e );
 
@@ -71,14 +69,16 @@ bool merge( Box3DSharedState& st, const std::vector<Box3DBodyMirror*>& group );
 // piece on no joint but its bonds), else null.
 Box3DBodyMirror* compoundPiece( Box3DSharedState& st, int node );
 
+// The static or animated piece of a glue node that holds its group (holds), null if it is neither.
+Box3DBodyMirror* holderPiece( Box3DSharedState& st, int node );
+
 // The glue sets (Box3DGlueSets, Box3DCompoundSets.cpp). resetGlueSets: made
-// again from every node's component (`of`, `count` of them), whether each is
-// blocked and its lead node. setGlueSet: `nodes` (one whole component) taken
-// out of their sets into a new one. noteGlueSetsCurrent: they hold for the
-// bonds and cuts as they are now.
-void resetGlueSets( Box3DSharedState& st, const std::vector<int>& of, int count, const std::vector<char>& blocked,
-					const std::vector<int>& leads );
-void setGlueSet( Box3DSharedState& st, const std::vector<int>& nodes, bool blocked, int lead );
+// again from every node's component (`of`, `count` of them) and whether each is
+// blocked. setGlueSet: `nodes` (one whole component) taken out of their sets
+// into a new one. noteGlueSetsCurrent: they hold for the bonds and cuts as they
+// are now.
+void resetGlueSets( Box3DSharedState& st, const std::vector<int>& of, int count, const std::vector<char>& blocked );
+void setGlueSet( Box3DSharedState& st, const std::vector<int>& nodes, bool blocked );
 void noteGlueSetsCurrent( Box3DSharedState& st );
 
 // Whether this frame's glue changes are bonds added at the end of glueBonds

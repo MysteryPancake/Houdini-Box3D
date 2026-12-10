@@ -2,6 +2,7 @@
 small compounds at once. The C++ side of the first of these is `core_compound`; these run the whole solver."""
 
 import itertools
+import math
 import time
 
 import hou
@@ -189,8 +190,9 @@ def test_glue_compound_kinematic():
     modes. (2) Two boxes glued in a row to a kinematic piece: a bond to a body that does not simulate has a side that
     never moves, so the group is not made one body, and the boxes are carried: the first is 1 m and the second 2 m from
     the kinematic piece (within 0.3), nothing breaks. (3) The piece hits the top of a column of 4 glued boxes (a Strength
-    of 5e3, at which the resting weight breaks one bond by frame 2): on welds the bonds go as RBD Bullet Solver's (one by
-    frame 2, two by frame 24, the third by 48), and one by frame 2 as one body too; when all 3 go as one body is INFO."""
+    of 5e3, at which the resting weight breaks one bond by frame 2): as one body one bond goes by frame 2, as RBD Bullet
+    Solver's does; on welds, where a piece's hits are its own and not the group's, two by frame 24 and the third by 48.
+    When all 3 go as one body is INFO."""
     original = hou.fps()
     hou.setFps(24)
     results = []
@@ -249,13 +251,12 @@ def test_glue_compound_kinematic():
         # (3) toppled
         runs = {kind: topple_run(kind, speed) for kind in ("compound", "welds", "bullet")}
         welds, bullet, compound = runs["welds"], runs["bullet"], runs["compound"]
-        # On welds the bonds go as Bullet's: one to the resting weight by frame 2, two by frame 24, the third by 48.
-        standing = [runs[kind][2] for kind in ("compound", "welds")]
-        ok = standing == [bullet[2]] * 2 and welds[24] == 2 and bullet[24] == 2 and welds[48] == 3 and bullet[48] == 3
+        ok = compound[2] == bullet[2] and welds[24] == 2 and welds[48] == 3
         results.append(Result("glue_compound_kinematic", Result.PASS if ok else Result.FAIL,
-                              f"toppled, on welds: broken on frame 2 {welds[2]}, 24 {welds[24]}, 48 {welds[48]} (RBD Bullet "
-                              f"Solver {bullet[2]}, {bullet[24]}, {bullet[48]}; expected 2 and 3 by frames 24 and 48), Bullet's count "
-                              f"on frame 2 on welds and as one body: {standing == [bullet[2]] * 2}"))
+                              f"toppled: broken on frame 2 as one body {compound[2]} (RBD Bullet Solver {bullet[2]}); on "
+                              f"welds on frame 2 {welds[2]}, 24 {welds[24]}, 48 {welds[48]} (RBD Bullet Solver "
+                              f"{bullet[2]}, {bullet[24]}, {bullet[48]}; expected Bullet's count on frame 2 as one body, "
+                              f"and 2 and 3 on welds by frames 24 and 48)"))
         gap = max(max(abs(a - b) for a, b in zip(p, q)) for p, q in zip(compound["pos"], welds["pos"]))
         results.append(Result("glue_compound_kinematic", Result.INFO,
                               f"toppled, as one body: broken on frame 2 {compound[2]}, 24 {compound[24]}, 48 {compound[48]} "
@@ -538,9 +539,10 @@ def test_glue_group_no_contacts():
 
 
 def test_glue_shared_ground():
-    """Two towers of 6 boxes glued to one static ground piece, 1.3 apart, and a ball thrown at the first. Bullet holds
-    both rigid (nothing moves). On Box3D's welds they bend, and they collide: the second top stays over 0.5 ahead of the
-    first along x (the hard hit squeezes them; towers that do not collide swap places, to -0.28)."""
+    """Two towers of 6 boxes glued to one static ground piece, 1.3 apart, and a ball thrown at the first, at a Strength
+    that never breaks. As one body (Glue as One Body) both are held rigid, as Bullet holds them: neither top moves. On
+    Box3D's welds they bend, and they collide: the second top stays over 0.5 ahead of the first along x (the hard hit
+    squeezes them; towers that do not collide swap places, to -0.28)."""
     ground = {"size": (6, 1, 2), "center": (0.5, 0.5, 0), "attrs": {"active": 0, "v": (0.0, 0.0, 0.0)}}
     still = {"active": 1, "v": (0.0, 0.0, 0.0)}
     pieces, lines = [ground], []
@@ -549,16 +551,176 @@ def test_glue_shared_ground():
         pieces += [{"size": (1, 1, 1), "center": (x, 1.5 + i, 0), "attrs": dict(still)} for i in range(6)]
         lines += [(0 if i == 0 else first + i - 1, (x, 1 + i, 0), first + i, (x, 1 + i, 0)) for i in range(6)]
     pieces.append({"size": (2, 2, 2), "center": (-8, 6.5, 0), "attrs": {"active": 1, "v": (30.0, 0.0, 0.0)}})
-    dop, names = glue_scene(tag("glue_shared_ground"), pieces, lines, -1, compound=False, keep_velocity=True,
-                            kind=PORTED)
-    track = step(dop, 36, lambda sim, f: packed_positions(sim, "pieces"))
-    a, b = names[6], names[12]
-    ahead = min(track[f][b][0] - track[f][a][0] for f in track)
-    bent = max(track[f][a][0] for f in track)
-    ok = ahead > 0.5 and bent > 0.3
-    return [Result("glue_shared_ground", Result.PASS if ok else Result.FAIL,
-                   f"the first tower's top moved to x {bent:.2f}, the second at least {ahead:.3f} ahead (expected over "
-                   f"0.3 and over 0.5)")]
+    rows, ok = [], True
+    for compound in (True, False):
+        dop, names = glue_scene(tag("glue_shared_ground"), pieces, lines, -1, compound=compound, keep_velocity=True,
+                                kind=PORTED)
+        track = step(dop, 36, lambda sim, f: packed_positions(sim, "pieces"))
+        a, b = names[6], names[12]
+        ahead = min(track[f][b][0] - track[f][a][0] for f in track)
+        bent = max(abs(track[f][n][0] - x) for f in track for n, x in ((a, 0.0), (b, 1.3)))
+        good = bent < 0.001 if compound else ahead > 0.5 and bent > 0.3
+        ok = ok and good
+        rows.append(f"{'one body' if compound else 'welds'}: a top moved {bent:.3f} along x, the second at least "
+                    f"{ahead:.3f} ahead (expected {'under 0.001' if compound else 'over 0.3 and over 0.5'})")
+    return [Result("glue_shared_ground", Result.PASS if ok else Result.FAIL, "; ".join(rows))]
+
+
+def held_run(label, strengths):
+    """A static box with two boxes glued out from it along x, under gravity, and a box with none thrown along z into the
+    one the breakable bond holds. strengths: the Strength of the bond to the static box and of the one between the two
+    (-1 never breaks): one of them is -1. Returns {frame: (bonds broken, [y of the two], [vy of the two], compound_id
+    of the three)}."""
+    pieces = [{"size": (1, 1, 1), "center": (i, 0, 0), "attrs": {"active": 1 if i else 0, "gravityscale": 1.0}}
+              for i in range(3)]
+    hit = 2.0 if strengths[0] < 0 else 1.0
+    pieces.append({"size": (1, 1, 1), "center": (hit, 0, -13),
+                   "attrs": {"active": 1, "gravityscale": 0.0, "v": (0.0, 0.0, 30.0)}})
+    path, names = configured_boxes(tag(label) + "_pieces", pieces)
+    network = constraint_lines(tag(label) + "_network", [
+        (names[i], (i + 0.5, 0, 0), names[i + 1], (i + 0.5, 0, 0), "Glue", {"strength": s})
+        for i, s in enumerate(strengths)])
+    net = sop_joints(tag(label), path, network, [("glueconrel", {"strength": 1.0})], line_attrs={"strength": 1.0},
+                     parms={"gluecompound": 1})
+    set_solver(net, "compoundids", 1)
+
+    def look(sim, f):
+        points = sim.findObject("pieces").geometry().points()
+        by_name = {p.attribValue("name"): p for p in points}
+        ids = compound_ids(sim, f)
+        return (broken_count(sim) or 0, [by_name[n].position()[1] for n in names[1:3]],
+                [by_name[n].attribValue("v")[1] for n in names[1:3]], ids[:3] if ids else None)
+
+    return step(net, 20, look)
+
+
+def test_glue_compound_static():
+    """Pieces glued to a static one run as one static body (compound_id) and do not sag: a static box with two boxes
+    glued out from it along x. A box thrown into the far one breaks only the outer bond: the near box stays exactly
+    where it was, a static body of its own piece, and the far one falls. With the bond to the static box the one that
+    breaks, the pair comes away as one dynamic body and falls at gravity."""
+    original = hou.fps()
+    hou.setFps(24)
+    try:
+        outer = held_run("held_outer", (-1.0, 1.0))
+        inner = held_run("held_inner", (1.0, -1.0))
+    finally:
+        hou.setFps(original)
+    frame = 9.80665 / 24
+    start = outer[6]
+    still = max(abs(y) for run in (outer, inner) for y in run[6][1])
+    near = abs(outer[20][1][0])
+    far = (outer[20][2][1] - outer[16][2][1]) / (-4 * frame)
+    pair = [(b - a) / (-4 * frame) for a, b in zip(inner[16][2], inner[20][2])]
+    ok = (start[0] == 0 and start[3] == [-1, 1, 1] and inner[6][3] == [-1, 1, 1] and still < 1e-6
+          and outer[20][0] == 1 and outer[20][3] == [-1, 1, -1] and near < 1e-6 and abs(far - 1) < 0.02
+          and inner[20][0] == 1 and inner[20][3] == [-1, 1, 1] and all(abs(g - 1) < 0.02 for g in pair))
+    return [Result("glue_compound_static", Result.PASS if ok else Result.FAIL,
+                   f"held: compound_id {start[3]}, sag {still:.2g} on frame 6; outer bond broken: {outer[20][0]} bond, "
+                   f"compound_id {outer[20][3]}, the near box moved {near:.2g}, the far one falls at {far:.2f} of "
+                   f"gravity; inner bond broken: {inner[20][0]} bond, compound_id {inner[20][3]}, the pair falls at "
+                   f"{', '.join(f'{g:.2f}' for g in pair)} of gravity (expected [-1, 1, 1], then [-1, 1, -1] with the "
+                   f"near box unmoved and the far one at 1, and [-1, 1, 1] with both at 1)")]
+
+
+def test_glue_compound_animated():
+    """Pieces glued to an animated one run as one kinematic body, which follows it: a SOP Solver turns an animated box
+    about the vertical at 2 rad/s for a second and then stops it, with two boxes glued out from it along x under
+    gravity. Both stay in their places beside it, 1 and 2 m out, without lag or sag, and stop when it does."""
+    original = hou.fps()
+    hou.setFps(24)
+    try:
+        pieces = [{"size": (1, 1, 1), "center": (i, 0, 0),
+                   "attrs": {"active": 0 if i == 0 else 1, "animated": 1 if i == 0 else 0, "v": (0.0, 0.0, 0.0),
+                             "w": (0.0, 0.0, 0.0)}}
+                  for i in range(3)]
+        lines = [(i, (i + 0.5, 0, 0), i + 1, (i + 0.5, 0, 0)) for i in range(2)]
+        net, names = glue_scene(tag("glue_animated"), pieces, lines, -1)
+        set_solver(net, "compoundids", 1)
+        edit_each_step(net, f'''if (s@name == "{names[0]}") {{
+            vector4 turn = quaternion(2.0 * min(@Time, 1.0), {{0, 1, 0}});
+            setpointattrib(0, "orient", @ptnum, turn);
+            matrix3 xform = qconvert(turn);
+            setprimintrinsic(0, "transform", pointprims(0, @ptnum)[0], xform);
+        }}''')
+
+        def look(sim, f):
+            pos = packed_positions(sim, "pieces")
+            points = sim.findObject("pieces").geometry().points()
+            v = {p.attribValue("name"): hou.Vector3(p.attribValue("v")) for p in points}
+            return [pos[n] for n in names[1:3]], [v[n] for n in names[1:3]], compound_ids(sim, f)
+
+        track = step(net, 36, look)
+    finally:
+        hou.setFps(original)
+    off, turned = 0.0, 0.0
+    for f, (pos, _v, _ids) in track.items():
+        angle = math.atan2(-pos[1][2], pos[1][0])
+        turned = max(turned, angle)
+        for radius, at in zip((1.0, 2.0), pos):
+            off = max(off, math.dist(at, (radius * math.cos(angle), 0.0, -radius * math.sin(angle))))
+    moving = track[12][1][1].length()
+    stopped = max(v.length() for v in track[36][1])
+    ids = track[12][2][:3] if track[12][2] else None
+    ok = ids == [-1, 1, 1] and off < 0.01 and abs(turned - 2.0) < 0.1 and abs(moving - 4.0) < 0.2 and stopped < 0.01
+    return [Result("glue_compound_animated", Result.PASS if ok else Result.FAIL,
+                   f"compound_id {ids}; the boxes at most {off:.4f} from their places, turned {turned:.2f} rad; the far "
+                   f"one moves at {moving:.2f} m/s on frame 12 and {stopped:.3f} m/s on frame 36 (expected [-1, 1, 1], "
+                   f"under 0.01, 2, 4 and 0)")]
+
+
+def test_glue_compound_holder_edits():
+    """The static piece of a static body edited mid-simulation, a static box with two boxes glued out from it: moved up
+    by a SOP Solver, the two follow at once. Set active, the three come away as one dynamic body and fall at gravity,
+    and set static again they stop and are held where they were. With a second static box at the other end, setting
+    that one active leaves it held with the two."""
+    original = hou.fps()
+    hou.setFps(24)
+    try:
+        pieces = [{"size": (1, 1, 1), "center": (i, 0, 0), "attrs": {"active": 1 if i else 0}} for i in range(3)]
+        lines = [(i, (i + 0.5, 0, 0), i + 1, (i + 0.5, 0, 0)) for i in range(2)]
+
+        def run(label, vex):
+            net, names = glue_scene(tag(label), pieces, lines, -1)
+            set_solver(net, "compoundids", 1)
+            edit_each_step(net, vex.replace("FIRST", names[0]))
+
+            def look(sim, f):
+                pos = packed_positions(sim, "pieces")
+                ids = compound_ids(sim, f)
+                return [pos[n][1] for n in names], ids[:3] if ids else None
+
+            return step(net, 18, look)
+
+        moved = run("holder_moved", 'if (s@name == "FIRST" && @Frame >= 6) @P.y = 0.5;')
+        freed = run("holder_freed", 'if (s@name == "FIRST") i@active = @Frame >= 6 && @Frame < 12;')
+        row = [{"size": (1, 1, 1), "center": (i, 0, 0), "attrs": {"active": 1 if i in (1, 2) else 0}} for i in range(4)]
+        ends = [(i, (i + 0.5, 0, 0), i + 1, (i + 0.5, 0, 0)) for i in range(3)]
+        net, names = glue_scene(tag("holder_second"), row, ends, -1)
+        set_solver(net, "compoundids", 1)
+        edit_each_step(net, f'if (s@name == "{names[3]}" && @Frame >= 6) i@active = 1;')
+        second = step(net, 18, lambda sim, f: ([packed_positions(sim, "pieces")[n][1] for n in names],
+                                               compound_ids(sim, f)))
+    finally:
+        hou.setFps(original)
+    off = max(abs(y - 0.5) for y in moved[18][0])
+    low = freed[14][0]
+    still = max(abs(a - b) for a, b in zip(freed[18][0], low))
+    together = max(low) - min(low)
+    ids = [freed[9][1], freed[18][1]]
+    ok = (moved[18][1] == [-1, 1, 1] and off < 1e-4 and ids[0] is not None and min(ids[0]) >= 0
+          and len(set(ids[0])) == 1 and ids[1][0] == -1 and ids[1][1] == ids[1][2] > 0 and low[2] < -0.3
+          and together < 0.01 and still < 1e-4)
+    sag = max(abs(y) for y in second[18][0])
+    row_ids = second[18][1][:4] if second[18][1] else None
+    ok = ok and sag < 1e-4 and row_ids is not None and row_ids[0] == -1 and len(set(row_ids[1:])) == 1 \
+        and row_ids[1] >= 0
+    return [Result("glue_compound_holder_edits", Result.PASS if ok else Result.FAIL,
+                   f"moved up 0.5: the three at most {off:.4g} from it, compound_id {moved[18][1]}; set active: "
+                   f"compound_id {ids[0]}, down to {low[2]:.2f} within {together:.4g} of each other; static again: "
+                   f"compound_id {ids[1]}, moved {still:.4g} since; the second end activated: compound_id {row_ids}, "
+                   f"sag {sag:.4g} (expected [-1, 1, 1] at 0; one id for all three, fallen over 0.3 together; "
+                   f"[-1, n, n] and unmoved; [-1, n, n, n] and no sag)")]
 
 
 def hit_glue_run(label, n, strengths, attrs, frames=8):
@@ -604,7 +766,96 @@ def test_glue_break_motion_limits():
                    f"m/s, the pair's largest change in a frame {change:.2f} m/s (expected 0.5 to 1.01)")]
 
 
+def test_glue_compound_settings():
+    """Pieces whose body settings differ still run as one body, which takes their mass-weighted gravity scale: 3 boxes
+    of equal mass glued in a row with `gravityscale` 0, 0 and 1.5 fall together at half of gravity. A box thrown into
+    the third one breaks the bond that holds it (the other never breaks): the pair that stays then keeps its velocity (a
+    gravity scale of 0, on the body it kept), and the third box falls at 1.5 times gravity."""
+    original = hou.fps()
+    hou.setFps(24)
+    try:
+        pieces = [{"size": (1, 1, 1), "center": (i, 0, 0), "attrs": {"active": 1, "gravityscale": scale}}
+                  for i, scale in enumerate((0.0, 0.0, 1.5))]
+        pieces.append({"size": (1, 1, 1), "center": (2, 0, -13),
+                       "attrs": {"active": 1, "gravityscale": 0.5, "v": (0.0, 0.0, 30.0)}})
+        path, names = configured_boxes(tag("settings") + "_pieces", pieces)
+        network = constraint_lines(tag("settings") + "_network", [
+            (names[i], (i + 0.5, 0, 0), names[i + 1], (i + 0.5, 0, 0), "Glue", {"strength": s})
+            for i, s in enumerate((-1.0, 1.0))])
+        net = sop_joints(tag("settings"), path, network, [("glueconrel", {"strength": 1.0})],
+                         line_attrs={"strength": 1.0}, parms={"gluecompound": 1})
+
+        def look(sim, f):
+            points = sim.findObject("pieces").geometry().points()
+            v = {p.attribValue("name"): p.attribValue("v")[1] for p in points}
+            return broken_count(sim) or 0, [v[name] for name in names[:3]]
+
+        track = step(net, 20, look)
+    finally:
+        hou.setFps(original)
+    frame = 9.80665 / 24  # a frame of gravity
+    before = [(b - a) / (4 * -frame) for a, b in zip(track[2][1], track[6][1])]
+    after = [(b - a) / (4 * -frame) for a, b in zip(track[16][1], track[20][1])]
+    broke = (track[6][0], track[20][0])
+    ok = (broke == (0, 1) and all(abs(g - 0.5) < 0.02 for g in before)
+          and all(abs(g - want) < 0.02 for g, want in zip(after, (0.0, 0.0, 1.5))))
+    return [Result("glue_compound_settings", Result.PASS if ok else Result.FAIL,
+                   f"bonds broken {broke[0]} on frame 6 and {broke[1]} on frame 20 (expected 0 and 1); the boxes fall "
+                   f"at {', '.join(f'{g:.2f}' for g in before)} of gravity before the hit (expected 0.5 each) and "
+                   f"{', '.join(f'{g:.2f}' for g in after)} after (expected 0, 0 and 1.5)")]
+
+
+def test_glue_compound_inertia():
+    """Pieces with their own inertia (`inertialtensorstiffness` 5) run as one body, which turns with the sum of their
+    inertias: 3 boxes of 1000 kg glued in a row, a `torque` of 900 about z on the first, spin up at 900 / 4500 rad/s2
+    (each box's own 5000 / 6, plus 2000 for the outer boxes' distance from the centre). A box thrown into the third one
+    breaks the bond that holds it, and the pair that stays, on the body it kept, spins up at 900 / (13000 / 6)."""
+    original = hou.fps()
+    hou.setFps(24)
+    try:
+        pieces = [{"size": (1, 1, 1), "center": (i, 0, 0),
+                   "attrs": {"active": 1, "gravityscale": 0.0, "inertialtensorstiffness": 5.0,
+                             "w": (0.0, 0.0, 0.0)}} for i in range(3)]
+        pieces.append({"size": (1, 1, 1), "center": (2, 0, -13),
+                       "attrs": {"active": 1, "gravityscale": 0.0, "inertialtensorstiffness": 1.0,
+                                 "w": (0.0, 0.0, 0.0), "v": (0.0, 0.0, 30.0)}})
+        path, names = configured_boxes(tag("inertia") + "_pieces", pieces)
+        network = constraint_lines(tag("inertia") + "_network", [
+            (names[i], (i + 0.5, 0, 0), names[i + 1], (i + 0.5, 0, 0), "Glue", {"strength": s})
+            for i, s in enumerate((-1.0, 1.0))])
+        net = sop_joints(tag("inertia"), path, network, [("glueconrel", {"strength": 1.0})],
+                         line_attrs={"strength": 1.0}, parms={"gluecompound": 1})
+        set_solver(net, "compoundids", 1)
+        edit_each_step(net, f'if (s@name == "{names[0]}") v@torque = {{0, 0, 900}};')
+
+        def look(sim, f):
+            points = sim.findObject("pieces").geometry().points()
+            w = {p.attribValue("name"): p.attribValue("w")[2] for p in points}
+            ids = compound_ids(sim, f)  # points in the pieces' order
+            return broken_count(sim) or 0, [w[n] for n in names[:2]], ids[:3] if ids else None
+
+        track = step(net, 20, look)
+    finally:
+        hou.setFps(original)
+    before = [(b - a) / (4 / 24) for a, b in zip(track[2][1], track[6][1])]
+    after = [(b - a) / (4 / 24) for a, b in zip(track[16][1], track[20][1])]
+    broke = (track[6][0], track[20][0])
+    ids = (track[6][2], track[20][2])
+    want = (900.0 / 4500.0, 900.0 / (13000.0 / 6.0))
+    ok = (broke == (0, 1) and ids == ([0, 0, 0], [0, 0, -1]) and all(abs(a - want[0]) < 0.005 for a in before)
+          and all(abs(a - want[1]) < 0.005 for a in after))
+    return [Result("glue_compound_inertia", Result.PASS if ok else Result.FAIL,
+                   f"bonds broken {broke[0]} and {broke[1]} (expected 0 and 1), compound_id {ids[0]} and {ids[1]}; "
+                   f"spin-up {', '.join(f'{a:.3f}' for a in before)} rad/s2 before the hit (expected {want[0]:.3f}) and "
+                   f"{', '.join(f'{a:.3f}' for a in after)} after (expected {want[1]:.3f})")]
+
+
 TESTS = {
+    "glue_compound_static": test_glue_compound_static,
+    "glue_compound_holder_edits": test_glue_compound_holder_edits,
+    "glue_compound_animated": test_glue_compound_animated,
+    "glue_compound_inertia": test_glue_compound_inertia,
+    "glue_compound_settings": test_glue_compound_settings,
     "glue_break_motion_limits": test_glue_break_motion_limits,
     "glue_shared_ground": test_glue_shared_ground,
     "glue_group_no_contacts": test_glue_group_no_contacts,

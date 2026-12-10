@@ -20,7 +20,11 @@ sticky collisions. Index and rules: [CLAUDE.md](../../CLAUDE.md).
   order on any number of threads. The Box3D fork's contact impulse events would visit each contact once, but carry no
   contact id, manifold, point index or separation for the slot and `collision_depth`. The other side is a piece
   (its body user data), a static collider (an affector body, named) or the ground (any other static body: the world).
-  A glued compound's body has no user data to tell its pieces by, so contacts with it are skipped.
+  A glued compound's body has no user data, so the piece is found by the point's shape (`memberOfHit`), for the other
+  side and for asking pieces in a compound, whose points are those of its body (read on the solve thread, after the
+  loose pieces). A static compound is never awake: a held one is read while anything is, leaving out the points with
+  sleeping bodies. The weld joins the contact's bodies (`Box3DStickyHit::body` / `other`), so the compound's, not a
+  parked piece's.
 * **Deciding.** `decideHits`, in `collectSticky` after each step, sorts the step's hits by pair and impulse (a parallel
   sort, ties by the hit's place, so the order is the same on any number of threads), drops the same point seen from
   both sides, and counts what the networks already hold (`countExistingLines`: the lines of

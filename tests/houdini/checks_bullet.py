@@ -3381,13 +3381,13 @@ def test_bullet_glue_materials():
     weighted by their mass, so a chunk of two stacked slabs (bottom friction 0.2 / bounce 0.2, top 1.0 / 0.8 and 3
     times as dense) slides and bounces with 0.8 and 0.65, not with the bottom slab's values, though only that one
     touches the ground. Friction from how far it slides from 3 m/s on ground of friction 1, bounce from its rebound
-    dropped 2 m on ground of bounce 1. Box3D, with Glue as One Body on and off, gives every piece of the group that
-    average. The drop on welds runs at Substeps 2: Box3D bounces only the slab touching the ground and the weld hands
-    that on to the other, so the chunk's rebound falls as Substeps rise. Then two slabs side by side, glued, sliding, with the bond taken out of the network mid-slide: each slab
+    dropped 2 m on ground of bounce 1. Box3D gives the same average to the one body of Glue as One Body (on welds each
+    piece keeps its own, so it is not run). Then two slabs side by side, glued, sliding, with the bond taken out of the
+    network mid-slide: each slab
     goes back to its own friction (the slippery one slides on, the grippy one stops), so they end where Bullet's do.
     Passes when each Box3D run is within 0.05 of Bullet's friction, 0.08 of its bounce (Bullet's bounce reads a little
     over the rule, as in bullet_mixing) and 0.05 of where its slabs end."""
-    runs = (("bullet", False), ("box3d", True), ("box3d", False))
+    runs = (("bullet", False), ("box3d", True))
     base = {"density": 1000.0}
     bottom, top = dict(base, friction=0.2, bounce=0.2), dict(base, friction=1.0, bounce=0.8, density=3000.0)
     v0, height = 3.0, 2.0
@@ -3400,8 +3400,7 @@ def test_bullet_glue_materials():
 
     def bounce(kind, compound):
         t = glued_slabs_run(f"glue_mat_drop_{kind}_{int(compound)}", kind, compound, dict(bottom, friction=0.5),
-                            dict(top, friction=0.5), dict(base, friction=0.5, bounce=1.0), lift=height,
-                            substeps=None if compound else 2)
+                            dict(top, friction=0.5), dict(base, friction=0.5, bounce=1.0), lift=height)
         y = {f: p[1] - 0.25 for f, p in t.items()}
         frames = sorted(y)
         impact = next((f for f in frames[1:] if y[f] > y[f - 1] + 1e-5), None)
@@ -3460,7 +3459,7 @@ def test_bullet_glue_materials():
              and all(abs(a - b) < 0.05 for a, b in zip(x[r], x[ref])) for r in runs[1:])
 
     def name(r):
-        return "Bullet" if r == ref else f"Box3D {'compound' if r[1] else 'welds'}"
+        return "Bullet" if r == ref else "Box3D"
 
     return [Result("bullet_glue_materials", Result.PASS if ok else Result.FAIL,
                    "friction " + ", ".join(f"{name(r)} {mu[r]:.3f}" for r in runs) + " (mass-weighted 0.80); bounce "

@@ -73,6 +73,33 @@ int main()
 	const int n = 12;
 	const double span = ( n - 1 ) * 2.0 * kHalf; // first to last piece centre
 
+	// ---- body settings: weighted by mass, flags from any piece ----
+	{
+		BodyProps a, b;
+		a.linearDamping = 0.1f;
+		a.gravityScale = 0.0f;
+		a.enableSleep = false;
+		b.linearDamping = 0.5f;
+		b.gravityScale = 2.0f;
+		b.fastObject = true;
+		b.fixedRotation = true;
+		b.contactRecycling = false;
+		a.friction = 0.2f;
+		b.friction = 1.0f;
+		b.restitution = 0.8f;
+		const BodyProps m = mergedBodyProps( { { &a, 3.0f }, { &b, 1.0f } } );
+		CHECK( near( m.linearDamping, 0.2, 1e-6 ) && near( m.gravityScale, 0.5, 1e-6 ) );
+		CHECK( near( m.friction, 0.4, 1e-6 ) && near( m.restitution, 0.2, 1e-6 ) );
+		CHECK( m.enableSleep && m.fastObject && m.fixedRotation && !m.fastRotation && !m.contactRecycling );
+		// Pieces alike keep their values to the bit.
+		const BodyProps same = mergedBodyProps( { { &b, 0.3f }, { &b, 7.1f }, { &b, 1.9f } } );
+		CHECK( same == b );
+		// A negative threshold is the default, and is averaged as that.
+		a.ccdThreshold = -1.0f;
+		b.ccdThreshold = 2.0f;
+		CHECK( near( mergedBodyProps( { { &a, 1.0f }, { &b, 1.0f } } ).ccdThreshold, 1.25, 1e-6 ) );
+	}
+
 	// ---- mass: the compound weighs what its pieces weigh ----
 	{
 		Box3DWorld w;
@@ -86,6 +113,14 @@ int main()
 			CHECK( w.createShape( all, b, cube( static_cast<float>( i ) * 2.0f * kHalf ) ) );
 		CHECK( w.shapeCountByHandle( all ) == n );
 		CHECK( near( w.massByHandle( all ), n * w.massByHandle( one ), 1e-3 ) );
+
+		// Mass data set in place of the shapes' reads back as set.
+		const float center[3] = { 0.1f, 0.2f, 0.3f }, diag[3] = { 5.0f, 6.0f, 7.0f }, off[3] = { 0.1f, 0.2f, 0.3f };
+		w.setMassDataByHandle( all, 42.0f, center, diag, off );
+		float mass = 0.0f, c2[3], d2[3], o2[3];
+		CHECK( w.getMassDataByHandle( all, mass, c2, d2, o2 ) && near( mass, 42.0, 1e-6 ) );
+		for ( int k = 0; k < 3; ++k )
+			CHECK( near( c2[k], center[k], 1e-6 ) && near( d2[k], diag[k], 1e-6 ) && near( o2[k], off[k], 1e-6 ) );
 	}
 
 	// ---- a beam resting on two posts: compound against a chain of welds ----

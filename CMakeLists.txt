@@ -395,7 +395,6 @@ add_library(Box3DDOP SHARED
     src/sync/Box3DJointThresholds.cpp
     src/sync/Box3DGlueEstimate.cpp
     src/sync/Box3DGlueFilter.cpp
-    src/sync/Box3DGlueMaterial.cpp
     src/sync/Box3DAffectors.h
     src/sync/Box3DAffectors.cpp
     src/sync/Box3DPointAffectors.cpp

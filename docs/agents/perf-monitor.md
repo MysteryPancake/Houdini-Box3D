@@ -17,11 +17,11 @@ Sub-stages are written out with their whole path (opening an event inside anothe
   Points (Collecting Slots, Resolving Ids, Reading Slots), Planning Shapes, Checking Unchanged Points, which also sets
   awake animated bodies' targets, Applying to Box3D); Updating Colliders (Triangulating, Building Shapes); Removing
   Bodies; Updating Constraints (Reading Networks, which makes the joints, Updating Glue Graph,
-  Dropping Sticky Welds (only with welds to drop), Planning Groups, Merging Groups, Applying Glue Materials, Filtering
+  Dropping Sticky Welds (only with welds to drop), Planning Groups, Merging Groups, Filtering
   Glue Contacts); Driving Joints (motors, re-aimed joints, moving world anchors); Updating Motion Limits (the drag, wind
   and limit attributes); Estimating Glue Breaks (`estimateGlueBreaks`: Preparing, the glue groups and compounds;
-  Group Bodies; Marking Bodies; Updating Contacts, `collideMarked`; Reading Points, `closingPointsByHandle`;
-  Estimating, the per-point impulses and each group's merged body), Advancing Glue, Breaking Glue (only
+  Marking Bodies; Updating Contacts, `collideMarked`; Reading Points, `closingPointsByHandle`;
+  Estimating, the per-point impulses), Advancing Glue, Breaking Glue (only
   with bonds to break); Updating Sticky
   Collisions (and which points have a `__pin`).
 * Stepping Simulation: Applying Forces (per object: Reading Point Forces, Applying Point Forces for an object of point

@@ -61,6 +61,29 @@ void expandCompoundMoves( Box3DSharedState& st )
 			st.moves.push_back( moveAt( *m.entry, m.body, pp, ev.fellAsleep, m.entry->glueLin, m.entry->glueAng ) );
 		}
 	}
+	// A static compound does not move: its pieces are written once, when it is made or moved, as asleep (no later
+	// event would say so). The compound's own event has the anchors of its bonds written again (markMovedBodies).
+	for ( auto& c : st.compounds )
+	{
+		Pose cp;
+		if ( !c->writePieces || !bodyPose( w, c->body, cp ) )
+			continue;
+		c->writePieces = false;
+		b3dop::BodyMove own;
+		own.handle = c->body;
+		b3dop::copy3( own.pos, cp.p );
+		b3dop::copy4( own.rot, cp.q );
+		st.moves.push_back( own );
+		moved = true;
+		for ( Box3DCompoundMember& m : c->members )
+		{
+			if ( !m.entry )
+				continue;
+			std::fill( m.entry->glueLin, m.entry->glueLin + 3, 0.0f );
+			std::fill( m.entry->glueAng, m.entry->glueAng + 3, 0.0f );
+			st.moves.push_back( moveAt( *m.entry, m.body, placed( cp, m ), true, m.entry->glueLin, m.entry->glueAng ) );
+		}
+	}
 	// The parked bodies are where the pieces were: whatever reads one first
 	// puts it where the piece is now (Box3DWorld::setLazyPose).
 	if ( moved )
@@ -207,14 +230,18 @@ int compoundsync::memberOfHit( const Box3DSharedState& st, Box3DCompound& c, uin
 
 void addCompoundGlueHits( Box3DSharedState& st, Box3DCompound& c, int group )
 {
-	if ( st.world.typeByHandle( c.body ) != b3dop::BodySettings::Type::Dynamic || !st.world.isAwakeByHandle( c.body ) )
+	// A held compound is read whenever anything moves: a static body is never awake itself.
+	const bool held = c.holder != 0;
+	if ( held ? !st.world.anyAwake() : !st.world.isAwakeByHandle( c.body ) )
 		return;
 	// Contacts with pieces of its own group (one on welds resting on it, say)
 	// carry weight, not hits.
-	const std::function<bool( BodyHandle )> sameGroup = [&st, group]( BodyHandle other ) {
-		return glueIgnoresContact( st, other, group );
+	// A held compound also touches sleeping bodies, whose impulses are of the step they fell asleep in.
+	const std::function<bool( BodyHandle )> ignored = [&st, group, held]( BodyHandle other ) {
+		return ( held && !st.world.isAwakeByHandle( other ) ) ||
+			   ( group >= 0 && glueIgnoresContact( st, other, group ) );
 	};
-	st.world.contactImpulsesByShapeKey( c.body, c.shapeHits, group >= 0 ? &sameGroup : nullptr );
+	st.world.contactImpulsesByShapeKey( c.body, c.shapeHits, &ignored );
 	if ( c.shapeHits.empty() )
 		return;
 	refreshShapeMembers( st, c );

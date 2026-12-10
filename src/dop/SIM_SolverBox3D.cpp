@@ -169,7 +169,8 @@ const SIM_DopDescription* SIM_SolverBox3D::getDescription()
 			.subfolder( "Glue" )
 			.toggle( "gluecompound", "Glue as One Body", true,
 					 "Run each group of glued pieces as one rigid body: stiffer "
-					 "and faster for large chunks." )
+					 "and faster for large chunks. Off, they are welded, which "
+					 "holds at a much lower Strength." )
 			.toggle( "compoundids", "Write Compound IDs", false,
 					 "Write each glued piece's compound_id on its point: the "
 					 "lowest point id in its compound, -1 once it is out of one.",
@@ -1000,11 +1001,10 @@ bool SIM_SolverBox3D::syncFromGeometry( SIM_Box3DWorld& worldData, SIM_ObjectArr
 			UT_PerfMonAutoSolveEvent e( this, "Pre-Solve}/{Updating Constraints}/{Dropping Sticky Welds" );
 			dropStickyWelds( *st );
 		}
+		// A retype can change what holds a glued group, which neither the Glue signature nor bodyVersion shows.
+		if ( counts.retyped > 0 )
+			st->groupsRecheck = true;
 		syncCompounds( *st, this ); // glued groups as one body (off by default)
-		{
-			UT_PerfMonAutoSolveEvent e( this, "Pre-Solve}/{Updating Constraints}/{Applying Glue Materials" );
-			applyGlueMaterials( *st, counts.added || counts.updated || counts.rebuilt || counts.retyped || removed );
-		}
 		UT_PerfMonAutoSolveEvent e( this, "Pre-Solve}/{Updating Constraints}/{Filtering Glue Contacts" );
 		applyGlueNoCollide( *st, counts.retyped > 0 );
 	}

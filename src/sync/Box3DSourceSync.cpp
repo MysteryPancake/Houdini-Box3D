@@ -19,6 +19,7 @@
 // just stopped following has made none: the source's motion is its new rest. A
 // `deforming` piece that follows takes the geometry as it is posed
 // (writeFollowerShapes).
+#include "sync/Box3DCompoundSync.h"
 #include "sync/Box3DSolverInternal.h"
 
 #include <GA/GA_Handle.h>
@@ -1162,6 +1163,7 @@ void placeSourceStarts( Box3DSharedState& st )
 
 void startSourceVelocities( Box3DSharedState& st )
 {
+	bool moved = false;
 	if ( st.stepDt > 0.0f )
 		forSourceStarts( st, [&]( auto& os, Box3DBodyMirror& e, const Box3DSourceStart& start ) {
 			st.world.setTransformByHandle( e.handle, start.before.pos, start.before.rot );
@@ -1169,8 +1171,11 @@ void startSourceVelocities( Box3DSharedState& st )
 			e.driven = true;
 			os.anyDriven = true;
 			os.canSkip = false; // the next scan clears the velocity
+			moved = true;
 		} );
 	st.sourceStarts.clear();
+	if ( moved )
+		restartHeldCompounds( st );
 }
 
 } // namespace box3dsolver

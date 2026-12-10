@@ -21,7 +21,8 @@ namespace box3dsolver
 // impulse events of the step (on while some object wants Impacts), one record
 // per manifold point of a contact in the awake set, recorded for both bodies,
 // so sleeping bodies cost nothing and each pair is read once. Contacts where
-// neither body is awake are not reported, and an asleep dynamic body gets none.
+// neither body is awake are not reported, and an asleep dynamic body gets none (a
+// piece of a held compound is not one: its compound is static or kinematic).
 // Normal: of the surface hit, pointing at the body that gets the impact. No
 // Feedback data (that is for interaction with other solvers).
 bool wantsImpacts( const Box3DSharedState& st )
@@ -208,12 +209,16 @@ void impactPlanRecords( Box3DSharedState& st, const std::vector<b3dop::ContactIm
 				if ( !selfAwake || !e || !e->handle || !st.isLive( *e ) )
 					continue;
 				const bool selfWants = e->sync->addImpact;
-				// The other side, unless it is awake (it records its own) or an
-				// asleep dynamic body.
-				const bool otherWants = o && st.isLive( *o ) && o->sync->addImpact && !o->dynamic() && !otherAwake;
 				// The bodies of the event (a compound's, not its piece's).
 				const b3dop::BodyHandle selfHandle = first ? ev.a : ev.b;
 				const b3dop::BodyHandle otherHandle = first ? ev.b : ev.a;
+				// The other side, unless it is awake (it records its own) or an
+				// asleep dynamic body. A piece of a held compound is dynamic,
+				// its compound is not.
+				const bool otherWants =
+					o && st.isLive( *o ) && o->sync->addImpact && !otherAwake &&
+					( !o->dynamic() ||
+					  ( o->inCompound && world.typeByHandle( otherHandle ) != b3dop::BodySettings::Type::Dynamic ) );
 				if ( ( !selfWants && !otherWants ) || ( speedFilter && !world.hadHitEvent( selfHandle, otherHandle ) ) )
 					continue;
 				if ( selfWants )

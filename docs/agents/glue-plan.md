@@ -8,8 +8,8 @@ describe the new code. Drafted 2026-12-09. Index and rules: [CLAUDE.md](../../CL
 Glue's core model (`glueAdvance`, `core/Box3DGlue.h`: hits, spread, decay, break) is a faithful port of Bullet's and
 is small. Most of the code around it comes from two things Bullet never needed:
 
-* Two modes. A group runs as one compound body (Glue as One Body) only when every piece passes `eligible`,
-  `sameBodyLevel` and `tiedBodies`; otherwise it runs on welds. Welds then need code to act like one body: no-collide
+* Two modes. A group runs as one compound body (Glue as One Body) only when every piece passes `eligible` and
+  `tiedBodies`; otherwise it runs on welds. Welds then need code to act like one body: no-collide
   groups, averaged materials, merged mass in the break estimate.
 * Caches with their own invalidation: about 20 change flags in `Box3DState.h` (`glueEpoch`, `glueSignature`,
   `glueCutVersion`, `glueNodesVersion`, `compoundsVersion`, `glueGrown`, `glueFull`, ...).
@@ -29,14 +29,10 @@ Benchmark the 22050-piece wall (`wall:w=210,h=105,compound=1`) and the 13984-pie
 
 | Blocker today | Compound handles it by |
 |---|---|
-| Different damping, gravity scale, sleep / CCD flags (`sameBodyLevel`) | Mass-weighted averages; on/off flags on if any piece has them |
-| A static or kinematic piece | The whole compound is static or kinematic until that bond breaks (Bullet's glued-to-ground; removes the `glue_shared_ground` workaround) |
-| Inertia scale, custom inertia, bounding box inertia | Compound mass data from the pieces' inertias (closes the Bounding Box Inertia todo) |
 | Another joint on a piece (`tiedBodies`) | The joint attached to the compound body with the piece's offset, re-attached on shrink. Hardest case: welds may stay for it alone |
-| Mesh, shapeless, whole-object pieces | Stay on welds (rare) |
+| Mesh, shapeless, whole-object pieces, two animated pieces or an animated and a static one | Stay on welds (rare) |
 
-Then welds are a plain fallback (and the Glue as One Body switch when off), with no Bullet emulation: remove the weld
-branch of `applyGlueMaterials`, the merged-mass path for welds in the estimate, and the weld bounce notes. Keep
+Welds are a plain fallback (and the Glue as One Body switch when off), with no Bullet emulation beyond
 `applyGlueNoCollide`. Glue as One Body stays.
 
 ## Phase 3: one topology version
@@ -46,7 +42,7 @@ the components with the compounds (unchanged keeps its compound, a part shrinks 
 
 Remove: `Box3DGlueSets` (`onlyBondsAdded`, `joinAddedBonds`), `splitOffSmallPieces` / `planSmallSplit`,
 `stillJoined` and the `reachFrom` regrouping, `glueSlots`, the in-place `removeGlueBonds` / `addGlueBonds`,
-`joinNoCollideGroups`, `glueMaterialPieces`.
+`joinNoCollideGroups`.
 
 Keep: `shrink` keeping contacts, bulk creation, lazy parked poses, the idle check in `glueAdvance`. Add an incremental
 path back only where the benchmark shows the full pass is a noticeable share of the Box3D step.
@@ -58,4 +54,4 @@ the todo items the phases closed; `python tools/dev/check_docs.py`. Delete this 
 
 ## Decisions
 
-* Welds stop emulating Bullet (no averaged materials) once they are only a fallback.
+* Welds do not emulate Bullet (no averaged materials or merged mass).

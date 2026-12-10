@@ -33,6 +33,8 @@ struct Box3DCompoundMember
 	float lq[4] = { 0, 0, 0, 1 };  // rotation in the compound body's space
 	float centre[3] = { 0, 0, 0 }; // the piece's centre of mass, in its own space
 	float mass = 0.0f;			   // the piece's own mass
+	float inertia[3] = {};		   // about its centre of mass, in its own axes: xx yy zz
+	float inertiaOff[3] = {};	   // and xy xz yz
 	int shapeFirst = 0;			   // its shapes are [shapeFirst, +shapeCount) in
 	int shapeCount = 0;			   // the compound's, in creation order
 	b3dop::BodyProps props;		   // as merged
@@ -49,9 +51,8 @@ struct Box3DGlueSet
 	std::vector<int> nodes;
 	size_t size = 0;
 	// It can never be one compound while the bodies stay as they are: a piece that cannot be in one (static,
-	// animated, ...), a piece on another joint, or pieces whose body settings differ.
+	// shapeless, ...), or a piece on another joint. A static or animated piece does not (it holds the others).
 	bool blocked = false;
-	int lead = -1; // the node whose piece the others' body settings must match (-1: none yet)
 };
 
 // The glue components (Box3DGlueSet), kept between frames: bonds that are only added (syncJoints'
@@ -79,6 +80,15 @@ struct Box3DCompound
 	// never change while the compound lasts (shrink only drops members).
 	uint64_t serial = 0;
 	std::vector<Box3DCompoundMember> members;
+	b3dop::BodyProps bodyProps; // its body-level settings: the members' combined (mergedBodyProps)
+	// The static or animated piece the group is glued to (0: none, a dynamic compound). It is no member and keeps
+	// its own body: the compound body is of its type, at its pose, and follows it (driveHeldCompounds).
+	b3dop::BodyHandle holder = 0;
+	uint64_t holderKey = 0;
+	b3dop::BodySettings::Type holderType = b3dop::BodySettings::Type::Static;
+	// Every static or animated piece of its group, as (key, body): any of them changing (activated, say) regroups.
+	std::vector<std::pair<uint64_t, b3dop::BodyHandle>> holding;
+	bool writePieces = false; // a static compound's pieces have no move events: write them once
 	// The impulse of each contact on its shapes in the last Box3D step read for
 	// the glue (contactImpulsesByShapeKey, addCompoundGlueHits).
 	std::vector<b3dop::ShapeImpulse> shapeHits;

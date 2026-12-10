@@ -38,35 +38,27 @@ Glue, Hard, Spring, Bullet Soft and Cone Twist mapped onto Box3D joints. Joint n
     moving kinematic body's (`glueIgnoresContact`: Bullet's Glue counts nothing of a SOP Solver's pusher at any speed,
     a kinematic body at rest being a ground, `glue_kinematic_hit`). A resting body's weight counts, as in Bullet. A
     hanging piece has no contacts and holds at any Strength (`sidefx_glue`); a landing is a hit (`glue_impact`).
-    * The estimate: each group with a bond left gets its carrier bodies (the pieces, or the compound body that carries
-      them) marked (`setPreCollideByHandle`, `setGlueMarks`), `Box3DWorld::collideMarked` (the fork's
+    * The estimate: the carrier body of each piece with a bond left (its own, or the compound body that carries it) is
+      marked (`setPreCollideByHandle`, `setGlueMarks`), `Box3DWorld::collideMarked` (the fork's
       `b3World_Collide`, looking a frame ahead: a body that would reach them within it has its contact now, at its
       separation now) updates their contacts at the transforms the frame begins with, and `closingPointsByHandle`
       reads each manifold point with its closing speed: the two bodies' velocities, each at its own point (apart for a
       swept contact), plus a frame of each awake dynamic body's gravity (Bullet's gravity step, so resting weight counts;
-      none for a held group's pieces, as in Bullet's static cluster). A point that closes and is within
+      none for a held compound, as in Bullet's static cluster). A point that closes and is within
       what it closes in a frame gives (1 + e v) v / d (`glueContactEstimate`, `core/Box3DGlueEstimate.h`): e the two
-      restitutions multiplied, d the group's impulse denominator at the point (`GlueBody`, from `mergePieces` of the
-      pieces' poses and mass data, so a compound and welds are the same; a group carried whole by one compound is
-      marked by, and read from, the compound's body, whose mass comes from copies of the same shapes) plus the other
-      body's. A compound's shapes' owners come from its sorted shape table (`memberOfHit`, shared with
+      restitutions multiplied, d the two bodies' impulse denominators at the point (`GlueBody`, from each body's pose
+      and mass data). A compound's body is its whole group's, as Bullet's cluster; a welded piece's is its own, so welds
+      stop breaking at a much lower Strength (`glue_compound_vs_welds`). A compound's shapes' owners come from its
+      sorted shape table (`memberOfHit`, shared with
       `addCompoundGlueHits`). Nothing runs when no bond can still break, and the marks are cleared, nor while no body
       is awake (`anyAwake`; the marks stay). How close the Strength that holds comes to Bullet's:
       [status-areas.md](status-areas.md).
     * A negative iteration count is the global one (the `propagate_iteration`
     detail attribute of the network, read by `NetworkReader::glueIterations`; one round without it); the most
     iterations of any bond set the rounds.
-    * Material: Bullet runs a glue group as one body with the pieces' friction and bounce weighted by their mass, so
-      `applyGlueMaterials` (`Box3DGlueMaterial.cpp`, after `syncCompounds`) gives every dynamic piece of a group and
-      each compound of it that average, in both modes; a piece that leaves every group gets its own back. It runs only
-      when the bonds, the compounds or the bodies changed (`bullet_glue_materials`). A frame where only bonds broke
-      (no compound, no body changed) works from what the last full pass read of each piece (`glueMaterialPieces`) and
-      sets only the materials whose average moved, so it asks Box3D for nothing else.
-    * On welds (`gluecompound` off) the same material does not give the same rebound: Box3D's bounce passes solve
-      contacts and no joints, so only the pieces touching something bounce and the welds hand it on afterwards, and the
-      rebound falls as Substeps rise. Two stacked slabs averaging bounce 0.65 dropped 2 m come back at 0.68 of the
-      impact speed at Substeps 2, 0.51 at 3 and 0.14 at 10; one body stays near 0.63 (Bullet 0.69). Bounce Iterations
-      and Bounce Propagation do not change it.
+    * Material: Bullet runs a glue group as one body with the pieces' friction and bounce weighted by their mass, so a
+      compound's are its members' mass-weighted means (`mergedBodyProps`, `bullet_glue_materials`). On welds each piece
+      keeps its own.
   * Glue as One Body (`gluecompound`) and no contacts inside a glue group: [glue-compound.md](glue-compound.md).
   * Hard: all -> rigid weld with the anchors kept the rest length apart (as Bullet does; with none, 0 or below, the anchors are
     brought together: `bullet_hard_rest_zero`); position -> spherical joint (Bullet's pin: see "Position with a rest length" below), or a rigid

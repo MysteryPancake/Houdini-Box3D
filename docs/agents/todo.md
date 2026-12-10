@@ -5,9 +5,7 @@ unverified: [status.md](status.md), [status-areas.md](status-areas.md). Index an
 
 * Glue's frame cost on a 3200 brick wall (`bench.py wall:w=80,h=40`, Glue as One Body on; 4.5 ms on 2026-12-04):
   Advancing Glue is 0.11 to 0.13 ms (below) and Updating Constraint States 0.6 to 0.7; Writing Joints is
-  [joint-live-frames.md](joint-live-frames.md)'s "Cost". Without Glue as One Body, Applying Glue Materials (the merge
-  of the whole group's pieces and a pass over every node's body) on `wall:w=210,h=105,compound=0` (2026-12-05) is
-  0.2 ms a frame in the debris phase, 0 while the wall is hit.
+  [joint-live-frames.md](joint-live-frames.md)'s "Cost".
   Advancing Glue on that wall (6280 bonds; the bond list is kept between frames, `glueMirror`, and the
   spread goes from the nodes with hits, `GlueGraph`) is 0.11 to 0.13 ms a frame awake, of which the
   spread is a few microseconds. What is left passes over every bond: the decay and break test, and the
@@ -17,10 +15,10 @@ unverified: [status.md](status.md), [status-areas.md](status-areas.md). Index an
   step. Checking Quiet Joints 0.9 (marking the moved bodies 0.19 of it), Live Frames and Feedback 2.2, Copying
   Geometry 0.8 (Houdini's). What is left of the per-joint pass is reading each bond's entry and finding its compound
   (`compoundBondReady`); the anchors are placed once per point.
-* On welds, glued pieces bounce less than Bullet's at the default Substeps
-  ([joints-sidefx.md](joints-sidefx.md) has the numbers): `bullet_glue_materials` runs that drop at Substeps 2.
+* Sticky lines landing on a pile glued to the ground with Glue as One Body rebuild its held compound, as they would a
+  dynamic one: the cost of a large one is not measured.
 * `glue_compound_kinematic`, toppled case (INFO): a kinematic piece hitting a column of 4 glued boxes breaks the bonds on
-  welds as Bullet's do (2 by frame 24, the third on 41 against Bullet's 42), but as one body all 3 on frame 14. Not
+  welds nearly as Bullet's do (2 by frame 24, the third on 40 against Bullet's 42), but as one body all 3 on frame 14. Not
   traced.
 * Point affectors answer nothing back: Bullet writes `Feedback` impacts onto the particles (a POP object with a
   Collide Relationship the box affects), which Box3D does not, and its box ends slower than ours after a row of moving
@@ -30,9 +28,8 @@ unverified: [status.md](status.md), [status-areas.md](status-areas.md). Index an
   (`bench.py particles:n=3468,frames=160`, box3d: 948 of 3468 boxes still moving at frame 160 with kinematic particles,
   396 with static ones, the pile not asleep in either): the bumpy floor keeps some columns rocking awake. Not looked at
   further.
-* Bounding Box Inertia ([body-features.md](body-features.md)): a Glue as One Body compound takes the true inertia of
-  its merged shapes, where Bullet's chunk sums the pieces' box inertias, so a glued group spins more freely than
-  Bullet's. `kBulletInertiaPad` is a fixed length, as Bullet's margin is: a tetrahedron matches at 0.2, 1 and 5 times the
+* Bounding Box Inertia ([body-features.md](body-features.md)): `kBulletInertiaPad` is a fixed length, as
+  Bullet's margin is: a tetrahedron matches at 0.2, 1 and 5 times the
   size (within 1.2%), but the pad that would match an icosahedron is 0.115 against the tetrahedron's 0.08, so it is 14%
   off at 0.2 m, 3% at 1 m and 1% at 5 m (`bullet_hull_inertia`); what sets the difference between hulls is not known.
 * Whole objects and Bounding Box Inertia: a disc RBD Object's inertia is 7% below Bullet's with the toggle on (the
@@ -135,8 +132,10 @@ unverified: [status.md](status.md), [status-areas.md](status-areas.md). Index an
 * Glue as one body (`gluecompound`, `Box3DCompound*.cpp`, how it works: glue-compound.md; on by default, so the
   glue tests run it; `glue_compound_break`, `glue_compound_vs_welds`, `glue_compound_beam`,
   `glue_compound_sleep`, `glue_compound_id`, `glue_compound_kinematic`, `glue_compound_many_groups`,
-  `glue_compound_guide`, `glue_compound_impacts` and `core_compound` check it). Not covered: pieces with another
-  joint or a custom inertia (they stay on welds, as does their whole group), a group changed only by editing a piece's settings
+  `glue_compound_guide`, `glue_compound_impacts`, `glue_compound_settings`, `glue_compound_inertia`,
+  `glue_compound_static`, `glue_compound_animated`, `glue_compound_holder_edits` and `core_compound` check it). Not
+  covered: pieces with another
+  joint (they stay on welds, as does their whole group), a group changed only by editing a piece's settings
   while it never merged (it is worked out again when the Glue graph or the bodies change).
 
 ## Box3D fork (`extern/box3d`)

@@ -15,10 +15,12 @@
 
 #include "core/Box3DGlue.h"
 #include "core/Box3DMath.h"
+#include "core/Box3DWorld.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <iterator>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -148,6 +150,46 @@ struct MergedBody
 	float lin[3] = { 0, 0, 0 };						   // of the centre of mass
 	float ang[3] = { 0, 0, 0 };
 };
+
+// The body-level settings of the one body that carries the pieces (each with its mass): friction, bounce (as Bullet's
+// glue clusters), damping, gravity scale and the sleep and continuous collision thresholds are the mass-weighted means.
+// Sleep, fast object, fast rotation and fixed rotation are on if any piece has them, contact recycling is off if any
+// piece has it off. The rest are the first piece's. Pieces alike give exactly their own values. A negative threshold
+// means the default, and is averaged as that.
+inline BodyProps mergedBodyProps( const std::vector<std::pair<const BodyProps*, float>>& pieces )
+{
+	if ( pieces.empty() )
+		return BodyProps();
+	const BodyProps& first = *pieces[0].first;
+	BodyProps out = first;
+	constexpr float BodyProps::* kMeans[] = {
+		&BodyProps::friction,	  &BodyProps::restitution,	  &BodyProps::linearDamping, &BodyProps::angularDamping,
+		&BodyProps::gravityScale, &BodyProps::sleepThreshold, &BodyProps::ccdThreshold };
+	const BodyProps defaults;
+	const auto value = [&defaults]( const BodyProps& p, float BodyProps::* field ) {
+		const bool threshold = field == &BodyProps::sleepThreshold || field == &BodyProps::ccdThreshold;
+		return static_cast<double>( threshold && p.*field < 0.0f ? defaults.*field : p.*field );
+	};
+	double total = 0.0;
+	// Summed as differences from the first piece, so no rounding where they agree.
+	double sums[std::size( kMeans )] = {};
+	for ( const auto& [props, mass] : pieces )
+	{
+		const double m = mass > 0.0f ? mass : 0.0f;
+		total += m;
+		for ( size_t k = 0; k < std::size( kMeans ); ++k )
+			sums[k] += m * ( value( *props, kMeans[k] ) - value( first, kMeans[k] ) );
+		out.enableSleep = out.enableSleep || props->enableSleep;
+		out.fastObject = out.fastObject || props->fastObject;
+		out.fastRotation = out.fastRotation || props->fastRotation;
+		out.fixedRotation = out.fixedRotation || props->fixedRotation;
+		out.contactRecycling = out.contactRecycling && props->contactRecycling;
+	}
+	if ( total > 0.0 )
+		for ( size_t k = 0; k < std::size( kMeans ); ++k )
+			out.*kMeans[k] = static_cast<float>( value( first, kMeans[k] ) + sums[k] / total );
+	return out;
+}
 
 namespace compound_detail
 {

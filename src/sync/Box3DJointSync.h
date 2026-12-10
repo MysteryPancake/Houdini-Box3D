@@ -103,12 +103,6 @@ void releaseWorldAnchor( Box3DSharedState& st, Box3DJointEntry& e );
 // moving world anchor's body relative to the world, as a world end's is.
 bool jointLocalFramesOf( const b3dop::Box3DWorld& world, const Box3DJointEntry& e, b3dop::JointFrame& a,
 						 b3dop::JointFrame& b );
-// Gives every dynamic piece of a glue group, and each compound of it, the
-// group's mass-weighted friction and bounce, as Bullet's glue clusters have;
-// a piece no longer in a group gets its own back. Does nothing unless the
-// bonds, the compounds or (`bodiesChanged`) the bodies changed since it last
-// ran. Box3DGlueMaterial.cpp.
-void applyGlueMaterials( Box3DSharedState& st, bool bodiesChanged );
 // The dynamic pieces of one glue group do not collide with each other, nor with
 // a compound of it, as in Bullet, where the group is one rigid body. Static and
 // kinematic pieces are left out and do not join groups. Once a frame, after
