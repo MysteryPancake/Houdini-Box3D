@@ -11,6 +11,7 @@ from b3dtest import (
     GROUND,
     constraint_lines,
     create,
+    find_network_geometry,
     finish,
     multisolver,
     new_dopnet,
@@ -26,7 +27,7 @@ from b3dtest import (
 )
 from checks_constraints import broken_count
 from checks_output import impact_records
-from checks_sop_common import configured_boxes, edit_each_step, PORTED, set_solver, sop_glue, sop_joints
+from checks_sop_common import configured_boxes, data_name, edit_each_step, PORTED, set_solver, sop_glue, sop_joints
 
 _COUNTER = itertools.count()
 
@@ -850,7 +851,99 @@ def test_glue_compound_inertia():
                    f"{', '.join(f'{a:.3f}' for a in after)} after (expected {want[1]:.3f})")]
 
 
+def joint_run(label, joint, conrel, compound=True, frames=24, strengths=(-1.0, -1.0), hit=False):
+    """Three boxes glued in a row along x (`strengths`: the two bonds', -1 never breaks), hung from the world at the top
+    far corner of the first by a line of constraint_name `joint` (conrel: its relationship node and settings), and a
+    Weld from the first to the third (Collide Connected on: it spans two groups once a bond breaks). hit: a 1000 kg box with no gravity thrown along z at 30 m/s
+    into the first, which it reaches on frame 2. Returns ({frame: (bonds broken, {name: P}, {name: v}, compound_id of
+    the three, {constraint_name: (force, distance)} of the two lines)}, piece names)."""
+    pieces = [{"size": (1, 1, 1), "center": (i, 0, 0), "attrs": {"active": 1}} for i in range(3)]
+    if hit:
+        pieces.append({"size": (1, 1, 1), "center": (0, 0, -2.5),
+                       "attrs": {"active": 1, "gravityscale": 0.0, "v": (0.0, 0.0, 30.0)}})
+    path, names = configured_boxes(tag(label) + "_pieces", pieces)
+    names = names[:3]
+    lines = [(names[i], (i + 0.5, 0, 0), names[i + 1], (i + 0.5, 0, 0), "Glue", {"strength": s})
+             for i, s in enumerate(strengths)]
+    lines.append(("", (-0.5, 0.5, 0.5), names[0], (-0.5, 0.5, 0.5), joint, {"strength": 1.0}))
+    lines.append((names[0], (1, 0, 0), names[2], (1, 0, 0), "Weld", {"strength": 1.0}))
+    network = constraint_lines(tag(label) + "_network", lines)
+    net = sop_joints(tag(label), path, network, [("glueconrel", {"strength": 1.0}), conrel,
+                                               ("box3d_weldconrel", {"collide_connected": 1})],
+                     line_attrs={"strength": 1.0}, parms={"gluecompound": 1 if compound else 0})
+    set_solver(net, "compoundids", 1)
+
+    def look(sim, f):
+        pieces_geo = sim.findObject("pieces").geometry()
+        points = {p.attribValue("name"): p for p in pieces_geo.points()}
+        has_v = pieces_geo.findPointAttrib("v") is not None
+        ids = compound_ids(sim, f)
+        geo = find_network_geometry(sim)
+        readings = {}
+        for prim in geo.prims() if geo is not None else ():
+            name = prim.attribValue("constraint_name")
+            if name != "Glue":
+                readings[name] = tuple(prim.attribValue(a) if geo.findPrimAttrib(a) else None
+                                       for a in ("force", "distance"))
+        velocity = {n: points[n].attribValue("v") if has_v else (0.0, 0.0, 0.0) for n in names}
+        return (broken_count(sim) or 0, {n: points[n].position() for n in names}, velocity, ids[:3] if ids else None,
+                readings)
+
+    return step(net, frames, look), names
+
+
+def test_glue_compound_joints():
+    """A glued group with another joint on a piece still runs as one body: three boxes glued in a row, hung from the
+    world at a corner of the first by a Box3D Spherical joint, with a Weld between the first and the third. As one body
+    (one compound_id) the row swings as on welds (the third box within 2 cm of where the welds have it on frame 24), the
+    spherical joint holds its anchors together and reads the row's pull, and the Weld, inside the body, reads 0. With a
+    Break Force below the row's weight the joint breaks at once and the row falls at gravity, still one body. A SideFX
+    Spring in its place keeps the row on welds (no compound_id): its stiffness follows its pieces' masses. A box
+    thrown into the first piece breaks its bond: the joint, back on the first piece's own body, still holds it, and the
+    Weld, now between it and the other two as one body, holds them 2 apart."""
+    original = hou.fps()
+    hou.setFps(24)
+    try:
+        spherical = ("box3d_sphericalconrel", {})
+        one, names = joint_run("joints_one", "Spherical", spherical)
+        welds, _ = joint_run("joints_welds", "Spherical", spherical, compound=False)
+        broken, _ = joint_run("joints_break", "Spherical",
+                              ("box3d_sphericalconrel", {"breakable": 1, "force_threshold": 1e3}), frames=12)
+        spring, _ = joint_run("joints_spring", data_name("springconrel"), ("springconrel", {}), frames=4)
+        cut, _ = joint_run("joints_cut", "Spherical", spherical, strengths=(1.0, -1.0), hit=True)
+    finally:
+        hou.setFps(original)
+    end = one[24]
+    gap = (end[1][names[2]] - welds[24][1][names[2]]).length()
+    swung = end[1][names[2]][1] < -0.5
+    force, distance = end[4].get("Spherical", (None, None))
+    weld_force = end[4].get("Weld", (None, None))[0]
+    cut_distance = cut[24][4].get("Spherical", (None, None))[1]
+    cut_weld = cut[24][4].get("Weld", (None, None))[0]
+    cut_span = (cut[24][1][names[2]] - cut[24][1][names[0]]).length()
+    frame = 9.80665 / 24
+    fall = [(b - a) / (4 * -frame) for a, b in zip((broken[6][2][n][1] for n in names),
+                                                   (broken[10][2][n][1] for n in names))]
+    ok = (end[0] == 0 and end[3] == [0, 0, 0] and swung and gap < 0.02 and force is not None and force > 1e3
+          and distance is not None and distance < 0.01 and weld_force == 0.0
+          and broken[12][0] == 1 and broken[12][3] == [0, 0, 0] and all(abs(g - 1) < 0.02 for g in fall)
+          and spring[4][3] in (None, [-1, -1, -1])
+          and cut[24][0] == 1 and cut[24][3] == [-1, 1, 1] and cut_distance is not None and cut_distance < 0.01
+          and cut_weld is not None and cut_weld > 1e3 and abs(cut_span - 2.0) < 0.01)
+    return [Result("glue_compound_joints", Result.PASS if ok else Result.FAIL,
+                   f"hung: compound_id {end[3]}, the third box at y {end[1][names[2]][1]:.2f}, {gap:.3f} from the welds' "
+                   f"on frame 24 (expected under 0.02), the spherical joint's force {force} and distance {distance} "
+                   f"(expected over 1e3 and under 0.01), the inner Weld's force {weld_force} (expected 0); Break Force "
+                   f"1e3: {broken[12][0]} broken, compound_id {broken[12][3]}, falling at "
+                   f"{', '.join(f'{g:.2f}' for g in fall)} of gravity (expected 1, [0, 0, 0] and 1 each); a Spring: "
+                   f"compound_id {spring[4][3]} (expected none, or [-1, -1, -1]); the first bond cut by a hit: "
+                   f"{cut[24][0]} broken, compound_id {cut[24][3]}, the spherical joint's distance {cut_distance}, the "
+                   f"Weld's force {cut_weld}, the first and third boxes {cut_span:.4f} apart on frame 24 (expected 1, "
+                   f"[-1, 1, 1], under 0.01, over 1e3 and 2)")]
+
+
 TESTS = {
+    "glue_compound_joints": test_glue_compound_joints,
     "glue_compound_static": test_glue_compound_static,
     "glue_compound_holder_edits": test_glue_compound_holder_edits,
     "glue_compound_animated": test_glue_compound_animated,

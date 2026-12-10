@@ -5,8 +5,10 @@
 // after the step. Both run with Box3DSharedState::mutex held.
 //
 // A group of pieces joined by Glue bonds becomes a compound when every piece is
-// a plain dynamic body with no joint but its bonds; their body-level settings
-// are combined and their inertia summed. Static or animated pieces hold the
+// a plain dynamic body; their other joints move onto the compound's body (but a
+// SideFX Spring, a re-aimed joint, or one with Collide Connected off to a body
+// outside the group keeps its piece out); their body-level settings are combined
+// and their inertia summed. Static or animated pieces hold the
 // group instead of joining it: the others run as a static or kinematic compound
 // (a held compound), unless two animated pieces, or one and a static piece,
 // hold it, which stays on welds. Each piece keeps its own Box3D body, disabled

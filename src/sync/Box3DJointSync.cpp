@@ -565,6 +565,7 @@ private:
 
 	void dropJoint( Box3DJointEntry& e )
 	{
+		dropCarried( myWorld, e );
 		myWorld.destroyJoint( e.handle ); // harmless when already gone with a body
 		e.handle = 0;
 		releaseWorldAnchor( mySt, e );
@@ -605,12 +606,14 @@ private:
 				myWorld.destroyBody( h );
 				return false;
 			}
+			dropCarried( myWorld, e );
 			myWorld.destroyJoint( e.handle );
 			e.handle = j;
 			e.writeLocal = true;
 			e.anchorBody = h;
 			e.anchorOnA = onA;
 			mySt.anchorEntries.push_back( &e );
+			++mySt.otherJointsMade; // a world end is never a bond: its piece's end may be parked
 		}
 		x.anchorTarget = now;
 		return true;
@@ -761,6 +764,7 @@ private:
 			const double dx = fb.pos[0] - fa.pos[0], dy = fb.pos[1] - fa.pos[1], dz = fb.pos[2] - fa.pos[2];
 			e.madeRestLength = static_cast<float>( std::sqrt( dx * dx + dy * dy + dz * dz ) );
 		}
+		e.autoRestLength = e.madeRestLength;
 		restRotationOf( myWorld, ab, e.restRotA );
 		restRotationOf( myWorld, bb, e.restRotB );
 		// Live frames are where the anchors are now; authored ones are at rest, so
@@ -775,6 +779,9 @@ private:
 		}
 		e.handle = myWorld.createJoint( j.type, a, b, m.a, m.b, atRest ? restSettings : j.s, &e, m.local );
 		e.writeLocal = !m.useLocal;
+		// A joint on a piece parked in a compound sleeps with it: carryCompoundJoints looks again.
+		if ( e.handle && !( j.glue && a && b ) )
+			++mySt.otherJointsMade;
 		if ( e.handle )
 			++myCounts.created;
 		else
@@ -1071,6 +1078,11 @@ private:
 			if ( !b3dop::sameJointSettings( j.type, j.s, e.settings ) )
 			{
 				myWorld.updateJoint( e.handle, j.type, j.s );
+				if ( e.carried )
+					myWorld.updateJoint( e.carried, j.type, j.s );
+				// carryCompoundJoints decides by it.
+				if ( j.s.collideConnected != e.settings.collideConnected )
+					++mySt.otherJointsMade;
 				e.settings = j.s;
 				++myCounts.updated;
 			}
@@ -1103,7 +1115,7 @@ private:
 		{
 			// The motor went off (the joint stays): it no longer drives.
 			const float zero[3] = { 0.0f, 0.0f, 0.0f };
-			myWorld.setSphericalMotor( e.handle, false, zero, 0.0f );
+			myWorld.setSphericalMotor( activeJoint( e ), false, zero, 0.0f );
 			e.extra->motorDriven = false;
 		}
 	}
@@ -1306,7 +1318,8 @@ namespace
 
 // Puts the bonds of the joints made from appended primitives alone (st.jointsAppended) into the lists in place: new
 // nodes at the end, the signature, and their nodes in glueTouched for syncCompounds (glueGrown). The bodies of one
-// that is not a bond are tied (planAllGroups' tiedBodies): no compound takes them, so their nodes are touched too.
+// that is not a bond and cannot be carried are tied (planAllGroups' tiedBodies): no compound takes them, so their
+// nodes are touched too. One that filters its bodies (filtersBodies) is left to carryCompoundJoints to find.
 void addGlueBonds( Box3DSharedState& st )
 {
 	const size_t nodesBefore = st.glueNodes.size();
@@ -1344,6 +1357,9 @@ void addGlueBonds( Box3DSharedState& st )
 			touch( b );
 			continue;
 		}
+		// One a compound can carry moves onto it (carryCompoundJoints, which makeJoint's otherJointsMade wakes).
+		if ( carriable( *e ) )
+			continue;
 		for ( const b3dop::BodyHandle h : { e->bodyA, e->bodyB } )
 		{
 			if ( !h )
@@ -1550,6 +1566,7 @@ void syncJoints( Box3DSharedState& st, SIM_ObjectArray& objects, Box3DJointCount
 				}
 				return;
 			}
+			dropCarried( st.world, e );
 			if ( st.world.isJointValid( e.handle ) )
 			{
 				st.world.destroyJoint( e.handle );
@@ -1650,16 +1667,19 @@ void driveJointMotors( Box3DSharedState& st )
 	char* const wake = wakes.data();
 	const auto drive = [&w, dt, list, wake]( size_t i ) {
 		Box3DJointEntry* e = list[i];
-		if ( e->broken || !e->extra || e->type != b3dop::JointType::Spherical || !w.isJointValid( e->handle ) )
+		// On a parked piece the copy on its compound is driven (carryCompoundJoints): its frames are where the
+		// joint's are, and its bodies are the ones that move.
+		const b3dop::JointHandle h = activeJoint( *e );
+		if ( e->broken || !e->extra || e->type != b3dop::JointType::Spherical || !w.isJointValid( h ) )
 			return;
 		Box3DJointExtra& x = *e->extra;
 		b3dop::JointFrame fa, fb;
-		if ( !x.motor.on || !w.jointWorldFrames( e->handle, fa, fb ) )
+		if ( !x.motor.on || !w.jointWorldFrames( h, fa, fb ) )
 		{
 			if ( x.motorDriven )
 			{
 				const float zero[3] = { 0.0f, 0.0f, 0.0f };
-				w.setSphericalMotor( e->handle, false, zero, 0.0f );
+				w.setSphericalMotor( h, false, zero, 0.0f );
 				x.motorDriven = false;
 			}
 			return;
@@ -1675,11 +1695,11 @@ void driveJointMotors( Box3DSharedState& st )
 		b3dop::SideFXBody bodyA, bodyB;
 		if ( x.motor.normalize && x.motor.maxImpulse > 0.0f )
 		{
-			bodyA = sideFXBodyAbout( w, e->bodyA, fa.pos );
-			bodyB = sideFXBodyAbout( w, e->bodyB, fb.pos );
+			bodyA = sideFXBodyAbout( w, e->carried ? x.carriedA : e->bodyA, fa.pos );
+			bodyB = sideFXBodyAbout( w, e->carried ? x.carriedB : e->bodyB, fb.pos );
 		}
 		const float torque = b3dop::coneTwistMotorTorque( x.motor, bodyA, bodyB, dt );
-		x.motorDriven = w.setSphericalMotor( e->handle, true, v, torque );
+		x.motorDriven = w.setSphericalMotor( h, true, v, torque );
 		// A motor that turns the joint wakes its bodies; one that only holds (or
 		// has arrived) lets them sleep.
 		if ( v[0] * v[0] + v[1] * v[1] + v[2] * v[2] > kMotorWakeSpeed * kMotorWakeSpeed )
@@ -1688,9 +1708,14 @@ void driveJointMotors( Box3DSharedState& st )
 	box3dParallelFor( entries.size(), drive, box3dsolver::minParallelMotors(), 64 );
 	for ( size_t i = 0; i < entries.size(); ++i )
 		if ( wakes[i] )
-			for ( const b3dop::BodyHandle h : { entries[i]->bodyA, entries[i]->bodyB } )
+		{
+			const Box3DJointEntry& e = *entries[i];
+			const bool carried = e.carried && e.extra;
+			for ( const b3dop::BodyHandle h :
+				  { carried ? e.extra->carriedA : e.bodyA, carried ? e.extra->carriedB : e.bodyB } )
 				if ( h )
 					w.wakeByHandle( h );
+		}
 }
 
 void reaimJoints( Box3DSharedState& st )

@@ -483,10 +483,18 @@ struct Box3DSharedState
 	// live compounds, each piece's own body -> its compound and index, and what
 	// the groups were last worked out from (the graph and body versions), so an
 	// unchanged scene skips the work.
-	// The bodies on a joint that is not a glue bond, as of the last full
-	// regrouping (tiedKnown): partial regrouping after bond breaks reuses it.
+	// The bodies on a joint that is not a glue bond and cannot move onto a compound (carriable, filtersBodies), as of
+	// the last full regrouping (tiedKnown): partial regrouping after bond breaks reuses it.
 	std::unordered_set<b3dop::BodyHandle> tiedBodies;
 	bool tiedKnown = false;
+	// Joints on parked pieces (carryCompoundJoints): bumped whenever a joint that is not a two-body bond is made;
+	// the keys of those joints as of carryListMade; the compoundsVersion the copies were last made for; how many
+	// entries have one or carry nothing.
+	uint64_t otherJointsMade = 0;
+	uint64_t carryListMade = ~static_cast<uint64_t>( 0 );
+	std::vector<uint64_t> carryList;
+	uint64_t carryCompounds = ~static_cast<uint64_t>( 0 );
+	size_t carriedCount = 0;
 	bool glueCompounds = false;
 	// Write `compound_id` onto the points of glued pieces.
 	bool compoundIds = false;

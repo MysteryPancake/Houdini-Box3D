@@ -8,7 +8,8 @@ Index and rules: [CLAUDE.md](../../CLAUDE.md).
   pieces runs as one Box3D body that carries copies of the pieces' shapes (`copyShapesByHandle`, mass from the shapes,
   velocity from `mergePieces`). Each piece keeps its own body, disabled: Box3D parks a disabled body's joints, so the
   welds sleep and the per-point sync, mirror and joints stay as they are. A group merges only when every piece is a
-  plain dynamic body with no other joint, or holds the group (below). Its mass and inertia are summed from the pieces' own
+  plain dynamic body, or holds the group (below); other joints move onto the compound (below). Its mass and inertia
+  are summed from the pieces' own
   (`applyMemberMass`, so a piece's inertia scale and custom or bounding box inertia count; made again by `shrink`;
   test `glue_compound_inertia`). The body-level settings and the material
   of the one body are the pieces' combined (`mergedBodyProps` in `core/Box3DCompound.h`, kept as `Box3DCompound::bodyProps`, made
@@ -58,6 +59,16 @@ Index and rules: [CLAUDE.md](../../CLAUDE.md).
     `markMovedBodies` has its bonds' anchors written again. A static body is never awake: its contacts are read for Glue's hits and estimate
     while anything is, leaving out sleeping bodies, whose impulses are stale. Its bonds to the holders read as bonds
     inside a compound. Tests `glue_compound_static`, `glue_compound_animated`, `glue_compound_holder_edits`.
+  * A joint that is not a bond, on a parked piece (`Box3DCompoundJoints.cpp`), sleeps with it: `carryCompoundJoints`
+    (in `syncCompounds`, when `compoundsVersion` or `otherJointsMade` moved) copies it onto the compound's body, its
+    local frames moved by the member's `lp` / `lq` (`Box3DJointEntry::carried`, user data the entry, so it breaks it).
+    Readings, motors and setting updates go to the copy (`activeJoint`); the write-back places the joint's own frames
+    with the piece's pose. Both ends in one compound, or neither end moving: no copy, readings zero (`carriesNothing`).
+    A retype runs the pass again.
+  * Pieces that stay on welds (`tiedBodies`, worked out again at once if the joint was made on a parked piece): a
+    SideFX Spring (Hz from its pieces' masses) or a re-aimed joint (not `carriable`), and a joint with Collide
+    Connected off, or a Filter, to a body outside the group (`filtersBodies`: a copy would stop the whole compound
+    colliding with it). Test `glue_compound_joints`.
   * No contacts inside a glue group, with the switch on or off (`applyGlueNoCollide`, `Box3DGlueFilter.cpp`, after
     `syncCompounds`): every dynamic body of a group, and each compound of it, gets the group's number
     (`Box3DWorld::setNoCollideGroups`, [core.md](core.md)), as Bullet's glue cluster is one rigid body. So pieces on
@@ -76,7 +87,7 @@ Index and rules: [CLAUDE.md](../../CLAUDE.md).
     the glue lists in place (`removeGlueBonds`: `glueRemoved` -> swapped out of `glueBonds`, the nodes' `partners` /
     `bonds` and `glueSignature`), so a frame with a few breaks costs a few bonds, not the scene. Bonds of joints made
     from appended lines alone (`jointsAppended`) are put in the same way (`addGlueBonds`: new nodes at the end, their
-    nodes into `glueTouched`, the bodies of a joint that is not a bond into `tiedBodies`), and `glueGrown` makes
+    nodes into `glueTouched`, the bodies of a joint that cannot be carried into `tiedBodies`), and `glueGrown` makes
     `settledWithoutRegrouping` skip its shortcuts for breaks, since a new bond can join components. Nodes left without
     bonds stay until a quarter of them have, then the lists are rebuilt (`glueFull`, also set when a joint that is not
     a bond breaks). `syncCompounds` then works out again only the components the broken bonds were in (`reachFrom`

@@ -51,7 +51,8 @@ struct Box3DGlueSet
 	std::vector<int> nodes;
 	size_t size = 0;
 	// It can never be one compound while the bodies stay as they are: a piece that cannot be in one (static,
-	// shapeless, ...), or a piece on another joint. A static or animated piece does not (it holds the others).
+	// shapeless, ...), or a piece on a joint its compound could not carry (carriable, filtersBodies). A static or
+	// animated piece does not (it holds the others).
 	bool blocked = false;
 };
 

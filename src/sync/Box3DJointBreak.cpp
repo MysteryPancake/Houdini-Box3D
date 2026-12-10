@@ -159,6 +159,7 @@ void destroyBrokenJoint( b3dop::Box3DWorld& world, Box3DJointEntry& e )
 {
 	Box3DJointExtra& x = e.ensureExtra();
 	e.brokeLocalKnown = jointLocalFramesOf( world, e, x.brokeLocalA, x.brokeLocalB );
+	dropCarried( world, e );
 	world.destroyJoint( e.handle );
 	e.handle = 0;
 	e.broken = true;
@@ -455,6 +456,7 @@ void breakGlueBeforeStep( Box3DSharedState& st, const SIM_Solver* solver )
 	}
 	removeGlueBonds( st );
 	syncCompounds( st, solver );
+	driveJointMotors( st ); // a copy made again has no motor yet
 	applyGlueNoCollide( st, false );
 }
 
@@ -776,10 +778,12 @@ bool liveJointState( const b3dop::Box3DWorld& world, const Box3DSharedState& st,
 	std::copy( std::begin( pa.q ), std::end( pa.q ), out.rotA );
 	std::copy( std::begin( pb.q ), std::end( pb.q ), out.rotB );
 	out.feedback = b3dop::JointFeedback();
-	if ( !withFeedback )
+	// Nothing solves it (carriesNothing): its own sleeps with the pieces, holding what it last had.
+	if ( !withFeedback || e.carriesNothing )
 		return true;
 	b3dop::JointFeedback& fb = out.feedback;
-	if ( !world.jointForces( e.handle, e.type, fb ) )
+	// On a parked piece the copy on the compound (carryCompoundJoints) is what Box3D solves.
+	if ( !world.jointForces( activeJoint( e ), e.type, fb ) )
 		return false;
 	if ( bodyA )
 	{
@@ -1145,7 +1149,7 @@ void writeJointResults( const b3dop::Box3DWorld& world, const Box3DSharedState& 
 		}
 		else
 		{
-			if ( !world.jointFeedback( e->handle, e->type, rd ) )
+			if ( !e->carriesNothing && !world.jointFeedback( activeJoint( *e ), e->type, rd ) )
 				return;
 			angle = angleSinceRest( world, *e, rd.angularSeparation );
 		}

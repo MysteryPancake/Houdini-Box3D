@@ -382,6 +382,7 @@ add_library(Box3DDOP SHARED
     src/sync/Box3DCompoundSync.h
     src/sync/Box3DCompoundInternal.h
     src/sync/Box3DCompoundSync.cpp
+    src/sync/Box3DCompoundJoints.cpp
     src/sync/Box3DCompoundSplit.cpp
     src/sync/Box3DCompoundSets.cpp
     src/sync/Box3DCompoundPieces.cpp

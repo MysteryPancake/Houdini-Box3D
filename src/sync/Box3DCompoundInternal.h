@@ -65,8 +65,14 @@ bool shrink( Box3DSharedState& st, Box3DCompound& c, const std::vector<int>& cid
 // compound's origin). False, with nothing changed, if Box3D refuses a shape.
 bool merge( Box3DSharedState& st, const std::vector<Box3DBodyMirror*>& group );
 
+// Every joint that is not a bond with an end on a parked piece gets a copy on the compound's body
+// (Box3DJointEntry::carried, Box3DCompoundJoints.cpp), made again when the compounds or those joints changed. True if
+// a joint that cannot be carried (carriable, filtersBodies) has an end on a parked piece: its group must be worked out
+// again.
+bool carryCompoundJoints( Box3DSharedState& st );
+
 // The piece of glue node `node` if it can be in a compound (a live, eligible
-// piece on no joint but its bonds), else null.
+// piece on no joint but its bonds and joints it can carry), else null.
 Box3DBodyMirror* compoundPiece( Box3DSharedState& st, int node );
 
 // The static or animated piece of a glue node that holds its group (holds), null if it is neither.

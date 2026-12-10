@@ -81,6 +81,12 @@ What is still to do: [todo.md](todo.md). Index and rules: [CLAUDE.md](../../CLAU
 * Held compounds (pieces glued to a static or animated one, [glue-compound.md](glue-compound.md)): not run with Add
   Touch Data, contact points, the collision guide, an animated piece driven by its input geometry, or on a large scene.
   No test covers them with Add Impact Data or sticky collisions, nor a holder retyped or with `fixedrotation`.
+* Joints carried by a compound ([glue-compound.md](glue-compound.md); `glue_compound_joints` covers a Box3D Spherical
+  to the world and a Weld inside a group or to a cut-off piece): not run with a Cone Twist motor, a moving world
+  anchor, a Distance that measured its rest length, a joint between two compounds, a held compound, Break Thresholds,
+  or a world rebuilt mid-simulation. Not compared with Bullet.
+  No test covers a joint that keeps its group on welds by Collide Connected, a retyped far end, or the readings
+  after the last compound dissolves.
 * Glue's break estimate (`core/Box3DGlueEstimate.h`, `Box3DGlueEstimate.cpp`; tests `glue_break_match`,
   `glue_break_substeps`, `glue_fracture_vs_bullet`, `glue_impact_trace`; how it works:
   [joints-sidefx.md](joints-sidefx.md)), after the HDK's `SIM_BulletState` (`preBreakGlue`, `updateGlue`). Not

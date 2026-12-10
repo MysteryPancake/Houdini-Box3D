@@ -54,6 +54,9 @@ struct Box3DJointExtra
 	bool motorMirroredA = false, motorMirroredB = false;
 	// Its ends swapped (SideFXContext::swapEnds): the targets are inverted.
 	bool motorSwapped = false;
+	// Box3DJointEntry::carried: the joint it copies and the bodies it is on (a compound's body for a parked end).
+	b3dop::JointHandle carriedFrom = 0;
+	b3dop::BodyHandle carriedA = 0, carriedB = 0;
 };
 
 // One joint made from a primitive of a constraint network (Box3DJointSync.cpp).
@@ -133,6 +136,13 @@ struct alignas( 64 ) Box3DJointEntry
 	bool wroteAtPoint = false;
 	bool feedbackZeroed = false;
 	bool anchorOnA = false;
+	// A joint that is not a bond, with an end on a piece parked in a compound (Box3DCompoundJoints.cpp): the joint
+	// itself sleeps with the piece, so a copy of it on the compound's body (`carried`, its frames moved by the piece's
+	// place in the compound) acts instead, and gives the readings and the breaks (activeJoint). 0: none.
+	// carriesNothing: parked with no copy to make (both ends in one compound, or neither end moves), so its readings
+	// are zero.
+	b3dop::JointHandle carried = 0;
+	bool carriesNothing = false;
 	// SideFX data only: the joint's frames relative to its anchors
 	// (b3dop::sideFXFrameOffsets), so the anchors written back are the anchors,
 	// not the frames. Identity for Box3D nodes.
@@ -147,8 +157,10 @@ struct alignas( 64 ) Box3DJointEntry
 
 	uint64_t sig = 0;			   // type, bodies, frames: a change recreates the joint
 	b3dop::JointSettings settings; // as last given to Box3D
-	uint64_t network = 0;		   // key of its Box3DJointNetwork
-	uint64_t stamp = 0;			   // its network's liveStamp when last seen
+	// The rest length a distance joint measured when it was made, -1 for none: madeRestLength is only until written.
+	float autoRestLength = -1.0f;
+	uint64_t network = 0; // key of its Box3DJointNetwork
+	uint64_t stamp = 0;	  // its network's liveStamp when last seen
 	// The authored anchors (P / orient, as stored) the joint was made from: an
 	// upstream edit of them remakes the joint.
 	b3dop::JointFrame authA, authB;
@@ -303,6 +315,41 @@ private:
 inline bool inGlueGraph( const Box3DJointEntry& e )
 {
 	return e.glue;
+}
+
+// The joint Box3D solves for the entry: its copy on a compound (Box3DJointEntry::carried) while it has one.
+inline b3dop::JointHandle activeJoint( const Box3DJointEntry& e )
+{
+	return e.carried ? e.carried : e.handle;
+}
+
+// Whether the joint can move onto the compound its piece is parked in. A SideFX Spring's Hz come from its pieces'
+// masses, and a re-aimed joint's frame A moves every frame: their pieces stay out of compounds.
+inline bool carriable( const Box3DJointEntry& e )
+{
+	return !e.massDependent && !e.reaim;
+}
+
+// Whether the joint stops its two bodies colliding. A copy on a compound would do that for every piece of it, so across
+// two glue groups such a joint keeps its pieces out of compounds. A world end has no shapes.
+inline bool filtersBodies( const Box3DJointEntry& e )
+{
+	return ( !e.settings.collideConnected || e.type == b3dop::JointType::Filter ) && e.bodyA && e.bodyB;
+}
+
+// A Glue bond between two bodies (Glue to the world is not one): joins a glue group, and is never carried.
+inline bool twoBodyBond( const Box3DJointEntry& e )
+{
+	return e.glue && e.bodyA && e.bodyB;
+}
+
+// Destroys the entry's copy on a compound, before its own joint goes.
+inline void dropCarried( b3dop::Box3DWorld& world, Box3DJointEntry& e )
+{
+	if ( e.carried )
+		world.destroyJoint( e.carried );
+	e.carried = 0;
+	e.carriesNothing = false;
 }
 
 // A body in a Glue network this frame: the impulse its contacts put on it over

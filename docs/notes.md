@@ -8,7 +8,7 @@
 - Sticky collisions need a constraint network with Glue data and pieces with a unique point `name`. The pieces stick from the substep they hit in, and the Glue line appears at the end of that frame.
 - A `__pin` takes hold one frame after it is set and lets go one frame after it is cleared, as with Bullet. With Overwrite with SOP on, a pinned piece slowly sinks, as in Bullet.
 - Glued pieces run as one body (Glue as One Body) share their damping, gravity scale and sleep and CCD settings. Numbers are averaged by mass, and `enablesleep`, `fastobject`, `fastrotation` or `fixedrotation` on any piece applies to all of them.
-- Glued pieces that don't run as one body (Glue as One Body off, or a group with another constraint on one of its pieces) keep their own friction and bounce, and their bonds hold at a much lower Strength than in Bullet.
+- Glued pieces that don't run as one body (Glue as One Body off, or a group with a Spring constraint, or a constraint with Collide Connected off to something outside the group) keep their own friction and bounce, and their bonds hold at a much lower Strength than in Bullet.
 - Pieces glued to a static or animated piece are held rigid and move with it until the bonds break, as with Bullet. A group glued to two animated pieces, or to an animated and a static one, can bend.
 - Active pieces in the same glued group do not collide with each other until their bonds break, as with Bullet.
 - Bullet's collision padding and solver settings (ERP, CFM, iterations) are ignored. Use Substeps and the contact settings instead. Substeps 1 at 24 fps gives soft contacts.

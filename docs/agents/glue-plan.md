@@ -29,7 +29,8 @@ Benchmark the 22050-piece wall (`wall:w=210,h=105,compound=1`) and the 13984-pie
 
 | Blocker today | Compound handles it by |
 |---|---|
-| Another joint on a piece (`tiedBodies`) | The joint attached to the compound body with the piece's offset, re-attached on shrink. Hardest case: welds may stay for it alone |
+| A SideFX Spring or a re-aimed joint on a piece (`carriable`, `tiedBodies`) | Stay on welds, or a copy with its Hz from the compound's mass and its frame A moved with the original's |
+| A joint with Collide Connected off to a body outside the group (`filtersBodies`) | Stay on welds, or a filter between that body and the one piece's shapes |
 | Mesh, shapeless, whole-object pieces, two animated pieces or an animated and a static one | Stay on welds (rare) |
 
 Welds are a plain fallback (and the Glue as One Body switch when off), with no Bullet emulation beyond

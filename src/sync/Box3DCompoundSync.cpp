@@ -967,12 +967,20 @@ void planAllGroups( Box3DSharedState& st, GroupPlan& plan )
 			if ( e && e->handle && !e->wholeObject )
 				byHandle[e->handle] = e;
 
-	// Pieces another joint touches would go dormant with their bodies.
+	// Another joint on a piece moves onto its compound (carryCompoundJoints), but one that cannot (carriable) would go
+	// dormant with the piece's body, and one that stops its bodies colliding (filtersBodies) would do so for the whole
+	// compound unless both are in the group.
+	const auto groupOf = [&]( BodyHandle h ) {
+		const auto n = st.glueNodeOf.find( h );
+		return n == st.glueNodeOf.end() ? -1 : plan.comp.of[static_cast<size_t>( n->second )];
+	};
 	st.tiedBodies.clear();
 	{
 		const std::unordered_set<const Box3DJointEntry*> bondSet( st.glueBonds.begin(), st.glueBonds.end() );
 		st.joints.forEach( [&]( const Box3DJointEntry& j ) {
 			if ( bondSet.count( &j ) || !w.isJointValid( j.handle ) )
+				return;
+			if ( carriable( j ) && !( filtersBodies( j ) && groupOf( j.bodyA ) != groupOf( j.bodyB ) ) )
 				return;
 			if ( j.bodyA )
 				st.tiedBodies.insert( j.bodyA );
@@ -1230,6 +1238,13 @@ void groupCompounds( Box3DSharedState& st, const SIM_Solver* solver )
 void syncCompounds( Box3DSharedState& st, const SIM_Solver* solver )
 {
 	groupCompounds( st, solver );
+	// A joint that cannot be carried, made on a piece already parked: its group is worked out again, without it.
+	if ( carryCompoundJoints( st ) )
+	{
+		st.groupsRecheck = true;
+		groupCompounds( st, solver );
+		carryCompoundJoints( st );
+	}
 	driveHeldCompounds( st );
 }
 
