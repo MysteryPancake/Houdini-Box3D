@@ -240,22 +240,26 @@ struct ContactImpulse
 	bool awakeA = false, awakeB = false;			 // in the awake set when it was made
 };
 
-// One point of trialContacts: where a shape of the trial's bodies would sink
-// into another shape after the trial step.
-struct TrialContact
+// One manifold point of a body's contacts as they are now (closingPointsByHandle),
+// with how fast the two bodies close there as the next step begins.
+struct ClosingPoint
 {
-	BodyHandle body = 0, other = 0;		// the trial's body, the one it would touch
+	BodyHandle body = 0, other = 0;		// the body asked about, the one it touches
 	uint64_t shape = 0, otherShape = 0; // as shapeKeysByHandle lists them
 	void* otherUserData = nullptr;		// of the other body
-	double pos[3] = { 0, 0, 0 };		// world space, where the trial step left the bodies
-	float normal[3] = { 0, 1, 0 };		// from the trial's body into the other
-	float separation = 0.0f;			// < 0
-	// How fast the two would close along the normal there (m/s; > 0 is
-	// approaching), each moving as the trial moved it.
+	// The point on the body and on the other, world space, each about its own
+	// centre of mass. They are apart for a contact swept ahead (collideMarked):
+	// where each body's own point of the meeting is now.
+	double pos[3] = { 0, 0, 0 };
+	double otherPos[3] = { 0, 0, 0 };
+	float normal[3] = { 0, 1, 0 }; // from the body into the other
+	float separation = 0.0f;	   // negative when penetrating
+	// How fast the two close along the normal (m/s; > 0 is approaching), each
+	// with its velocity and, if it is an awake dynamic body, `dt` of its gravity.
 	float approach = 0.0f;
-	// The same without the speed the trial step's gravity gave them: how fast
-	// they close already.
-	float ownApproach = 0.0f;
+	// The part of `approach` that each one's step of gravity makes, for a caller
+	// that holds a side still.
+	float fall = 0.0f, otherFall = 0.0f;
 };
 
 // A pair of shapes that began or stopped touching in the last step
@@ -656,6 +660,17 @@ public:
 
 	// ---- stepping ----------------------------------------------------
 	void step( float timeStep );
+	// The start of the next step, now: new pairs for every moved shape, and the
+	// contacts of the bodies marked with setPreCollideByHandle updated where the
+	// bodies are, so closingPointsByHandle reads them before the step (Box3D's
+	// b3World_Collide). The step then keeps them. Until its shapes meet, such a
+	// look-ahead contact is left out of the manifold points, the touching bodies
+	// and the touch events. Contact begin events it makes come with the step's, so read the last step's events first. A
+	// marked body's contacts reach as far as their two bodies close over `timeStep` (the fork's
+	// b3World_EnablePreCollideSweep, on in every world), here and in the steps while it stays marked, so a fast body
+	// that would reach it within the step is found now. The step still moves it as it would unmarked (it sinks in and
+	// is pushed out after).
+	void collideMarked( float timeStep );
 
 	// ---- bodies and shapes ---------------------------------------------------
 	// No hash maps: createBody returns the handle and shape calls take the
@@ -761,6 +776,9 @@ public:
 	void setSleepEnabledByHandle( BodyHandle h,
 								  bool enableSleep ); // the world switch applies on top
 	void setBulletByHandle( BodyHandle h, bool flag );
+	// Whether collideMarked updates the body's contacts. A handle whose body
+	// was destroyed is ignored.
+	void setPreCollideByHandle( BodyHandle h, bool flag );
 	void setFastRotationByHandle( BodyHandle h, bool flag );
 	// On: the body's inverse inertia is zero and its angular velocity is held at
 	// zero. Box3D keeps the flag through mass changes.
@@ -893,6 +911,13 @@ public:
 	// step.
 	int getContactImpulseSums( std::vector<ContactImpulseSum>& out ) const;
 
+	// Every manifold point of the body's contacts as they are now (after
+	// collideMarked: before the step), appended to `out` (not cleared); returns
+	// how many were added. `dt`: the gravity each awake dynamic body gains
+	// before it moves (Bullet's, whose glue estimate reads the bodies after
+	// gravity). A sleeping or static body does not move.
+	int closingPointsByHandle( BodyHandle h, float dt, std::vector<ClosingPoint>& out ) const;
+
 	// A body's bounds (its shapes' boxes together). False for no shapes.
 	bool boundsByHandle( BodyHandle h, double lo[3], double hi[3] ) const;
 
@@ -929,41 +954,6 @@ public:
 	// contactImpulsesByShape), each as the key a ContactImpulse names it by.
 	// `out` is resized to the shape count; returns it.
 	int shapeKeysByHandle( BodyHandle h, std::vector<uint64_t>& out ) const;
-
-	// The speed (m/s) contacts must approach at to be hits: impactMinSpeed, or
-	// Box3D's default when that is 0.
-	float hitSpeedThreshold() const;
-
-	// The fastest a point of a body may move at (m/s) with these velocities:
-	// |linear| + |angular| times its reach from its centre of mass. 0 for a null
-	// handle or a body with no shapes.
-	float pointSpeedByHandle( BodyHandle h, const float linear[3], const float angular[3] ) const;
-
-	// The fastest point speed (as pointSpeedByHandle) given to a body since the
-	// last step: by setVelocityByHandle, or the velocity a target transform
-	// implies. With the velocities the last step left, it bounds every body's.
-	// Only while setTrackSetSpeeds is on (the default); 0 otherwise.
-	float speedSetSinceStep() const;
-	// Whether the setters note what speedSetSinceStep reports: off, they skip
-	// working out each body's reach. Set it before the velocities of a step.
-	void setTrackSetSpeeds( bool on );
-
-	// Bullet's trial step for Glue's break estimate (Box3DWorldTrial.cpp): every
-	// awake dynamic body moved `dt` on with its velocity and its gravity alone (no
-	// contacts or joints), the rest where they are. Appends to `out` every point
-	// where a shape of `bodies` (one glued structure: its pieces, or the
-	// compound body that carries them) would sink into a shape on none of them
-	// that it collides with (collision filters, no-collide groups and joints
-	// that turn collision off), and returns how many. The structure's hulls,
-	// spheres and capsules are collided with hulls, spheres, capsules, meshes,
-	// height fields and Box3D compound shapes (a mesh or height field one
-	// triangle at a time for a capsule). Bodies that are all asleep are only
-	// tried against a moving body. `margin` (m) widens the search, for bodies
-	// that move further than that into the structure's bounds. `minApproach`
-	// above 0 keeps only the points whose ownApproach exceeds it, and collides
-	// no pair whose points cannot.
-	int trialContacts( const std::vector<BodyHandle>& bodies, float dt, float margin, std::vector<TrialContact>& out,
-					   float minApproach = 0.0f ) const;
 
 	// Hit events of the last step (pairs that approached faster than
 	// impactMinSpeed).
@@ -1085,6 +1075,7 @@ public:
 
 	int recycledContactCount() const; // contacts recycled in the most recent step (0 if no world)
 	bool isAwakeByHandle( BodyHandle h ) const;
+	bool anyAwake() const; // any dynamic or kinematic body awake
 
 	// ---- test-only inspection ---------------------------------------------
 	// Only the tests call these; the plugin does not.

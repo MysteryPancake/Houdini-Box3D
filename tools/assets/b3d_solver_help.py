@@ -139,8 +139,8 @@ Glue folders.
 
 Glue:
     Glue as One Body runs each group of glued pieces as one rigid body, which is stiffer and faster for large chunks.
-    A glued chunk bounces and slides with its pieces' friction and bounce averaged by mass, as in Bullet. Glue Inertial
-    Load also breaks bonds away from a hit. Write Compound IDs writes each glued piece's `compound_id`.
+    A glued chunk bounces and slides with its pieces' friction and bounce averaged by mass, as in Bullet. Write
+    Compound IDs writes each glued piece's `compound_id`.
 
 Wire POP forces into PRESOLVE (dive into the node, then FORCES). With World Scale, force and torque are scaled for you.
 

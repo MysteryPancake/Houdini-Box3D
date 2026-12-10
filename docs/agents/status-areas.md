@@ -78,13 +78,17 @@ What is still to do: [todo.md](todo.md). Index and rules: [CLAUDE.md](../../CLAU
     ours has `scale` 1 and the unscaled one.
   * A following piece whose input changes size later: our joint keeps the anchor it was made with, while the
     Constraints output scales it with the point. Not compared with Bullet.
-* Glue's break estimate (`core/Box3DGlueEstimate.h`, `Box3DGlueEstimate.cpp`, the trial in `Box3DWorldTrial.cpp`;
-  tests `glue_break_match`, `glue_break_substeps`, `glue_fracture_vs_bullet`; how it works:
-  [joints-sidefx.md](joints-sidefx.md)), after the HDK's `SIM_BulletState` (`preBreakGlue`, `updateGlue`). Measured
-  2026-12-09: landings hold from Bullet's Strength (1.0x), a box dropped on a pair 1.0x, on a row of 4 0.81x; at
-  Substeps 4 and 8, 0.87x to 1.0x. A fractured cube landing on an edge still holds better than Bullet's: Box3D's
-  equivalent Strength is 0.20, 0.36 and 0.58 of Bullet's 100, 300 and 1000 on welds, 0.12, 0.14 and 0.38 as one
-  body; not traced. Not covered: the cost (the `wall` and `fracture` benchmarks), a capsule against a mesh and any
-  shape against a height field or a Box3D compound shape (the trial collides them; no test does), and joints that
-  keep two bodies apart (the trial does not ask them).
+* Glue's break estimate (`core/Box3DGlueEstimate.h`, `Box3DGlueEstimate.cpp`; tests `glue_break_match`,
+  `glue_break_substeps`, `glue_fracture_vs_bullet`, `glue_impact_trace`; how it works:
+  [joints-sidefx.md](joints-sidefx.md)), after the HDK's `SIM_BulletState` (`preBreakGlue`, `updateGlue`). Not
+  matching Bullet (measured 2026-12-10):
+  * A box dropped on a glued pair or row holds from 0.93 to 1.0 of Bullet's Strength. A pair at 2.4e4, just under
+    Box3D's holding Strength, breaks a frame late at Substeps 2 and not at 4 (`glue_row_scene`, no test).
+  * `glue_fracture_vs_bullet`: 0.51 to 1.11 of Bullet's Strength.
+  * `bullet_glue_corner`: 54 / 43 / 12 / 0 bonds broken against Bullet's 54 / 47 / 12 / 0.
+  * `bullet_glue_materials`: bounce 0.63 as one body and 0.68 on welds against 0.69.
+  * A toppled glued column as one body (`glue_compound_kinematic`, INFO) breaks all three bonds by frame 14, Bullet
+    by frame 48 (two by 24). On welds it matches.
+  * Cost: the look-ahead (Updating Contacts, a second pair finding over every moving shape) is about 1 ms a frame in
+    `wall:w=210,h=105,compound=1` and 5 to 7 ms in the falling `fracture:sep=0.0415,compound=1`.
 * What the precompiled headers (`BOX3DDOP_PCH`) save: not measured.

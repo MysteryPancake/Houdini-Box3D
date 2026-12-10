@@ -305,13 +305,14 @@ inline bool inGlueGraph( const Box3DJointEntry& e )
 	return e.glue;
 }
 
-// A body in a Glue network this frame and the impulse its contacts put on it
-// over the frame's Box3D steps.
+// A body in a Glue network this frame: the impulse its contacts put on it over
+// the frame's Box3D steps (collectGlueHits), which builds the bonds' `impact`,
+// and the estimate of it as the frame begins (estimateGlueBreaks), which breaks
+// them before the steps.
 struct Box3DGlueNode
 {
 	b3dop::BodyHandle body = 0;
 	float hits = 0.0f;
-	// The impulse estimate of the frame's trial step (estimateGlueBreaks).
 	float estimate = 0.0f;
 	std::vector<b3dop::BodyHandle> partners; // bodies it is glued to
 	std::vector<Box3DJointEntry*> bonds;	 // the live bonds it is in

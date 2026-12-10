@@ -1,5 +1,4 @@
-"""SideFX Glue and Hard in Box3D, compared with Bullet where it has the same: impacts, breaking, Glue as One Body,
-Glue Inertial Load."""
+"""SideFX Glue and Hard in Box3D, compared with Bullet where it has the same: impacts, breaking, Glue as One Body."""
 
 import itertools
 
@@ -258,27 +257,6 @@ def test_glue_compound_sleep():
     return [Result("glue_compound_sleep", Result.PASS if ok else Result.FAIL, "; ".join(rows))]
 
 
-def test_glue_compound_load():
-    """Glue Inertial Load: a column of 6 glued boxes (run as one body) landing on its end breaks its bottom bond on
-    a hard hit, but with the load on, the bonds up the column break too, as the whole body is slowed: at some
-    Strength more bonds break with Glue Inertial Load 1 than with 0, and a load of 0 matches the default."""
-    scene = dict(n=6, height=3.0, column=True, kind=PORTED)
-    rows = []
-    more = False
-    same = True
-    for strength in (1e2, 1e3, 3e3, 1e4, 3e4, 1e5):
-        default = glue_row_run("box3d", strength, 48, **scene)[0]
-        off = glue_row_run("box3d", strength, 48, load=0.0, **scene)[0]
-        on = glue_row_run("box3d", strength, 48, load=1.0, **scene)[0]
-        more = more or (on or 0) > (off or 0)
-        same = same and default == off
-        rows.append(f"Strength {strength:g}: default {default}, load 0: {off}, load 1: {on}")
-    ok = more and same
-    return [Result("glue_compound_load", Result.PASS if ok else Result.FAIL,
-                   "; ".join(rows) + f" (expected more broken with load 1 at some Strength: {more}, "
-                   f"load 0 = default: {same})")]
-
-
 def glue_threshold(kind, height, lo=500.0, hi=1e7, rounds=7):
     """The Strength at which a glued pair dropped from `height` stops breaking on landing, found by
     bisection in log space between `lo` (must break) and `hi` (must hold). None if `lo` already
@@ -434,11 +412,11 @@ def test_glue_fracture_vs_bullet():
     different drop heights in FRACTURE_LIFTS (a single landing is chaotic). Reported as Box3D's
     equivalent / Bullet's, both with Glue as One Body off (a weld per bond) and on (its default): a ratio of 1 is
     the same stiffness, below 1 is Box3D stiffer (it needs less Strength to hold as much). Passes (per mode) when all
-    three are within 0.08 to 1.25. Both estimates come from a trial step that moves the block a whole frame on and
-    collides it there (Box3D's in Box3DWorld::trialContacts); Box3D still holds better at low Strengths (see
+    three are within 0.08 to 1.25. The grid reaches past 1000 so a ratio above 1 can be found. Both estimates look a
+    whole frame ahead (Box3D's with Box3DWorld::collideMarked); Box3D still holds better at low Strengths (see
     status-areas.md)."""
     bullet = {s: fracture_glue_left_mean("bullet", s, f"frac_bullet_{int(s)}") for s in (100.0, 300.0, 1000.0)}
-    grid = (1.0, 3.0, 10.0, 30.0, 100.0, 300.0, 1000.0)
+    grid = (1.0, 3.0, 10.0, 30.0, 100.0, 300.0, 1000.0, 3000.0)
     results = []
     for compound in (0, 1):
         curve = [(s, fracture_glue_left_mean("box3d", s, f"frac_box3d_{compound}_{int(s)}", gluecompound=compound))
@@ -516,23 +494,22 @@ _GLUE_RUNS = itertools.count()
 
 
 def glue_row_scene(tag, solver_kind, strength, n=2, height=3.0, drop=None, bounce=None, iterations=None,
-                   global_iterations=None, column=False, load=None, compound=None, awake=False, substeps=None,
+                   global_iterations=None, compound=None, awake=False, substeps=None,
                    kind="dop"):
     """n glued boxes side by side. With drop=None they fall from `height` onto the ground (the landing is the hit).
     Otherwise they rest on it and a box is dropped from `drop` above the first one. bounce: RBD Packed Object's.
     iterations: the Glue's Propagation Iterations. global_iterations: the network's propagate_iteration detail attribute.
-    column: the boxes stand one on another instead (the first lowest). load: the solver's Glue Inertial Load.
     compound: the solver's Glue as One Body (None: its default). awake: the pieces carry an `awake` point attribute.
     substeps: the solver's Substeps (None: its default). kind "sop": the Box3D side runs on the Solver SOP (sop_glue);
     Bullet stays a DOP."""
     y = height if drop is None else 0.5
-    at = (lambda i: (0, y + i, 0)) if column else (lambda i: (i, y, 0))
+    at = lambda i: (i, y, 0)  # noqa: E731
     attrs = {"active": 1, "awake": 1} if awake else {"active": 1}
     pieces = [{"size": (1, 1, 1), "center": at(i), "attrs": dict(attrs)} for i in range(n)]
     if drop is not None:
         pieces.append({"size": (1, 1, 1), "center": (0, 1.5 + drop, 0), "attrs": dict(attrs)})
     pieces.append(dict(GROUND, attrs=dict(attrs, active=0)))
-    mid = (lambda i: (0, y + i + 0.5, 0)) if column else (lambda i: (i + 0.5, y, 0))
+    mid = lambda i: (i + 0.5, y, 0)  # noqa: E731
     bonds = [(i, mid(i), i + 1, mid(i)) for i in range(n - 1)]
 
     def add_global_iterations(network):
@@ -546,8 +523,6 @@ def glue_row_scene(tag, solver_kind, strength, n=2, height=3.0, drop=None, bounc
         return wr.path()
 
     solver_parms = {}
-    if load is not None:
-        solver_parms["gluecompoundload"] = load
     if compound is not None:
         solver_parms["gluecompound"] = 1 if compound else 0
     if kind == "sop" and solver_kind == "box3d":
@@ -954,7 +929,6 @@ TESTS = {
     "glue_impact": test_glue_impact,
     "glue_strength_attribute": test_glue_strength_attribute,
     "glue_compound_break": test_glue_compound_break,
-    "glue_compound_load": test_glue_compound_load,
     "glue_compound_vs_welds": test_glue_compound_vs_welds,
     "glue_group_contacts": test_glue_group_contacts,
     "glue_compound_sleep": test_glue_compound_sleep,

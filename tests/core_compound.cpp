@@ -568,34 +568,6 @@ int main()
 		}
 	}
 
-	// ---- the load a piece takes from the rest of a rigid body ----
-	{
-		// A body whose motion does not change loads nothing, however it moves.
-		MergedBody steady;
-		steady.ok = true;
-		steady.mass = 4.0f;
-		steady.lin[1] = -3.0f;
-		steady.ang[2] = 1.0f;
-		const double at[3] = { 1.0, 0.0, 0.0 };
-		CHECK( near( pieceLoad( steady, steady, at, 2.0f ), 0.0, 1e-6 ) );
-
-		// Stopped dead without turning: every piece takes mass * speed.
-		MergedBody falling = steady;
-		falling.ang[2] = 0.0f;
-		MergedBody stopped = falling;
-		stopped.lin[1] = 0.0f;
-		const double near_[3] = { 0.0, 0.0, 0.0 }, far_[3] = { 3.0, 0.0, 0.0 };
-		CHECK( near( pieceLoad( falling, stopped, near_, 2.0f ), 6.0, 1e-4 ) );
-		CHECK( near( pieceLoad( falling, stopped, far_, 2.0f ), 6.0, 1e-4 ) );
-
-		// Stopped at one end, so it also turns (w = 2 about z): the piece 3 away
-		// from the centre takes more than the one at the centre, by m * w * r.
-		MergedBody pivoted = stopped;
-		pivoted.ang[2] = 2.0f;
-		CHECK( near( pieceLoad( falling, pivoted, near_, 2.0f ), 6.0, 1e-4 ) );
-		CHECK( pieceLoad( falling, pivoted, far_, 2.0f ) > 6.0f );
-	}
-
 	// ---- components of the glue graph ----
 	{
 		auto bond = []( int a, int b ) {
@@ -930,6 +902,177 @@ int main()
 		const double fall = 0.5 * 9.80665 * 0.5 * 0.5; // after half a second
 		CHECK( near( 5.0 - bodyY( w, a ), fall, 0.1 * fall ) );
 		CHECK( near( bodyY( w, bb ), 5.0, 1e-4 ) );
+	}
+
+	// ---- collideMarked: the contacts of marked bodies before the step, with how
+	// fast they close (Glue's hits) ----
+	{
+		Box3DWorld w;
+		CHECK( w.create( ws ) );
+		staticBox( w, 0, -0.5, 5, 0.5 ); // ground, top at y 0
+		BodySettings b;
+		const double at[3] = { 0, kHalf, 0 };
+		const BodyHandle resting = w.createBody( b, at, kQid );
+		CHECK( w.createShape( resting, b, cube( 0.0f ) ) );
+		for ( int i = 0; i < 10; ++i ) // settled, not yet asleep
+			w.step( kDt );
+		CHECK( w.isAwakeByHandle( resting ) );
+		w.setPreCollideByHandle( resting, true );
+		// A cube made just above the ground (within Box3D's speculative distance),
+		// falling: no step has seen it yet.
+		const double above[3] = { 2, kHalf + 0.01, 0 };
+		const BodyHandle falling = w.createBody( b, above, kQid );
+		CHECK( w.createShape( falling, b, cube( 0.0f ) ) );
+		const float down[3] = { 0, -3, 0 }, still[3] = { 0, 0, 0 };
+		CHECK( w.setVelocityByHandle( falling, down, still ) );
+		w.collideMarked( kDt );
+		const double g = 9.80665 * kDt;
+		std::vector<ClosingPoint> points;
+		// Resting: the ground closes on it at one frame of gravity.
+		CHECK( w.closingPointsByHandle( resting, kDt, points ) >= 4 );
+		for ( const ClosingPoint& p : points )
+			CHECK( near( p.approach, g, 0.02 * g ) && p.normal[1] < -0.99f && p.other != resting );
+		// Not marked: its new contact was made but not updated.
+		points.clear();
+		CHECK( w.closingPointsByHandle( falling, kDt, points ) == 0 );
+		w.setPreCollideByHandle( falling, true );
+		w.collideMarked( kDt );
+		CHECK( w.closingPointsByHandle( falling, kDt, points ) >= 4 );
+		for ( const ClosingPoint& p : points )
+			CHECK( near( p.approach, 3.0 + g, 1e-3 ) && near( p.separation, 0.01, 2e-3 ) );
+		// The steps keep the contacts: the cube lands as one never marked does.
+		const double twin[3] = { -2, kHalf + 0.01, 0 };
+		const BodyHandle plain = w.createBody( b, twin, kQid );
+		CHECK( w.createShape( plain, b, cube( 0.0f ) ) );
+		CHECK( w.setVelocityByHandle( plain, down, still ) );
+		for ( int i = 0; i < 10; ++i )
+		{
+			w.collideMarked( kDt );
+			w.step( kDt );
+		}
+		CHECK( near( bodyY( w, falling ), bodyY( w, plain ), 1e-4 ) );
+		CHECK( near( bodyY( w, falling ), kHalf, 0.01 ) );
+	}
+
+	// ---- collideMarked looks ahead a time step: a fast cube that reaches a
+	// marked one within it is in its closing points before the step; the step
+	// then lets it sink into the marked cube as an unmarked one would ----
+	{
+		const float frame = 1.0f / 24.0f;
+		Box3DWorld w;
+		CHECK( w.create( ws ) );
+		staticBox( w, 0, -0.5, 5, 0.5 );
+		BodySettings b;
+		const double at[3] = { 0, kHalf, 0 };
+		const BodyHandle resting = w.createBody( b, at, kQid );
+		CHECK( w.createShape( resting, b, cube( 0.0f ) ) );
+		for ( int i = 0; i < 5; ++i )
+			w.step( frame );
+		w.setPreCollideByHandle( resting, true );
+		// 0.3 above its top, falling at 12 m/s: 0.5 a frame.
+		const double above[3] = { 0, 3 * kHalf + 0.3, 0 };
+		const BodyHandle fast = w.createBody( b, above, kQid );
+		CHECK( w.createShape( fast, b, cube( 0.0f ) ) );
+		const float down[3] = { 0, -12, 0 }, still[3] = { 0, 0, 0 };
+		CHECK( w.setVelocityByHandle( fast, down, still ) );
+		w.collideMarked( frame );
+		std::vector<ClosingPoint> points;
+		int fromFast = 0;
+		w.closingPointsByHandle( resting, frame, points );
+		for ( const ClosingPoint& p : points )
+			if ( p.other == fast )
+			{
+				++fromFast;
+				CHECK( near( p.separation, 0.3, 0.02 ) && p.normal[1] > 0.99f );
+				CHECK( near( p.approach, 12.0, 0.01 ) && p.separation < p.approach * frame );
+				// each body's own point: the fast cube's is where it is now
+				CHECK( near( p.otherPos[1] - p.pos[1], 0.3, 0.02 ) );
+			}
+		CHECK( fromFast >= 4 );
+		w.step( frame );
+		CHECK( bodyY( w, fast ) < 3 * kHalf - 0.1 );
+	}
+
+	// ---- a marked body bounces as high as an unmarked one: the look-ahead
+	// leaves the step's contacts as they would be ----
+	{
+		const float frame = 1.0f / 24.0f;
+		double peak[2] = { 0, 0 };
+		for ( int marked = 0; marked < 2; ++marked )
+		{
+			Box3DWorld w;
+			CHECK( w.create( ws ) );
+			staticBox( w, 0, -0.5, 5, 0.5 );
+			BodySettings b;
+			b.props.restitution = 0.65f;
+			const double at[3] = { 0, kHalf + 2.0, 0 };
+			const BodyHandle box = w.createBody( b, at, kQid );
+			CHECK( w.createShape( box, b, cube( 0.0f ) ) );
+			w.setPreCollideByHandle( box, marked != 0 );
+			bool rising = false;
+			double last = bodyY( w, box );
+			for ( int i = 0; i < 48; ++i )
+			{
+				w.collideMarked( frame );
+				w.step( frame );
+				const double y = bodyY( w, box );
+				rising = rising || y > last + 1e-5;
+				if ( rising )
+					peak[marked] = std::max( peak[marked], y - kHalf );
+				last = y;
+			}
+		}
+		CHECK( peak[0] > 0.5 && near( peak[1], peak[0], 1e-3 * peak[0] ) );
+	}
+
+	// ---- glancing hits past a marked body: a fast cube passing 0.02 beside
+	// it, and one clipping its top edge, move as they do when it is unmarked
+	// (the look-ahead's longer reach stops nothing) ----
+	{
+		const float frame = 1.0f / 24.0f;
+		// Beside: the gap along z. Clipping: 0.05 into its top edge along y and z.
+		const double offsets[2][2] = { { kHalf, 2 * kHalf + 0.02 }, { 3 * kHalf - 0.05, 2 * kHalf - 0.05 } };
+		for ( int c = 0; c < 2; ++c )
+		{
+			double pos[2][3] = {}, restY[2] = {};
+			float vel[2][3] = {};
+			for ( int marked = 0; marked < 2; ++marked )
+			{
+				Box3DWorld w;
+				CHECK( w.create( ws ) );
+				staticBox( w, 0, -0.5, 5, 0.5 );
+				BodySettings b;
+				const double at[3] = { 0, kHalf, 0 };
+				const BodyHandle resting = w.createBody( b, at, kQid );
+				CHECK( w.createShape( resting, b, cube( 0.0f ) ) );
+				for ( int i = 0; i < 5; ++i )
+					w.step( frame );
+				w.setPreCollideByHandle( resting, marked != 0 );
+				// From 2 to the side along x at 20 m/s, no gravity: past it in 4 frames.
+				BodySettings f = b;
+				f.props.gravityScale = 0.0f;
+				const double from[3] = { -2.0, offsets[c][0] + 1e-3, offsets[c][1] };
+				const BodyHandle fast = w.createBody( f, from, kQid );
+				CHECK( w.createShape( fast, f, cube( 0.0f ) ) );
+				const float along[3] = { 20, 0, 0 }, still[3] = { 0, 0, 0 };
+				CHECK( w.setVelocityByHandle( fast, along, still ) );
+				for ( int i = 0; i < 6; ++i )
+				{
+					w.collideMarked( frame );
+					w.step( frame );
+				}
+				float rot[4], spin[3];
+				CHECK( w.getTransformByHandle( fast, pos[marked], rot ) );
+				CHECK( w.getVelocityByHandle( fast, vel[marked], spin ) );
+				restY[marked] = bodyY( w, resting );
+			}
+			for ( int k = 0; k < 3; ++k )
+				CHECK( near( pos[1][k], pos[0][k], 1e-3 ) && near( vel[1][k], vel[0][k], 1e-3 ) );
+			CHECK( near( restY[1], restY[0], 1e-3 ) );
+			// Beside, it keeps its speed; clipping, it touches (it moves 0.83 a
+			// frame, so it mostly passes through, as without the mark).
+			CHECK( c == 1 ? vel[0][0] < 20.0f - 1e-3f : near( vel[0][0], 20.0, 1e-4 ) );
+		}
 	}
 
 	if ( fails )

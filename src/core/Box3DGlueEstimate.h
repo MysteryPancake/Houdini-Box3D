@@ -63,16 +63,17 @@ inline double glueDenominator( const GlueBody& b, const double pos[3], const flo
 	return 1.0 / static_cast<double>( b.mass ) + dot3( nn, wxr );
 }
 
-// The estimate for one contact point at `pos` with normal `n` pointing from `a`
-// into `b`, the two approaching at `approach` m/s along it (as they move at the
-// end of the step, which is where Bullet reads them). 0 when they are not
+// The estimate for one contact point, at `posA` on `a` and `posB` on `b` (the
+// same place for a touching contact), with normal `n` pointing from `a` into
+// `b`, the two approaching at `approach` m/s along it (as they move at the end
+// of the step, which is where Bullet reads them). 0 when they are not
 // approaching or nothing there takes an impulse.
-inline float glueContactEstimate( const GlueBody& a, const GlueBody& b, const double pos[3], const float n[3],
-								  float approach, float restitution )
+inline float glueContactEstimate( const GlueBody& a, const GlueBody& b, const double posA[3], const double posB[3],
+								  const float n[3], float approach, float restitution )
 {
 	if ( !( approach > 0.0f ) )
 		return 0.0f;
-	const double d = glueDenominator( a, pos, n ) + glueDenominator( b, pos, n );
+	const double d = glueDenominator( a, posA, n ) + glueDenominator( b, posB, n );
 	if ( !( d > 0.0 ) )
 		return 0.0f;
 	const double v = static_cast<double>( approach );

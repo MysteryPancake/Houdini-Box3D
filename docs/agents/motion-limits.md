@@ -31,6 +31,7 @@ Index and rules: [CLAUDE.md](../../CLAUDE.md).
   `airresist` x speed^`dragexp`, so a speed the scale times larger takes that much less), `targetv`, the speed limits
   and `accelmax` times the scale (a limit off at -1 stays off), and `spinresist`, the spin limits and `targetw` as they
   are, since a spin is not scaled. Tests `bullet_drag_limits`, `bullet_glue_drag_limits`, `bullet_accel_limits`,
+  `glue_break_motion_limits` (the frame a bond breaks),
   `solver_sop_speed_limit_bullet`, `solver_sop_pop_drag_bullet`, `solver_sop_world_scale_speed_limit`,
   `solver_sop_world_scale_drag`, `core_motion`.
 * **Wind** (`wind`, `windlift`, `airdensity`, `windmaxspeed`; Box3D Data's Wind folder for points without the last

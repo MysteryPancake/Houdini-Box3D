@@ -13,7 +13,7 @@ the break estimate): [joints-sidefx.md](joints-sidefx.md). Index and rules: [CLA
 * `impact` is written to the primitives and read back when a joint is remade, and a decayed `impact` under
   `kGlueImpactFloor` is 0, so a quiet frame is idle.
 * The bonds are listed by `syncJoints`'s removal loop (no pass of their own). The hits of single bodies come from the
-  step's impulse events in one pass (`glueHitsFromEvents`, on while there are glued bodies), read as one record per
+  step's impulse events in one pass (`collectGlueHits`; the events are on while there are glued bodies), read as one record per
   body pair (`getContactImpulseSums`) with both bodies' node and group looked up once per pair;
   `contactImpulseByHandle` agrees with them for awake bodies in `core_compound`. A compound's pieces take theirs from
   `contactImpulsesByShapeKey`.

@@ -285,6 +285,10 @@ void recordTouches( Box3DSharedState& st, SIM_ObjectArray& objects )
 			dirty.insert( ev.a );
 		if ( ev.b )
 			dirty.insert( ev.b );
+		// A begin whose shape is gone already: a contact collideMarked made, then destroyed by a Glue break before the
+		// step. It names no piece, so it is dropped; the bodies' touching contacts say what they touch now.
+		if ( ev.begin && ( !ev.a || !ev.b ) )
+			continue;
 		const int idA = a ? static_cast<int>( a->pointId ) : kNotAPiece;
 		const int idB = b ? static_cast<int>( b->pointId ) : kNotAPiece;
 		if ( a && stateOf( *a ) )

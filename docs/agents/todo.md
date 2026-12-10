@@ -4,15 +4,10 @@ What is still to do, and what to add to the Box3D fork. Keep each item to a line
 unverified: [status.md](status.md), [status-areas.md](status-areas.md). Index and rules: [CLAUDE.md](../../CLAUDE.md).
 
 * Glue's frame cost on a 3200 brick wall (`bench.py wall:w=80,h=40`, Glue as One Body on; 4.5 ms on 2026-12-04):
-  of Updating Constraint States' 0.7 to 0.85 ms, Advancing Glue is 0.11 to 0.13 (below); Writing Joints is
-  [joint-live-frames.md](joint-live-frames.md)'s "Cost". Glue Hits as a compound (two `collectGlueHits` calls a
-  frame, Substeps 2) on `wall:w=210,h=105,compound=1` (22050 pieces, 2026-12-04) is 0.2 ms a frame at rest and 0.8
-  during the hit, against a 3.4 to 4.5 ms Box3D step. Without Glue as One Body, Applying Glue Materials (the merge
+  Advancing Glue is 0.11 to 0.13 ms (below) and Updating Constraint States 0.6 to 0.7; Writing Joints is
+  [joint-live-frames.md](joint-live-frames.md)'s "Cost". Without Glue as One Body, Applying Glue Materials (the merge
   of the whole group's pieces and a pass over every node's body) on `wall:w=210,h=105,compound=0` (2026-12-05) is
-  0.2 ms a frame in the debris phase, 0 while the wall is hit. Pre-Solve's Estimating Glue Breaks (the trial step,
-  `estimateGlueBreaks`) is not measured on these walls yet. On
-  welds `Glue Hits` is 0.65 a frame (it was 1.5 with a record per contact point: 12500 points a call to convert and
-  look up twice each) from the per-pair records of `getContactImpulseSums`.
+  0.2 ms a frame in the debris phase, 0 while the wall is hit.
   Advancing Glue on that wall (6280 bonds; the bond list is kept between frames, `glueMirror`, and the
   spread goes from the nodes with hits, `GlueGraph`) is 0.11 to 0.13 ms a frame awake, of which the
   spread is a few microseconds. What is left passes over every bond: the decay and break test, and the
@@ -35,18 +30,6 @@ unverified: [status.md](status.md), [status-areas.md](status-areas.md). Index an
   (`bench.py particles:n=3468,frames=160`, box3d: 948 of 3468 boxes still moving at frame 160 with kinematic particles,
   396 with static ones, the pile not asleep in either): the bumpy floor keeps some columns rocking awake. Not looked at
   further.
-* Glue's break timing against Bullet's (breaks before the step, Box3D after it; `glue_row_scene`, Glue as One Body on).
-  A pair landing from 1, 3 or 6 breaks on the same frame in both, at every Strength tried, and its pose shows nothing of
-  the late break (two free boxes sink into the ground just as far). A box dropped 4 on a pair or a row of 4 breaks one
-  frame later in Box3D at Substeps 2 (24 against 23 at Strengths 1.2e4 and 2.4e4) and on the same frame at Substeps 4
-  for the pair at 1.2e4 (not at 2.4e4, nor for the row). The cause is not where in the frame the bond breaks: the
-  falling box is still in free fall (v.y -9.0) at the end of frame 23 with its bottom 0.14 into the pair, Box3D making no
-  contact between two dynamic bodies until the next step's pair update, so no hit exists to break on before frame 24
-  (Substeps 4 gets within the contact margin one substep earlier). Breaking between substeps would not move it; the
-  contact has to be predicted before the step (a shape cast of each moving glued body) or found by an overlap query after it. At Strengths so low that the weight breaks the bonds
-  (3e3), Bullet breaks them on frame 2 to 4 and Box3D on 7 to 10, a different cause: Bullet estimates every contact of
-  the group each frame (a resting body's gravity step is its speed), where Box3D estimates only hits and counts the rest by
-  their real impulse.
 * Bounding Box Inertia ([body-features.md](body-features.md)): a Glue as One Body compound takes the true inertia of
   its merged shapes, where Bullet's chunk sums the pieces' box inertias, so a glued group spins more freely than
   Bullet's. `kBulletInertiaPad` is a fixed length, as Bullet's margin is: a tetrahedron matches at 0.2, 1 and 5 times the
@@ -150,7 +133,7 @@ unverified: [status.md](status.md), [status-areas.md](status-areas.md). Index an
     pieces' forces times their mean mass (4903 for that box), Box3D's the joint's (9807), and a Hard line reads 0 in
     Bullet. Not there: plastic flow, the VEX snippet.
 * Glue as one body (`gluecompound`, `Box3DCompound*.cpp`, how it works: glue-compound.md; on by default, so the
-  glue tests run it; `glue_compound_break`, `glue_compound_load`, `glue_compound_vs_welds`, `glue_compound_beam`,
+  glue tests run it; `glue_compound_break`, `glue_compound_vs_welds`, `glue_compound_beam`,
   `glue_compound_sleep`, `glue_compound_id`, `glue_compound_kinematic`, `glue_compound_many_groups`,
   `glue_compound_guide`, `glue_compound_impacts` and `core_compound` check it). Not covered: pieces with another
   joint or a custom inertia (they stay on welds, as does their whole group), a group changed only by editing a piece's settings

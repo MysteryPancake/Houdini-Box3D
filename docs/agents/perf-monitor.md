@@ -19,11 +19,14 @@ Sub-stages are written out with their whole path (opening an event inside anothe
   Bodies; Updating Constraints (Reading Networks, which makes the joints, Updating Glue Graph,
   Dropping Sticky Welds (only with welds to drop), Planning Groups, Merging Groups, Applying Glue Materials, Filtering
   Glue Contacts); Driving Joints (motors, re-aimed joints, moving world anchors); Updating Motion Limits (the drag, wind
-  and limit attributes); Estimating Glue Breaks (`estimateGlueBreaks`, Glue's trial step); Updating Sticky
+  and limit attributes); Estimating Glue Breaks (`estimateGlueBreaks`: Preparing, the glue groups and compounds;
+  Group Bodies; Marking Bodies; Updating Contacts, `collideMarked`; Reading Points, `closingPointsByHandle`;
+  Estimating, the per-point impulses and each group's merged body), Advancing Glue, Breaking Glue (only
+  with bonds to break); Updating Sticky
   Collisions (and which points have a `__pin`).
 * Stepping Simulation: Applying Forces (per object: Reading Point Forces, Applying Point Forces for an object of point
   forces alone, else Reading Bodies, Evaluating Forces, Applying to Box3D; Clearing Point Forces, Recording Clears),
-  Compound Motion, Glue Hits (`collectGlueHits`: Preparing, Contact Events, Compound Pieces, Loose Pieces),
+  Glue Hits (`collectGlueHits`, while there are glued bodies: Preparing, Contact Events, Compound Pieces, Loose Pieces),
   Sticky Collisions (`collectSticky`, only while a point asks: Finding Contacts, Deciding, only for a step with hits,
   with its Counting Lines, Sorting Hits, Reading Pairs and Making Lines (Copying Geometry: `writableNetworkGeometry`,
   once per network a pair goes to)), Reading Moves, Collecting Contacts (the per-step contacts for Recording
@@ -33,7 +36,7 @@ Sub-stages are written out with their whole path (opening an event inside anothe
   (Taking Data, Setting Pivots, Setting Values), Copying Geometry (`box3dWritableGeometry`), Writing Points (Locking
   Geometry, Finding Points, Hardening Pages, Writing Attributes, Writing Packed Transforms, Releasing Geometry), Agents;
   Writing Points opens per object, and Hardening Pages only for a parallel write); Updating Constraint States (Advancing
-  Glue, Writing Joints, `jointsAfterStep`: Checking Quiet Joints, Listing Joints (`refreshNetworkEntries`, only after
+  Glue, the frame's hits; Writing Joints, `jointsAfterStep`: Checking Quiet Joints, Listing Joints (`refreshNetworkEntries`, only after
   the joints changed), Copying Geometry, Live Frames and Feedback (Saving Local Frames, only when a joint has local
   frames or a rest length to save; Making Attributes; Hardening Pages, only for a parallel write; Placing Joints, the
   per-joint pass; Writing Anchors, the per-point pass), Break

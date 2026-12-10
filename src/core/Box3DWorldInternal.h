@@ -79,17 +79,6 @@ struct Box3DWorld::Impl
 	WorldSettings settings;
 	std::shared_ptr<TaskRunner> tasks; // host threads (null: Box3D's own pool); outlives worldId
 	int liveBodies = 0;				   // every live body
-	// speedSetSinceStep: the fastest point speed given since the last step. Target
-	// transforms of distinct bodies may be set from several threads at once.
-	std::atomic<float> speedSet{ 0.0f };
-	bool trackSpeeds = true; // setTrackSetSpeeds
-	void noteSpeed( float speed )
-	{
-		float was = speedSet.load( std::memory_order_relaxed );
-		while ( speed > was && !speedSet.compare_exchange_weak( was, speed, std::memory_order_relaxed ) )
-		{
-		}
-	}
 	std::vector<std::pair<BodyHandle, BodyHandle>>
 		hitPairs; // updateHitEvents(): (lower, higher) handle, sorted, unique
 

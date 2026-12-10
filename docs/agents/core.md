@@ -47,7 +47,15 @@ per manifold point with `totalNormalImpulse > 0`; position = A's world centre of
 point from this body into the other). `manifoldPointsByHandle` gives every manifold point of the body's contacts,
 speculative ones too (`ManifoldPointInfo`: separation, impulse 0 when it did not push, manifold, triangle and feature,
 `persisted`, both shapes and user data, and a `contact` key both bodies report alike). `getContactImpulseEvents` gives the same points for every awake contact at once
-(the fork's impulse events, on with `enableContactImpulseEvents`); `getContactImpulseSums` gives them as one
+(the fork's impulse events, on with `enableContactImpulseEvents`). `collideMarked( timeStep )` (the fork's
+`b3World_Collide`) updates the contacts of the bodies marked with `setPreCollideByHandle` before the step; every world
+has the fork's `b3World_EnablePreCollideSweep` on, so a marked body's contacts reach as far as their two bodies close
+over the time step (a fast body is found before it arrives). Until the shapes meet (`b3ContactData::apart`) such a
+contact makes no begin event, and `manifoldPointsByHandle` and `touchingByHandle` leave it out. The step leaves its points
+alone, so the body sinks in and is pushed out after the step as it would be unmarked, as in Bullet. `closingPointsByHandle`
+reads a body's manifold points with how fast each closes over `dt` (each body's velocity at its own point, `pos` and
+`otherPos`: its centre of mass plus its anchor, apart for a swept contact; plus a step of gravity for each awake dynamic
+body, also given apart as `fall` / `otherFall`; `ClosingPoint`, `tests/core_compound.cpp`). `getContactImpulseSums` gives the impulses as one
 `ContactImpulseSum` per body pair (the points of a contact are adjacent, so runs of the same two bodies are added).
 `contactImpulsesByShape` sums the same impulses per shape in creation order (Box3D lists a body's shapes newest first,
 so it reverses them), and `contactImpulsesByShapeKey` the same for the touched shapes alone, by shape key, without

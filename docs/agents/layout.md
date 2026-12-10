@@ -38,7 +38,6 @@ src/                  The include root: includes are written "core/Box3DWorld.h"
                         copying and destroying them, outlines, filters, bounds
     Box3DWorldHulls.cpp   Hulls and fits: building a hull from points, the fit cache, pruning, statistics
     Box3DWorldContacts.cpp  Contact impulses and points, impulse / hit / move events
-    Box3DWorldTrial.cpp   The trial step Glue's break estimate collides (trialContacts)
     Box3DWorldJoints.cpp  Box3DWorld's joint methods
     Box3DWorldInternal.h  The world's private state (Impl) and the conversions the Box3DWorld*.cpp files share
     Box3DWorldHulls.h     The process-wide hull and fit caches (HullLibrary, FitLibrary) and hull-building helpers.

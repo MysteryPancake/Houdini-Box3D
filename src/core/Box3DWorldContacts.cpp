@@ -256,6 +256,8 @@ int Box3DWorld::manifoldPointsByHandle( BodyHandle h, std::vector<ManifoldPointI
 	for ( int i = 0; i < n; ++i )
 	{
 		const b3ContactData& cd = data[static_cast<size_t>( i )];
+		if ( cd.apart ) // held ahead by the sweep (collideMarked): not touching yet
+			continue;
 		const uint64_t contact = ( static_cast<uint64_t>( static_cast<uint32_t>( cd.contactId.index1 ) ) << 32 ) |
 								 static_cast<uint64_t>( cd.contactId.generation );
 		const b3BodyId a = b3Shape_GetBody( cd.shapeIdA );
@@ -291,6 +293,106 @@ int Box3DWorld::manifoldPointsByHandle( BodyHandle h, std::vector<ManifoldPointI
 				info.feature = static_cast<int>( mp.triangleFeature );
 				info.persisted = mp.persisted;
 				out.push_back( info );
+			}
+		}
+	}
+	return static_cast<int>( out.size() - before );
+}
+
+namespace
+{
+
+// How a body moves as the next step begins: its velocities, with `dt` of its
+// gravity for an awake dynamic body; nothing for a static or sleeping one.
+// `fall` is the gravity part of `lin`.
+struct BodyMotion
+{
+	b3Pos centre{};
+	b3Vec3 lin{}, ang{}, fall{};
+};
+
+BodyMotion motionOf( b3BodyId id, float dt, b3Vec3 gravity )
+{
+	BodyMotion m;
+	m.centre = b3Body_GetWorldCenter( id );
+	const b3BodyType type = b3Body_GetType( id );
+	if ( type == b3_staticBody || !b3Body_IsAwake( id ) )
+		return m;
+	m.lin = b3Body_GetLinearVelocity( id );
+	m.ang = b3Body_GetAngularVelocity( id );
+	if ( type == b3_dynamicBody )
+	{
+		m.fall = b3MulSV( dt * b3Body_GetGravityScale( id ), gravity );
+		m.lin = b3Add( m.lin, m.fall );
+	}
+	const bool finite = std::isfinite( m.lin.x ) && std::isfinite( m.lin.y ) && std::isfinite( m.lin.z ) &&
+						std::isfinite( m.ang.x ) && std::isfinite( m.ang.y ) && std::isfinite( m.ang.z );
+	if ( !finite )
+		m.lin = m.ang = m.fall = b3Vec3{ 0.0f, 0.0f, 0.0f };
+	return m;
+}
+
+b3Vec3 velocityAt( const BodyMotion& m, const double p[3] )
+{
+	const b3Vec3 r{ static_cast<float>( p[0] - static_cast<double>( m.centre.x ) ),
+					static_cast<float>( p[1] - static_cast<double>( m.centre.y ) ),
+					static_cast<float>( p[2] - static_cast<double>( m.centre.z ) ) };
+	return b3Add( m.lin, b3Cross( m.ang, r ) );
+}
+
+} // namespace
+
+int Box3DWorld::closingPointsByHandle( BodyHandle h, float dt, std::vector<ClosingPoint>& out ) const
+{
+	if ( !h || !isValid() )
+		return 0;
+	const b3BodyId id = b3LoadBodyId( h );
+	if ( !b3Body_IsValid( id ) )
+		return 0;
+	thread_local std::vector<b3ContactData> data;
+	const int n = fetchContacts( id, data );
+	const size_t before = out.size();
+	const b3Vec3 gravity = b3World_GetGravity( myImpl->worldId );
+	const BodyMotion mine = motionOf( id, dt, gravity );
+	for ( int i = 0; i < n; ++i )
+	{
+		const b3ContactData& cd = data[static_cast<size_t>( i )];
+		const b3BodyId a = b3Shape_GetBody( cd.shapeIdA );
+		const b3BodyId b = b3Shape_GetBody( cd.shapeIdB );
+		const bool thisIsA = B3_ID_EQUALS( a, id );
+		const b3BodyId other = thisIsA ? b : a;
+		const BodyMotion theirs = motionOf( other, dt, gravity );
+		const float sgn = thisIsA ? 1.0f : -1.0f; // the manifold normal points from A to B
+		ClosingPoint p;
+		p.body = h;
+		p.other = b3StoreBodyId( other );
+		p.shape = b3StoreShapeId( thisIsA ? cd.shapeIdA : cd.shapeIdB );
+		p.otherShape = b3StoreShapeId( thisIsA ? cd.shapeIdB : cd.shapeIdA );
+		p.otherUserData = b3Body_GetUserData( other );
+		for ( int m = 0; m < cd.manifoldCount; ++m )
+		{
+			const b3Manifold& man = cd.manifolds[m];
+			const b3Vec3 normal = b3MulSV( sgn, man.normal );
+			p.normal[0] = normal.x;
+			p.normal[1] = normal.y;
+			p.normal[2] = normal.z;
+			p.fall = b3Dot( mine.fall, normal );
+			p.otherFall = -b3Dot( theirs.fall, normal );
+			for ( int k = 0; k < man.pointCount; ++k )
+			{
+				const b3ManifoldPoint& mp = man.points[k];
+				// Each body's anchor is relative to its own centre of mass.
+				const b3Vec3 anchor = thisIsA ? mp.anchorA : mp.anchorB;
+				const b3Vec3 otherAnchor = thisIsA ? mp.anchorB : mp.anchorA;
+				p.pos[0] = static_cast<double>( mine.centre.x ) + static_cast<double>( anchor.x );
+				p.pos[1] = static_cast<double>( mine.centre.y ) + static_cast<double>( anchor.y );
+				p.pos[2] = static_cast<double>( mine.centre.z ) + static_cast<double>( anchor.z );
+				p.otherPos[0] = static_cast<double>( theirs.centre.x ) + static_cast<double>( otherAnchor.x );
+				p.otherPos[1] = static_cast<double>( theirs.centre.y ) + static_cast<double>( otherAnchor.y );
+				p.otherPos[2] = static_cast<double>( theirs.centre.z ) + static_cast<double>( otherAnchor.z );
+				p.separation = mp.separation;
+				p.approach = b3Dot( b3Sub( velocityAt( mine, p.pos ), velocityAt( theirs, p.otherPos ) ), normal );
+				out.push_back( p );
 			}
 		}
 	}
@@ -421,6 +523,8 @@ int Box3DWorld::touchingByHandle( BodyHandle h, std::vector<TouchingBody>& out )
 	for ( int i = 0; i < n; ++i )
 	{
 		const b3ContactData& cd = data[static_cast<size_t>( i )];
+		if ( cd.apart ) // held ahead by the sweep (collideMarked): not touching yet
+			continue;
 		const b3BodyId a = b3Shape_GetBody( cd.shapeIdA );
 		const bool thisIsA = B3_ID_EQUALS( a, id );
 		const b3ShapeId mine = thisIsA ? cd.shapeIdA : cd.shapeIdB;

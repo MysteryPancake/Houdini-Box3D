@@ -91,12 +91,6 @@ struct Box3DCompound
 	// are written (refreshLivePoses).
 	b3dop::BodyPose livePose;
 	bool livePoseOk = false;
-	// For the inertial load (glueCompoundLoad): its motion before and after the
-	// last Box3D step, and its pose after it, read once per step
-	// (addCompoundGlueHits).
-	b3dop::MergedBody stepPre, stepPost;
-	bool stepPreOk = false;
-	b3dop::BodyPose postPose;
 	// Drag and speed limits (refreshCompoundMotion): its pieces' combined, as
 	// Bullet's glue cluster takes them, and whether there are any. pieceForce /
 	// pieceTorque: the forces its pieces put on it in this Box3D step (about its

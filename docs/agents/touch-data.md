@@ -8,7 +8,8 @@ siblings; array attributes, `GA_RWHandleIA`). Every shape is made
 with `enableContactEvents`, so Box3D pushes a begin or end event whenever a contact starts or stops touching (a push per
 change, read only while some object asks). `collectTouches` appends them after every Box3D step (Box3D clears them each
 step; the end events include contacts destroyed between steps, one side of which may be a deleted shape: handle 0).
-The events only say which bodies changed: `recordTouches` reads each such body's touching contacts
+A begin event with such a side is dropped: `collideMarked` made the contact and a Glue break destroyed it before the
+step. The events only say which bodies changed: `recordTouches` reads each such body's touching contacts
 (`Box3DWorld::touchingByHandle`, Box3D's own touching flag, speculative points included), so the written set is what
 Box3D has now whatever happened (a rebuilt world, a deleted body, the option switched on mid-run). A glued piece is
 read through its compound's body and told apart by the shape (`PieceResolver`); a body with no user data that is not a

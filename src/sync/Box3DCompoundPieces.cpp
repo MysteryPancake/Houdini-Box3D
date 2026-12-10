@@ -24,19 +24,6 @@
 
 using namespace compoundsync;
 
-void recordCompoundMotion( Box3DSharedState& st )
-{
-	if ( st.glueCompoundLoad <= 0.0f )
-		return;
-	for ( auto& c : st.compounds )
-	{
-		b3dop::MergedBody mb;
-		bool awake = false;
-		c->stepPreOk = st.world.isAwakeByHandle( c->body ) && bodyMotion( st.world, c->body, mb, awake ) && awake;
-		c->stepPre = mb;
-	}
-}
-
 void expandCompoundMoves( Box3DSharedState& st )
 {
 	if ( st.compounds.empty() )
@@ -205,10 +192,9 @@ int memberOfShape( const Box3DCompound& c, uint64_t key )
 	return it == c.shapeMembers.end() || it->first != key ? -1 : it->second;
 }
 
-// memberOfShape, making shapeMembers again once per call of
-// addCompoundGlueHits (`remade`) when a key is missing: shapes recreated with
-// the same count leave the table stale.
-int memberOfHit( const Box3DSharedState& st, Box3DCompound& c, uint64_t key, bool& remade )
+} // namespace
+
+int compoundsync::memberOfHit( const Box3DSharedState& st, Box3DCompound& c, uint64_t key, bool& remade )
 {
 	const int k = memberOfShape( c, key );
 	if ( k >= 0 || remade )
@@ -218,8 +204,6 @@ int memberOfHit( const Box3DSharedState& st, Box3DCompound& c, uint64_t key, boo
 	refreshShapeMembers( st, c );
 	return memberOfShape( c, key );
 }
-
-} // namespace
 
 void addCompoundGlueHits( Box3DSharedState& st, Box3DCompound& c, int group )
 {
@@ -231,52 +215,18 @@ void addCompoundGlueHits( Box3DSharedState& st, Box3DCompound& c, int group )
 		return glueIgnoresContact( st, other, group );
 	};
 	st.world.contactImpulsesByShapeKey( c.body, c.shapeHits, group >= 0 ? &sameGroup : nullptr );
-	const bool load = st.glueCompoundLoad > 0.0f && c.stepPreOk;
-	if ( !load && c.shapeHits.empty() )
+	if ( c.shapeHits.empty() )
 		return;
 	refreshShapeMembers( st, c );
 	bool remade = false;
-	if ( !load )
-	{
-		for ( const b3dop::ShapeImpulse& s : c.shapeHits )
-		{
-			const int k = memberOfHit( st, c, s.shape, remade );
-			if ( k < 0 )
-				continue;
-			const int node = c.members[static_cast<size_t>( k )].glueNode;
-			if ( node >= 0 )
-				st.glueNodes[static_cast<size_t>( node )].hits += s.impulse;
-		}
-		return;
-	}
-	// Inertial load: slowing the whole body at one point also loads the pieces
-	// away from it. A piece takes at least the impulse it needs to follow the
-	// body's change of motion (a piece touching the ground keeps its contact
-	// hit when that is larger).
-	bool awake = false;
-	if ( !bodyPose( st.world, c.body, c.postPose ) || !bodyMotion( st.world, c.body, c.stepPost, awake ) )
-		c.stepPost.ok = false;
-	thread_local std::vector<float> memberHits;
-	memberHits.assign( c.members.size(), 0.0f );
 	for ( const b3dop::ShapeImpulse& s : c.shapeHits )
 	{
 		const int k = memberOfHit( st, c, s.shape, remade );
-		if ( k >= 0 )
-			memberHits[static_cast<size_t>( k )] += s.impulse;
-	}
-	for ( size_t k = 0; k < c.members.size(); ++k )
-	{
-		const Box3DCompoundMember& m = c.members[k];
-		if ( m.glueNode < 0 )
+		if ( k < 0 )
 			continue;
-		float hits = memberHits[k];
-		if ( c.stepPre.ok && c.stepPost.ok )
-		{
-			double com[3];
-			centreOf( placed( c.postPose, m ), m, com );
-			hits = std::max( hits, st.glueCompoundLoad * b3dop::pieceLoad( c.stepPre, c.stepPost, com, m.mass ) );
-		}
-		st.glueNodes[static_cast<size_t>( m.glueNode )].hits += hits;
+		const int node = c.members[static_cast<size_t>( k )].glueNode;
+		if ( node >= 0 )
+			st.glueNodes[static_cast<size_t>( node )].hits += s.impulse;
 	}
 }
 

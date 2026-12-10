@@ -15,7 +15,7 @@ hold for any Substeps. Box3D clears its move, joint and hit events at the start 
 every Box3D step: moves by body, joints over their force / torque threshold destroyed right after the step they broke
 in (`breakJointsInStep`, so later steps run without them) and listed in `brokenThisFrame` (marked broken once, in
 Updating Constraint States), and hit pairs into `hitPairs` when Impact Min Speed is on (`hitsCollected`). Glue's hits
-(`glueHitsFromEvents`) and Impacts read Box3D's contact impulse events after every Box3D step (`collectImpacts`,
+(`collectGlueHits`) and Impacts read Box3D's contact impulse events after every Box3D step (`collectImpacts`,
 `impactsCollected`, appended; the world makes them only while some object has Add Impact Data or there are glued
 bodies), so a frame's impulses add up over its steps: a contact an earlier step already recorded (same bodies and
 side, position to about 1 cm; looked up in `impactSlots`) takes the impulse instead of a new record, so Substeps do
@@ -32,6 +32,10 @@ followSourceSops   animated pieces take their source SOP's pose (body-features.m
 syncFromGeometry   per object syncObject(); syncAffectorBodies (Static Objects); remove gone bodies; placeSourceStarts; syncJoints; syncCompounds; applyGlueMaterials; applyGlueNoCollide;
                    pruneHulls; warnings
 startSourceVelocities  bodies just made for moving followers and deforming pieces start a step back, with their pose as the target
+estimateGlueBreaks, advanceGlue, breakGlueBeforeStep   Glue breaks on the contacts as the frame begins, so the steps
+                   run without those bonds (joints-sidefx.md)
+refreshMotion, refreshCompoundMotion, refreshAccelLimits   drag, wind and limits (motion-limits.md); after the break, so
+                   the compounds and pieces it makes have theirs
 world.step         n = Substeps (`substeps`, at least 1; 1 when stepDt is 0). Each of the n steps: applyExternalForces (Box3D clears
                    forces every step), b3World_Step(stepDt / n, subSteps = Constraint Iterations), then its move events are merged
                    into st.moves by body (Box3D clears them every step; the last event wins, so fell-asleep survives).
@@ -39,6 +43,7 @@ world.step         n = Substeps (`substeps`, at least 1; 1 when stepDt is 0). Ea
                    centre of mass, plus point force / torque -> applyForceByHandle
 expandCompoundMoves  Glue as One Body: a move event per piece of a moved compound (glue-compound.md)
 writeResultsBack   awake dynamic bodies (move events): P / orient / v / w / packed transform / awake; animated pieces: v / w
+advanceGlue        the frame's hits make each Glue bond's `impact`
 jointsAfterStep    broken joints, feedback and live frames onto the networks (joint-networks.md, joint-live-frames.md)
 writeSticky        sticky collisions' lines (sticky.md)
 updatePins         `__pin` lines added and released, pinned pieces stopped (pins.md)

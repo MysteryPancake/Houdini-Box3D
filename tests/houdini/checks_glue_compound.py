@@ -25,7 +25,7 @@ from b3dtest import (
 )
 from checks_constraints import broken_count
 from checks_output import impact_records
-from checks_sop_common import edit_each_step, PORTED, set_solver, sop_glue
+from checks_sop_common import configured_boxes, edit_each_step, PORTED, set_solver, sop_glue, sop_joints
 
 _COUNTER = itertools.count()
 
@@ -157,7 +157,7 @@ def pusher_run(strength, compound, frames, speed):
 
 def topple_run(kind, speed):
     """A kinematic piece (animated, moved along x at `speed`) hits the top of a column of 4 glued boxes (Strength 5e3,
-    which the standing column holds), `kind` compound (Glue as One Body), welds (it off) or bullet (RBD Bullet Solver).
+    whose resting weight breaks one bond in Bullet), `kind` compound (Glue as One Body), welds (it off) or bullet (RBD Bullet Solver).
     Returns {frame: bonds broken} for frames 2, 24 and 48, "all" (the first frame all 3 are broken, or None) and "pos"
     (the boxes' x and y on frame 24)."""
     pieces = [dict(GROUND, attrs={"active": 0, "animated": 0})]
@@ -189,8 +189,8 @@ def test_glue_compound_kinematic():
     modes. (2) Two boxes glued in a row to a kinematic piece: a bond to a body that does not simulate has a side that
     never moves, so the group is not made one body, and the boxes are carried: the first is 1 m and the second 2 m from
     the kinematic piece (within 0.3), nothing breaks. (3) The piece hits the top of a column of 4 glued boxes (a Strength
-    of 5e3, which the standing column holds): on welds the bonds go as RBD Bullet Solver's (two by frame 24, the third by
-    48); as one body all 3 go on frame 14, which is INFO."""
+    of 5e3, at which the resting weight breaks one bond by frame 2): on welds the bonds go as RBD Bullet Solver's (one by
+    frame 2, two by frame 24, the third by 48), and one by frame 2 as one body too; when all 3 go as one body is INFO."""
     original = hou.fps()
     hou.setFps(24)
     results = []
@@ -248,14 +248,14 @@ def test_glue_compound_kinematic():
 
         # (3) toppled
         runs = {kind: topple_run(kind, speed) for kind in ("compound", "welds", "bullet")}
-        standing = [runs[kind][2] for kind in ("compound", "welds")]
         welds, bullet, compound = runs["welds"], runs["bullet"], runs["compound"]
-        # On welds the bonds go as Bullet's: two by frame 24, the third by 48; Bullet breaks one before the hit.
-        ok = standing == [0, 0] and welds[24] == 2 and bullet[24] == 2 and welds[48] == 3 and bullet[48] == 3
+        # On welds the bonds go as Bullet's: one to the resting weight by frame 2, two by frame 24, the third by 48.
+        standing = [runs[kind][2] for kind in ("compound", "welds")]
+        ok = standing == [bullet[2]] * 2 and welds[24] == 2 and bullet[24] == 2 and welds[48] == 3 and bullet[48] == 3
         results.append(Result("glue_compound_kinematic", Result.PASS if ok else Result.FAIL,
                               f"toppled, on welds: broken on frame 2 {welds[2]}, 24 {welds[24]}, 48 {welds[48]} (RBD Bullet "
-                              f"Solver {bullet[2]}, {bullet[24]}, {bullet[48]}; expected 2 and 3 by frames 24 and 48), none broken "
-                              f"on frame 2 on welds or as one body: {standing == [0, 0]}"))
+                              f"Solver {bullet[2]}, {bullet[24]}, {bullet[48]}; expected 2 and 3 by frames 24 and 48), Bullet's count "
+                              f"on frame 2 on welds and as one body: {standing == [bullet[2]] * 2}"))
         gap = max(max(abs(a - b) for a, b in zip(p, q)) for p, q in zip(compound["pos"], welds["pos"]))
         results.append(Result("glue_compound_kinematic", Result.INFO,
                               f"toppled, as one body: broken on frame 2 {compound[2]}, 24 {compound[24]}, 48 {compound[48]} "
@@ -462,6 +462,35 @@ def test_glue_compound_touch():
     return [Result("glue_compound_touch", Result.PASS if ok else Result.FAIL, "; ".join(rows))]
 
 
+def test_glue_break_touch():
+    """Add Touch Data when a hit breaks glue before the step: a 1000 kg box (point 2) moving down at 10 m/s starts 1 cm
+    above one of two glued boxes resting on the ground (point 3), so the first frame's estimate makes the contact and
+    breaks the bond. No piece's `touchbegan` or `touchended` holds -1 for the compound shapes the break destroyed:
+    every contact is with a piece."""
+    pieces = [{"size": (1, 1, 1), "center": (0, 0.5, 0), "attrs": {"active": 1}},
+              {"size": (1, 1, 1), "center": (1, 0.5, 0), "attrs": {"active": 1}},
+              {"size": (1, 1, 1), "center": (0, 1.51, 0), "attrs": {"active": 1, "v": (0.0, -10.0, 0.0)}},
+              dict(GROUND, attrs={"active": 0})]
+    dop, _names = glue_scene(tag("glue_break_touch"), pieces, [(0, (0.5, 0.5, 0), 1, (0.5, 0.5, 0))], 5e3,
+                             keep_velocity=True, touch=True, kind=PORTED)
+
+    def sample(sim, f):
+        geo = sim.findObject("pieces").geometry()
+        lists = []
+        if geo.findPointAttrib("touchids"):
+            lists = [(tuple(p.attribValue("touchbegan")), tuple(p.attribValue("touchended"))) for p in geo.points()]
+        return lists, broken_count(sim) or 0
+
+    track = step(dop, 12, sample)
+    broke = next((f for f in sorted(track) if track[f][1] >= 1), None)
+    false_ids = {f: track[f][0] for f in sorted(track) if any(-1 in ids for pair in track[f][0] for ids in pair)}
+    touched = any(2 in began for f in track for began, _ended in track[f][0][:2])
+    ok = broke is not None and touched and not false_ids
+    return [Result("glue_break_touch", Result.PASS if ok else Result.FAIL,
+                   f"bond broken on frame {broke}; the falling box touched a glued one: {touched}; frames with -1 in "
+                   f"(touchbegan, touchended) per point: {false_ids}")]
+
+
 def test_glue_group_no_contacts():
     """Pieces of one glue group do not touch each other, bonded or not. Box 1 on box 0 and a tall box 2 beside them, with
     bonds from 2 to each (0 and 1 share a face and are not bonded), fall onto the ground (point 3) as one body and on
@@ -532,10 +561,55 @@ def test_glue_shared_ground():
                    f"0.3 and over 0.5)")]
 
 
+def hit_glue_run(label, n, strengths, attrs, frames=8):
+    """`n` boxes glued in a row along x with no gravity, the point attributes `attrs` on each, hit on the second from
+    the end at -x by a free box coming along z at 30 m/s. strengths: each bond's `strength` (-1 never breaks). Returns
+    {frame: (bonds broken, [v of each glued box])}."""
+    pieces = [{"size": (1, 1, 1), "center": (i, 0, 0), "attrs": dict(attrs, active=1)} for i in range(n)]
+    pieces.append({"size": (1, 1, 1), "center": (1, 0, -3), "attrs": {"active": 1, "v": (0.0, 0.0, 30.0)}})
+    path, names = configured_boxes(tag(label) + "_pieces", pieces)
+    network = constraint_lines(tag(label) + "_network",
+                               [(names[i], (i + 0.5, 0, 0), names[i + 1], (i + 0.5, 0, 0), "Glue", {"strength": s})
+                                for i, s in enumerate(strengths)])
+    net = sop_joints(tag(label), path, network, [("glueconrel", {"strength": 1.0})], line_attrs={"strength": 1.0},
+                     gravity=(0, 0, 0), parms={"gluecompound": 1})
+
+    def look(sim, f):
+        points = sim.findObject("pieces").geometry().points()
+        v = {p.attribValue("name"): hou.Vector3(p.attribValue("v")) for p in points}
+        return broken_count(sim) or 0, [v[name] for name in names[:n]]
+
+    return step(net, frames, look)
+
+
+def test_glue_break_motion_limits():
+    """The speed and acceleration limits of glued pieces hold on the frame a hit breaks their bonds, with Glue as One
+    Body: the break comes before the step, so the bodies it makes need their limits that same frame. (1) A row of 4 boxes
+    whose middle bond alone can break (`speedmax` 1, `spinmax` 0) splits into two compounds, and no box is ever faster
+    than 1 m/s. (2) A pair (`accelmax` 24, 1 m/s a frame at 24 fps) comes apart into single boxes, and no box's velocity
+    ever changes by more than 1 m/s in a frame."""
+    original = hou.fps()
+    hou.setFps(24)
+    try:
+        split = hit_glue_run("limit_split", 4, (-1.0, 1.0, -1.0), {"speedmax": 1.0, "spinmax": 0.0})
+        apart = hit_glue_run("limit_apart", 2, (1.0,), {"accelmax": 24.0, "angaccelmax": 0.0})
+    finally:
+        hou.setFps(original)
+    speed = max(v.length() for _, velocities in split.values() for v in velocities)
+    change = max((b - a).length() for f in apart if f - 1 in apart for a, b in zip(apart[f - 1][1], apart[f][1]))
+    broke = (split[max(split)][0], apart[max(apart)][0])
+    ok = broke == (1, 1) and 0.5 < speed < 1.01 and 0.5 < change < 1.01
+    return [Result("glue_break_motion_limits", Result.PASS if ok else Result.FAIL,
+                   f"bonds broken {broke[0]} and {broke[1]} (expected 1 and 1); the split row's fastest box {speed:.2f} "
+                   f"m/s, the pair's largest change in a frame {change:.2f} m/s (expected 0.5 to 1.01)")]
+
+
 TESTS = {
+    "glue_break_motion_limits": test_glue_break_motion_limits,
     "glue_shared_ground": test_glue_shared_ground,
     "glue_group_no_contacts": test_glue_group_no_contacts,
     "glue_compound_touch": test_glue_compound_touch,
+    "glue_break_touch": test_glue_break_touch,
     "glue_compound_guide": test_glue_compound_guide,
     "glue_compound_impacts": test_glue_compound_impacts,
     "glue_compound_id": test_glue_compound_id,

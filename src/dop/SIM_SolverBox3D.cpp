@@ -170,11 +170,6 @@ const SIM_DopDescription* SIM_SolverBox3D::getDescription()
 			.toggle( "gluecompound", "Glue as One Body", true,
 					 "Run each group of glued pieces as one rigid body: stiffer "
 					 "and faster for large chunks." )
-			.number( "gluecompoundload", "Glue Inertial Load", 0.0, R{ 0, 10 },
-					 "Also breaks glued bonds away from a hit, by the load that "
-					 "slowing the whole body puts on them. 0 is off, 1 is "
-					 "physical.",
-					 "{ gluecompound == 0 }" )
 			.toggle( "compoundids", "Write Compound IDs", false,
 					 "Write each glued piece's compound_id on its point: the "
 					 "lowest point id in its compound, -1 once it is out of one.",
@@ -535,9 +530,6 @@ SIM_Solver::SIM_Result SIM_SolverBox3D::solveStep( SIM_ObjectArray& allObjects, 
 	std::lock_guard<std::mutex> lock( st->mutex );
 
 	st->writtenObjects.clear(); // before the step's first write (followSourceSops)
-	// Only Glue's break estimate reads the speeds the sync gives: noted while the last frame had glue, or in a world
-	// made this step (its glue is made by this sync).
-	st->world.setTrackSetSpeeds( !st->glueNodes.empty() || st->syncStamp == 0 );
 	{
 		UT_PerfMonAutoSolveEvent perf( this, "Pre-Solve}/{Updating Animated Objects" );
 		followSourceSops( *st, objects, now, dt, this );
@@ -565,8 +557,7 @@ SIM_Solver::SIM_Result SIM_SolverBox3D::solveStep( SIM_ObjectArray& allObjects, 
 		return cancel();
 	// Impacts and Glue's hits read Box3D's impulse events, made only while
 	// something wants them.
-	st->glueHitsFromEvents = !st->glueNodes.empty();
-	st->world.enableContactImpulseEvents( wantsImpacts( *st ) || st->glueHitsFromEvents );
+	st->world.enableContactImpulseEvents( wantsImpacts( *st ) || !st->glueNodes.empty() );
 
 	// Substeps: the frame is split into n whole Box3D steps of subDt, each with
 	// its own collision detection and Constraint Iterations. st->stepDt stays the
@@ -585,6 +576,21 @@ SIM_Solver::SIM_Result SIM_SolverBox3D::solveStep( SIM_ObjectArray& allObjects, 
 		driveWorldAnchors( *st ); // world anchors that move, over the frame
 	}
 	{
+		// Bullet's order: the glue's estimates from the contacts as the frame
+		// begins, spread, and the bonds they put over their Strength broken
+		// before the steps. Before the motion limits, so the compounds and pieces
+		// a break makes get theirs this frame.
+		{
+			UT_PerfMonAutoSolveEvent perf( this, "Pre-Solve}/{Estimating Glue Breaks" );
+			estimateGlueBreaks( *st, this );
+		}
+		{
+			UT_PerfMonAutoSolveEvent perf( this, "Pre-Solve}/{Advancing Glue" );
+			advanceGlue( *st, st->stepDt, true );
+		}
+		breakGlueBeforeStep( *st, this );
+	}
+	{
 		const UT_Vector3 wind = getAmbientWind();
 		const float v[3] = { wind.x(), wind.y(), wind.z() };
 		for ( int k = 0; k < 3; ++k )
@@ -597,10 +603,6 @@ SIM_Solver::SIM_Result SIM_SolverBox3D::solveStep( SIM_ObjectArray& allObjects, 
 		refreshMotion( *st, objects ); // drag, speed limit and wind attributes
 		refreshCompoundMotion( *st );  // ... combined for Glue as One Body
 		refreshAccelLimits( *st );	   // the bodies with accelmax / angaccelmax
-	}
-	{
-		UT_PerfMonAutoSolveEvent perf( this, "Pre-Solve}/{Estimating Glue Breaks" );
-		estimateGlueBreaks( *st ); // Bullet's trial step, from the speeds the frame begins with
 	}
 	{
 		UT_PerfMonAutoSolveEvent perf( this, "Pre-Solve}/{Updating Sticky Collisions" );
@@ -634,19 +636,15 @@ SIM_Solver::SIM_Result SIM_SolverBox3D::solveStep( SIM_ObjectArray& allObjects, 
 			const ForceStats fs = applyExternalForces( *st, objects, getForcesWake(), subDt, this );
 			warnCount( objects, fs.nonFinite, kNonFiniteForce );
 		}
-		{
-			UT_PerfMonAutoSolveEvent e( this, "Stepping Simulation}/{Compound Motion" );
-			recordCompoundMotion( *st );
-		}
 		stepWorld( this, st->world, subDt );
+		{
+			UT_PerfMonAutoSolveEvent e( this, "Stepping Simulation}/{Glue Hits" );
+			collectGlueHits( *st, this );
+		}
 		if ( wantHits )
 		{
 			st->world.updateHitEvents();
 			st->hitsCollected = true;
-		}
-		{
-			UT_PerfMonAutoSolveEvent e( this, "Stepping Simulation}/{Glue Hits" );
-			collectGlueHits( *st, this );
 		}
 		collectTouches( *st );
 		collectSticky( *st, objects, false, this ); // the frame's only step: the next sync makes the joints
@@ -685,10 +683,6 @@ SIM_Solver::SIM_Result SIM_SolverBox3D::solveStep( SIM_ObjectArray& allObjects, 
 				forceStats.nonFinite = std::max( forceStats.nonFinite, fs.nonFinite );
 			}
 			{
-				{
-					UT_PerfMonAutoSolveEvent e( this, "Stepping Simulation}/{Compound Motion" );
-					recordCompoundMotion( *st );
-				}
 				stepWorld( this, st->world, subDt );
 				// Before the glue reads them; appended across the frame's steps.
 				if ( collectHits )
@@ -749,8 +743,10 @@ SIM_Solver::SIM_Result SIM_SolverBox3D::solveStep( SIM_ObjectArray& allObjects, 
 	{
 		UT_PerfMonAutoSolveEvent perf( this, "Post-Solve}/{Updating Constraint States" );
 		{
+			// The frame's hits make each bond's `impact` (no decay: that was
+			// before the steps).
 			UT_PerfMonAutoSolveEvent e( this, "Post-Solve}/{Updating Constraint States}/{Advancing Glue" );
-			advanceGlue( *st, st->stepDt );
+			advanceGlue( *st, 0.0f, false );
 		}
 		st->constraintAgeDt = getEnableAging() ? static_cast<float>( dt ) : 0.0f;
 		{
@@ -912,7 +908,6 @@ bool SIM_SolverBox3D::syncFromGeometry( SIM_Box3DWorld& worldData, SIM_ObjectArr
 	st->reapAtFrameEnd = getReapAtFrameEnd();
 	st->glueCompounds = getGlueCompound();
 	st->compoundIds = getCompoundIds();
-	st->glueCompoundLoad = std::max( 0.0f, static_cast<float>( getGlueCompoundLoad() ) );
 	st->removedBodies.clear();
 	st->bodiesAdded = false;
 	st->allNetworksDirty = false;

@@ -47,7 +47,7 @@ void refreshLivePoses( Box3DSharedState& st );
 int compoundGlueGroup( const Box3DSharedState& st, const Box3DCompound& c );
 
 // Whether `body` is a glue node of glue group `group` or the body of a compound
-// of it (st.compoundGroup, made by collectGlueHits).
+// of it (st.compoundGroup, made by estimateGlueBreaks and collectGlueHits).
 bool glueSameGroup( const Box3DSharedState& st, b3dop::BodyHandle body, int group );
 
 // Whether a glued body's contact with `other` is no hit: `other` is of the glue
@@ -61,10 +61,6 @@ bool glueSameGroup( const Box3DSharedState& st, b3dop::BodyHandle body, int grou
 // (`solver_sop_break_impact_bullet`).
 inline constexpr float kMovingKinematicSpeed2 = 1e-4f;
 bool glueIgnoresContact( const Box3DSharedState& st, b3dop::BodyHandle other, int group );
-
-// Before every Box3D step with Glue Inertial Load on: each compound's motion,
-// which the load of its pieces is worked out from (`pieceLoad`).
-void recordCompoundMotion( Box3DSharedState& st );
 
 // Makes st.glueSlots, st.looseGlueNodes and each member's glueNode again if
 // the compounds (compoundsVersion) or the glue graph (glueNodesVersion) changed
@@ -80,10 +76,9 @@ int glueNodeIndex( const Box3DSharedState& st, b3dop::BodyHandle h );
 Box3DCompound* compoundOfPiece( const Box3DSharedState& st, b3dop::BodyHandle h, int& member );
 
 // After each Box3D step: the glue's hits on a compound's pieces, added to
-// their glue nodes' `hits`. A piece takes the impulse of the contacts on its
-// shapes, and with Glue Inertial Load at least its load (pieceLoad). Nothing if
-// the compound sleeps or is not dynamic (hits land on moving bodies), so a
-// sleeping compound costs one check. `group`: its glue group
+// their glue nodes' `hits`: a piece takes the impulse of the contacts on its
+// shapes. Nothing if the compound sleeps or is not dynamic (hits land on moving
+// bodies), so a sleeping compound costs one check. `group`: its glue group
 // (compoundGlueGroup), whose contacts are weight, not hits.
 void addCompoundGlueHits( Box3DSharedState& st, Box3DCompound& c, int group );
 

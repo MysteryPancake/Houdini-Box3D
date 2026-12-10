@@ -8,7 +8,6 @@
 - Sticky collisions need a constraint network with Glue data and pieces with a unique point `name`. The pieces stick from the substep they hit in, and the Glue line appears at the end of that frame.
 - A `__pin` takes hold one frame after it is set and lets go one frame after it is cleared, as with Bullet. With Overwrite with SOP on, a pinned piece slowly sinks, as in Bullet.
 - Active pieces in the same glued group do not collide with each other until their bonds break, as with Bullet.
-- Glue Inertial Load (Forces tab, Glue folder, off by default) breaks glue bonds farther from a hit too. Raise it if a glued object only breaks at the point it lands on.
 - Bullet's collision padding and solver settings (ERP, CFM, iterations) are ignored. Use Substeps and the contact settings instead. Substeps 1 at 24 fps gives soft contacts.
 - `bullet_want_deactivate`, `bullet_sleeping`, `bullet_ignore` and `min_activation_impulse` are not read. Use `enablesleep`, `awake` and `enabled` instead.
 - Points sharing a `name` are separate bodies, as with Bullet.

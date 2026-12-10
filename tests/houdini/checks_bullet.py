@@ -3012,10 +3012,9 @@ def test_bullet_constraint_properties_scaling():
     return results
 
 
-def corner_cube_run(kind, strength, load=None, frames=36):
+def corner_cube_run(kind, strength, frames=36):
     """A 3 x 3 x 3 block of 1 m boxes glued to their neighbours (54 bonds), turned so a corner points down, its centre
-    at y 4.5 over the ground, at Glue Strength `strength`, `load` the Box3D Solver's Glue Inertial Load: the bonds
-    broken on the last frame."""
+    at y 4.5 over the ground, at Glue Strength `strength`: the bonds broken on the last frame."""
     turn = hou.hmath.buildRotate((45.0, 0.0, 35.264))
     centre = hou.Vector3(0.0, 4.5, 0.0)
     place = lambda v: hou.Vector3(v) * turn + centre  # noqa: E731
@@ -3023,7 +3022,7 @@ def corner_cube_run(kind, strength, load=None, frames=36):
     pieces = [{"size": (1, 1, 1), "center": tuple(place(c)), "rotate": (45.0, 0.0, 35.264), "attrs": {"active": 1}}
               for c in cells]
     pieces.append(dict(GROUND, attrs={"active": 0}))
-    tag = f"glue_corner_{kind}_{int(strength)}_{'d' if load is None else int(load * 10)}"
+    tag = f"glue_corner_{kind}_{int(strength)}"
     index = {c: i for i, c in enumerate(cells)}
     bonds = []
     for c, i in index.items():
@@ -3035,7 +3034,7 @@ def corner_cube_run(kind, strength, load=None, frames=36):
                 mid = tuple(place([(a + b) / 2.0 for a, b in zip(c, n)]))
                 bonds.append((i, mid, j, mid))
     if kind == "box3d" and PORTED == "sop":
-        dop, _ = sop_glue(tag, pieces, bonds, strength, parms={} if load is None else {"gluecompoundload": load})
+        dop, _ = sop_glue(tag, pieces, bonds, strength)
     else:
         path, names = packed_boxes(tag + "_pieces", pieces)
         dop = new_dopnet(tag)
@@ -3047,10 +3046,7 @@ def corner_cube_run(kind, strength, load=None, frames=36):
         lines = [(names[a], pa, names[b], pb, "Glue") for a, pa, b, pb in bonds]
         set_parm(net, ["soppath", "constraintsoppath", "geosoppath"], constraint_lines(tag + "_network", lines))
         net.setInput(1, glue)
-        solver = solver_for(kind, dop, net)
-        if load is not None:
-            set_parm(solver, ["gluecompoundload"], load)
-        finish(dop, solver)
+        finish(dop, solver_for(kind, dop, net))
     broken = step(dop, frames, lambda sim, f: broken_count(sim) if f == frames else None)[frames]
     keep_scene()
     for node in [n for n in hou.node("/obj").children() if n.name().startswith(tag)]:
@@ -3058,29 +3054,23 @@ def corner_cube_run(kind, strength, load=None, frames=36):
     return broken
 
 
-def test_bullet_glue_inertial_load():
-    """Glue Inertial Load against Bullet's glue on a block landing on a corner (docs/agents/glue-compound.md): a 3 x 3
-    x 3 glued block dropped corner first, at Strengths from 1e3 to 1e6, the bonds broken after 1.5 s in Bullet and in
-    Box3D with Glue Inertial Load 0 and 1. Bullet breaks glue on an impulse estimate at every contact of the glued body,
-    and Glue Inertial Load adds each piece's own slowing, so the corner hit reaches bonds away from the corner. Passes
-    when, at the highest Strength that Bullet's block breaks at, Box3D with load 1 breaks too, and at a Strength 10 times
-    that one, Box3D with load 1 breaks no more than Bullet's (which then breaks none or few)."""
+def test_bullet_glue_corner():
+    """Glue against Bullet's on a block landing on a corner: a 3 x 3 x 3 glued block dropped corner first, at Strengths
+    from 1e3 to 1e6, the bonds broken after 1.5 s in Bullet and in Box3D. Bullet breaks glue on an impulse estimate at
+    every contact of the glued body, which Box3D's estimate follows. Passes when, at the highest Strength that Bullet's
+    block breaks at, Box3D's breaks too, and at a Strength 10 times that one, Box3D's breaks no more than Bullet's (which
+    then breaks none or few)."""
     strengths = (1e3, 1e4, 1e5, 1e6)
-    rows = {kind: {} for kind in ("bullet", "load 0", "load 1")}
-    for strength in strengths:
-        rows["bullet"][strength] = corner_cube_run("bullet", strength)
-        rows["load 0"][strength] = corner_cube_run("box3d", strength, load=0.0)
-        rows["load 1"][strength] = corner_cube_run("box3d", strength, load=1.0)
+    rows = {kind: {st: corner_cube_run(kind, st) for st in strengths} for kind in ("bullet", "box3d")}
     broke = [st for st in strengths if (rows["bullet"][st] or 0) > 0]
-    text = "; ".join(f"Strength {st:g}: Bullet {rows['bullet'][st]}, load 0 {rows['load 0'][st]}, load 1 "
-                     f"{rows['load 1'][st]}" for st in strengths)
+    text = "; ".join(f"Strength {st:g}: Bullet {rows['bullet'][st]}, Box3D {rows['box3d'][st]}" for st in strengths)
     if not broke:
-        return [Result("bullet_glue_inertial_load", Result.INFO, text + " (Bullet's block breaks at none)")]
+        return [Result("bullet_glue_corner", Result.INFO, text + " (Bullet's block breaks at none)")]
     top = max(broke)
     above = top * 10.0
-    ok = (rows["load 1"][top] or 0) > 0 and (above not in rows["bullet"]
-                                             or (rows["load 1"][above] or 0) <= max(rows["bullet"][above] or 0, 2))
-    return [Result("bullet_glue_inertial_load", Result.PASS if ok else Result.FAIL,
+    ok = (rows["box3d"][top] or 0) > 0 and (above not in rows["bullet"]
+                                            or (rows["box3d"][above] or 0) <= max(rows["bullet"][above] or 0, 2))
+    return [Result("bullet_glue_corner", Result.PASS if ok else Result.FAIL,
                    text + f" (bonds broken of 54; Bullet's highest breaking Strength {top:g})")]
 
 
@@ -3841,7 +3831,7 @@ TESTS = {
     "bullet_computecom": test_bullet_computecom,
     "bullet_computecom_cases": test_bullet_computecom_cases,
     "bullet_glue_materials": test_bullet_glue_materials,
-    "bullet_glue_inertial_load": test_bullet_glue_inertial_load,
+    "bullet_glue_corner": test_bullet_glue_corner,
     "bullet_force_sampling": test_bullet_force_sampling,
     "bullet_plane_piece": test_bullet_plane_piece,
     "bullet_rest_rescan": test_bullet_rest_rescan,

@@ -1250,6 +1250,8 @@ bool processNetwork( Box3DSharedState& st, const NetworkRef& ref, const Anchors&
 	return reread;
 }
 
+} // namespace
+
 // Takes the bonds that broke out of the glue lists: swapped out of the bond
 // list, out of their nodes' partners and bonds, and out of the signature. The
 // nodes they joined are kept for regrouping, and a node left without bonds
@@ -1298,6 +1300,9 @@ void removeGlueBonds( Box3DSharedState& st )
 	if ( st.glueOrphans * 4 > st.glueNodes.size() )
 		st.glueFull = true;
 }
+
+namespace
+{
 
 // Puts the bonds of the joints made from appended primitives alone (st.jointsAppended) into the lists in place: new
 // nodes at the end, the signature, and their nodes in glueTouched for syncCompounds (glueGrown). The bodies of one

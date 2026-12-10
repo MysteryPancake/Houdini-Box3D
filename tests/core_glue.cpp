@@ -186,7 +186,7 @@ int main()
 				for ( const double z : { -0.5, 0.5 } )
 				{
 					const double at[3] = { x, -0.5, z };
-					total += glueContactEstimate( row, ground, at, down, approach, restitution );
+					total += glueContactEstimate( row, ground, at, at, down, approach, restitution );
 				}
 			return total;
 		};
@@ -197,15 +197,20 @@ int main()
 		CHECK( landing( 0.0f, 0.25f ) == 0.0 );
 		// straight under the centre of mass only the mass counts
 		const double centre[3] = { 0.0, -0.5, 0.0 };
-		CHECK(
-			near( glueContactEstimate( row, ground, centre, down, 2.0f, 0.0f ), 2000.0 * 2.0, 4.0 * 2e-3 * 1000.0 ) );
+		CHECK( near( glueContactEstimate( row, ground, centre, centre, down, 2.0f, 0.0f ), 2000.0 * 2.0,
+					 4.0 * 2e-3 * 1000.0 ) );
 		// two bodies that move: the denominators add
 		GlueBody other = row;
 		other.com[1] = -1.0;
-		CHECK( near( glueContactEstimate( row, other, centre, down, 7.0f, 0.0f ), 7.0 / ( 1.0 / 2000.0 + 1.0 / 2000.0 ),
-					 14.0 ) );
+		CHECK( near( glueContactEstimate( row, other, centre, centre, down, 7.0f, 0.0f ),
+					 7.0 / ( 1.0 / 2000.0 + 1.0 / 2000.0 ), 14.0 ) );
 		// nothing there takes an impulse: none
-		CHECK( glueContactEstimate( ground, ground, centre, down, 7.0f, 0.5f ) == 0.0 );
+		CHECK( glueContactEstimate( ground, ground, centre, centre, down, 7.0f, 0.5f ) == 0.0 );
+		// each body's own point sets its lever arm: the other's point to the side
+		// of its centre gives way by turning too
+		const double aside[3] = { 1.0, -0.5, 0.0 };
+		CHECK( glueContactEstimate( row, other, centre, aside, down, 7.0f, 0.0f ) <
+			   glueContactEstimate( row, other, centre, centre, down, 7.0f, 0.0f ) );
 	}
 
 	// ---- bonds naming a missing node are ignored

@@ -179,6 +179,8 @@ void refreshGlueGroups( Box3DSharedState& st )
 
 void collectGlueHits( Box3DSharedState& st, const SIM_Solver* solver )
 {
+	if ( st.glueNodes.empty() )
+		return;
 	b3dop::Box3DWorld& world = st.world;
 	thread_local std::vector<int> compoundGroups;
 	{
@@ -194,23 +196,14 @@ void collectGlueHits( Box3DSharedState& st, const SIM_Solver* solver )
 			st.compoundGroup[c.body] = compoundGroups[k];
 		}
 	}
-	// A contact with a piece of its own group (or with the body of a compound of
-	// it) is not a hit: pieces of one glued structure press on each other with its
-	// weight. Dynamic pieces do not collide (applyGlueNoCollide), but they do with
-	// the structure's static and kinematic ones.
-	const bool weightPossible = !st.glueNodes.empty();
-	int group = -1;
-	const std::function<bool( b3dop::BodyHandle )> sameGroup = [&st, &group]( b3dop::BodyHandle other ) {
-		return glueIgnoresContact( st, other, group );
-	};
 	// The impulse each glued body's contacts carried, from the step's impulse
-	// events: one pass over the contact points, where asking each of thousands
-	// of bodies for its contacts is the cost. The same contacts are left out:
-	// those with a glued neighbour, and with the body's own group.
+	// events: one pass over the contact points. A contact with a glued
+	// neighbour or with the body's own group is left out: pieces of one glued
+	// structure press on each other with its weight. Dynamic pieces do not
+	// collide (applyGlueNoCollide), but they do with the structure's static and
+	// kinematic ones.
 	thread_local std::vector<b3dop::ContactImpulseSum> events;
 	thread_local std::vector<float> eventHits;
-	const bool fromEvents = st.glueHitsFromEvents;
-	if ( fromEvents )
 	{
 		UT_PerfMonAutoSolveEvent perf( solver, "Stepping Simulation}/{Glue Hits}/{Contact Events" );
 		world.getContactImpulseSums( events );
@@ -255,22 +248,12 @@ void collectGlueHits( Box3DSharedState& st, const SIM_Solver* solver )
 		for ( const int node : st.looseGlueNodes )
 		{
 			const size_t i = static_cast<size_t>( node );
-			Box3DGlueNode& n = st.glueNodes[i];
-			if ( fromEvents && !( eventHits[i] > 0.0f ) )
+			if ( !( eventHits[i] > 0.0f ) )
 				continue;
 			// Hits land on moving bodies; a sleeping one has none this step.
-			if ( world.typeByHandle( n.body ) != b3dop::BodySettings::Type::Dynamic ||
-				 !world.isAwakeByHandle( n.body ) )
-				continue;
-			if ( fromEvents )
-			{
+			Box3DGlueNode& n = st.glueNodes[i];
+			if ( world.typeByHandle( n.body ) == b3dop::BodySettings::Type::Dynamic && world.isAwakeByHandle( n.body ) )
 				n.hits += eventHits[i];
-				continue;
-			}
-			group = st.glueGroup[i];
-			// A glued neighbour is not a hit (the pair never collides anyway).
-			n.hits += world.contactImpulseByHandle( n.body, n.partners.data(), n.partners.size(),
-													weightPossible ? &sameGroup : nullptr );
 		}
 	}
 }
@@ -331,7 +314,7 @@ bool anyImpact( const std::vector<b3dop::GlueBond>& bonds )
 }
 } // namespace
 
-void advanceGlue( Box3DSharedState& st, float dt )
+void advanceGlue( Box3DSharedState& st, float dt, bool estimates )
 {
 	if ( st.glueBonds.empty() )
 		return;
@@ -344,33 +327,40 @@ void advanceGlue( Box3DSharedState& st, float dt )
 		st.glueMirrorEpoch = st.glueEpoch;
 		st.glueMirrorQuiet = !anyImpact( st.glueMirror );
 	}
-	// Nothing hit this frame and no bond carries any impact: the decay and the
-	// spread would change nothing.
+	const auto valueOf = [estimates]( const Box3DGlueNode& n ) { return estimates ? n.estimate : n.hits; };
+	// Nothing hit and no bond carries any impact: the decay and the spread
+	// would change nothing.
 	bool idle = st.glueMirrorQuiet;
 	if ( idle )
 		for ( const Box3DGlueNode& n : st.glueNodes )
-			if ( n.hits > 0.0f || n.estimate > 0.0f )
+			if ( valueOf( n ) > 0.0f )
 			{
 				idle = false;
 				break;
 			}
 	if ( idle )
 		return;
-	std::vector<float> hits( st.glueNodes.size() ), estimates( st.glueNodes.size() );
-	for ( size_t i = 0; i < hits.size(); ++i )
-	{
-		hits[i] = st.glueNodes[i].hits;
-		estimates[i] = st.glueNodes[i].estimate;
-	}
+	std::vector<float> values( st.glueNodes.size() );
+	for ( size_t i = 0; i < values.size(); ++i )
+		values[i] = valueOf( st.glueNodes[i] );
 	std::vector<b3dop::GlueBond>& bonds = st.glueMirror;
 	std::vector<int> broken;
-	b3dop::glueAdvance( bonds, std::move( hits ), std::move( estimates ), dt, broken, &st.glueGraph );
+	// The estimates break bonds and add nothing to `impact`; the hits are what
+	// it is made of.
+	if ( estimates )
+	{
+		// Sized first: an argument moved from may be built before the others.
+		std::vector<float> none( values.size(), 0.0f );
+		b3dop::glueAdvance( bonds, std::move( none ), std::move( values ), dt, broken, &st.glueGraph );
+	}
+	else
+		b3dop::glueAdvance( bonds, std::move( values ), std::vector<float>(), dt, broken, &st.glueGraph );
 	box3dParallelFor( bonds.size(), [&]( size_t i ) { st.glueBonds[i]->glueImpact = bonds[i].impact; }, 2048, 256 );
 	st.glueMirrorQuiet = !anyImpact( bonds );
 	for ( const int i : broken )
 		st.glueBroken.push_back( st.glueBonds[static_cast<size_t>( i )] );
 	for ( Box3DGlueNode& n : st.glueNodes )
-		n.hits = n.estimate = 0.0f;
+		( estimates ? n.estimate : n.hits ) = 0.0f;
 }
 
 namespace
@@ -401,7 +391,7 @@ int breakJoints( Box3DSharedState& st, EntriesByNetwork& brokeIn )
 	else
 		world.brokenJoints( events );
 	const size_t destroyedEarlier = st.brokenCollected ? events.size() : 0;
-	// Glue bonds over their strength (advanceGlue).
+	// Glue bonds over their strength (advanceGlue) not broken before the step.
 	events.insert( events.end(), st.glueBroken.begin(), st.glueBroken.end() );
 	st.glueBroken.clear();
 	if ( !events.empty() )
@@ -411,6 +401,14 @@ int breakJoints( Box3DSharedState& st, EntriesByNetwork& brokeIn )
 	}
 	int broke = 0;
 	std::unordered_set<const Box3DJointEntry*> done; // a bond can be in the events twice
+	// Bonds broken before the step: destroyed, and out of the glue lists already.
+	for ( Box3DJointEntry* e : st.glueBrokenEarly )
+		if ( done.insert( e ).second )
+		{
+			brokeIn[e->network].push_back( e );
+			++broke;
+		}
+	st.glueBrokenEarly.clear();
 	for ( size_t i = 0; i < events.size(); ++i )
 	{
 		Box3DJointEntry* e = static_cast<Box3DJointEntry*>( events[i] );
@@ -426,6 +424,43 @@ int breakJoints( Box3DSharedState& st, EntriesByNetwork& brokeIn )
 	}
 	return broke;
 }
+
+} // namespace
+
+void breakGlueBeforeStep( Box3DSharedState& st, const SIM_Solver* solver )
+{
+	if ( st.glueBroken.empty() )
+		return;
+	b3dop::Box3DWorld& world = st.world;
+	std::unordered_set<const Box3DJointEntry*> done;
+	for ( void* p : st.glueBroken )
+	{
+		Box3DJointEntry* e = static_cast<Box3DJointEntry*>( p );
+		if ( !e || !e->handle || !done.insert( e ).second )
+			continue;
+		destroyBrokenJoint( world, *e );
+		leaveGlueLists( st, *e );
+		st.glueBrokenEarly.push_back( e );
+	}
+	st.glueBroken.clear();
+	if ( st.glueBrokenEarly.empty() )
+		return;
+	UT_PerfMonAutoSolveEvent perf( solver, "Pre-Solve}/{Breaking Glue" );
+	// A bond the lists cannot drop in place waits for the next sync's rebuild.
+	if ( st.glueRemoved.empty() )
+	{
+		st.glueDirty = true;
+		st.touchGlueBonds();
+		return;
+	}
+	removeGlueBonds( st );
+	syncCompounds( st, solver );
+	applyGlueMaterials( st, false );
+	applyGlueNoCollide( st, false );
+}
+
+namespace
+{
 
 // Whether a primitive offset still names a primitive of the (written) geometry.
 // Both calls read the topology alone: asking a detail for a GA_Primitive makes

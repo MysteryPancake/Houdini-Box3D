@@ -65,18 +65,28 @@ bool anyJointNetwork( SIM_ObjectArray& objects );
 // `solver` (here and in jointsAfterStep) is for Performance Monitor events.
 void syncJoints( Box3DSharedState& st, SIM_ObjectArray& objects, Box3DJointCounts& counts, const SIM_Solver* solver );
 
-// SideFX Glue (core/Box3DGlue.h): syncJoints lists the live bonds and their
-// bodies each step; collectGlueHits after every Box3D step adds the impulse of
-// the glued bodies' contacts; advanceGlue (dt: the whole frame's time) at the
-// end of the frame spreads those over the bonds, adds them to each `impact` and
-// queues the bonds over their strength for jointsAfterStep. `solver` is for
-// the Glue Hits sub-stages' Performance Monitor events.
-void collectGlueHits( Box3DSharedState& st, const SIM_Solver* solver );
-// Bullet's break estimate (core/Box3DGlueEstimate.h), once a frame before the
-// steps: each glue node's `estimate` from where a trial step would have its
-// group sink into what it hits (Box3DWorld::trialContacts).
-// Box3DGlueEstimate.cpp.
-void estimateGlueBreaks( Box3DSharedState& st );
+// SideFX Glue (core/Box3DGlue.h) has two sources, as in RBD Bullet Solver.
+// Before the frame's steps: syncJoints lists the live bonds and their bodies;
+// estimateGlueBreaks gives each glue node its `estimate` from the contacts of
+// the glued bodies (core/Box3DGlueEstimate.h, Box3DGlueEstimate.cpp);
+// advanceGlue( dt, true ) (dt: the whole frame's time) decays each bond's
+// `impact` and queues the bonds whose impact plus the spread estimates passes
+// their strength; breakGlueBeforeStep breaks them, so the steps run without
+// them. After each Box3D step collectGlueHits adds the impulse the glued
+// bodies' contacts carried to their `hits`; after the frame's steps
+// advanceGlue( 0, false ) spreads those, adds them to each `impact` (what is
+// written) and queues the bonds over their strength for jointsAfterStep.
+void estimateGlueBreaks( Box3DSharedState& st, const SIM_Solver* solver );
+// Marks `bodies` (sorted) for Box3DWorld::collideMarked and takes the mark off
+// the bodies the last call marked that are not in it.
+void setGlueMarks( Box3DSharedState& st, const std::vector<b3dop::BodyHandle>& bodies );
+// The bonds advanceGlue queued before the steps: their joints destroyed, taken out of the glue
+// lists, and the compounds and glue filters worked out again, before the
+// frame's steps. jointsAfterStep writes them as broken. `solver` is for
+// Performance Monitor events.
+void breakGlueBeforeStep( Box3DSharedState& st, const SIM_Solver* solver );
+// Box3DJointSync.cpp: the bonds in st.glueRemoved taken out of the glue lists.
+void removeGlueBonds( Box3DSharedState& st );
 // The glue group of each node (st.glueGroup), worked out again if the bonds
 // changed since: pieces of one group are what contacts inside it (weight) are
 // told from real hits by.
@@ -109,7 +119,9 @@ void applyGlueNoCollide( Box3DSharedState& st, bool retyped );
 // `glueBonds`. `withParams` adds each bond's strength settings and impact;
 // `blankBroken` turns a broken bond into one that joins nothing.
 std::vector<b3dop::GlueBond> glueBondList( const Box3DSharedState& st, bool withParams, bool blankBroken );
-void advanceGlue( Box3DSharedState& st, float dt );
+// `solver` is for the Glue Hits sub-stages' Performance Monitor events.
+void collectGlueHits( Box3DSharedState& st, const SIM_Solver* solver );
+void advanceGlue( Box3DSharedState& st, float dt, bool estimates );
 
 // Before the steps: the position-only SideFX joints whose rest anchors are
 // together (Box3DJointEntry::reaim) aim their shifted frame along the anchors'

@@ -18,19 +18,16 @@ Index and rules: [CLAUDE.md](../../CLAUDE.md).
   world API (`installPoseRefresher`: compound pose * the piece's offset) or enables it finds it where its piece is. A
   bond inside a compound writes its live frames from the compound's pose and never reads the parked bodies: its
   anchors are kept in the compound's space (`compoundBondReady`, see [joint-live-frames.md](joint-live-frames.md)).
-  `collectGlueHits` walks the compounds (`addCompoundGlueHits`): a sleeping one is passed over whole, an awake one
-  reads only its contacts (`contactImpulsesByShapeKey`, never its list of shapes) and finds each touched shape's
-  member in `shapeMembers` (shape key -> member, sorted, made when first needed and again when the body's shape count
-  changes or a key is missing; `shrink` clears it). The glue nodes outside compounds (`looseGlueNodes`) follow. A
-  body's glue node, compound and member are read from `Box3DSharedState::glueSlots` (per `b3dop::bodySlot`;
-  `glueNodeIndex`, `compoundOfPiece`), kept between frames and made again by `refreshGlueSlots` only when
-  `compoundsVersion` (bumped wherever `compoundOf` changes) or `glueNodesVersion` (the glue graph rebuilt) moved; a
-  slot two handles claim falls back to the hash maps. With `gluecompoundload` above 0 every piece is visited, and its
-  hits are at least `gluecompoundload * pieceLoad`
-  (`core/Box3DCompound.h`): mass times the change of the piece's velocity over the step, from the compound's motion
-  before it (`stepPre`, taken by `recordCompoundMotion`) and after, so a body stopped at one point loads the pieces
-  away from it too (rotation), and a steady load such as weight loads nothing. The break test is the same. Bonds break
-  once a frame (`advanceGlue`, `jointsAfterStep`); `syncCompounds` then works out the groups again. The compound keeps
+  After each step `collectGlueHits` walks the compounds (`addCompoundGlueHits`: a sleeping one is passed over, an awake
+  one reads only its contacts, `contactImpulsesByShapeKey`), then the glue nodes outside compounds
+  (`looseGlueNodes`). The break estimate before the step is apart from these ([joints-sidefx.md](joints-sidefx.md)).
+  Both find a touched shape's piece in `shapeMembers` (`memberOfHit`: shape key -> member, sorted, made when first
+  needed and again when the body's shape count changes or a key is missing; `shrink` clears it). A body's glue node,
+  compound and member are read from `Box3DSharedState::glueSlots` (per `b3dop::bodySlot`; `glueNodeIndex`,
+  `compoundOfPiece`), kept between frames and made again by `refreshGlueSlots` only when `compoundsVersion` (bumped
+  wherever `compoundOf` changes) or `glueNodesVersion` (the glue graph rebuilt) moved; a slot two handles claim falls
+  back to the hash maps. Bonds broken before the step (`breakGlueBeforeStep`) have `syncCompounds` work out the groups
+  again at once. The compound keeps
   its body for the largest group of pieces left when pieces are taken out (`shrink`: the pieces that leave are enabled
   where the compound has them, their shapes are destroyed with `destroyShapeRangesByHandle`, and the body takes the
   velocity of the rest, `v + w x (new centre - old centre)`, so the contacts of the pieces that stay survive); the
@@ -48,9 +45,10 @@ Index and rules: [CLAUDE.md](../../CLAUDE.md).
     compound's body has no number. While bonds are only added (`glueCutVersion` and the body set unchanged), it joins
     the numbers of each new bond's two dynamic pieces in place (`joinNoCollideGroups`: the larger group keeps its own,
     from `glueNoCollideOf` / `glueNoCollideMembers`) and gives only the bodies that changed theirs
-    (`updateNoCollideGroups`). A bond that breaks takes effect from the next frame. Test `glue_group_no_contacts`.
-  * Contacts inside a glue group are no hits either (`glueSameGroup`, `addCompoundGlueHits`, `collectGlueHits`; this group
-    does join through static pieces). Bonds that break (`jointsAfterStep`) are taken out of
+    (`updateNoCollideGroups`). A bond broken before the step takes effect in that step (`breakGlueBeforeStep`), any
+    other break from the next frame. Test `glue_group_no_contacts`.
+  * Contacts inside a glue group are no hits either (`glueSameGroup`, `glueIgnoresContact`; this group
+    does join through static pieces). Bonds that break (`breakGlueBeforeStep`) are taken out of
     the glue lists in place (`removeGlueBonds`: `glueRemoved` -> swapped out of `glueBonds`, the nodes' `partners` /
     `bonds` and `glueSignature`), so a frame with a few breaks costs a few bonds, not the scene. Bonds of joints made
     from appended lines alone (`jointsAppended`) are put in the same way (`addGlueBonds`: new nodes at the end, their

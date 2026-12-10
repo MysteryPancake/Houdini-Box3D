@@ -359,9 +359,10 @@ struct Box3DSharedState
 	// Used only when brokenCollected is set.
 	std::vector<void*> brokenThisFrame;
 	bool brokenCollected = false;
-	// Glue (syncJoints, collectGlueHits, advanceGlue in Box3DJointSync.cpp): the
+	// Glue (syncJoints, estimateGlueBreaks, collectGlueHits, advanceGlue): the
 	// live bonds and their bodies this frame, and the bonds that went over their
-	// strength (joint user data, broken by jointsAfterStep with the force ones).
+	// strength (joint user data, broken by breakGlueBeforeStep before the steps
+	// or by jointsAfterStep after them).
 	// The graph is rebuilt only when a network was read again, a network went
 	// away or a joint broke (glueDirty); glueBondNodes holds each bond's two
 	// node indices, parallel to glueBonds.
@@ -370,7 +371,8 @@ struct Box3DSharedState
 	// Bumped each time the graph is rebuilt (glueNodes changes), for glueSlots.
 	uint64_t glueNodesVersion = 0;
 	// The glue group (the pieces joined by bonds) of each node, which
-	// collectGlueHits keeps contacts inside from counting as hits. Worked out
+	// estimateGlueBreaks and collectGlueHits keep contacts inside from counting
+	// as hits. Worked out
 	// again when the bond list or the node count changed (a bond broken in the
 	// middle of a frame splits its group from the next frame).
 	std::vector<int> glueGroup;
@@ -456,6 +458,9 @@ struct Box3DSharedState
 		return sum;
 	}
 	std::vector<void*> glueBroken;
+	// Bonds broken before the frame's steps (breakGlueBeforeStep): their joints
+	// are gone and they left the glue lists; jointsAfterStep only writes them.
+	std::vector<Box3DJointEntry*> glueBrokenEarly;
 	bool glueDirty = true;
 	// The bodies awake after this frame's steps, a flag per b3dop::bodySlot
 	// (markMovedBodies): the joint write-back's quiet check reads it in place of
@@ -496,11 +501,9 @@ struct Box3DSharedState
 	bool glueCompounds = false;
 	// Write `compound_id` onto the points of glued pieces.
 	bool compoundIds = false;
-	// The pieces whose point shows a `compound_id` (keys into `mirror`).
+	// The pieces in a compound or showing its `compound_id` (keys into
+	// `mirror`), so one that leaves it shows -1 even if it never showed its id.
 	std::vector<uint64_t> compoundIdKeys;
-	// Glued compounds: scales the load slowing the whole body puts on each
-	// piece's bonds (0: off). See addCompoundGlueHits.
-	float glueCompoundLoad = 0.0f;
 	std::vector<std::unique_ptr<Box3DCompound>> compounds;
 	std::unordered_map<b3dop::BodyHandle, std::pair<Box3DCompound*, int>> compoundOf;
 	// Bumped whenever compoundOf changes (dissolve, shrink, parkPieces), for
@@ -513,8 +516,11 @@ struct Box3DSharedState
 	// them in place (Box3DGlueSets).
 	Box3DGlueSets glueSets;
 	// Each compound's body -> the glue group its pieces are in, for contacts
-	// with a compound of the same group (collectGlueHits makes it).
+	// with a compound of the same group (estimateGlueBreaks and collectGlueHits
+	// make it).
 	std::unordered_map<b3dop::BodyHandle, int> compoundGroup;
+	// The bodies marked for Box3DWorld::collideMarked (setGlueMarks), sorted.
+	std::vector<b3dop::BodyHandle> glueMarked;
 	// Live SideFX Spring joints last step: syncJoints looks for changed masses
 	// only while there are any.
 	size_t springEntries = 0;
@@ -522,10 +528,6 @@ struct Box3DSharedState
 	// Box3D step of this frame, so recordImpacts must not refill it from the
 	// last.
 	bool hitsCollected = false;
-	// Glue hits are read from the world's impulse events (one pass over the
-	// step's contact points) instead of asking each glued body for its contacts:
-	// set by the solver before it steps, while there are glued bodies.
-	bool glueHitsFromEvents = false;
 	// The frame's impact hits were collected after each Box3D step already
 	// (Substeps > 1; collectImpacts): the impulses of every step add up, where
 	// reading the contacts after the last alone found a resting body's.

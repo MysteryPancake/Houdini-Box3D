@@ -6,7 +6,6 @@
 //   * mergePieces: the one body that carries the pieces' momentum: its centre
 //     of mass, mass, inertia, and the linear and angular velocity that keep the
 //     pieces' total linear and angular momentum.
-//   * pieceLoad: the impulse a piece takes when the body's motion changes.
 //   * pieceVelocity: a piece's velocity on a rigid body, v + w x r. Used to
 //     write the pieces back after a step, and to start the bodies a compound
 //     splits into.
@@ -281,21 +280,6 @@ inline void pieceVelocity( const MergedBody& body, const double pos[3], float li
 		lin[i] = static_cast<float>( static_cast<double>( body.lin[i] ) + wxr[i] );
 		ang[i] = body.ang[i];
 	}
-}
-
-// The impulse a piece of `mass` at `pos` takes from the rest of a rigid body
-// whose motion went from `before` to `after`: mass * |change of the piece's
-// velocity|. A body slowed at one point turns, so the pieces far from it change
-// velocity most. A body at steady motion (weight held up by a contact) changes
-// none, so nothing is taken.
-inline float pieceLoad( const MergedBody& before, const MergedBody& after, const double pos[3], float mass )
-{
-	float lin0[3], ang0[3], lin1[3], ang1[3];
-	pieceVelocity( before, pos, lin0, ang0 );
-	pieceVelocity( after, pos, lin1, ang1 );
-	const double d[3] = { static_cast<double>( lin1[0] ) - lin0[0], static_cast<double>( lin1[1] ) - lin0[1],
-						  static_cast<double>( lin1[2] ) - lin0[2] };
-	return mass * static_cast<float>( length3( d ) );
 }
 
 } // namespace b3dop

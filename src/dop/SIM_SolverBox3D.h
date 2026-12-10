@@ -88,8 +88,6 @@ public:
 						 CompoundIds ); // compound_id on the glued pieces
 	GETSET_DATA_FUNCS_B( "gluecompound",
 						 GlueCompound ); // glued groups run as one body
-	GETSET_DATA_FUNCS_F( "gluecompoundload",
-						 GlueCompoundLoad ); // inertial load on a compound's bonds
 
 	// Guide (the node's Guide Options tab). Show Guide is Houdini's own master
 	// switch: no guide is built while it is off. Then every body's collision

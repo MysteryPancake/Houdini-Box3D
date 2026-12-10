@@ -202,7 +202,7 @@ def test_ui():
            [("Force DOPs", True, ["ambientwind", "forceswake", "useforces", "worldscale"]),
             ("Bounce / Friction", True, ["bouncethreshold", "frictionmixing", "restitutioniterations",
                                          "restitutionmixing", "restitutionpropagation"]),
-            ("Glue", True, ["compoundids", "gluecompound", "gluecompoundload"])])
+            ("Glue", True, ["compoundids", "gluecompound"])])
     expect("Visualization tab folders", tab_folders("Visualization"), [("Geometry", True, ["exportcontacts", "exportshapes"])])
     expect("Advanced tab folders", tab_folders("Advanced"),
            [("Stability", True, ["enablecontinuous", "enablewarmstarting", "maxlinearspeed"]),

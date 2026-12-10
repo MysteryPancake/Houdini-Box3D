@@ -1653,7 +1653,7 @@ def test_solver_sop_layout():
            ["Gravity", "Force DOPs", "Bounce / Friction", "Glue"])
     glue = by_path.get(("Forces", "Glue"))
     expect("Forces / Glue", [pt.name() for pt in glue.parmTemplates()] if glue else None,
-           ["gluecompound", "gluecompoundload", "compoundids"])
+           ["gluecompound", "compoundids"])
     expect("Solver tab folders", [pt.label() for pt in solver_tab.parmTemplates()] if solver_tab else None,
            ["General", "Simulation", "Contacts", "Sleeping"])
     general = by_path.get(("Setup", "General"))

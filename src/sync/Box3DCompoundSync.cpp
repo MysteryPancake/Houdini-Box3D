@@ -631,6 +631,11 @@ void parkPieces( Box3DSharedState& st, std::unique_ptr<Box3DCompound> c )
 		w.setLazyPose( m.body, true );
 		m.entry->inCompound = true;
 		m.entry->glueEdited = false;
+		if ( st.compoundIds && !m.entry->compoundListed )
+		{
+			m.entry->compoundListed = true;
+			st.compoundIdKeys.push_back( m.key );
+		}
 		st.compoundOf[m.body] = { raw, static_cast<int>( i ) };
 	}
 	st.compounds.push_back( std::move( c ) );
@@ -678,8 +683,11 @@ void queueCompoundIds( Box3DSharedState& st )
 		{
 			if ( !m.entry || m.entry->compoundShown == id )
 				continue;
-			if ( m.entry->compoundShown < 0 )
+			if ( !m.entry->compoundListed )
+			{
+				m.entry->compoundListed = true;
 				st.compoundIdKeys.push_back( m.key );
+			}
 			queue( *m.entry, id );
 		}
 	}
@@ -688,12 +696,16 @@ void queueCompoundIds( Box3DSharedState& st )
 	for ( const uint64_t key : st.compoundIdKeys )
 	{
 		Box3DBodyMirror* entry = st.mirror.find( key );
-		if ( !entry || entry->compoundShown < 0 )
+		if ( !entry )
 			continue;
-		if ( !entry->inCompound )
-			queue( *entry, -1 );
-		else
+		if ( entry->inCompound )
+		{
 			st.compoundIdKeys[kept++] = key;
+			continue;
+		}
+		if ( entry->compoundShown != -1 )
+			queue( *entry, -1 );
+		entry->compoundListed = false;
 	}
 	st.compoundIdKeys.resize( kept );
 }
