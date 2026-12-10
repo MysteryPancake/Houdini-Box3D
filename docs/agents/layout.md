@@ -96,7 +96,7 @@ src/                  The include root: includes are written "core/Box3DWorld.h"
     Box3DCompoundSets.cpp  The glue components kept between frames, joined by added bonds (`joinAddedBonds`)
     Box3DCompoundPieces.cpp  Per-step piece queries: moves, live poses, glue hits, state and force for Force DOPs
     Box3DCompoundJoints.cpp  Joints on parked pieces, copied onto their compounds (`carryCompoundJoints`)
-    Box3DCompoundInternal.h  What those five share (namespace `compoundsync`); only they include it
+    Box3DCompoundInternal.h  What those five share (namespace `compoundsync`); the glue estimate and sticky use it too
     Box3DJointBreak.cpp    After the step: Glue, breaking, feedback and live frames written onto the networks
     Box3DJointThresholds.cpp  Break Thresholds: a network's entries from its SOP, the primitives they take
     Box3DGlueEstimate.cpp  Glue's break estimate for a step's contacts (what Bullet breaks glue on)

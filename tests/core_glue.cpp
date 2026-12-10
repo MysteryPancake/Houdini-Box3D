@@ -211,6 +211,46 @@ int main()
 		const double aside[3] = { 1.0, -0.5, 0.0 };
 		CHECK( glueContactEstimate( row, other, centre, aside, down, 7.0f, 0.0f ) <
 			   glueContactEstimate( row, other, centre, centre, down, 7.0f, 0.0f ) );
+		// A resting weight on a side that does not move: its step of gravity closes it. On one that moves, the two fall
+		// alike (approach 0). A held group's pieces move and fall, though Box3D gave their body no gravity of its own.
+		CHECK( glueApproach( row, ground, 0.4f, 0.4f, 0.0f, down ) == 0.4f );
+		CHECK( glueApproach( row, other, 0.0f, 0.4f, -0.4f, down ) == 0.0f );
+		GlueBody held = row;
+		held.fall[1] = -0.4f;
+		const float up[3] = { 0.0f, 1.0f, 0.0f };
+		CHECK( near( glueApproach( held, other, 0.4f, 0.0f, 0.4f, up ), 0.0, 1e-6 ) );
+		CHECK( near( glueApproach( other, held, 0.4f, 0.4f, 0.0f, down ), 0.0, 1e-6 ) );
+	}
+
+	// ---- a merged body kept in its body's space, with the body moved and turned, is the merge of the pieces where
+	// they then are
+	{
+		RigidPiece one;
+		one.mass = 2.0f;
+		one.inertia[0] = 0.5f;
+		one.inertia[1] = 1.0f;
+		one.inertia[2] = 1.5f;
+		RigidPiece two = one;
+		two.pos[0] = 1.0;
+		two.pos[1] = 0.5;
+		const double p[3] = { 3.0, -2.0, 1.0 };
+		const float q[4] = { 0.5f, 0.5f, 0.5f, 0.5f };
+		std::vector<RigidPiece> moved = { one, two };
+		for ( RigidPiece& pc : moved )
+		{
+			double turned[3];
+			quatRotate( q, pc.pos, turned );
+			for ( int k = 0; k < 3; ++k )
+				pc.pos[k] = p[k] + turned[k];
+			std::memcpy( pc.rot, q, sizeof( pc.rot ) );
+		}
+		const GlueBody kept = glueBodyAt( mergePieces( { one, two } ), p, q );
+		const GlueBody there = glueBodyOf( mergePieces( moved ) );
+		CHECK( kept.moves && kept.mass == there.mass );
+		for ( int i = 0; i < 3; ++i )
+			CHECK( near( kept.com[i], there.com[i], 1e-6 ) );
+		for ( int i = 0; i < 9; ++i )
+			CHECK( near( kept.inertia[i], there.inertia[i], 1e-6 ) );
 	}
 
 	// ---- bonds naming a missing node are ignored

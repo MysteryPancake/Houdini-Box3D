@@ -43,8 +43,12 @@ Glue, Hard, Spring, Bullet Soft and Cone Twist mapped onto Box3D joints. Joint n
       `b3World_Collide`, looking a frame ahead: a body that would reach them within it has its contact now, at its
       separation now) updates their contacts at the transforms the frame begins with, and `closingPointsByHandle`
       reads each manifold point with its closing speed: the two bodies' velocities, each at its own point (apart for a
-      swept contact), plus a frame of each awake dynamic body's gravity (Bullet's gravity step, so resting weight counts;
-      none for a held compound, as in Bullet's static cluster). A point that closes and is within
+      swept contact), plus a frame of each awake dynamic body's gravity (Bullet's gravity step, so resting weight counts).
+      A held compound is estimated as its members would be, free and falling (`Box3DCompound::memberMass`,
+      `GlueBody::fall`, `glueApproach`): its pieces' mass sets the impulse, as in Bullet (`glue_compound_static_break`).
+      So the weight of a body resting on a held piece cancels in the estimate (both fall alike) and counts only through
+      the step's impulses. A static or animated piece takes no estimate, only those impulses, as Bullet's affectors.
+      A point that closes and is within
       what it closes in a frame gives (1 + e v) v / d (`glueContactEstimate`, `core/Box3DGlueEstimate.h`): e the two
       restitutions multiplied, d the two bodies' impulse denominators at the point (`GlueBody`, from each body's pose
       and mass data). A compound's body is its whole group's, as Bullet's cluster; a welded piece's is its own, so welds

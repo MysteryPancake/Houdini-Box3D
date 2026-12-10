@@ -31,6 +31,8 @@ struct GlueBody
 	float mass = 0.0f;
 	double com[3] = { 0, 0, 0 };
 	double inertia[9] = { 0, 0, 0, 0, 0, 0, 0, 0, 0 }; // world axes, about com
+	// The step's gravity (m/s) of a held group's pieces, 0 for any other body.
+	float fall[3] = { 0, 0, 0 };
 };
 
 // A group's merged body (the velocities in it are not used).
@@ -43,6 +45,28 @@ inline GlueBody glueBodyOf( const MergedBody& mb )
 		out.com[i] = mb.com[i];
 	for ( int i = 0; i < 9; ++i )
 		out.inertia[i] = mb.inertia[i];
+	return out;
+}
+
+// A merged body kept in its body's own space (mergePieces of pieces placed in it), with the body at `p`, `q`.
+inline GlueBody glueBodyAt( const MergedBody& local, const double p[3], const float q[4] )
+{
+	GlueBody out = glueBodyOf( local );
+	double com[3];
+	quatRotate( q, local.com, com );
+	double rot[9], ri[9];
+	compound_detail::quatToMatrix( q, rot );
+	for ( int r = 0; r < 3; ++r )
+		for ( int l = 0; l < 3; ++l )
+			ri[3 * r + l] = rot[3 * r] * local.inertia[l] + rot[3 * r + 1] * local.inertia[3 + l] +
+							rot[3 * r + 2] * local.inertia[6 + l];
+	for ( int r = 0; r < 3; ++r )
+	{
+		out.com[r] = p[r] + com[r];
+		for ( int s = 0; s < 3; ++s )
+			out.inertia[3 * r + s] =
+				ri[3 * r] * rot[3 * s] + ri[3 * r + 1] * rot[3 * s + 1] + ri[3 * r + 2] * rot[3 * s + 2];
+	}
 	return out;
 }
 
@@ -61,6 +85,18 @@ inline double glueDenominator( const GlueBody& b, const double pos[3], const flo
 		return 1.0 / static_cast<double>( b.mass );
 	cross3( w, r, wxr );
 	return 1.0 / static_cast<double>( b.mass ) + dot3( nn, wxr );
+}
+
+// How fast `a` and `b` close along `n` (from `a` into `b`) as the estimate takes it. `approach` is Box3D's, and `fall`
+// and `otherFall` the parts of it each one's own step of gravity makes: a side that does not move takes none, and a
+// held group's pieces take theirs, which their static or kinematic body does not gain.
+inline float glueApproach( const GlueBody& a, const GlueBody& b, float approach, float fall, float otherFall,
+						   const float n[3] )
+{
+	float out = approach - ( a.moves ? 0.0f : fall ) - ( b.moves ? 0.0f : otherFall );
+	for ( int i = 0; i < 3; ++i )
+		out += ( a.fall[i] - b.fall[i] ) * n[i];
+	return out;
 }
 
 // The estimate for one contact point, at `posA` on `a` and `posB` on `b` (the

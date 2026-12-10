@@ -25,6 +25,13 @@ Run the glue tests that compare against Bullet before changing anything, and kee
 Benchmark the 22050-piece wall (`wall:w=210,h=105,compound=1`) and the 13984-piece fracture
 (`fracture:sep=0.0415,compound=1`) only with the author's OK (slow).
 
+Baseline before phase 3 (2026-12-10, median ms per frame of 5 runs, Glue as One Body on):
+
+| Scene | Box3D DOP | Box3D SOP |
+|---|---|---|
+| Wall (rest / hit / debris) | 23.1 / 22.6 / 10.2 | 29.3 / 28.5 / 14.9 |
+| Fracture (fall / land / settled) | 24.8 / 28.7 / 9.2 | 34.1 / 35.6 / 10.4 |
+
 ## Phase 2: compounds for nearly every glued group
 
 | Blocker today | Compound handles it by |

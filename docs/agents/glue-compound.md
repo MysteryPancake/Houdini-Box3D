@@ -58,7 +58,9 @@ Index and rules: [CLAUDE.md](../../CLAUDE.md).
     so its pieces are written once, as asleep (`writePieces`), with an event of the compound's own so that
     `markMovedBodies` has its bonds' anchors written again. A static body is never awake: its contacts are read for Glue's hits and estimate
     while anything is, leaving out sleeping bodies, whose impulses are stale. Its bonds to the holders read as bonds
-    inside a compound. Tests `glue_compound_static`, `glue_compound_animated`, `glue_compound_holder_edits`.
+    inside a compound. The break estimate takes it as its members' body, not an immovable one
+    ([joints-sidefx.md](joints-sidefx.md)). Tests `glue_compound_static`, `glue_compound_static_break`,
+    `glue_compound_animated`, `glue_compound_holder_edits`.
   * A joint that is not a bond, on a parked piece (`Box3DCompoundJoints.cpp`), sleeps with it: `carryCompoundJoints`
     (in `syncCompounds`, when `compoundsVersion` or `otherJointsMade` moved) copies it onto the compound's body, its
     local frames moved by the member's `lp` / `lq` (`Box3DJointEntry::carried`, user data the entry, so it breaks it).

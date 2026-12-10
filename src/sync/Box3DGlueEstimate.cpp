@@ -7,8 +7,9 @@
 // its gravity, gives the piece whose shape it is on the impulse that would stop
 // that approach (core/Box3DGlueEstimate.h). The gravity is what makes a resting
 // body's weight a hit. Each side is the body that is there: a piece's own, or
-// the compound that carries it, so a held compound takes no impulse, as
-// Bullet's glued-to-ground cluster.
+// the compound that carries it. A held compound is estimated as the body its
+// own pieces would make, free and falling, as Bullet's glue cluster is. A static
+// or animated piece itself gets none, as a Bullet affector.
 #include "core/Box3DGlueEstimate.h"
 
 #include "Box3DCompoundInternal.h"
@@ -48,10 +49,14 @@ public:
 		: myState( st )
 	{
 		st.compoundGroup.clear();
+		const float* const g = st.world.settings().gravity;
+		const float fall = std::sqrt( g[0] * g[0] + g[1] * g[1] + g[2] * g[2] ) * st.stepDt;
 		for ( const auto& c : st.compounds )
 		{
 			st.compoundGroup[c->body] = compoundGlueGroup( st, *c );
 			myCompounds[c->body] = c.get();
+			if ( c->holder )
+				myHeldFall = std::max( myHeldFall, fall * std::fabs( c->bodyProps.gravityScale ) );
 		}
 	}
 
@@ -79,6 +84,8 @@ private:
 	// Dynamic ones whose pose or mass cannot be read.
 	std::unordered_set<BodyHandle> myBodyBad;
 	std::vector<BodyHandle> myCarriers;
+	// The most a held group's gravity can add to an approach (m/s, glueApproach).
+	float myHeldFall = 0.0f;
 };
 
 bool Estimator::rigidPiece( BodyHandle h, b3dop::RigidPiece& out ) const
@@ -130,7 +137,8 @@ Side Estimator::resolve( BodyHandle body, void* userData, uint64_t shape )
 	return s;
 }
 
-// The side's body: its own rigid body if it is dynamic, else one that takes no
+// The side's body: a held compound's is its members' (though static or
+// kinematic), else its own rigid body if it is dynamic, else one that takes no
 // impulse. A dynamic body that is not known as a body (a compound's body whose
 // shape belongs to no piece) has none: nullptr, so the contact is left to its
 // real impulse.
@@ -142,7 +150,18 @@ const b3dop::GlueBody* Estimator::bodyOf( const Side& s )
 	if ( myBodyBad.count( s.body ) )
 		return nullptr;
 	b3dop::GlueBody body;
-	if ( myState.world.typeByHandle( s.body ) == b3dop::BodySettings::Type::Dynamic )
+	const auto c = myCompounds.find( s.body );
+	if ( c != myCompounds.end() && c->second->holder )
+	{
+		// Left immovable if its pose cannot be read or a piece has no mass.
+		compoundsync::Pose pose;
+		if ( compoundsync::bodyPose( myState.world, s.body, pose ) )
+			body = b3dop::glueBodyAt( c->second->memberMass, pose.p, pose.q );
+		const float scale = c->second->bodyProps.gravityScale * myState.stepDt;
+		for ( int i = 0; i < 3 && body.moves; ++i )
+			body.fall[i] = myState.world.settings().gravity[i] * scale;
+	}
+	else if ( myState.world.typeByHandle( s.body ) == b3dop::BodySettings::Type::Dynamic )
 	{
 		if ( !s.entry )
 			return nullptr;
@@ -241,14 +260,18 @@ void Estimator::run( const SIM_Solver* solver )
 	for ( const std::vector<b3dop::ClosingPoint>& list : points )
 		for ( const b3dop::ClosingPoint& p : list )
 		{
-			// Only what closes within the frame is a hit. A held side takes no
-			// step of gravity: which is held is known below, so first the most it
-			// can close.
-			const float most = p.approach - std::min( p.fall, 0.0f ) - std::min( p.otherFall, 0.0f );
+			// Only what closes within the frame is a hit. Which side is held is
+			// known below, so first the most it can close: a side that does not
+			// move takes no step of gravity, and a held group's pieces add theirs.
+			const float most = p.approach - std::min( p.fall, 0.0f ) - std::min( p.otherFall, 0.0f ) + myHeldFall;
 			if ( !( most > 0.0f ) || p.separation > most * dt )
 				continue;
 			const Side a = resolve( p.body, st.world.bodyUserDataByHandle( p.body ), p.shape );
 			if ( a.node < 0 || st.glueNodes[static_cast<size_t>( a.node )].bonds.empty() )
+				continue;
+			// A static or animated piece takes no estimate, as Bullet's affectors: only the step's real impulses.
+			if ( st.world.typeByHandle( st.glueNodes[static_cast<size_t>( a.node )].body ) !=
+				 b3dop::BodySettings::Type::Dynamic )
 				continue;
 			const int group = st.glueGroup[static_cast<size_t>( a.node )];
 			const Side b = resolve( p.other, p.otherUserData, p.otherShape );
@@ -263,8 +286,7 @@ void Estimator::run( const SIM_Solver* solver )
 			const b3dop::GlueBody* bodyB = bodyOf( b );
 			if ( !bodyB )
 				continue;
-			const float approach =
-				p.approach - ( bodyA->moves ? 0.0f : p.fall ) - ( bodyB->moves ? 0.0f : p.otherFall );
+			const float approach = b3dop::glueApproach( *bodyA, *bodyB, p.approach, p.fall, p.otherFall, p.normal );
 			if ( !( approach > 0.0f ) || p.separation > approach * dt )
 				continue;
 			const float impulse = b3dop::glueContactEstimate( *bodyA, *bodyB, p.pos, p.otherPos, p.normal, approach,

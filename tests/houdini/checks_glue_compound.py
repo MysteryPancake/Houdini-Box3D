@@ -25,7 +25,7 @@ from b3dtest import (
     sop_solver,
     step,
 )
-from checks_constraints import broken_count
+from checks_constraints import broken_count, hanging_pair
 from checks_output import impact_records
 from checks_sop_common import configured_boxes, data_name, edit_each_step, PORTED, set_solver, sop_glue, sop_joints
 
@@ -624,6 +624,37 @@ def test_glue_compound_static():
                    f"near box unmoved and the far one at 1, and [-1, 1, 1] with both at 1)")]
 
 
+def test_glue_compound_static_break():
+    """A box dropped on a static box with a piece glued to it breaks the glue at Strengths near Bullet's. On the piece,
+    the held compound is estimated as its own pieces, so their mass counts: at ten times the density it takes more. On
+    the static box itself there is no estimate, only the step's impulses, as in Bullet. Box3D runs the pair as a held
+    compound: compound_id -1 on the static box and the dropped one, 1 on the held piece."""
+    def holds(kind, density, drop_x, strength):
+        pieces = [{"size": (1, 1, 1), "center": c, "attrs": {"active": a, "density": d}}
+                  for c, a, d in (((0, 2, 0), 0, 1000), ((1, 2, 0), 1, density), ((drop_x, 4, 0), 1, 1000))]
+        dop, names = hanging_pair(tag(f"held_{kind}"), None, conrels=[("glueconrel", {"strength": strength})],
+                                  pieces=pieces, keep_velocity=True, solver_kind=kind)
+        if kind == "box3d":
+            set_solver(dop, "compoundids", 1)
+        track = step(dop, 30, lambda sim, f: (packed_positions(sim, "pieces")[names[1]][1], compound_ids(sim, f)))
+        if kind == "box3d":
+            ids.append(track[4][1])  # before the box lands
+        return track[30][0] > 1.9
+
+    ids, results = [], []
+    for on, density, drop_x, strengths in (("held piece", 1000, 1.2, (4000, 8000)),
+                                           ("held piece", 10000, 1.2, (8000, 14000)),
+                                           ("static box", 1000, -0.2, (4000, 8000))):
+        ids.clear()
+        got = {kind: [holds(kind, density, drop_x, s) for s in strengths] for kind in ("bullet", "box3d")}
+        ok = got["bullet"] == [False, True] and got["box3d"] == [False, True] and ids == [[-1, 1, -1]] * 2
+        results.append(Result("glue_compound_static_break", Result.PASS if ok else Result.FAIL,
+                              f"drop on the {on}, held density {density}, holds at {strengths[0]} and {strengths[1]}: "
+                              f"Bullet {got['bullet']}, Box3D {got['box3d']} (expected [False, True] in both), "
+                              f"compound_id before the drop {ids} (expected [-1, 1, -1] in both)"))
+    return results
+
+
 def test_glue_compound_animated():
     """Pieces glued to an animated one run as one kinematic body, which follows it: a SOP Solver turns an animated box
     about the vertical at 2 rad/s for a second and then stops it, with two boxes glued out from it along x under
@@ -945,6 +976,7 @@ def test_glue_compound_joints():
 TESTS = {
     "glue_compound_joints": test_glue_compound_joints,
     "glue_compound_static": test_glue_compound_static,
+    "glue_compound_static_break": test_glue_compound_static_break,
     "glue_compound_holder_edits": test_glue_compound_holder_edits,
     "glue_compound_animated": test_glue_compound_animated,
     "glue_compound_inertia": test_glue_compound_inertia,

@@ -2,7 +2,7 @@
 //
 // What the Box3DCompound*.cpp files share (the sync, the splits, the
 // per-step queries): helpers that used to be local to one file.
-// Only those files and Box3DSticky.cpp (memberOfHit) include it.
+// Only those files, Box3DGlueEstimate.cpp and Box3DSticky.cpp (memberOfHit) include it.
 #pragma once
 
 #include "Box3DCompoundSync.h"

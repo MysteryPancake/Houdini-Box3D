@@ -1007,7 +1007,7 @@ bool SIM_SolverBox3D::syncFromGeometry( SIM_Box3DWorld& worldData, SIM_ObjectArr
 			st->groupsRecheck = true;
 			st->carryCompounds = ~static_cast<uint64_t>( 0 ); // a joint's end may move now, and need its copy
 		}
-		syncCompounds( *st, this ); // glued groups as one body (off by default)
+		syncCompounds( *st, this ); // glued groups as one body
 		UT_PerfMonAutoSolveEvent e( this, "Pre-Solve}/{Updating Constraints}/{Filtering Glue Contacts" );
 		applyGlueNoCollide( *st, counts.retyped > 0 );
 	}

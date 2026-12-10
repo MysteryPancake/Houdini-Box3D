@@ -82,6 +82,9 @@ struct Box3DCompound
 	uint64_t serial = 0;
 	std::vector<Box3DCompoundMember> members;
 	b3dop::BodyProps bodyProps; // its body-level settings: the members' combined (mergedBodyProps)
+	// Its members' mass as one body, in its body's space (applyMemberMass). A held compound's body has none: the glue
+	// estimate takes it from here.
+	b3dop::MergedBody memberMass;
 	// The static or animated piece the group is glued to (0: none, a dynamic compound). It is no member and keeps
 	// its own body: the compound body is of its type, at its pose, and follows it (driveHeldCompounds).
 	b3dop::BodyHandle holder = 0;

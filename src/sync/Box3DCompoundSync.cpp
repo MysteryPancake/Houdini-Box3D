@@ -340,8 +340,9 @@ int largestComponent( const std::unordered_map<int, size_t>& count, size_t& best
 }
 
 // The compound's mass and inertia from its members' own, which hold their inertia scale or custom or bounding box
-// inertia. Left as the shapes give it if a member has no mass.
-void applyMemberMass( b3dop::Box3DWorld& w, const Box3DCompound& c )
+// inertia: kept on it (memberMass) and set on its body, but a held one, which has no mass of its own. Left as the
+// shapes give it if a member has no mass.
+void applyMemberMass( b3dop::Box3DWorld& w, Box3DCompound& c )
 {
 	// In the compound body's space, at rest: only the mass properties are read.
 	std::vector<b3dop::RigidPiece> pieces( c.members.size() );
@@ -361,8 +362,9 @@ void applyMemberMass( b3dop::Box3DWorld& w, const Box3DCompound& c )
 		std::copy( m.lq, m.lq + 4, pc.rot );
 		pc.mass = m.mass;
 	}
-	const b3dop::MergedBody mb = b3dop::mergePieces( pieces );
-	if ( !mb.ok )
+	c.memberMass = b3dop::mergePieces( pieces );
+	const b3dop::MergedBody& mb = c.memberMass;
+	if ( c.holder || !mb.ok )
 		return;
 	float com[3], diag[3], off[3];
 	for ( int k = 0; k < 3; ++k )
@@ -556,8 +558,7 @@ bool shrink( Box3DSharedState& st, Box3DCompound& c, const std::vector<int>& cid
 	c.shapeMembers.clear();
 	c.shapeMembersCount = -1;
 	w.applyMassFromShapes( c.body );
-	if ( !c.holder )
-		applyMemberMass( w, c );
+	applyMemberMass( w, c );
 	updateBodyProps( w, c );
 
 	// The pieces that stay move as a rigid body with the old motion: its
@@ -710,9 +711,9 @@ std::unique_ptr<Box3DCompound> buildCompound( Box3DSharedState& st, const std::v
 	w.setMaterialByHandle( body, bs.props.friction, bs.props.restitution );
 	// The body's extents come with it: a kinematic compound without them looks still while it turns, and sleeps.
 	w.applyMassFromShapes( body );
+	applyMemberMass( w, *c );
 	if ( holder )
 		return c; // no mass or velocity of its own
-	applyMemberMass( w, *c );
 	const b3dop::MergedBody mb = b3dop::mergePieces( pieces );
 	if ( !bs.startAwake )
 		w.sleepByHandle( body );

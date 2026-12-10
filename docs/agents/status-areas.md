@@ -78,6 +78,11 @@ What is still to do: [todo.md](todo.md). Index and rules: [CLAUDE.md](../../CLAU
     ours has `scale` 1 and the unscaled one.
   * A following piece whose input changes size later: our joint keeps the anchor it was made with, while the
     Constraints output scales it with the point. Not compared with Bullet.
+* The break estimate on a held compound (`glue_compound_static_break`; a box dropped on one piece): a two piece chain
+  from the static piece gave 0.87 to 0.9 of Bullet's breaking Strength. A glued two box chunk dropped on a held piece
+  of its mass, and of a tenth of it, broke at 1.5 and 1.7 of Bullet's Strength (1.14 on plain static ground), and
+  resting on them at 0.85 and 0.91. A box dropped 3.5 m onto a held piece broke at 0.88 of Bullet's. A box resting
+  or dropped on the holder, static or animated but not moving, gave 0.97 to 1.01. Not compared with a moving holder.
 * Held compounds (pieces glued to a static or animated one, [glue-compound.md](glue-compound.md)): not run with Add
   Touch Data, contact points, the collision guide, an animated piece driven by its input geometry, or on a large scene.
   No test covers them with Add Impact Data or sticky collisions, nor a holder retyped or with `fixedrotation`.

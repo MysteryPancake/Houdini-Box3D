@@ -251,9 +251,10 @@ void collectGlueHits( Box3DSharedState& st, const SIM_Solver* solver )
 			const size_t i = static_cast<size_t>( node );
 			if ( !( eventHits[i] > 0.0f ) )
 				continue;
-			// Hits land on moving bodies; a sleeping one has none this step.
+			// A sleeping dynamic body has none this step. A static or animated piece takes them too, as in Bullet: its
+			// only hits, since it takes no estimate.
 			Box3DGlueNode& n = st.glueNodes[i];
-			if ( world.typeByHandle( n.body ) == b3dop::BodySettings::Type::Dynamic && world.isAwakeByHandle( n.body ) )
+			if ( world.typeByHandle( n.body ) != b3dop::BodySettings::Type::Dynamic || world.isAwakeByHandle( n.body ) )
 				n.hits += eventHits[i];
 		}
 	}

@@ -133,7 +133,8 @@ unverified: [status.md](status.md), [status-areas.md](status-areas.md). Index an
   glue tests run it; `glue_compound_break`, `glue_compound_vs_welds`, `glue_compound_beam`,
   `glue_compound_sleep`, `glue_compound_id`, `glue_compound_kinematic`, `glue_compound_many_groups`,
   `glue_compound_guide`, `glue_compound_impacts`, `glue_compound_settings`, `glue_compound_inertia`,
-  `glue_compound_static`, `glue_compound_animated`, `glue_compound_holder_edits`, `glue_compound_joints` and
+  `glue_compound_static`, `glue_compound_static_break`, `glue_compound_animated`, `glue_compound_holder_edits`,
+  `glue_compound_joints` and
   `core_compound` check it). Not covered: pieces with a SideFX Spring, a re-aimed joint, or a joint with Collide
   Connected off to a body outside the group (they stay on welds, as does their whole group), a group changed only by editing a piece's settings
   while it never merged (it is worked out again when the Glue graph or the bodies change).
