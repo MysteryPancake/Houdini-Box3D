@@ -74,7 +74,7 @@ def searched_hfs():
 
 
 def find_hfs():
-    # As CMakeLists.txt: a Houdini_DIR the user picked wins over HFS, one the build's search cached does not.
+    # As cmake/HoudiniFind.cmake: a Houdini_DIR the user picked wins over HFS, one the build's search cached does not.
     cached, user_given = cached_hfs()
     if cached and user_given:
         return cached

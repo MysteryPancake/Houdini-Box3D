@@ -11,7 +11,7 @@ Run from the repository root, with the plugin built:
     hython tests/houdini/bench.py pile --compare D:/bench_before
 
 Each scenario has its own results file, tests/houdini/out/bench/results/<scenario>.json: a run replaces only what it ran
-(per variant and solver) and the chart, tests/houdini/out/bench/latest.svg (copied to images/benchmark.svg for the
+(per variant and solver) and the chart, tests/houdini/out/bench/latest.svg (copied to docs/images/benchmark.svg for the
 README), is redrawn from all of them, so one scenario can be run again on its own. Results are saved after every run of
 a solver, so stopping a run keeps the rest.
 
@@ -69,7 +69,7 @@ import bench_scenes  # noqa: E402
 OUT_DIR = os.path.join(HERE, "out", "bench")
 HIP_DIR = os.path.normpath(os.path.join(HERE, "..", "..", "examples", "bench"))
 # The README's chart: every latest.svg drawn is copied over it
-README_CHART = os.path.normpath(os.path.join(HERE, "..", "..", "images", "benchmark.svg"))
+README_CHART = os.path.normpath(os.path.join(HERE, "..", "..", "docs", "images", "benchmark.svg"))
 KIND_NAMES = bench_chart.KIND_NAMES  # box3d -> "Box3D (DOP)", ...
 SOP_OF = {"box3d": "box3dsop", "bullet": "bulletsop"}  # a solver's DOP kind -> its SOP kind
 RESULTS_DIR = os.path.join(OUT_DIR, "results")  # <scenario>.json: the latest record of each variant and solver

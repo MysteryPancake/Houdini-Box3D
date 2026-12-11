@@ -3,15 +3,17 @@
 Where each file lives and what it holds. Index and rules: [CLAUDE.md](../../CLAUDE.md).
 
 ```
-CMakeLists.txt        Targets: b3dop_core, the core test exes, Box3DDOP (plugin)
-cmake/                HoudiniInstall.cmake: finds the Houdini install when HFS is not set; HoudiniCompiler.cmake:
-                      compiler range check; PrintHoudiniInstall.cmake: prints that install for the test launchers
+CMakeLists.txt        Options and the targets b3dop_core and Box3DDOP (plugin); includes the cmake/ modules
+cmake/                CodeQuality.cmake: format and tidy targets; CoreTests.cmake: the core test exes;
+                      HoudiniFind.cmake: which Houdini; Assets.cmake: the digital assets; Packaging.cmake: install
+                      rules and the zip; HoudiniInstall.cmake: finds the Houdini install when HFS is not set;
+                      HoudiniCompiler.cmake: compiler range check; PrintHoudiniInstall.cmake: prints that install
+                      for the test launchers
 build.sh / build.bat  Shortcuts for the two cmake commands (debug and RelWithDebInfo options, stale build/ reset)
 test.bat              Runs the Houdini checks (tests/houdini/run_tests.py) with hython (Windows)
 bench.bat             Runs the benchmarks (tests/houdini/bench.py) with hython (Windows)
 make_examples.bat     Builds the example scenes (tools/examples/make_examples.py) with hython (Windows)
 extern/box3d/         Box3D submodule, the author's fork (MysteryPancake/Box3D-Fork; static lib, EXCLUDE_FROM_ALL)
-images/box3d.svg      Node icon; the build copies it to config/Icons as DOP_<node name>.svg for every node
 src/                  The include root: includes are written "core/Box3DWorld.h" (bare name within a folder)
   core/               Houdini-free; built as b3dop_core and covered by the tests
     Box3DMath.h         Header-only: unit constants, finite checks, small copies, 3-vector and quaternion
@@ -109,7 +111,8 @@ src/                  The include root: includes are written "core/Box3DWorld.h"
 examples/             Not in git: made by make_examples.py, holding only the example scenes it builds and cache/,
                       plus tests/: each Houdini check's saved scene (run_tests.py), and bench/: bench.py --hip's
                       scenes, Box3D and Bullet side by side
-package/              Box3D.json.in: the Houdini package file the build configures
+package/              Box3D.json.in: the Houdini package file the build configures; box3d.svg: the node icon, which
+                      the build copies to config/Icons as DOP_<node name>.svg for every node
 tools/                A folder per job, and beside them find_houdini.bat (the .bat and .sh helpers):
   assets/             make_assets.py (the four asset builders in one hython, as the build does),
                       make_packed_object.py, make_configure_sop.py, make_constraint_properties_sop.py and
@@ -124,22 +127,8 @@ tools/                A folder per job, and beside them find_houdini.bat (the .b
                       examples, benchmarks or ctest on any OS), check_docs.py, tidy.py (the `tidy` target),
                       houdini_network_dump.py (dumps a node's networks to text)
 docs/agents/          Technical notes by area; CLAUDE.md is the index ("Where to look")
-tests/
-  core_*.cpp          One exe per area: smoke, physics (with physics_shapes.cpp and physics_bodies.cpp), mesh,
-                      heightfield, ground, quadrics, threads, taskrunner, worlds, joints, glue, sidefx,
-                      compound, rbdobject
-  cmake/              test_houdini_install.cmake: the Houdini install search's version sorting against fake folders
-                      (cmake -P)
-  TestUtil.h, WorldTestUtil.h, KeyedWorld.h
-                      Shared helpers: CHECK macro, box / joint / step helpers, a world keyed by caller ids
-  houdini/            Houdini checks: run_tests.py (runner), checks_*.py (tests by area, listed in the runner's
-                      MODULES; each opens with a docstring naming its area, and checks_sop*, checks_output,
-                      checks_packed and checks_geometry share helpers in *_common.py), b3dtest.py (helpers),
-                      review.py (tidies saved scenes), baseline.json; out/ holds last_results.json (git-ignored).
-                      bench.py + bench_scenes.py: timing runs of Box3D (DOP, SOP) and Bullet, outside run_tests.py
-                      (benchmarks.md); agent_oracle.py: dumps what a solver does to the agents of SideFX's crowd
-                      ragdoll examples (todo.md, "Agent ragdolls")
-  python/             test_harness.py: checks on the Houdini scripts that need no Houdini (stand-in `hou`)
+docs/images/          The README's pictures (bench.py redraws benchmark.svg)
+tests/                The C++ and Houdini tests, and the benchmarks (layout-tests.md)
 ```
 
 ## Network dump

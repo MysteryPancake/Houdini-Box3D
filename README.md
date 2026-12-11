@@ -1,4 +1,4 @@
-<img src="./images/box3d.svg?raw=true" width="64" align="left">
+<img src="./package/box3d.svg?raw=true" width="64" align="left">
 
 # Houdini Box3D
 
@@ -6,7 +6,7 @@ Houdini wrapper for [Box3D](https://github.com/erincatto/box3d), one of the fast
 
 Currently Box3D runs 2-75x faster than Bullet. Run the [benchmarks](#benchmarking) to see for yourself!
 
-<img src="./images/pig_pile.webp" width="500">
+<img src="./docs/images/pig_pile.webp" width="500">
 
 ## Why this exists
 
@@ -200,8 +200,8 @@ Use `bench.bat --list` to get a list of benchmarks. By default it runs everythin
 bench.bat bench1 bench2 bench3
 ```
 
-Each benchmark keeps its own results, so you can run one again without the others. The chart is saved to `tests/houdini/out/bench/latest.svg` and `images/benchmark.svg`.
+Each benchmark keeps its own results, so you can run one again without the others. The chart is saved to `tests/houdini/out/bench/latest.svg` and `docs/images/benchmark.svg`.
 
 Add `--hip-only` to save the benchmarks as .hip files in `examples/bench` instead, with the Box3D DOP and SOP solvers and Bullet side by side.
 
-<img src="./images/benchmark.svg">
+<img src="./docs/images/benchmark.svg">

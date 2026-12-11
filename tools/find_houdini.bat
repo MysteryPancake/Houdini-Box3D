@@ -5,7 +5,7 @@ rem Exits with errorlevel 1 (and a message) when there is none.
 setlocal enabledelayedexpansion
 
 rem --- Which Houdini (the search is CMake's: cmake\HoudiniInstall.cmake) ---------
-rem  1. The install the plugin was built with, when the user passed it (-DHoudini_DIR): as in CMakeLists.txt, a
+rem  1. The install the plugin was built with, when the user passed it (-DHoudini_DIR): as in cmake/HoudiniFind.cmake, a
 rem     Houdini_DIR in build\CMakeCache.txt (<HFS>\toolkit\cmake) that is not B3DOP_AUTO_HOUDINI_DIR wins over HFS
 rem     (a cache with no B3DOP_AUTO_HOUDINI_DIR line is from an older CMakeLists.txt, which takes it as the search's)
 rem  2. The same cached Houdini_DIR when the build was given -DHoudini_ROOT (a Houdini_ROOT in build\CMakeCache.txt

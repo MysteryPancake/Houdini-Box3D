@@ -13,7 +13,7 @@ How the project is built, tested and packaged. The digital assets' own notes are
   which builds the plugin into `~/houdiniX.Y/dso` (`Documents/houdiniX.Y/dso` on Windows; close Houdini to overwrite
   it there).
 * Post-build steps:
-  * `images/box3d.svg` to `<dso>/../config/Icons/DOP_<node name>.svg` for every node in `BOX3DDOP_NODES` (Houdini's
+  * `package/box3d.svg` to `<dso>/../config/Icons/DOP_<node name>.svg` for every node in `BOX3DDOP_NODES` (Houdini's
     default icon name is `<TABLE>_<name>`; renaming a node means renaming its icon). The three SOP assets reuse DOP
     icons (`ICON` in their scripts), so they are not in the list.
   * The digital assets (`BOX3DDOP_MAKE_HDA`, default ON), with hython (found at `${Houdini_DIR}/../../bin` or
@@ -114,7 +114,7 @@ Tests of the Solver SOP: [sop-tests.md](sop-tests.md).
 checks that every module is registered and every test named and documented, lint (pyflakes, if installed), the pure
 helpers, that the docs name tests that exist, `baseline.json`, and that no file mixes line endings.
 
-Core tests (`ctest`; each `tests/core_<name>.cpp` is `b3dop_core_<name>`, see `CMakeLists.txt`): smoke, physics
+Core tests (`ctest`; each `tests/core_<name>.cpp` is `b3dop_core_<name>`, see `cmake/CoreTests.cmake`): smoke, physics
 (handle API, shapes, mass, setters, CCD, filtering, forces, ...), mesh, heightfield, ground, quadrics, joints,
 sidefx, glue, rbdobject, worlds, breakrules, taskrunner and threads (`[workers] ...` arguments; threads fails if 1 vs N workers
 differ by more than 1e-4). The file's header comment says what it covers. The physics cases are in `core_physics.cpp`

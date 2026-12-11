@@ -2,7 +2,7 @@
 
     hython tools/assets/make_constraint_properties_sop.py <output .hda>
 
-The build runs this after the plugin (CMakeLists.txt, BOX3DDOP_MAKE_HDA), writing
+The build runs this after the plugin (cmake/Assets.cmake, BOX3DDOP_MAKE_HDA), writing
 houdiniX.Y/otls/box3d_constraint_properties.hda. The plugin must be installed: every setting, its
 label, default, range and help is copied from the Box3D constraint relationship nodes, so the two
 always match.

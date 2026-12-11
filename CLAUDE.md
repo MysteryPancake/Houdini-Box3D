@@ -43,6 +43,7 @@ Load only the file for the area you are changing.
 |---|---|
 | [docs/agents/doc-rules.md](docs/agents/doc-rules.md) | Rules for editing the README, `docs/` and these notes |
 | [docs/agents/layout.md](docs/agents/layout.md) | File-by-file source layout, the network dump tool |
+| [docs/agents/layout-tests.md](docs/agents/layout-tests.md) | File-by-file layout of `tests/` |
 | [docs/agents/build.md](docs/agents/build.md) | CMake options, build scripts, tests, the package |
 | [docs/agents/houdini-install.md](docs/agents/houdini-install.md) | Which Houdini the build and test scripts use, the compiler check |
 | [docs/agents/debugging.md](docs/agents/debugging.md) | RelWithDebInfo, Visual Studio and gdb, debug logging |
@@ -92,7 +93,8 @@ not hold. `python tools/dev/check_docs.py` checks that the `k...` constants and 
 
 ## Layout
 
-The full file-by-file map is [docs/agents/layout.md](docs/agents/layout.md). In short:
+The full file-by-file map is [docs/agents/layout.md](docs/agents/layout.md) (the tests:
+[layout-tests.md](docs/agents/layout-tests.md)). In short:
 
 * `src/core/` is Houdini-free (built as `b3dop_core`, covered by the C++ tests); `Box3DWorld` wraps one Box3D world.
 * `src/dop/` holds the `SIM_Data` classes: the solver node, Box3D Data, the constraint relationship nodes.
@@ -130,7 +132,7 @@ Layering (keep it):
 Git Bash sets it. Then Houdini (the plugin install, `hython`) uses `C:\Users\<you>\houdini22.0`, where the plugin is
 not, and creates that folder. The symptoms are a plugin built into `C:\Users\<you>\houdini22.0` instead of
 `Documents\houdini22.0`, `hython` failing with "Invalid node type name" for `box3d_*` nodes, and the asset build
-warning that no node types exist. `CMakeLists.txt` (configure and the asset step, so `build.bat` and `build.sh`
+warning that no node types exist. The CMake files (configure and the asset step, so `build.bat` and `build.sh`
 need not), `test.bat` and `tools/dev/b3d.py` drop `HOME` themselves, so use them. Never start `hython` directly from
 Git Bash: run `env -u HOME hython ...`, or `subprocess` with `HOME` removed from the environment. If a
 `C:\Users\<you>\houdini22.0` folder appears, something ran Houdini with `HOME` set: delete the folder and find what did.

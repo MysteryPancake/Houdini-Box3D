@@ -2,7 +2,7 @@
 
     hython tools/assets/make_solver_sop.py <output .hda> [<box3d_packedobject .hda>]
 
-The build runs this after make_packed_object.py (CMakeLists.txt, BOX3DDOP_MAKE_HDA), writing
+The build runs this after make_packed_object.py (cmake/Assets.cmake, BOX3DDOP_MAKE_HDA), writing
 houdiniX.Y/otls/box3d_solver_sop.hda. The plugin and the Box3D Packed Object asset must exist: the
 asset contains a Box3D Solver DOP and two Box3D Packed Objects, and their parameters are copied
 from them. Pass the Box3D Packed Object .hda to install it first (the build does).

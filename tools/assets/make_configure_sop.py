@@ -2,7 +2,7 @@
 
     hython tools/assets/make_configure_sop.py <output .hda>
 
-The build runs this after the plugin (CMakeLists.txt, BOX3DDOP_MAKE_HDA), writing
+The build runs this after the plugin (cmake/Assets.cmake, BOX3DDOP_MAKE_HDA), writing
 houdiniX.Y/otls/box3d_configure.hda. The plugin must be installed: the settings, their labels,
 defaults and ranges are copied from Box3D Data, so the two always match.
 

@@ -2,7 +2,7 @@
 
     hython tools/assets/make_packed_object.py <output .hda>
 
-The build runs this after compiling the plugin (CMakeLists.txt, BOX3DDOP_MAKE_HDA), writing
+The build runs this after compiling the plugin (cmake/Assets.cmake, BOX3DDOP_MAKE_HDA), writing
 houdiniX.Y/otls/box3d_packedobject.hda next to the plugin's dso folder. The plugin must already be
 installed: the asset contains a Box3D Data node, and its parameters are copied from it.
 
