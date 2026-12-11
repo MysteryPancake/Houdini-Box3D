@@ -16,8 +16,8 @@ tests/
                       MODULES; each opens with a docstring naming its area, and checks_sop*, checks_output,
                       checks_packed and checks_geometry share helpers in *_common.py), b3dtest.py (helpers),
                       review.py (tidies saved scenes), baseline.json; out/ holds last_results.json (git-ignored).
-                      bench.py + bench_scenes.py: timing runs of Box3D (DOP, SOP) and Bullet, outside run_tests.py
-                      (benchmarks.md); agent_oracle.py: dumps what a solver does to the agents of SideFX's crowd
-                      ragdoll examples (todo.md, "Agent ragdolls")
+  bench/              Benchmarks (benchmarks.md), outside run_tests.py: bench.py (runner), bench_scenes.py (the
+                      scenarios, some of which checks build too), bench_chart.py (the chart);
+                      out/ holds the results (git-ignored)
   python/             test_harness.py: checks on the Houdini scripts that need no Houdini (stand-in `hou`)
 ```

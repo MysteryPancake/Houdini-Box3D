@@ -3,15 +3,15 @@ Not part of run_tests.py: nothing here passes or fails, and a run can take many 
 
 Run from the repository root, with the plugin built:
 
-    hython tests/houdini/bench.py --list
-    hython tests/houdini/bench.py pile                       # a scenario's default sweep, all four solvers
-    hython tests/houdini/bench.py pile:n=20000,frames=100    # one variant (any scenario parameter)
-    hython tests/houdini/bench.py joints:type=hard_all,layout=grid --kinds box3d,box3dsop --repeat 3
-    hython tests/houdini/bench.py pile --threads 1           # HOUDINI_MAXTHREADS=1, Box3D on all of them
-    hython tests/houdini/bench.py pile --compare D:/bench_before
+    hython tests/bench/bench.py --list
+    hython tests/bench/bench.py pile                       # a scenario's default sweep, all four solvers
+    hython tests/bench/bench.py pile:n=20000,frames=100    # one variant (any scenario parameter)
+    hython tests/bench/bench.py joints:type=hard_all,layout=grid --kinds box3d,box3dsop --repeat 3
+    hython tests/bench/bench.py pile --threads 1           # HOUDINI_MAXTHREADS=1, Box3D on all of them
+    hython tests/bench/bench.py pile --compare D:/bench_before
 
-Each scenario has its own results file, tests/houdini/out/bench/results/<scenario>.json: a run replaces only what it ran
-(per variant and solver) and the chart, tests/houdini/out/bench/latest.svg (copied to docs/images/benchmark.svg for the
+Each scenario has its own results file, tests/bench/out/results/<scenario>.json: a run replaces only what it ran
+(per variant and solver) and the chart, tests/bench/out/latest.svg (copied to docs/images/benchmark.svg for the
 README), is redrawn from all of them, so one scenario can be run again on its own. Results are saved after every run of
 a solver, so stopping a run keeps the rest.
 
@@ -41,7 +41,7 @@ noisy: use --repeat, keep other work off the machine, and treat under about 10% 
 (Box3D at the origin, the others along +X), in examples/bench/<scenario>_<key>-<value>.hip. --hip-only saves the hip files
 and times nothing:
 
-    hython tests/houdini/bench.py pile:n=5000 --hip-only
+    hython tests/bench/bench.py pile:n=5000 --hip-only
 """
 
 import argparse
@@ -59,6 +59,7 @@ import traceback
 sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+sys.path.insert(1, os.path.join(HERE, "..", "houdini"))  # b3dtest, the checks' helpers
 
 import hou  # noqa: E402
 
@@ -66,7 +67,7 @@ import b3dtest  # noqa: E402
 import bench_chart  # noqa: E402
 import bench_scenes  # noqa: E402
 
-OUT_DIR = os.path.join(HERE, "out", "bench")
+OUT_DIR = os.path.join(HERE, "out")
 HIP_DIR = os.path.normpath(os.path.join(HERE, "..", "..", "examples", "bench"))
 # The README's chart: every latest.svg drawn is copied over it
 README_CHART = os.path.normpath(os.path.join(HERE, "..", "..", "docs", "images", "benchmark.svg"))

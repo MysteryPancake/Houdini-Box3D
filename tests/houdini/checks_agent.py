@@ -6,16 +6,14 @@ import os
 import tempfile
 
 import hou
-from b3dtest import Result, SetupError, keep_scene, set_parm
-
-import agent_oracle
+from b3dtest import Result, SetupError, keep_scene, load_crowd_example, set_parm
 
 
 def agent_arrays(example, solver, frames):
     """The first object's agent points of `example` after the solver played frames 1..`frames`: per point, a dict of
     its per-transform arrays as lists (pivot_agent, trans_agent, mass_agent, active_agent...), and the solver node."""
     try:
-        crowd, sim = agent_oracle.load(example, solver)
+        crowd, sim = load_crowd_example(example, solver)
     except (StopIteration, hou.OperationFailed, hou.LoadWarning) as e:
         raise SetupError(f"the {example} example could not be loaded: {e}")
     for f in range(1, frames + 1):
@@ -200,7 +198,7 @@ def test_agent_rebuild():
         set_parm(solver, ["enablewarmstarting"], 0)
 
     try:
-        crowd, sim = agent_oracle.load("PinnedRagdolls", "box3d")
+        crowd, sim = load_crowd_example("PinnedRagdolls", "box3d")
     except (StopIteration, hou.OperationFailed, hou.LoadWarning) as e:
         raise SetupError(f"the PinnedRagdolls example could not be loaded: {e}")
     spread_agents(crowd)
@@ -212,7 +210,7 @@ def test_agent_rebuild():
     keep_scene()
     hou.hipFile.clear(suppress_save_prompt=True)
 
-    crowd, sim = agent_oracle.load("PinnedRagdolls", "box3d")
+    crowd, sim = load_crowd_example("PinnedRagdolls", "box3d")
     spread_agents(crowd)
     without_warm_starting(sim)
     folder = tempfile.mkdtemp(prefix="box3d_agent_")
@@ -290,7 +288,7 @@ prim.setAttribValue("constraint_type", "all")
 def edited_ragdolls(solver, frames, snippet=None, pin_to=None):
     """PinnedRagdolls played to each of `frames` with the ragdolls' constraint points edited by the VEX `snippet` or a
     hand Pin to `pin_to` added: {frame: {transform: body centre}} of agent 0, and the solver's warnings per frame."""
-    crowd, sim = agent_oracle.load("PinnedRagdolls", solver)
+    crowd, sim = load_crowd_example("PinnedRagdolls", solver)
     if snippet:
         edit = crowd.createNode("attribwrangle", "edit_anchors")
         edit.setInput(0, sim.inputs()[1])
@@ -394,7 +392,7 @@ def agent1_not_ragdoll_run(pin):
     """PinnedRagdolls in the Box3D Solver with agent 1 taken out of the ragdoll state (its `state` one the crowd does not
     have), and with `pin` agent 0's left hand pinned to agent 1's Hips: agent 0's hand on frame 12, the number of agent
     1's bodies, and the solver's warnings per frame."""
-    crowd, sim = agent_oracle.load("PinnedRagdolls", "box3d")
+    crowd, sim = load_crowd_example("PinnedRagdolls", "box3d")
     out = crowd.createNode("attribwrangle", "agent1_not_ragdoll")
     out.setInput(0, sim.inputs()[0])
     out.parm("snippet").set('if (@ptnum == 1) s@state = "idle";')
@@ -473,7 +471,7 @@ def test_agent_update_xform():
     ragdoll, 0 for a partial one), and the Box3D Solver reads it as RBD Bullet Solver does: PinnedRagdolls with it
     forced to 0 keeps every agent's point where it was (P and orient on frame 12 as on frame 1, within 1e-5), while the
     rig is still posed from the bodies (the hips transform follows its body: within 0.1)."""
-    crowd, sim = agent_oracle.load("PinnedRagdolls", "box3d")
+    crowd, sim = load_crowd_example("PinnedRagdolls", "box3d")
     after_crowd_solver(sim, "updxform_0", "i@bullet_updateagentxform = 0;")
     start = moved = None
     hips_gap = 0.0
@@ -513,7 +511,7 @@ def test_agent_leave_ragdoll():
     for mode, body in (("zero", "int a[] = i[]@active_agent; for (int k = 0; k < len(a); ++k) a[k] = 0; "
                                 "i[]@active_agent = a;"),
                        ("empty", "int a[]; i[]@active_agent = a;")):
-        crowd, sim = agent_oracle.load("PartialRagdolls", "box3d")
+        crowd, sim = load_crowd_example("PartialRagdolls", "box3d")
         after_crowd_solver(sim, "leave_ragdoll", "if (@Frame >= 46) { " + body + " }")
         seen, warned = {}, []
         node = next((c for c in sim.children() if c.type().name() == "box3d_solver"), None)
@@ -547,7 +545,7 @@ def crowd_change_run(solver, change, spread=False):
     Geometry Wrangle after the Crowd Solver), `join` has the crowd source emit the agents again (renamed `late_*`, 3
     higher), None changes nothing; `spread`: the agents spread apart (spread_agents). Body centres per agent name on
     frame 30, body counts per name on frame 20, and the solver's warnings from frame 20 on."""
-    crowd, sim = agent_oracle.load("PinnedRagdolls", solver)
+    crowd, sim = load_crowd_example("PinnedRagdolls", solver)
     if spread:
         spread_agents(crowd)
     if change == "leave":
@@ -609,7 +607,7 @@ def shaped_ragdolls(solver, kind):
     Custom shape from a SOP, `tetra` (a Platonic Solids tetrahedron of radius 5, centred on its centroid) or `cone` (a
     polygon tube of radius 4 narrowing to a point, 12 high, its centroid 3 off its bounding box centre). Agent 0's
     {transform: (mass_agent, pivot_agent)} on frame 1."""
-    crowd, sim = agent_oracle.load("PinnedRagdolls", solver)
+    crowd, sim = load_crowd_example("PinnedRagdolls", solver)
     layer = next(n for n in crowd.parent().allSubChildren() if n.type().name() == "agentcollisionlayer")
     sop = None
     if kind == "tetra":
@@ -674,7 +672,7 @@ def agent_pose_run(name):
     taken it: the rest origin turned about the body's creation centre by `orient_agent`, moved by `trans_agent` (the
     convention Bullet's arrays and pose follow, checked on its run: residual 0). The first agent's point has moved from
     where it was and is not far from it."""
-    crowd, sim = agent_oracle.load("PinnedRagdolls", "box3d")
+    crowd, sim = load_crowd_example("PinnedRagdolls", "box3d")
     hou.setFrame(1)
     rest_agents = crowd.node("AGENTS").geometry().prims()
     count = rest_agents[0].rig().transformCount()

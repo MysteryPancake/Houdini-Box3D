@@ -64,7 +64,7 @@ How the project is built, tested and packaged. The digital assets' own notes are
   `build.sh`), `--parallel`, and a wipe of `build/` if the repository moved (`build/.configured_from`, rewritten every
   build; CMake refuses a cache from another folder). Any other argument is an error. They do not look for Houdini.
 * `python tools/dev/b3d.py test|examples|bench|ctest|hfs` is the cross-platform launcher: it finds Houdini, then runs
-  hython on `tests/houdini/run_tests.py`, `tools/examples/make_examples.py` or `tests/houdini/bench.py`, or runs
+  hython on `tests/houdini/run_tests.py`, `tools/examples/make_examples.py` or `tests/bench/bench.py`, or runs
   `ctest`. `test.bat`, `make_examples.bat` and `bench.bat` call it, so they need `python` on `PATH`. The lookup:
   [houdini-install.md](houdini-install.md).
 

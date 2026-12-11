@@ -4,7 +4,7 @@
     python tools/dev/b3d.py hfs                    print the Houdini install used
     python tools/dev/b3d.py test [args]            hython tests/houdini/run_tests.py [args]   (test.bat)
     python tools/dev/b3d.py examples [args]        hython tools/examples/make_examples.py [args] (make_examples.bat)
-    python tools/dev/b3d.py bench [args]           hython tests/houdini/bench.py [args]       (bench.bat)
+    python tools/dev/b3d.py bench [args]           hython tests/bench/bench.py [args]         (bench.bat)
     python tools/dev/b3d.py ctest [args]           ctest --test-dir build [args] (-C <the configuration built last> on Visual Studio)
 
 Houdini is the install the plugin was built with when the user passed it (-DHoudini_DIR in build/CMakeCache.txt, or
@@ -145,7 +145,7 @@ def main(argv):
     if not exe:
         print(f"ERROR: hython not found in {hfs}/bin", file=sys.stderr)
         return 1
-    script = {"test": "tests/houdini/run_tests.py", "bench": "tests/houdini/bench.py"}.get(
+    script = {"test": "tests/houdini/run_tests.py", "bench": "tests/bench/bench.py"}.get(
         cmd, "tools/examples/make_examples.py")
     return run([exe, script, *rest])
 

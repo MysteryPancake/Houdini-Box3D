@@ -63,6 +63,9 @@ venv/
 # --- Houdini checks (tests/houdini): each test's saved scene ----------------
 tests/houdini/out/
 
+# --- Benchmark results and charts (tests/bench) ------------------------------
+tests/bench/out/
+
 # --- Example scenes (tools/examples/make_examples.py builds them; not tools/examples/) ---
 /examples/
 

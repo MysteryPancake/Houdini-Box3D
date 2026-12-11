@@ -113,7 +113,7 @@ rules: [CLAUDE.md](../../CLAUDE.md).
 
 ## Checking it
 
-`tests/houdini/agent_oracle.py [bullet|box3d] [PinnedRagdolls|PartialRagdolls] frames...` dumps the arrays of the first
+`tools/dev/agent_oracle.py [bullet|box3d] [PinnedRagdolls|PartialRagdolls] frames...` dumps the arrays of the first
 agent for either solver (the Box3D Solver takes the place of the example's Bullet solver in its Multiple Solver,
 with its own Gravity at 0: the example's Gravity DOP is the gravity). Tests (their limits are in `checks_agent.py`):
 `agent_bodies_bullet` (frame 1: the same rig transforms have bodies, with Bullet's masses and centres of mass),

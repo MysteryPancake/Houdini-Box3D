@@ -106,8 +106,8 @@ The full file-by-file map is [docs/agents/layout.md](docs/agents/layout.md) (the
   into `examples/`, a git-ignored folder holding only its output, the tests' saved scenes in `examples/tests/` and the benchmarks'
   in `examples/bench/`) and `dev/` (`check_docs.py` checks the docs against
   the code; `tidy.py` is the `tidy` target; `b3d.py` is the cross-platform launcher).
-* `tests/core_*.cpp` are the C++ tests (`ctest`); `tests/houdini/` the Houdini checks (`test.bat`, `run_tests.py`)
-  and the benchmarks (`bench.py`).
+* `tests/core_*.cpp` are the C++ tests (`ctest`); `tests/houdini/` the Houdini checks (`test.bat`, `run_tests.py`);
+  `tests/bench/` the benchmarks (`bench.py`).
 
 Layering (keep it):
 

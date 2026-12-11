@@ -2,10 +2,10 @@
 Box3D Solver DOP, RBD Bullet Solver) and as a SOP (the Box3D Solver SOP, RBD Bullet Solver SOP) when the scenario was
 run in it. Every solver is named with its form after it: Bullet (SOP), Bullet (DOP), Box3D (SOP), Box3D (DOP).
 
-bench.py redraws out/bench/latest.svg from every scenario's results file on every run. To draw one from saved results (a
+bench.py redraws out/latest.svg from every scenario's results file on every run. To draw one from saved results (a
 file, or a folder of them), with plain Python (no Houdini needed):
 
-    python tests/houdini/bench_chart.py tests/houdini/out/bench/results chart.svg "optional title"
+    python tests/bench/bench_chart.py tests/bench/out/results chart.svg "optional title"
 
 One group of horizontal bars per scenario (one bar per solver form it ran in), in seconds per frame (lower is better).
 The figure is the median of the frames after frame 1 (frame 1 is the scene's build, not stepping), averaged over the

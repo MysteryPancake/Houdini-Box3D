@@ -11,7 +11,7 @@ cmake/                CodeQuality.cmake: format and tidy targets; CoreTests.cmak
                       for the test launchers
 build.sh / build.bat  Shortcuts for the two cmake commands (debug and RelWithDebInfo options, stale build/ reset)
 test.bat              Runs the Houdini checks (tests/houdini/run_tests.py) with hython (Windows)
-bench.bat             Runs the benchmarks (tests/houdini/bench.py) with hython (Windows)
+bench.bat             Runs the benchmarks (tests/bench/bench.py) with hython (Windows)
 make_examples.bat     Builds the example scenes (tools/examples/make_examples.py) with hython (Windows)
 extern/box3d/         Box3D submodule, the author's fork (MysteryPancake/Box3D-Fork; static lib, EXCLUDE_FROM_ALL)
 src/                  The include root: includes are written "core/Box3DWorld.h" (bare name within a folder)
@@ -125,7 +125,8 @@ tools/                A folder per job:
                       samples as scenes, a module per sample file)
   dev/                b3d.py (takes Houdini from HFS, the build's CMake cache or the install search; runs the checks,
                       examples, benchmarks or ctest on any OS), check_docs.py, tidy.py (the `tidy` target),
-                      houdini_network_dump.py (dumps a node's networks to text)
+                      houdini_network_dump.py (dumps a node's networks to text),
+                      agent_oracle.py (dumps what a solver does to the agents of SideFX's crowd ragdoll examples)
 docs/agents/          Technical notes by area; CLAUDE.md is the index ("Where to look")
 docs/images/          The README's pictures (bench.py redraws benchmark.svg)
 tests/                The C++ and Houdini tests, and the benchmarks (layout-tests.md)

@@ -4,6 +4,7 @@ folder (build.bat puts it there)."""
 
 import math
 import os
+import re
 import tempfile
 
 import hou
@@ -712,3 +713,61 @@ def velocity(track, f, axis):
 
 def close(a, b, tol):
     return math.isfinite(a) and abs(a - b) <= tol
+
+
+# ---------------------------------------------------------------------------
+# SideFX's crowd examples
+# ---------------------------------------------------------------------------
+
+
+CROWD_EXAMPLES = os.path.join(os.environ.get("HFS", ""), "houdini", "help", "examples", "nodes", "dop", "crowdsolver")
+
+
+def retarget_paths(top, original):
+    """Points the paths inside `top` that name `original` (the example's own node, /obj/<Example>1) at `top` itself,
+    wherever they are: a string parameter's value (also inside backticks) or any parameter's expression (ch(),
+    chs(), op: paths). A second copy in the same scene is named <Example>2, and without this it reads the first copy's
+    nodes: its pin goal (an Object Merge into its own object) then stays where the first copy is when the copy is
+    moved. A parameter that cannot be set (locked) is left as it is."""
+    if top.path() == original:
+        return
+    # (not a longer name that starts the same, /obj/<Example>10)
+    pattern = re.compile(re.escape(original) + r"(?![\w.])")
+    for node in top.allSubChildren():
+        for parm in node.parms():
+            try:
+                keys = parm.keyframes()
+                if keys:
+                    for key in keys:
+                        if key.isExpressionSet() and pattern.search(key.expression()):
+                            key.setExpression(pattern.sub(top.path(), key.expression()), key.expressionLanguage())
+                            parm.setKeyframe(key)
+                elif parm.parmTemplate().type() == hou.parmTemplateType.String:
+                    raw = parm.unexpandedString()
+                    if pattern.search(raw):
+                        parm.set(pattern.sub(top.path(), raw))
+            except hou.Error:
+                continue
+
+
+def load_crowd_example(example, solver):
+    """SideFX's crowd ragdoll example `example` (PinnedRagdolls, PartialRagdolls): its crowd geometry object
+    and its DOP network, with the solver `solver` ("bullet" or "box3d"). Needs the examples in the Houdini install."""
+    path = os.path.join(CROWD_EXAMPLES, example + ".hda")
+    hou.hda.installFile(path)
+    # (named as the example's own node: its Object Merges refer to /obj/<Example>1 by path)
+    top = hou.node("/obj").createNode(example, example + "1")
+    top.allowEditingOfContents()  # (some examples keep their DOP network inside the locked asset)
+    retarget_paths(top, "/obj/" + example + "1")
+    crowd = next(c for c in top.children() if c.type().name() == "geo" and c.node("sim") is not None)
+    sim = crowd.node("sim")
+    if solver == "box3d":
+        multi = next(c for c in sim.children() if c.type().name() == "multisolver")
+        bullet = next(c for c in sim.children() if c.type().name() == "bulletrbdsolver")
+        mine = sim.createNode("box3d_solver", "box3d_solver")
+        # The example's Gravity DOP is the gravity: the solver's own would double it.
+        mine.parmTuple("gravity").set((0.0, 0.0, 0.0))
+        for i, node in enumerate(multi.inputs()):
+            if node == bullet:
+                multi.setInput(i, mine)
+    return crowd, sim

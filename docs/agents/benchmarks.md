@@ -1,9 +1,9 @@
 # Benchmarks
 
-`tests/houdini/bench.py` and its scenes. How the project is built and tested: [build.md](build.md). The Solver SOP the
+`tests/bench/bench.py` and its scenes. How the project is built and tested: [build.md](build.md). The Solver SOP the
 `box3dsop` kind runs: [solver-sop.md](solver-sop.md). Index and rules: [CLAUDE.md](../../CLAUDE.md).
 
-`hython tests/houdini/bench.py` (or `bench.bat`, or `python tools/dev/b3d.py bench`) times scenes in the Box3D Solver
+`hython tests/bench/bench.py` (or `bench.bat`, or `python tools/dev/b3d.py bench`) times scenes in the Box3D Solver
 DOP (`box3d`), the Box3D Solver SOP (`box3dsop`), RBD Bullet Solver (`bullet`, a DOP) and RBD Bullet Solver SOP
 (`bulletsop`); `--kinds` picks. Everywhere they are named, the four are Box3D (DOP), Box3D (SOP), Bullet (DOP) and
 Bullet (SOP) (`KIND_NAMES` in `bench_chart.py`). It is not part of `run_tests.py` and nothing in it passes or fails. `--list` names the scenarios (`bench_scenes.py`: pile,
@@ -45,7 +45,7 @@ parameters (`name:key=value,...`) and a default sweep.
   solver, of every node directly in it (`sop:`). Stepping
   Simulation/Box3D Step is the time of Box3D's `world.step` (`solver.md`); the rest of the solver's stages are the
   plugin's own code, the part to optimise. A frame's total minus its nodes is the DOP engine.
-* Results go to `tests/houdini/out/bench/results/<scenario>.json` (`store`), written after every run of a solver: the
+* Results go to `tests/bench/out/results/<scenario>.json` (`store`), written after every run of a solver: the
   latest record of each variant, kind and `--threads`, so a run replaces only what it ran. `sweep` in a record is
   whether its variant is in the scenario's current sweep (run without `--threads`): only those are charted, and they are
   dropped when the sweep no longer has them. `latest.svg` is redrawn from every file and copied to
@@ -73,7 +73,7 @@ parameters (`name:key=value,...`) and a default sweep.
   no ground under it; `drift` moves them every step. Both piles rest on them at the same height, but only Box3D's is
   carried along by drifting ones (Bullet's stays where it landed), so the `drift` bars differ in work. DOP solvers only.
 * `emission` is Emit RBDs in both Solver SOPs, its emitters 4 m apart and moved every frame so the pile stays below
-  them. `agents` is SideFX's PinnedRagdolls example (`agent_oracle.load`) with a grid of agents instead of its line and
+  them. `agents` is SideFX's PinnedRagdolls example (`load_crowd_example` in `b3dtest.py`) with a grid of agents instead of its line and
   no pins: Crowd Source places an agent per point only when its points input has no primitives (else it scatters).
 * `sticky` is a pile whose pieces ask for sticky collisions (`minstickycollisionimpulse` 0), in all four kinds: the
   cost of collecting contacts and writing Glue lines each step ([sticky.md](sticky.md)). A Glue line between two boxes

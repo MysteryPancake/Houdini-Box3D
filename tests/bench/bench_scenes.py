@@ -14,7 +14,6 @@ its fall). `SCENARIOS` is the registry bench.py reads: name -> Scenario."""
 
 import math
 
-import agent_oracle
 import hou
 
 from b3dtest import (
@@ -26,6 +25,7 @@ from b3dtest import (
     display,
     finish,
     GROUND,
+    load_crowd_example,
     merge,
     multisolver,
     new_dopnet,
@@ -1325,7 +1325,7 @@ def scene_emission(kind, p):
 def scene_agents(kind, p):
     n, frames = int(p["n"]), int(p["frames"])
     try:
-        crowd, sim = agent_oracle.load("PinnedRagdolls", kind)
+        crowd, sim = load_crowd_example("PinnedRagdolls", kind)
         source, align = crowd.node("crowdsource"), crowd.node("align_agents")
         side = max(1, math.ceil(math.sqrt(n)))
         grid = create(crowd, "grid", "agent_points")

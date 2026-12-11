@@ -34,6 +34,8 @@ import traceback
 # processes run this file too, so they inherit it.
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+# Some checks build the benchmarks' scenes (bench_scenes).
+sys.path.insert(1, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "bench"))
 
 import hou  # noqa: E402
 

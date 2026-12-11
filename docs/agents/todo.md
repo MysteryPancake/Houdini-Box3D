@@ -57,7 +57,7 @@ unverified: [status.md](status.md), [status-areas.md](status-areas.md). Index an
 * Agent ragdolls ([agent-ragdolls.md](agent-ragdolls.md): bodies, joints and their motors, the per-transform arrays and the
   agent's pose are built; the PinnedRagdolls ragdolls hang from their pinned hand as Bullet's do). Not done, in order:
   1. The gap to Bullet (PinnedRagdolls; the Box3D Solver's Gravity at 0, as the example has a Gravity DOP, which
-     `agent_oracle.load` does): the bodies are 0.02 from Bullet's with its motors off on average after 4 frames, 0.05
+     `load_crowd_example` does): the bodies are 0.02 from Bullet's with its motors off on average after 4 frames, 0.05
      after 9 and 0.11 after 12 (0.03, 0.08 and 0.12 with the example's motors on in both), then 0.15 to 0.27 to frame 48 as
      the swinging ragdolls part. The first step solves no joint, as Bullet's. Left:
      joints that start outside their limits (the wrists' twist 41 and 22 degrees against 5, the shoulders' 41 against
