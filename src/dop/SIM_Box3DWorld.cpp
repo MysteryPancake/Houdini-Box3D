@@ -3,7 +3,7 @@
 
 #include "SIM_Box3DData.h"
 #include "core/Box3DDebug.h"
-#include "sync/Box3DHoudiniTasks.h"
+#include "solver/Box3DHoudiniTasks.h"
 
 #include <PRM/PRM_Include.h>
 #include <SIM/SIM_DopDescription.h>

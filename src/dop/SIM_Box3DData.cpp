@@ -2,7 +2,7 @@
 #include "SIM_Box3DData.h"
 
 #include "SIM_Box3DParms.h"
-#include "sync/Box3DHoudiniUtil.h"
+#include "solver/Box3DHoudiniUtil.h"
 
 #include <SIM/SIM_DopDescription.h>
 #include <UT/UT_Quaternion.h>

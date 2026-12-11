@@ -12,7 +12,7 @@ The parameters follow Bullet's names (`breaks`, `constraint_names#`, `constraint
 multiplies it by that primitive attribute (`strength` breaks Glue relative to its own strength), and Variance
 scatters it per constraint. `store_primid`, the last SOP in front of the DOP network's constraints input, writes the
 entries as the `box3d_breaks` detail attribute (an array of dictionaries, ENTRIES_VEX, World Scale and the Start Frame
-applied); the solver reads it from that SOP each step (src/sync/Box3DJointThresholds.cpp), so no SOP Solver imports
+applied); the solver reads it from that SOP each step (src/solver/joints/Box3DJointThresholds.cpp), so no SOP Solver imports
 and rewrites the constraint geometry."""
 
 import hou
@@ -46,7 +46,7 @@ BREAK_PARMS = [BREAKS_TOGGLE, BREAKS] + [
               f"constraint_{key}attribupdate#")]
 
 # Appended to `store_primid` (a primitive wrangle): its first primitive writes the entries as the detail attribute
-# the solver reads (kBreakEntries in src/sync/Box3DJointNetwork.h), one dictionary each, with the keys
+# the solver reads (kBreakEntries in src/solver/joints/Box3DJointNetwork.h), one dictionary each, with the keys
 # Box3DJointThresholds.cpp's readRule reads. While Break Thresholds are off it removes the attribute, so one the input
 # brings (another Solver SOP's constraints output) does not break anything.
 # Update from Input never while emitting: the asset greys it out then, but one already on would still apply.

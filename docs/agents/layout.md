@@ -50,23 +50,21 @@ src/                  The include root: includes are written "core/Box3DWorld.h"
                         never evaluated)
   dop/                Houdini SIM_Data classes: the nodes and the world cache
     SIM_Box3DWorld.*    SIM_Data owning the shared world state (the rebuildable cache); the state itself is
-                        sync/Box3DState.h
+                        solver/Box3DState.h
     SIM_Box3DData.*     Default-settings DOP node
     SIM_Box3DConRel.*   Box3D <Type> Constraint Relationship DOP nodes (one per joint type), parameters from
                         the table
     SIM_Box3DParms.h    Box3DParms: builds a node's parameter templates (tabs or simple folders, ranges, menus)
                         from a table
-    SIM_SolverBox3D.*   The solver node: parameters, node messages and the solve loop (the parts are in sync/)
+    SIM_SolverBox3D.*   The solver node: parameters, node messages and the solve loop (the parts are in solver/)
     SIM_Box3DRegister.cpp  initializeSIM() and newSopOperator(); includes UT_DSOVersion.h (exactly once, keep it here)
   sop/                SOPs only the assets use
     SOP_Box3DMovePieces.*  box3d_move_pieces: the Solver SOP's Geometry output
-  sync/               Houdini data -> the Box3D world, used by the solver
-    Box3DState.h           Box3DSharedState: the world, mirrors, scratch and flags; includes the three below
+  solver/             Houdini data -> the Box3D world, the step and its write-back, used by the solver
+    Box3DState.h           Box3DSharedState: the world, mirrors, scratch and flags; includes the body,
+                           joint and compound state headers
     Box3DBodyState.h       The body mirror and its map, per-object sync records, point slots and writes,
                            affector bodies
-    Box3DJointState.h      Joint entries (and what few joints keep) and their table, Glue nodes, constraint kinds
-                           and networks
-    Box3DCompoundState.h   Compound members and the compound (glued groups run as one body)
     Box3DAttribNames.h     The point attributes the solver reads, by name (PointAttrs and the prop markers come
                            from it)
     Box3DSolverInternal.h  What most of the solver's parts share (namespace box3dsolver): Escape checks, parallel
@@ -88,28 +86,33 @@ src/                  The include root: includes are written "core/Box3DWorld.h"
     Box3DPins.cpp          After the step: `__pin` lines on the networks and pinned pieces stopped (`updatePins`)
     Box3DGuide.cpp         The solver's guide geometry: every body's collision shapes
     Box3DContactExport.cpp Export Contact Points: the last step's manifold points as data on each object
-    Box3DJointSync.*       Constraint networks -> Box3D joints: the pass that makes, updates and removes joints,
-                           `syncJoints`, the Glue lists
-    Box3DJointRead.cpp     Reading a network: its geometry and fingerprint, settings and SideFX attributes, the
-                           table of constraint kinds
-    Box3DJointAnchors.cpp  Where a joint's anchors are (point / vertex / fragment anchors, rest frames)
-    Box3DJointSyncInternal.h  What those three share (namespace `jointsync`); only they include it
-    Box3DCompoundSync.*    Glued groups as one compound body (`gluecompound`): merge, dissolve, shrink,
-                           `syncCompounds` (the public functions are declared in the .h)
-    Box3DCompoundPieces.cpp  Per-step piece queries: moves, live poses, glue hits, state and force for Force DOPs
-    Box3DCompoundJoints.cpp  Joints on parked pieces, copied onto their compounds (`carryCompoundJoints`)
-    Box3DCompoundInternal.h  What those three share (namespace `compoundsync`); the glue estimate and sticky use it too
-    Box3DJointBreak.cpp    After the step: Glue, breaking, feedback and live frames written onto the networks
-    Box3DJointThresholds.cpp  Break Thresholds: a network's entries from its SOP, the primitives they take
     Box3DGlueEstimate.cpp  Glue's break estimate for a step's contacts (what Bullet breaks glue on)
     Box3DGlueFilter.cpp    No contacts between the pieces of a glue group (`applyGlueNoCollide`)
-    Box3DJointNetwork.h    What those two share: attribute names, network geometry and fingerprint helpers
     Box3DAffectors.*       Affector objects (Static Object DOP etc.) -> static colliders
     Box3DPointAffectors.cpp Affectors that are points only (POP particles) -> a sphere per point
     Box3DHoudiniUtil.h     Shared Houdini helpers: writable geometry, object by id, 4x4 to array, Euler to
                            quaternion, options of SIM data by name (box3dDataOption), the threaded loop
                            (box3dParallelFor)
     Box3DHoudiniTasks.h    TaskRunner on Houdini's TBB pool (UT_TaskGroup). Only SIM_Box3DWorld.cpp includes it
+    joints/             Constraint networks and their joints
+      Box3DJointState.h      Joint entries (and what few joints keep) and their table, Glue nodes, constraint kinds
+                             and networks
+      Box3DJointSync.*       Constraint networks -> Box3D joints: the pass that makes, updates and removes joints,
+                             `syncJoints`, the Glue lists
+      Box3DJointRead.cpp     Reading a network: its geometry and fingerprint, settings and SideFX attributes, the
+                             table of constraint kinds
+      Box3DJointAnchors.cpp  Where a joint's anchors are (point / vertex / fragment anchors, rest frames)
+      Box3DJointSyncInternal.h  What those three share (namespace `jointsync`); only they include it
+      Box3DJointBreak.cpp    After the step: Glue, breaking, feedback and live frames written onto the networks
+      Box3DJointThresholds.cpp  Break Thresholds: a network's entries from its SOP, the primitives they take
+      Box3DJointNetwork.h    What those two share: attribute names, network geometry and fingerprint helpers
+    compound/           Glued groups run as one body (`gluecompound`)
+      Box3DCompoundState.h   Compound members and the compound (glued groups run as one body)
+      Box3DCompoundSync.*    Glued groups as one compound body (`gluecompound`): merge, dissolve, shrink,
+                             `syncCompounds` (the public functions are declared in the .h)
+      Box3DCompoundPieces.cpp  Per-step piece queries: moves, live poses, glue hits, state and force for Force DOPs
+      Box3DCompoundJoints.cpp  Joints on parked pieces, copied onto their compounds (`carryCompoundJoints`)
+      Box3DCompoundInternal.h  What those three share (namespace `compoundsync`); the glue estimate and sticky use it too
 examples/             Not in git: made by make_examples.py, holding only the example scenes it builds and cache/,
                       plus tests/: each Houdini check's saved scene (run_tests.py), and bench/: bench.py --hip's
                       scenes, Box3D and Bullet side by side

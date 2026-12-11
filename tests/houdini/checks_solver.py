@@ -312,11 +312,11 @@ def test_cache():
 
 def memory_every():
     """kMemoryEvery (Box3DState.h): how many solves an estimate is kept for."""
-    header = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "src", "sync", "Box3DState.h")
+    header = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "src", "solver", "Box3DState.h")
     with open(header, encoding="utf-8") as f:
         found = re.search(r"kMemoryEvery = (\d+);", f.read())
     if not found:
-        raise SetupError("kMemoryEvery is not in src/sync/Box3DState.h")
+        raise SetupError("kMemoryEvery is not in src/solver/Box3DState.h")
     return int(found.group(1))
 
 

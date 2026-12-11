@@ -4,14 +4,14 @@
 // objects hold.
 //
 // DOPs copy data every step (makeEqual), so copies share one Box3DSharedState
-// (sync/Box3DState.h). The solver continues only if the world was stepped
+// (solver/Box3DState.h). The solver continues only if the world was stepped
 // exactly one timestep ago; otherwise (first frame, scrub, re-solve, cache
 // reload) it builds a new state for this data only, and other timesteps keep
 // the old one.
 #pragma once
 
 #include "core/Box3DWorld.h"
-#include "sync/Box3DState.h"
+#include "solver/Box3DState.h"
 
 #include <SIM/SIM_Data.h>
 #include <SIM/SIM_DataUtils.h>

@@ -1,7 +1,7 @@
 // Box3DBreakRules.h
 //
 // The Box3D Solver SOP's Break Thresholds entries as the solver tests them
-// (sync/Box3DJointThresholds.cpp), as RBD Bullet Solver's break wrangle: a
+// (solver/joints/Box3DJointThresholds.cpp), as RBD Bullet Solver's break wrangle: a
 // constraint the entry names (and its Group holds) breaks when one of its
 // readings (angle, distance, force, impact, torque) passes the entry's
 // threshold, or at the entry's At Frame.

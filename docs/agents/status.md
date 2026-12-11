@@ -77,9 +77,9 @@ What no script checks: Escape mid-step, the viewport, motion blur, how greyed-ou
   Solver SOP; its allowance there is 2 degrees.
 
 **Build**
-* Linux plugin build (only the core builds in CI): `build.sh`, gcc warnings in `src/dop` / `src/sync`, the dso and
+* Linux plugin build (only the core builds in CI): `build.sh`, gcc warnings in `src/dop` / `src/solver`, the dso and
   icon copies, `hython tests/houdini/run_tests.py`.
-* The Houdini-side files (`src/dop`, `src/sync`, `src/sop`) have been through clang-cl with `-Wall -Wextra -Wshadow
+* The Houdini-side files (`src/dop`, `src/solver`, `src/sop`) have been through clang-cl with `-Wall -Wextra -Wshadow
   -Wconversion` on Windows (no warnings but `-Wsign-conversion` ones in `SOP_Box3DMovePieces.cpp`, `Box3DAgent.cpp` and
   `Box3DJointRead.cpp`, which gcc's `-Wconversion` does not enable in C++), not through GCC.
 * The Threads default (`performanceCoreCount`) on macOS (`hw.perflevel0`) and ARM Linux (`cpu_capacity`).
