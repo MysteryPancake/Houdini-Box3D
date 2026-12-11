@@ -101,16 +101,16 @@ inline std::vector<int> stableGroupNumbers( const std::vector<int>& of, const st
 	}
 	std::vector<std::pair<int, uint64_t>> claims; // (-nodes, key): the largest first
 	claims.reserve( shared.size() );
-	for ( const auto& kv : shared )
-		if ( size[static_cast<size_t>( kv.first >> 32 )] > 1 )
-			claims.emplace_back( -kv.second, kv.first );
+	for ( const auto& [key, nodes] : shared )
+		if ( size[static_cast<size_t>( key >> 32 )] > 1 )
+			claims.emplace_back( -nodes, key );
 	std::sort( claims.begin(), claims.end() );
 	std::vector<int> number( static_cast<size_t>( count ), 0 );
 	std::unordered_set<int> taken;
-	for ( const auto& claim : claims )
+	for ( const auto& [negativeNodes, key] : claims )
 	{
-		int& mine = number[static_cast<size_t>( claim.second >> 32 )];
-		const int wanted = static_cast<int>( claim.second & 0xffffffffu );
+		int& mine = number[static_cast<size_t>( key >> 32 )];
+		const int wanted = static_cast<int>( key & 0xffffffffu );
 		if ( mine == 0 && taken.insert( wanted ).second )
 			mine = wanted;
 	}

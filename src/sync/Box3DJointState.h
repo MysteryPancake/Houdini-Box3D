@@ -222,9 +222,9 @@ public:
 	// The entry for `key`, made (default) if there was none; true if made.
 	std::pair<Box3DJointEntry*, bool> emplace( uint64_t key )
 	{
-		const auto ins = myIndex.try_emplace( key, 0u );
-		if ( !ins.second )
-			return { &at( ins.first->second ), false };
+		const auto [it, inserted] = myIndex.try_emplace( key, 0u );
+		if ( !inserted )
+			return { &at( it->second ), false };
 		uint32_t slot;
 		if ( !myFree.empty() )
 		{
@@ -240,7 +240,7 @@ public:
 				myBlocks.push_back( std::make_unique<Box3DJointEntry[]>( kBlockSize ) );
 			myLive.push_back( 0 );
 		}
-		ins.first->second = slot;
+		it->second = slot;
 		myLive[slot] = 1;
 		Box3DJointEntry& e = at( slot );
 		e.key = key;

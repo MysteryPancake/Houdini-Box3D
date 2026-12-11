@@ -17,6 +17,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <iterator>
 #include <memory>
 #include <utility>
 #include <vector>
@@ -31,16 +32,16 @@ using HullId = uint64_t;
 // Box3D worker tasks per step when nothing else is asked for. The solver's
 // Threads default is the machine's core count instead (defaultWorkerCount in
 // Box3DCpu.h), falling back to this when it cannot be detected.
-constexpr int kDefaultWorkerCount = 8;
+inline constexpr int kDefaultWorkerCount = 8;
 
 // The most worker tasks a world can use (Box3D's B3_MAX_WORKERS; Box3DWorld.cpp
 // checks they match).
-constexpr int kMaxWorkerCount = 32;
+inline constexpr int kMaxWorkerCount = 32;
 
 // The most edges bodyShapeOutlines returns for one mesh (more are thinned).
-constexpr size_t kMaxMeshOutlineEdges = 20000;
+inline constexpr size_t kMaxMeshOutlineEdges = 20000;
 // A baked compound's children drawn by bodyShapeOutlines: more are thinned evenly.
-constexpr size_t kMaxCompoundOutlineChildren = 5000;
+inline constexpr size_t kMaxCompoundOutlineChildren = 5000;
 
 // A body, valid until it is destroyed (or the world is). No hash lookup. 0 is
 // invalid.
@@ -551,7 +552,7 @@ struct MeshMaterials
 };
 
 // The most slots a MeshMaterials can have besides slot 0 (a uint8_t index).
-constexpr int kMaxMeshMaterialSlots = 255;
+inline constexpr int kMaxMeshMaterialSlots = 255;
 
 // One child of a baked compound (createCompoundShape), in the body's space.
 struct CompoundChild
@@ -592,7 +593,7 @@ inline uint64_t hashShapeOverrides( const ShapeOverrides& o )
 						pick( ShapeOverrides::TangentVelocity, o.tangentVelocity[1] ),
 						pick( ShapeOverrides::TangentVelocity, o.tangentVelocity[2] ) };
 	const CollisionFilter filter = o.filterOver( CollisionFilter() );
-	uint64_t h = hashFloats( f, sizeof( f ) / sizeof( f[0] ) );
+	uint64_t h = hashFloats( f, std::size( f ) );
 	h = mixHash( h, o.set );
 	h = mixHash( h, filter.category );
 	h = mixHash( h, filter.mask );

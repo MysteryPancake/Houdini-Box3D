@@ -1120,9 +1120,9 @@ void Box3DWorld::setLazyPose( BodyHandle h, bool lazy )
 	Impl& d = *myImpl;
 	if ( lazy )
 	{
-		const auto ins = d.lazyPose.try_emplace( h, 0 );
-		ins.first->second.store( d.lazyEpoch.load(), std::memory_order_release );
-		if ( ins.second )
+		const auto [it, inserted] = d.lazyPose.try_emplace( h, 0 );
+		it->second.store( d.lazyEpoch.load(), std::memory_order_release );
+		if ( inserted )
 			d.lazyCount.store( d.lazyPose.size(), std::memory_order_release );
 	}
 	else if ( d.lazyPose.erase( h ) != 0 )

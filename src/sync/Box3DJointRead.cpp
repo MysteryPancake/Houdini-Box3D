@@ -203,20 +203,19 @@ bool sameKinds( const std::unordered_map<std::string, Box3DJointKind>& a,
 {
 	if ( a.size() != b.size() )
 		return false;
-	for ( const auto& kv : a )
+	for ( const auto& [name, kind] : a )
 	{
-		const auto it = b.find( kv.first );
-		if ( it == b.end() || it->second.sideFX != kv.second.sideFX )
+		const auto it = b.find( name );
+		if ( it == b.end() || it->second.sideFX != kind.sideFX )
 			return false;
-		if ( kv.second.sideFX )
+		if ( kind.sideFX )
 		{
-			if ( it->second.sideFXType != kv.second.sideFXType ||
-				 !b3dop::sameSideFXSettings( kv.second.sideFXType, kv.second.sideFXSettings,
-											 it->second.sideFXSettings ) )
+			if ( it->second.sideFXType != kind.sideFXType ||
+				 !b3dop::sameSideFXSettings( kind.sideFXType, kind.sideFXSettings, it->second.sideFXSettings ) )
 				return false;
 		}
-		else if ( it->second.type != kv.second.type || it->second.attributesReplace != kv.second.attributesReplace ||
-				  !b3dop::sameJointSettings( kv.second.type, kv.second.settings, it->second.settings ) )
+		else if ( it->second.type != kind.type || it->second.attributesReplace != kind.attributesReplace ||
+				  !b3dop::sameJointSettings( kind.type, kind.settings, it->second.settings ) )
 			return false;
 	}
 	return true;

@@ -219,10 +219,10 @@ void findFollowers( const GU_Detail* gdp, const GA_ROHandleS& names, const GA_RO
 		Box3DSourceName& named = cache.names[i];
 		if ( named.piece < 0 )
 		{
-			const auto added = cache.numbers.emplace( named.name, static_cast<int>( cache.pieces.size() ) );
-			if ( added.second )
+			const auto [number, added] = cache.numbers.emplace( named.name, static_cast<int>( cache.pieces.size() ) );
+			if ( added )
 				cache.pieces.emplace_back();
-			named.piece = added.first->second;
+			named.piece = number->second;
 		}
 		Box3DSourcePiece& piece = cache.pieces[static_cast<size_t>( named.piece )];
 		if ( !piece.follows && !piece.deforms )

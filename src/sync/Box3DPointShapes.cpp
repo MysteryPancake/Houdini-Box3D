@@ -5,6 +5,7 @@
 #include "Box3DSolverInternal.h"
 
 #include <functional>
+#include <iterator>
 #include <string_view>
 
 namespace box3dsolver
@@ -54,16 +55,19 @@ void noteOverriddenData( const GU_Detail* gdp, Box3DObjectSync& os, SyncCounts& 
 		{ "bullet_length", node.prim.hasLength },
 		{ "bullet_primT", node.prim.hasPos },
 		{ "bullet_primR", node.prim.hasRot } };
-	constexpr size_t kCount = sizeof overriding / sizeof overriding[0];
+	constexpr size_t kCount = std::size( overriding );
 	bool hit[kCount] = {};
 	std::string found;
 	for ( size_t i = 0; i < kCount; ++i )
-		if ( overriding[i].second && gdp->findPointAttribute( overriding[i].first ) )
+	{
+		const auto& [name, differsFromNode] = overriding[i];
+		if ( differsFromNode && gdp->findPointAttribute( name ) )
 		{
 			hit[i] = true;
 			found += found.empty() ? "" : " ";
-			found += overriding[i].first;
+			found += name;
 		}
+	}
 	if ( found == os.overridesReported )
 		return;
 	os.overridesReported = found;

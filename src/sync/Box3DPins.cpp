@@ -82,14 +82,14 @@ const std::string* kindNameFor( const Box3DJointNetwork& net, b3dop::SideFXType 
 {
 	const std::string* best = nullptr;
 	bool bestDefault = false;
-	for ( const auto& kv : net.kinds )
+	for ( const auto& [name, kind] : net.kinds )
 	{
-		if ( !kv.second.sideFX || kv.second.sideFXType != t )
+		if ( !kind.sideFX || kind.sideFXType != t )
 			continue;
-		const bool isDefault = kv.first == defaultDataName( t );
-		if ( !best || ( isDefault && !bestDefault ) || ( isDefault == bestDefault && kv.first < *best ) )
+		const bool isDefault = name == defaultDataName( t );
+		if ( !best || ( isDefault && !bestDefault ) || ( isDefault == bestDefault && name < *best ) )
 		{
-			best = &kv.first;
+			best = &name;
 			bestDefault = isDefault;
 		}
 	}
@@ -103,9 +103,8 @@ const Box3DJointNetwork* pickPinNetwork( const Box3DSharedState& st, int objectI
 {
 	const Box3DJointNetwork* best = nullptr;
 	bool bestInternal = false;
-	for ( const auto& kv : st.jointNetworks )
+	for ( const auto& [key, net] : st.jointNetworks )
 	{
-		const Box3DJointNetwork& net = kv.second;
 		if ( net.visited != st.syncStamp )
 			continue;
 		const bool internal = net.relName.empty();
@@ -114,11 +113,11 @@ const Box3DJointNetwork* pickPinNetwork( const Box3DSharedState& st, int objectI
 		const std::string* kind = kindNameFor( net, t );
 		if ( !kind )
 			continue;
-		if ( !best || ( internal && !bestInternal ) || ( internal == bestInternal && kv.first < keyOut ) )
+		if ( !best || ( internal && !bestInternal ) || ( internal == bestInternal && key < keyOut ) )
 		{
 			best = &net;
 			bestInternal = internal;
-			keyOut = kv.first;
+			keyOut = key;
 			kindOut = kind;
 		}
 	}
@@ -143,12 +142,11 @@ const SIM_Geometry* readableNetwork( const Box3DSharedState& st, SIM_ObjectArray
 uint64_t pinStateKey( const Box3DSharedState& st, SIM_ObjectArray& objects )
 {
 	uint64_t h = b3dop::mixHash( b3dop::mixHash( b3dop::kHashSeed, st.bodyVersion ), st.nameVersion );
-	for ( const auto& kv : st.objectSync )
-		if ( kv.second.visited == st.syncStamp && !kv.second.pins.empty() )
-			h += b3dop::mixHash( static_cast<uint64_t>( kv.first ), kv.second.pinSig );
-	for ( const auto& kv : st.jointNetworks )
+	for ( const auto& [id, os] : st.objectSync )
+		if ( os.visited == st.syncStamp && !os.pins.empty() )
+			h += b3dop::mixHash( static_cast<uint64_t>( id ), os.pinSig );
+	for ( const auto& [key, net] : st.jointNetworks )
 	{
-		const Box3DJointNetwork& net = kv.second;
 		if ( net.visited != st.syncStamp )
 			continue;
 		const SIM_Geometry* geo = readableNetwork( st, objects, net );
@@ -161,7 +159,7 @@ uint64_t pinStateKey( const Box3DSharedState& st, SIM_ObjectArray& objects )
 		const GA_PrimitiveGroup* grp = gdp->findPrimitiveGroup( kPinGroup );
 		const GA_PrimitiveGroup* broken = gdp->findPrimitiveGroup( kBrokenGroup );
 		const GA_Attribute* name = gdp->findPointAttribute( "name" );
-		uint64_t n = b3dop::mixHash( b3dop::kHashSeed, kv.first );
+		uint64_t n = b3dop::mixHash( b3dop::kHashSeed, key );
 		n = b3dop::mixHash( n, grp ? static_cast<uint64_t>( grp->getDataId() ) + 1 : 0 );
 		n = b3dop::mixHash( n, broken ? static_cast<uint64_t>( broken->getDataId() ) + 1 : 0 );
 		n = b3dop::mixHash( n, name ? static_cast<uint64_t>( name->getDataId() ) + 1 : 0 );
@@ -198,9 +196,8 @@ struct NetworkWrites
 
 void readPinLines( const Box3DSharedState& st, SIM_ObjectArray& objects, std::vector<PinLine>& out )
 {
-	for ( const auto& kv : st.jointNetworks )
+	for ( const auto& [key, net] : st.jointNetworks )
 	{
-		const Box3DJointNetwork& net = kv.second;
 		if ( net.visited != st.syncStamp )
 			continue;
 		const SIM_Geometry* geo = readableNetwork( st, objects, net );
@@ -220,7 +217,7 @@ void readPinLines( const Box3DSharedState& st, SIM_ObjectArray& objects, std::ve
 		{
 			const GA_Offset prim = *it;
 			PinLine line;
-			line.network = kv.first;
+			line.network = key;
 			line.prim = prim;
 			line.live = !( broken && broken->containsOffset( prim ) );
 			if ( nameH.isValid() )
@@ -404,9 +401,8 @@ PinStats planPins( Box3DSharedState& st, SIM_ObjectArray& objects )
 	std::set<PieceKey> pinned;
 	bool namesUnknown = false;
 	const std::unordered_map<int, std::string> noObjectNames; // whole objects are not pinned
-	for ( auto& kv : st.objectSync )
+	for ( auto& [id, os] : st.objectSync )
 	{
-		Box3DObjectSync& os = kv.second;
 		if ( os.visited != st.syncStamp || os.wholeObject || os.pins.empty() )
 			continue;
 		preparePieceNames( &os );
@@ -460,9 +456,9 @@ PinStats planPins( Box3DSharedState& st, SIM_ObjectArray& objects )
 			}
 
 	size_t added = 0;
-	for ( auto& kv : writes )
+	for ( auto& [key, write] : writes )
 	{
-		const auto netIt = st.jointNetworks.find( kv.first );
+		const auto netIt = st.jointNetworks.find( key );
 		if ( netIt == st.jointNetworks.end() )
 			continue;
 		Box3DJointNetwork& net = netIt->second;
@@ -473,20 +469,20 @@ PinStats planPins( Box3DSharedState& st, SIM_ObjectArray& objects )
 		SIM_GeometryCopy* geo = obj ? writableNetworkGeometry( *obj, src ) : nullptr;
 		if ( !geo )
 		{
-			stats.noNetwork += static_cast<int>( kv.second.adds.size() );
+			stats.noNetwork += static_cast<int>( write.adds.size() );
 			continue;
 		}
 		{
 			SIM_GeometryAutoWriteLock lock( geo );
 			GU_Detail* gdp = &lock.getGdp();
-			if ( !kv.second.adds.empty() )
-				writePinLines( gdp, kv.second.adds, st.world );
-			if ( !kv.second.releases.empty() )
-				releasePinLines( gdp, kv.second.releases );
+			if ( !write.adds.empty() )
+				writePinLines( gdp, write.adds, st.world );
+			if ( !write.releases.empty() )
+				releasePinLines( gdp, write.releases );
 		}
-		added += kv.second.adds.size();
+		added += write.adds.size();
 		// Held once their lines are written: a piece whose line could not be is left alone.
-		for ( const PinAdd& a : kv.second.adds )
+		for ( const PinAdd& a : write.adds )
 			st.pinHeld.push_back( a.entry );
 		// The whole network to read next step: the fingerprint is not ours to keep.
 		net.fingerprint = 0;
@@ -585,8 +581,8 @@ void readPinsOf( Box3DObjectSync& os, const GU_Detail* gdp )
 void refreshPins( Box3DSharedState& st )
 {
 	bool any = false;
-	for ( const auto& kv : st.objectSync )
-		any = any || ( kv.second.visited == st.syncStamp && !kv.second.pins.empty() );
+	for ( const auto& [id, os] : st.objectSync )
+		any = any || ( os.visited == st.syncStamp && !os.pins.empty() );
 	st.anyPins = any;
 }
 

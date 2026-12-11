@@ -49,7 +49,7 @@ bool carryCompoundJoints( Box3DSharedState& st );
 int memberOfHit( const Box3DSharedState& st, Box3DCompound& c, uint64_t key, bool& remade );
 
 // Pieces summed at once by mergeInBlocks.
-constexpr size_t kMassBlock = 1024;
+inline constexpr size_t kMassBlock = 1024;
 
 // The mass properties of `count` pieces at rest, summed in blocks on several threads: they add up, so each block's sum
 // is a piece of the whole. `pieceAt( i )` gives piece i. Not ok if a piece has no mass.

@@ -886,8 +886,8 @@ void applyToObjectBodies( Box3DSharedState& st, const SIM_Solver* solver, const 
 			if ( c != st.compoundOf.end() )
 				for ( int k = 0; k < 3; ++k )
 				{
-					c->second.first->pieceForce[k] += job.fv[k];
-					c->second.first->pieceTorque[k] += job.tv[k];
+					c->second.compound->pieceForce[k] += job.fv[k];
+					c->second.compound->pieceTorque[k] += job.tv[k];
 				}
 		}
 		// accelmax / angaccelmax take the forces out of the step's change.

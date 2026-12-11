@@ -126,8 +126,8 @@ int glueNodeIndex( const Box3DSharedState& st, BodyHandle h )
 Box3DCompound* compoundOfPiece( const Box3DSharedState& st, BodyHandle h, int& member )
 {
 	const auto it = st.compoundOf.find( h );
-	member = it == st.compoundOf.end() ? -1 : it->second.second;
-	return it == st.compoundOf.end() ? nullptr : it->second.first;
+	member = it == st.compoundOf.end() ? -1 : it->second.member;
+	return it == st.compoundOf.end() ? nullptr : it->second.compound;
 }
 
 namespace
@@ -208,8 +208,8 @@ bool compoundPieceState( Box3DSharedState& st, const Box3DBodyMirror& piece, b3d
 	const auto it = st.compoundOf.find( piece.handle );
 	if ( it == st.compoundOf.end() )
 		return false;
-	const Box3DCompound& c = *it->second.first;
-	const Box3DCompoundMember& m = c.members[static_cast<size_t>( it->second.second )];
+	const Box3DCompound& c = *it->second.compound;
+	const Box3DCompoundMember& m = c.members[static_cast<size_t>( it->second.member )];
 	Pose cp;
 	b3dop::MergedBody mb;
 	bool awake = false;
@@ -228,7 +228,7 @@ bool compoundPieceState( Box3DSharedState& st, const Box3DBodyMirror& piece, b3d
 bool compoundPieceAwake( Box3DSharedState& st, const Box3DBodyMirror& piece )
 {
 	const auto it = st.compoundOf.find( piece.handle );
-	return it != st.compoundOf.end() && st.world.isAwakeByHandle( it->second.first->body );
+	return it != st.compoundOf.end() && st.world.isAwakeByHandle( it->second.compound->body );
 }
 
 bool compoundPieceForce( Box3DSharedState& st, const Box3DBodyMirror& piece, float force[3], float torque[3],
@@ -237,8 +237,8 @@ bool compoundPieceForce( Box3DSharedState& st, const Box3DBodyMirror& piece, flo
 	const auto it = st.compoundOf.find( piece.handle );
 	if ( it == st.compoundOf.end() )
 		return false;
-	const Box3DCompound& c = *it->second.first;
-	const Box3DCompoundMember& m = c.members[static_cast<size_t>( it->second.second )];
+	const Box3DCompound& c = *it->second.compound;
+	const Box3DCompoundMember& m = c.members[static_cast<size_t>( it->second.member )];
 	Pose cp;
 	b3dop::BodyState cs;
 	if ( !bodyPose( st.world, c.body, cp ) || !st.world.bodyStateByHandle( c.body, cs ) )

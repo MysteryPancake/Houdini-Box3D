@@ -165,8 +165,8 @@ struct Box3DWorld::Impl
 	bool buildMesh( std::vector<b3Vec3>& verts, SharedMesh& made ) const;
 	void freeRetiredMeshes()
 	{
-		for ( const auto& kv : retiredMeshes )
-			for ( const SharedMesh& m : kv.second )
+		for ( const auto& [topologyKey, meshes] : retiredMeshes )
+			for ( const SharedMesh& m : meshes )
 				b3DestroyMesh( m.data );
 		retiredMeshes.clear();
 	}
@@ -254,13 +254,13 @@ struct Box3DWorld::Impl
 	}
 	void destroyAllMeshes()
 	{
-		for ( auto& kv : bodyGeometry )
-			releaseOwned( kv.second );
+		for ( auto& [body, geometry] : bodyGeometry )
+			releaseOwned( geometry );
 		bodyGeometry.clear();
 		B3D_DEBUG_LOG_IF( !sharedMeshes.empty(), "%zu shared mesh(es) still held at teardown (user count off)",
 						  sharedMeshes.size() );
-		for ( auto& kv : sharedMeshes )
-			b3DestroyMesh( kv.second.data );
+		for ( auto& [key, mesh] : sharedMeshes )
+			b3DestroyMesh( mesh.data );
 		sharedMeshes.clear();
 		freeRetiredMeshes();
 	}

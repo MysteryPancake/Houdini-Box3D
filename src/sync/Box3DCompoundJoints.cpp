@@ -40,8 +40,8 @@ CarriedEnd carriedEnd( const Box3DSharedState& st, BodyHandle h )
 	const auto it = st.compoundOf.find( h );
 	if ( it == st.compoundOf.end() )
 		return end;
-	end.compound = it->second.first;
-	end.member = it->second.second;
+	end.compound = it->second.compound;
+	end.member = it->second.member;
 	end.body = end.compound->body;
 	return end;
 }

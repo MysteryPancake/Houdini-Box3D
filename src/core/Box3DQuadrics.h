@@ -60,13 +60,13 @@ inline QuadricKind quadricKindFromName( const char* name )
 // A metaball's field reaches farther than its radius; the RBD Bullet Solver's
 // collision shape for a radius 0.5 metaball rests at 0.25, so the radius is
 // halved.
-constexpr double kMetaballRadiusScale = 0.5;
+inline constexpr double kMetaballRadiusScale = 0.5;
 // A circle is flat; its points are given this much thickness either way along
 // its normal so the hull has volume (the Bullet Solver's flat circle rests at
 // about 0.02).
-constexpr double kCircleHalfThickness = 0.02;
+inline constexpr double kCircleHalfThickness = 0.02;
 // The same thickness (half) for any flat piece that cannot be hulled.
-constexpr float kFlatHalfThickness = static_cast<float>( kCircleHalfThickness );
+inline constexpr float kFlatHalfThickness = static_cast<float>( kCircleHalfThickness );
 // True if the Sphere's transform is a uniform scale (with any turn): its three
 // columns have the same length and are at right angles, within 0.1%. Then it is
 // an exact sphere of that radius, which Box3D has as a shape; otherwise (an
@@ -96,8 +96,8 @@ inline bool quadricSphereRadius( const double a[9], double& radius )
 	return true;
 }
 
-constexpr int kQuadricRings = 12;	 // latitude steps pole to pole
-constexpr int kQuadricSegments = 24; // points around
+inline constexpr int kQuadricRings = 12;	// latitude steps pole to pole
+inline constexpr int kQuadricSegments = 24; // points around
 
 // Appends points (x, y, z, ...) on the primitive's surface, in the space of
 // `centre` (the primitive's point): the unit shape through `a` (3x3, p' = a *

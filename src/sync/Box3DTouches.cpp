@@ -247,9 +247,9 @@ void collectTouches( Box3DSharedState& st )
 void recordTouches( Box3DSharedState& st, SIM_ObjectArray& objects )
 {
 	Ids tracked;
-	for ( const auto& kv : st.objectSync )
-		if ( kv.second.visited == st.syncStamp && kv.second.touchEvents && !kv.second.wholeObject )
-			tracked.push_back( kv.first );
+	for ( const auto& [objectId, os] : st.objectSync )
+		if ( os.visited == st.syncStamp && os.touchEvents && !os.wholeObject )
+			tracked.push_back( objectId );
 	std::sort( tracked.begin(), tracked.end() );
 
 	// Objects that had the attributes and no longer ask.
@@ -319,7 +319,7 @@ void recordTouches( Box3DSharedState& st, SIM_ObjectArray& objects )
 		{
 			const auto c = st.compoundOf.find( m->handle );
 			if ( c != st.compoundOf.end() )
-				body = c->second.first->body;
+				body = c->second.compound->body;
 		}
 		if ( body )
 			dirty.insert( body );

@@ -33,13 +33,13 @@
 #include <atomic>
 #include <cmath>
 #include <cstdint>
-#include <cstring>
 #include <functional>
 #include <initializer_list>
 #include <iterator>
 #include <mutex>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -297,8 +297,8 @@ void refreshNetworkEntries( Box3DSharedState& st )
 	st.joints.forEach( [&st]( Box3DJointEntry& e ) { st.networkEntries[e.network].push_back( &e ); } );
 	// In primitive order: the write-back's threads then each write a run of
 	// neighbouring primitives (and the joints were made in that order).
-	for ( auto& kv : st.networkEntries )
-		std::sort( kv.second.begin(), kv.second.end(),
+	for ( auto& [key, list] : st.networkEntries )
+		std::sort( list.begin(), list.end(),
 				   []( const Box3DJointEntry* a, const Box3DJointEntry* b ) { return a->prim < b->prim; } );
 }
 } // namespace
@@ -494,13 +494,13 @@ struct NextSettings
 
 	explicit NextSettings( GU_Detail* gdp )
 	{
-		constexpr const char* kPrefix = "next_";
+		constexpr std::string_view kPrefix = "next_";
 		const GA_AttributeDict& dict = gdp->getAttributes().getDict( GA_ATTRIB_PRIMITIVE );
 		for ( GA_AttributeDict::iterator it = dict.begin( GA_SCOPE_PUBLIC ); !it.atEnd(); ++it )
 		{
 			GA_Attribute* a = it.attrib();
-			const char* name = a->getName().c_str();
-			if ( std::strncmp( name, kPrefix, 5 ) == 0 && std::strcmp( name, kNextConstraintName ) != 0 )
+			const std::string_view name = a->getName().c_str();
+			if ( name.substr( 0, kPrefix.size() ) == kPrefix && name != kNextConstraintName )
 				attribs.push_back( a );
 		}
 	}
@@ -976,7 +976,7 @@ void writeJointResults( const b3dop::Box3DWorld& world, const Box3DSharedState& 
 	scalars.reserve( 16 );
 	auto scalar = [&]( const char* name ) {
 		for ( size_t i = 0; i < scalars.size(); ++i )
-			if ( std::strcmp( scalars[i].first, name ) == 0 )
+			if ( std::string_view( scalars[i].first ) == name )
 				return static_cast<int>( i );
 		if ( !gdp->findPrimitiveAttribute( name ) )
 			gdp->addFloatTuple( GA_ATTRIB_PRIMITIVE, name, 1 );
@@ -1020,9 +1020,9 @@ void writeJointResults( const b3dop::Box3DWorld& world, const Box3DSharedState& 
 			pH.getAttribute()->hardenAllPages();
 			orientH.getAttribute()->hardenAllPages();
 		}
-		for ( auto& sc : scalars )
-			if ( sc.second.isValid() )
-				sc.second.getAttribute()->hardenAllPages();
+		for ( auto& [scalarName, handle] : scalars )
+			if ( handle.isValid() )
+				handle.getAttribute()->hardenAllPages();
 	}
 
 	// Joints share anchor points (a fracture's ~15 per piece): each point is
@@ -1202,9 +1202,9 @@ void writeJointResults( const b3dop::Box3DWorld& world, const Box3DSharedState& 
 		pH.getAttribute()->bumpDataId();
 		orientH.getAttribute()->bumpDataId();
 	}
-	for ( auto& sc : scalars )
-		if ( sc.second.isValid() )
-			sc.second.getAttribute()->bumpDataId();
+	for ( auto& [scalarName, handle] : scalars )
+		if ( handle.isValid() )
+			handle.getAttribute()->bumpDataId();
 }
 
 // Break Thresholds: the primitives findThresholdBreaks took. A primitive's joint,
@@ -1370,10 +1370,9 @@ int jointsAfterStep( Box3DSharedState& st, SIM_ObjectArray& objects, const SIM_S
 	// ---- write-back: broken group / next_constraint_name, live frames, feedback
 	// ----
 	EntriesByNetwork& entriesOf = st.networkEntries;
-	for ( auto& kv : st.jointNetworks )
+	for ( auto& [key, net] : st.jointNetworks )
 	{
-		Box3DJointNetwork& net = kv.second;
-		const auto broken = brokeIn.find( kv.first );
+		const auto broken = brokeIn.find( key );
 		const bool anyBroken = broken != brokeIn.end();
 		if ( net.visited != st.syncStamp )
 			continue;
@@ -1385,7 +1384,7 @@ int jointsAfterStep( Box3DSharedState& st, SIM_ObjectArray& objects, const SIM_S
 		}
 		const bool thresholds = !net.breaks.rules.empty();
 		const bool testAll = thresholds && net.breaks.testAll;
-		const auto ents = entriesOf.find( kv.first );
+		const auto ents = entriesOf.find( key );
 		if ( ents == entriesOf.end() && !anyBroken && !testAll )
 			continue; // no joints to keep live, nothing broke
 		static const std::vector<Box3DJointEntry*> kNone;

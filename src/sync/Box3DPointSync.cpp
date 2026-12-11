@@ -965,7 +965,8 @@ bool planSlots( ScanContext& ctx, SlotList& snaps, SlotPlans& plans, StepProgres
 {
 	const std::vector<size_t> want = slotsNeedingPlans( snaps );
 	plans.shapes.resize( want.size() );
-	plans.rest.reset( new RestInit[want.size()] );
+	// make_unique would zero the array, which RestInit leaves to the threads that fill it.
+	plans.rest.reset( new RestInit[want.size()] ); // NOLINT(modernize-make-unique)
 	for ( size_t c0 = 0; c0 < want.size(); c0 += kPlanChunk )
 	{
 		if ( progress.check() )
@@ -1160,33 +1161,33 @@ public:
 		if ( !std::is_sorted( os.namedPoints.begin(), os.namedPoints.end(), byOffset ) )
 			std::sort( os.namedPoints.begin(), os.namedPoints.end(), byOffset );
 		uint64_t h = b3dop::kHashSeed;
-		for ( const auto& p : os.namedPoints )
+		for ( const auto& [off, mirror] : os.namedPoints )
 		{
-			const char* name = myNameH.get( p.first );
+			const char* name = myNameH.get( off );
 			const std::string_view sv = name ? std::string_view( name ) : std::string_view();
 			h = b3dop::hashBytes( h, sv.data(), sv.size() );
-			h = b3dop::mixHash( h, static_cast<uint64_t>( reinterpret_cast<uintptr_t>( p.second ) ) );
+			h = b3dop::mixHash( h, static_cast<uint64_t>( reinterpret_cast<uintptr_t>( mirror ) ) );
 		}
 		if ( h == os.nameSig )
 			return;
 		std::unordered_map<std::string, Box3DBodyMirror*> fresh;
 		fresh.reserve( os.namedPoints.size() );
-		for ( const auto& p : os.namedPoints )
+		for ( const auto& [off, mirror] : os.namedPoints )
 		{
-			const char* name = myNameH.get( p.first );
+			const char* name = myNameH.get( off );
 			fresh.emplace( name ? std::string( name ) : std::string(),
-						   p.second ); // first point wins
+						   mirror ); // first point wins
 		}
 		if ( fresh != os.byName )
 			++st.bodyVersion;
 		// A piece still here under another name, or whose name another piece took,
 		// can move a joint's anchor. Pieces added or removed cannot.
-		for ( const auto& kv : os.byName )
+		for ( const auto& [name, mirror] : os.byName )
 		{
-			const auto it = fresh.find( kv.first );
-			if ( it != fresh.end() && it->second == kv.second )
+			const auto it = fresh.find( name );
+			if ( it != fresh.end() && it->second == mirror )
 				continue;
-			if ( kv.second->stamp == st.syncStamp )
+			if ( mirror->stamp == st.syncStamp )
 			{
 				++st.nameVersion;
 				break;

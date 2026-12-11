@@ -14,6 +14,7 @@
 #include <cstdint>
 #include <cstring>
 #include <functional>
+#include <iterator>
 #include <mutex>
 #include <unordered_map>
 #include <unordered_set>
@@ -147,8 +148,8 @@ const ShapeOverrides* Box3DWorld::Impl::internOverrides( const ShapeOverrides* i
 	if ( o.set == 0 && o.densityScale == 1.0f )
 		return nullptr;
 	const uint64_t key = hashShapeOverrides( o );
-	const auto range = shapeTags.equal_range( key );
-	for ( auto it = range.first; it != range.second; ++it )
+	const auto [first, last] = shapeTags.equal_range( key );
+	for ( auto it = first; it != last; ++it )
 		if ( *it->second == o )
 		{
 			++it->second->users;
@@ -165,8 +166,8 @@ void Box3DWorld::Impl::retainOverrides( const ShapeOverrides* o )
 {
 	if ( !o )
 		return;
-	const auto range = shapeTags.equal_range( static_cast<const PooledOverrides*>( o )->key );
-	for ( auto it = range.first; it != range.second; ++it )
+	const auto [first, last] = shapeTags.equal_range( static_cast<const PooledOverrides*>( o )->key );
+	for ( auto it = first; it != last; ++it )
 		if ( it->second.get() == o )
 		{
 			++it->second->users;
@@ -178,8 +179,8 @@ void Box3DWorld::Impl::releaseOverrides( const ShapeOverrides* o )
 {
 	if ( !o )
 		return;
-	const auto range = shapeTags.equal_range( static_cast<const PooledOverrides*>( o )->key );
-	for ( auto it = range.first; it != range.second; ++it )
+	const auto [first, last] = shapeTags.equal_range( static_cast<const PooledOverrides*>( o )->key );
+	for ( auto it = first; it != last; ++it )
 		if ( it->second.get() == o )
 		{
 			if ( --it->second->users <= 0 )
@@ -923,7 +924,7 @@ HullId Box3DWorld::cylinderHull( float radius, float halfLength, const float cen
 	// One key per size and pose, so instances share the hull.
 	const float keyData[] = { radius, halfLength, c[0],	 c[1], c[2],
 							  q.v.x,  q.v.y,	  q.v.z, q.s,  static_cast<float>( kCylinderSides ) };
-	HullId key = hashFloats( keyData, sizeof( keyData ) / sizeof( keyData[0] ) );
+	HullId key = hashFloats( keyData, std::size( keyData ) );
 	key = mixHash( key, 0xc711d3ull );
 	if ( key == 0 )
 		key = 1;
@@ -1253,8 +1254,8 @@ int Box3DWorld::destroyShapeRangesByHandle( BodyHandle h, const std::vector<std:
 	const b3BodyId id = b3LoadBodyId( h );
 	const int n = bodyShapes( id, tShapes ); // newest first
 	std::vector<int> doomed;				 // creation indices, each once (ranges may overlap)
-	for ( const auto& r : ranges )
-		for ( int i = r.first; i < r.first + r.second; ++i )
+	for ( const auto& [first, count] : ranges )
+		for ( int i = first; i < first + count; ++i )
 			if ( i >= 0 && i < n )
 				doomed.push_back( i );
 	std::sort( doomed.begin(), doomed.end() );

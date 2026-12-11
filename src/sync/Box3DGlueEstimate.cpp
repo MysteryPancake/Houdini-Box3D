@@ -258,7 +258,7 @@ void Estimator::markCarriers()
 	{
 		// A compound's piece is carried by the compound's body.
 		const auto c = st.compoundOf.find( node.body );
-		myCarriers.push_back( c != st.compoundOf.end() ? c->second.first->body : node.body );
+		myCarriers.push_back( c != st.compoundOf.end() ? c->second.compound->body : node.body );
 	}
 	std::sort( myCarriers.begin(), myCarriers.end() );
 	myCarriers.erase( std::unique( myCarriers.begin(), myCarriers.end() ), myCarriers.end() );

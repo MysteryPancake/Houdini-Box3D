@@ -20,7 +20,7 @@ namespace b3dop
 
 // RBD State's `computeinertialtensortype` menu index of "Use Bounding Box"
 // (0 is "Use Volume", Houdini 22.0).
-constexpr int kRbdInertiaTypeBounds = 1;
+inline constexpr int kRbdInertiaTypeBounds = 1;
 
 // Option names on the three data (Houdini 22.0 probe). They match the point
 // attributes.

@@ -151,11 +151,11 @@ void installPoseRefresher( Box3DSharedState& st )
 		const auto it = sp->compoundOf.find( h );
 		if ( it == sp->compoundOf.end() )
 			return;
-		const Box3DCompound& c = *it->second.first;
+		const Box3DCompound& c = *it->second.compound;
 		Pose cp;
 		if ( !bodyPose( sp->world, c.body, cp ) )
 			return;
-		const Pose pp = placed( cp, c.members[static_cast<size_t>( it->second.second )] );
+		const Pose pp = placed( cp, c.members[static_cast<size_t>( it->second.member )] );
 		sp->world.setTransformByHandle( h, pp.p, pp.q );
 	} );
 }
@@ -229,11 +229,11 @@ int largestComponent( const std::unordered_map<int, size_t>& count, size_t& best
 {
 	int stay = -1;
 	best = 0;
-	for ( const auto& kv : count )
-		if ( kv.second > best || ( kv.second == best && kv.first < stay ) )
+	for ( const auto& [group, members] : count )
+		if ( members > best || ( members == best && group < stay ) )
 		{
-			stay = kv.first;
-			best = kv.second;
+			stay = group;
+			best = members;
 		}
 	return stay;
 }
@@ -341,11 +341,10 @@ void dissolve( Box3DSharedState& st, Box3DCompound& c )
 bool resolveMembers( Box3DSharedState& st, Box3DCompound& c )
 {
 	bool changed = false;
-	for ( const auto& held : c.holding )
+	for ( const auto& [key, handle] : c.holding )
 	{
-		const Box3DBodyMirror* h = st.mirror.find( held.first );
-		changed =
-			changed || !h || h->handle != held.second || !st.isLive( *h ) || !holds( *h ) || h->type != c.holderType;
+		const Box3DBodyMirror* h = st.mirror.find( key );
+		changed = changed || !h || h->handle != handle || !st.isLive( *h ) || !holds( *h ) || h->type != c.holderType;
 	}
 	for ( Box3DCompoundMember& m : c.members )
 	{

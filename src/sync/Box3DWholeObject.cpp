@@ -8,6 +8,7 @@
 #include <UT/UT_BoundingBox.h>
 #include <algorithm>
 #include <cctype>
+#include <string_view>
 #include <type_traits>
 
 namespace box3dsolver
@@ -27,7 +28,7 @@ bool isWholeObject( const SIM_Object& obj )
 	if ( !label )
 		return false;
 	const UT_StringHolder name = label->getColliderLabel();
-	return !( name.isstring() && std::strcmp( name.c_str(), SIM_COLLIDERLABEL_PACKEDOBJECT ) == 0 );
+	return !( name.isstring() && std::string_view( name.c_str() ) == SIM_COLLIDERLABEL_PACKEDOBJECT );
 }
 
 namespace

@@ -87,9 +87,9 @@ template <class D, class S> inline void copy4( D* dst, const S* src )
 // writes from other edits.
 // ---------------------------------------------------------------------------
 
-constexpr float kPi = 3.14159265358979f;
-constexpr float kDegToRad = 0.017453292519943295f;
-constexpr float kRadToDeg = 57.29577951308232f;
+inline constexpr float kPi = 3.14159265358979f;
+inline constexpr float kDegToRad = 0.017453292519943295f;
+inline constexpr float kRadToDeg = 57.29577951308232f;
 
 // Two rotations differ beyond float noise (q and -q are the same rotation):
 // components compared after aligning signs. A dot-product test would only see
@@ -140,7 +140,7 @@ inline bool boundsInverseInertia( const float extents[3], float mass, float out[
 // What Bullet adds to a hull's bounding box before taking the inertia of the
 // box (the collision margin, counted on both sides and again by the inertia
 // itself; 0.08 for its 0.02 default, as measured: bullet_hull_inertia).
-constexpr float kBulletInertiaPad = 0.08f;
+inline constexpr float kBulletInertiaPad = 0.08f;
 
 // boundsInverseInertia for a box whose sides lie along a frame turned by `rot`
 // (x, y, z, w) from the body's: the frame the extents are measured in is the

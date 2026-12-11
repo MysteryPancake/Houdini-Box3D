@@ -30,11 +30,11 @@ namespace b3dop
 // An impact below this (N*s) is zero: a decayed impact would otherwise halve
 // for minutes before it underflowed, and the frame would not be idle until it
 // did. Far below anything a bond's strength is set against.
-constexpr float kGlueImpactFloor = 1e-6f;
+inline constexpr float kGlueImpactFloor = 1e-6f;
 
 // The most rounds of propagation a bond may ask for: each costs a pass over
 // every bond every frame, so a typo (1e6) must not freeze the solve.
-constexpr int kMaxGlueIterations = 1000;
+inline constexpr int kMaxGlueIterations = 1000;
 
 struct GlueParams
 {

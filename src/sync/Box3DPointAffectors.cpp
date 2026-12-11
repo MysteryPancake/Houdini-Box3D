@@ -32,9 +32,9 @@ constexpr float kMinPointRadius = 0.005f;
 
 void clearPointSpheres( Box3DSharedState& st, Box3DAffectorBody& ab )
 {
-	for ( auto& kv : ab.spheres )
-		if ( kv.second.handle )
-			st.world.destroyBody( kv.second.handle );
+	for ( auto& [id, sphere] : ab.spheres )
+		if ( sphere.handle )
+			st.world.destroyBody( sphere.handle );
 	ab.spheres.clear();
 }
 

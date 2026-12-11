@@ -454,7 +454,7 @@ struct Box3DSharedState
 	// `mirror`), so one that leaves it shows -1 even if it never showed its id.
 	std::vector<uint64_t> compoundIdKeys;
 	std::vector<std::unique_ptr<Box3DCompound>> compounds;
-	std::unordered_map<b3dop::BodyHandle, std::pair<Box3DCompound*, int>> compoundOf;
+	std::unordered_map<b3dop::BodyHandle, Box3DCompoundPlace> compoundOf;
 	// Bumped whenever compoundOf changes (dissolve, shrink, parkPieces), for
 	// carryCompoundJoints.
 	uint64_t compoundsVersion = 0;
@@ -574,14 +574,13 @@ struct Box3DSharedState
 		};
 		size_t n = world.estimatedBytes() + mirror.bytes() + mapBytes( objectSync ) + mapBytes( affectors ) +
 				   joints.bytes() + mapBytes( jointNetworks ) + mapBytes( slots );
-		for ( const auto& kv : objectSync )
+		for ( const auto& [id, os] : objectSync )
 		{
-			const Box3DObjectSync& os = kv.second;
 			n += os.bodies.capacity() * sizeof( Box3DBodyMirror* ) + mapBytes( os.byName ) +
 				 mapBytes( os.stickyNames ) + os.overridesReported.capacity();
 		}
-		for ( const auto& kv : slots )
-			n += kv.second.capacity() * sizeof( Box3DPointSlot );
+		for ( const auto& [id, list] : slots )
+			n += list.capacity() * sizeof( Box3DPointSlot );
 		return n + writeItems.capacity() * sizeof( Box3DWriteItem ) + moves.capacity() * sizeof( b3dop::BodyMove ) +
 			   stepEvents.capacity() * sizeof( b3dop::BodyMove ) + movedBodies.capacity() +
 			   movePose.capacity() * sizeof( uint32_t ) + looseGlueNodes.capacity() * sizeof( int ) +

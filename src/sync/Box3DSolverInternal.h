@@ -109,18 +109,18 @@ namespace box3dsolver
 // packed rotation to this, per quaternion component, and its rest position
 // is `pivot` to this fraction of its magnitude (float write-back rounding is
 // far below both); else the rest is made as Bullet's (computeRestInit).
-constexpr double kRestAgreement = 1e-4;
+inline constexpr double kRestAgreement = 1e-4;
 
 // Below these counts a pass runs serially (untuned starting points).
-constexpr size_t kMinParallelPoints = 512;	   // default
-constexpr size_t kMinParallelReadPlain = 1024; // sync read, no primitives in the geometry
-constexpr size_t kMinParallelReadPacked = 512; // sync read, geometry has primitives
-constexpr size_t kMinParallelWrite = 256;	   // write-back
+inline constexpr size_t kMinParallelPoints = 512;	  // default
+inline constexpr size_t kMinParallelReadPlain = 1024; // sync read, no primitives in the geometry
+inline constexpr size_t kMinParallelReadPacked = 512; // sync read, geometry has primitives
+inline constexpr size_t kMinParallelWrite = 256;	  // write-back
 // Bodies of one object before its Force DOPs are evaluated in parallel.
-constexpr size_t kMinParallelForces = 256;
+inline constexpr size_t kMinParallelForces = 256;
 // Agents posed (Box3DAgent.cpp) and Cone Twist motors driven (driveJointMotors) on the pool.
-constexpr size_t kMinParallelAgents = 32;
-constexpr size_t kMinParallelMotors = 256;
+inline constexpr size_t kMinParallelAgents = 32;
+inline constexpr size_t kMinParallelMotors = 256;
 
 // The thresholds in use. In BOX3DDOP_DEBUG builds an environment variable
 // overrides each one (a decimal count, read once per process), so a benchmark
@@ -128,7 +128,7 @@ constexpr size_t kMinParallelMotors = 256;
 //   BOX3DDOP_MIN_PARALLEL_POINTS / _READ_PLAIN / _READ_PACKED / _WRITE /
 //   _FORCES / _AGENTS / _MOTORS
 // Release builds always use the constants above.
-inline size_t tunedMinParallel( const char* envName, size_t fallback )
+inline size_t tunedMinParallel( [[maybe_unused]] const char* envName, size_t fallback )
 {
 #ifdef BOX3DDOP_DEBUG
 	if ( const char* v = std::getenv( envName ) )
@@ -139,7 +139,6 @@ inline size_t tunedMinParallel( const char* envName, size_t fallback )
 			return static_cast<size_t>( n );
 	}
 #endif
-	(void)envName;
 	return fallback;
 }
 inline size_t minParallelPoints()
@@ -743,8 +742,8 @@ struct SyncCounts
 	std::vector<std::string> unsupportedObjects;
 };
 
-constexpr size_t kProgressEvery = 64; // points between Escape checks in the sync
-constexpr size_t kPlanChunk = 256;	  // shape plans between Escape checks in the pre-pass
+inline constexpr size_t kProgressEvery = 64; // points between Escape checks in the sync
+inline constexpr size_t kPlanChunk = 256;	 // shape plans between Escape checks in the pre-pass
 
 void syncObject( Box3DSharedState& st, const SIM_Object& obj, SyncCounts& c, StepProgress& progress );
 

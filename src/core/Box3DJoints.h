@@ -11,9 +11,9 @@
 
 #include <algorithm>
 #include <array>
-#include <cstring>
 #include <initializer_list>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace b3dop
@@ -37,13 +37,13 @@ enum class JointType : int
 	// rotation about frame A's z axis only): the way to lock body axes
 	MotionLock,
 };
-constexpr int kJointTypeCount = 10;
+inline constexpr int kJointTypeCount = 10;
 
 constexpr unsigned jointBit( JointType t )
 {
 	return 1u << static_cast<unsigned>( t );
 }
-constexpr unsigned kAllJoints = ( 1u << kJointTypeCount ) - 1u;
+inline constexpr unsigned kAllJoints = ( 1u << kJointTypeCount ) - 1u;
 
 inline const char* jointTypeName( JointType t )
 {
@@ -584,7 +584,7 @@ inline bool sameJointSettings( JointType t, const JointSettings& a, const JointS
 inline const JointParam* findJointParam( const char* name )
 {
 	for ( const JointParam& p : jointParams() )
-		if ( std::strcmp( p.name, name ) == 0 )
+		if ( std::string_view( p.name ) == name )
 			return &p;
 	return nullptr;
 }
@@ -679,10 +679,10 @@ inline JointRange jointParamRange( const JointParam& p, JointType t )
 		{ "lower_steering_limit", { -90, 90 } },
 		{ "upper_steering_limit", { -90, 90 } },
 	};
-	if ( std::strcmp( p.name, "motor_speed" ) == 0 ) // degrees per second for some types, units for others
+	if ( std::string_view( p.name ) == "motor_speed" ) // degrees per second for some types, units for others
 		return p.isAngle( t ) ? JointRange{ -360, 360 } : JointRange{ -10, 10 };
 	for ( const Entry& e : kRanges )
-		if ( std::strcmp( e.name, p.name ) == 0 )
+		if ( std::string_view( e.name ) == p.name )
 			return e.r;
 	return JointRange{ 0, 10 };
 }
@@ -870,13 +870,13 @@ inline void resolveJointToggles( JointSettings& s, JointType t )
 // The relationship node parameter (not a setting, no attribute) that makes
 // float primitive attributes replace the node's value instead of multiplying
 // it. Every type but Filter, which has no float settings.
-constexpr const char* kAttributesReplaceName = "attributes_replace";
+inline constexpr const char* kAttributesReplaceName = "attributes_replace";
 
 // A primitive attribute holding this (a float, or the first component of a
 // vector) or a negative int (a toggle) is "not set": the setting keeps the
 // node's value. Box3D Constraint Properties creates its attributes this way, so
 // the lines it does not edit are left alone.
-constexpr float kUnsetFloat = -3.4028235e38f;
+inline constexpr float kUnsetFloat = -3.4028235e38f;
 inline bool isUnsetFloat( float v )
 {
 	return v <= 0.9f * kUnsetFloat;

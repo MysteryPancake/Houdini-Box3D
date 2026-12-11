@@ -197,13 +197,12 @@ void writeNextAutoId( GU_Detail* gdp, int64_t next )
 // keyed by this step, so every body keeps its key. Before the points are deleted.
 void writeAutoIds( Box3DSharedState& st, SIM_ObjectArray& objects )
 {
-	for ( auto& kv : st.objectSync )
+	for ( auto& [objectId, os] : st.objectSync )
 	{
-		Box3DObjectSync& os = kv.second;
 		if ( os.visited != st.syncStamp || ( !os.idsCreate && os.idWrites.empty() ) )
 			continue;
 		SIM_Object* obj = nullptr;
-		SIM_GeometryCopy* geo = runGeometry( st, objects, kv.first, obj );
+		SIM_GeometryCopy* geo = runGeometry( st, objects, objectId, obj );
 		const bool create = os.idsCreate;
 		std::vector<std::pair<GA_Offset, int64_t>> writes;
 		writes.swap( os.idWrites );
@@ -230,10 +229,9 @@ void writeAutoIds( Box3DSharedState& st, SIM_ObjectArray& objects )
 				GA_RWHandleI id( gdp, GA_ATTRIB_POINT, "id" );
 				if ( !id.isValid() )
 					continue;
-				for ( const auto& w : writes )
-					if ( w.first >= 0 && w.first < gdp->getNumPointOffsets() &&
-						 !gdp->getPointMap().isOffsetVacant( w.first ) )
-						id.set( w.first, static_cast<int>( w.second ) );
+				for ( const auto& [off, number] : writes )
+					if ( off >= 0 && off < gdp->getNumPointOffsets() && !gdp->getPointMap().isOffsetVacant( off ) )
+						id.set( off, static_cast<int>( number ) );
 				id.getAttribute()->bumpDataId();
 				writeNextAutoId( gdp, os.nextAutoId );
 			}
@@ -547,11 +545,11 @@ void mergeMoveEvents( Box3DSharedState& st, const std::vector<b3dop::BodyMove>& 
 			}
 			return;
 		}
-		const auto ins = slot.try_emplace( mv.handle, st.moves.size() );
-		if ( ins.second )
+		const auto [it, inserted] = slot.try_emplace( mv.handle, st.moves.size() );
+		if ( inserted )
 			st.moves.push_back( mv );
 		else
-			st.moves[ins.first->second] = mv;
+			st.moves[it->second] = mv;
 	};
 	const size_t n = events.size();
 	const uint64_t stamp = st.syncStamp;

@@ -58,14 +58,14 @@ public:
 		// arrays, the SoA vertex and normal arrays and the edge cosines.
 		fresh->bytes = static_cast<size_t>( hull->byteCount );
 		std::lock_guard<std::mutex> lock( myMutex );
-		auto ins = myEntries.try_emplace( key );
-		if ( ins.second )
+		const auto [it, inserted] = myEntries.try_emplace( key );
+		if ( inserted )
 		{
-			ins.first->second.ref = fresh;
+			it->second.ref = fresh;
 			myBytes += fresh->bytes;
 		}
-		ins.first->second.lastUse = ++myTick;
-		HullRef out = ins.first->second.ref;
+		it->second.lastUse = ++myTick;
+		HullRef out = it->second.ref;
 		if ( myBytes > myBudget )
 			evictLocked();
 		return out;
@@ -114,15 +114,15 @@ private:
 	{
 		std::vector<std::pair<uint64_t, HullId>> order;
 		order.reserve( myEntries.size() );
-		for ( const auto& kv : myEntries )
-			order.emplace_back( kv.second.lastUse, kv.first );
+		for ( const auto& [id, entry] : myEntries )
+			order.emplace_back( entry.lastUse, id );
 		std::sort( order.begin(), order.end() );
 		const size_t target = myBudget / 4 * 3;
-		for ( const auto& o : order )
+		for ( const auto& [lastUse, id] : order )
 		{
 			if ( myBytes <= target )
 				break;
-			auto it = myEntries.find( o.second );
+			auto it = myEntries.find( id );
 			myBytes -= it->second.ref->bytes;
 			myEntries.erase( it );
 		}

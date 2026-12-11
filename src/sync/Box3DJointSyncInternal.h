@@ -283,18 +283,18 @@ private:
 		for ( const auto& o : myObjects )
 		{
 			myObjectByName.try_emplace( o.name, &o );
-			for ( const auto& kv : o.sync->agentByName )
-				if ( kv.second->handle )
-					myAgentTable.try_emplace( kv.first, bodyOf( kv.second, o.object ) );
+			for ( const auto& [name, mirror] : o.sync->agentByName )
+				if ( mirror->handle )
+					myAgentTable.try_emplace( name, bodyOf( mirror, o.object ) );
 			if ( o.sync->bodies.size() == 1 && o.sync->bodies[0]->handle )
 				mySingleBody.try_emplace( o.name, bodyOf( o.sync->bodies[0], o.object ) );
 		}
-		for ( const auto& kv : myState.affectors )
-			if ( kv.second.handle )
+		for ( const auto& [id, affector] : myState.affectors )
+			if ( affector.handle )
 			{
 				AnchorBody b;
-				b.handle = kv.second.handle;
-				myAffector.try_emplace( kv.second.name, b );
+				b.handle = affector.handle;
+				myAffector.try_emplace( affector.name, b );
 			}
 		// With many objects a scan per anchor costs more than one table of every
 		// piece (the first object in order wins, as in the scan). The keys point
@@ -303,9 +303,9 @@ private:
 		{
 			myPieces = true;
 			for ( const ObjectRef& o : myObjects )
-				for ( const auto& kv : o.sync->byName )
-					if ( kv.second->handle )
-						myPieceTable.try_emplace( std::string_view( kv.first ), bodyOf( kv.second, o.object ) );
+				for ( const auto& [name, mirror] : o.sync->byName )
+					if ( mirror->handle )
+						myPieceTable.try_emplace( std::string_view( name ), bodyOf( mirror, o.object ) );
 		}
 	}
 

@@ -420,9 +420,8 @@ void refreshAccelLimits( Box3DSharedState& st )
 		st.accelSlotOf.emplace( h, st.accelSlots.size() );
 		st.accelSlots.push_back( s );
 	};
-	for ( const auto& kv : st.objectSync )
+	for ( const auto& [objectId, os] : st.objectSync )
 	{
-		const Box3DObjectSync& os = kv.second;
 		if ( !os.motionAccel || os.visited != st.syncStamp )
 			continue;
 		for ( const Box3DBodyMirror* e : os.bodies )

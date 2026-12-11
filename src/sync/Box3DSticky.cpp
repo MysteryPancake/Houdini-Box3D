@@ -108,9 +108,8 @@ uint64_t partyOfAnchor( const jointsync::AnchorBody& b )
 uint64_t stickyStateKey( Box3DSharedState& st, SIM_ObjectArray& objects )
 {
 	uint64_t h = b3dop::mixHash( b3dop::kHashSeed, st.bodyVersion );
-	for ( auto& kv : st.jointNetworks )
+	for ( const auto& [key, net] : st.jointNetworks )
 	{
-		const Box3DJointNetwork& net = kv.second;
 		if ( net.visited != st.syncStamp )
 			continue;
 		const SIM_Object* obj = box3dObjectById( objects, net.objectId );
@@ -127,7 +126,7 @@ uint64_t stickyStateKey( Box3DSharedState& st, SIM_ObjectArray& objects )
 		const GA_PrimitiveGroup* grp = gdp->findPrimitiveGroup( kStickyGroup );
 		const GA_PrimitiveGroup* broken = gdp->findPrimitiveGroup( kBrokenGroup );
 		const GA_Attribute* name = gdp->findPointAttribute( "name" );
-		h = b3dop::mixHash( h, kv.first );
+		h = b3dop::mixHash( h, key );
 		h = b3dop::mixHash( h, grp ? static_cast<uint64_t>( grp->getDataId() ) + 1 : 0 );
 		h = b3dop::mixHash( h, broken ? static_cast<uint64_t>( broken->getDataId() ) + 1 : 0 );
 		h = b3dop::mixHash( h, name ? static_cast<uint64_t>( name->getDataId() ) + 1 : 0 );
@@ -141,9 +140,8 @@ uint64_t stickyStateKey( Box3DSharedState& st, SIM_ObjectArray& objects )
 void countExistingLines( Box3DSharedState& st, SIM_ObjectArray& objects, StickyCounts& counts )
 {
 	jointsync::Anchors anchors( st, objects );
-	for ( auto& kv : st.jointNetworks )
+	for ( const auto& [key, net] : st.jointNetworks )
 	{
-		const Box3DJointNetwork& net = kv.second;
 		if ( net.visited != st.syncStamp )
 			continue;
 		const SIM_Object* obj = box3dObjectById( objects, net.objectId );
@@ -206,27 +204,26 @@ const Box3DJointNetwork* pickNetwork( const Box3DSharedState& st, const Box3DSti
 	};
 	if ( st.stickyInternal && h.b && h.b->objectId == h.a->objectId )
 	{
-		for ( auto& kv : st.jointNetworks )
-			if ( kv.second.relName.empty() && kv.second.objectId == h.a->objectId && live( kv.second ) )
-				consider( kv.first, kv.second );
+		for ( auto& [key, net] : st.jointNetworks )
+			if ( net.relName.empty() && net.objectId == h.a->objectId && live( net ) )
+				consider( key, net );
 		if ( best )
 		{
 			keyOut = bestKey;
 			return best;
 		}
 	}
-	for ( auto& kv : st.jointNetworks )
+	for ( const auto& [key, net] : st.jointNetworks )
 	{
-		const Box3DJointNetwork& net = kv.second;
 		if ( net.relName.empty() || !live( net ) )
 			continue;
 		if ( st.stickyNetwork.empty() || net.relName == st.stickyNetwork )
-			consider( kv.first, kv.second );
+			consider( key, net );
 	}
 	if ( !best )
-		for ( auto& kv : st.jointNetworks )
-			if ( kv.second.relName.empty() && kv.second.objectId == h.a->objectId && live( kv.second ) )
-				consider( kv.first, kv.second );
+		for ( auto& [key, net] : st.jointNetworks )
+			if ( net.relName.empty() && net.objectId == h.a->objectId && live( net ) )
+				consider( key, net );
 	keyOut = bestKey;
 	return best;
 }
@@ -535,9 +532,9 @@ void decideHits( Box3DSharedState& st, SIM_ObjectArray& objects, bool weld, cons
 	const auto canWrite = [&]( const Box3DJointNetwork* net ) {
 		if ( !net )
 			return false;
-		for ( const auto& w : writable )
-			if ( w.first == net )
-				return w.second;
+		for ( const auto& [network, copied] : writable )
+			if ( network == net )
+				return copied;
 		// The frame's first ask copies the network's geometry for writing (the simulation cache keeps last frame's).
 		UT_PerfMonAutoSolveEvent copy(
 			solver, "Stepping Simulation}/{Sticky Collisions}/{Deciding}/{Making Lines}/{Copying Geometry" );
@@ -614,8 +611,8 @@ void preparePieceNames( Box3DObjectSync* os )
 		return;
 	os->stickyNames.clear();
 	os->stickyNames.reserve( os->byName.size() );
-	for ( const auto& kv : os->byName )
-		os->stickyNames.emplace( kv.second, kv.first );
+	for ( const auto& [name, mirror] : os->byName )
+		os->stickyNames.emplace( mirror, name );
 	os->stickyNamesSig = os->nameSig;
 }
 
@@ -649,8 +646,8 @@ void readStickyOf( Box3DObjectSync& os, const GU_Detail* gdp )
 void refreshSticky( Box3DSharedState& st )
 {
 	bool any = false;
-	for ( const auto& kv : st.objectSync )
-		any = any || ( kv.second.visited == st.syncStamp && !kv.second.sticky.empty() );
+	for ( const auto& [id, os] : st.objectSync )
+		any = any || ( os.visited == st.syncStamp && !os.sticky.empty() );
 	st.anySticky = any;
 }
 
@@ -763,9 +760,9 @@ void findStickyHits( Box3DSharedState& st, std::vector<uint64_t>& slotKeys )
 	for ( const auto& c : st.compounds )
 		compounds.emplace( c->body, Compound{ c.get(), false } );
 	std::unordered_map<b3dop::BodyHandle, const std::string*> colliders;
-	for ( const auto& kv : st.affectors )
-		if ( kv.second.handle )
-			colliders.emplace( kv.second.handle, &kv.second.name );
+	for ( const auto& [id, affector] : st.affectors )
+		if ( affector.handle )
+			colliders.emplace( affector.handle, &affector.name );
 
 	// The asking objects' pieces as one list in blocks: an object's place in it starts at its `first`. Kept between
 	// steps; bound here, as the blocks run on other threads.
@@ -780,9 +777,8 @@ void findStickyHits( Box3DSharedState& st, std::vector<uint64_t>& slotKeys )
 	std::vector<StickyBlock>& blocks = blockStore;
 	spans.clear();
 	size_t pieces = 0;
-	for ( const auto& kv : st.objectSync )
+	for ( const auto& [id, os] : st.objectSync )
 	{
-		const Box3DObjectSync& os = kv.second;
 		if ( os.visited != st.syncStamp || os.sticky.empty() || os.bodies.empty() )
 			continue;
 		spans.push_back( { &os, pieces } );

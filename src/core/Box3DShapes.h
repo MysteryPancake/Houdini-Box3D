@@ -12,7 +12,9 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <iterator>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <vector>
 
@@ -44,7 +46,7 @@ inline bool isHullGeometryType( ShapeType t )
 }
 
 // Sides of a cylinder's polygon (b3CreateCylinder accepts 3 to 32).
-constexpr int kCylinderSides = 32;
+inline constexpr int kCylinderSides = 32;
 
 // A box, sphere, capsule or cylinder in body-local space. `center` is its
 // offset from the body origin (non-zero e.g. when fitted to packed geometry not
@@ -75,8 +77,8 @@ struct GroundSize
 	// Along x, below the surface (y), along z.
 	float size[3] = { 1000.0f, 10.0f, 1000.0f };
 };
-constexpr float kMinGroundSize = 0.1f;
-constexpr float kMaxGroundSize[3] = { 20000.0f, 5000.0f, 20000.0f }; // below B3_HUGE
+inline constexpr float kMinGroundSize = 0.1f;
+inline constexpr float kMaxGroundSize[3] = { 20000.0f, 5000.0f, 20000.0f }; // below B3_HUGE
 
 // The ground as a ShapeSpec of type Plane: halfExtents are half the size on
 // each axis, so a spec carries its size (and a change of size is a change of
@@ -113,7 +115,7 @@ inline bool parseShapeType( const char* name, ShapeType& out )
 		{ "none", ShapeType::None },		 { "plane", ShapeType::Plane },		  { "cylinder", ShapeType::Cylinder },
 	};
 	for ( const Entry& e : kEntries )
-		if ( std::strcmp( name, e.name ) == 0 )
+		if ( std::string_view( name ) == e.name )
 		{
 			out = e.type;
 			return true;
@@ -122,7 +124,7 @@ inline bool parseShapeType( const char* name, ShapeType& out )
 }
 
 // Smallest box half-size component / sphere / capsule size a shape may have.
-constexpr float kMinExtent = 1e-4f;
+inline constexpr float kMinExtent = 1e-4f;
 
 // |v|, at least kMinExtent; non-finite -> kMinExtent.
 inline float clampExtent( float v )
@@ -398,15 +400,15 @@ inline bool packedScale( const double m4[16], double S[3] )
 // Hashing for hull keys and signatures: 8 bytes per round (a multiply and a
 // shift), the tail byte by byte. Keys only live for the process, so the exact
 // function may change freely.
-constexpr uint64_t kHashSeed = 1469598103934665603ull;
-constexpr uint64_t kHashMul = 0xff51afd7ed558ccdull;
+inline constexpr uint64_t kHashSeed = 1469598103934665603ull;
+inline constexpr uint64_t kHashMul = 0xff51afd7ed558ccdull;
 
 // Mixes one 64-bit value in (by value, so the same on any byte order). The
 // value is spread first (an odd multiply, so no two values meet) and then xored
 // in: without that the result depends on `h ^ v` alone, and two raw, structured
 // values (small ids) with the same xor collide, as mixHash(a, b) and
 // mixHash(c, d) do whenever a ^ b == c ^ d.
-constexpr uint64_t kHashSpread = 0x9e3779b97f4a7c15ull;
+inline constexpr uint64_t kHashSpread = 0x9e3779b97f4a7c15ull;
 inline uint64_t mixHash( uint64_t h, uint64_t v )
 {
 	h = ( h ^ ( v * kHashSpread ) ) * kHashMul;
@@ -462,7 +464,7 @@ inline uint64_t hashShapeSpec( const ShapeSpec& sp )
 						z( sp.rot[1] ),
 						z( sp.rot[2] ),
 						z( sp.rot[3] ) };
-	return hashFloats( f, sizeof( f ) / sizeof( f[0] ) );
+	return hashFloats( f, std::size( f ) );
 }
 
 // A packed hull's cache key: the source's point hash plus what differs per
@@ -505,10 +507,10 @@ template <class PointId> std::vector<int> connectedSets( const std::vector<std::
 	for ( size_t i = 0; i < n; ++i )
 		for ( const PointId& pt : primPoints[i] )
 		{
-			const auto ins = firstUser.emplace( pt, i );
-			if ( ins.second )
+			const auto [first, inserted] = firstUser.emplace( pt, i );
+			if ( inserted )
 				continue;
-			const size_t a = root( ins.first->second ), b = root( i );
+			const size_t a = root( first->second ), b = root( i );
 			if ( a != b )
 				parent[a > b ? a : b] = a > b ? b : a;
 		}
@@ -755,7 +757,7 @@ inline void canonicalFrame( float axes[3][3] )
 // symmetryAxisFrame: below this gap between one variance and the mean of the
 // other two (relative to their mean), the variances do not tell which axis the
 // points are round about.
-constexpr double kSymmetryAxisGap = 0.1;
+inline constexpr double kSymmetryAxisGap = 0.1;
 
 // The eigenvalues and unit eigenvectors (rows) of the symmetric 3x3 matrix
 // `a` (xx, yy, zz, xy, xz, yz), by cyclic Jacobi rotations.

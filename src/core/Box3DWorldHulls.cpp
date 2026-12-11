@@ -276,13 +276,13 @@ size_t Box3DWorld::estimatedBytes() const
 		return 0;
 	const b3Counters c = b3World_GetCounters( myImpl->worldId );
 	size_t bytes = c.byteCount > 0 ? static_cast<size_t>( c.byteCount ) : 0;
-	for ( const auto& kv : myImpl->sharedMeshes )
-		bytes += static_cast<size_t>( kv.second.data->byteCount );
-	for ( const auto& kv : myImpl->bodyGeometry )
+	for ( const auto& [key, mesh] : myImpl->sharedMeshes )
+		bytes += static_cast<size_t>( mesh.data->byteCount );
+	for ( const auto& [body, geometry] : myImpl->bodyGeometry )
 	{
-		for ( const b3HeightFieldData* hf : kv.second.heightFields )
+		for ( const b3HeightFieldData* hf : geometry.heightFields )
 			bytes += static_cast<size_t>( hf->byteCount );
-		for ( const b3CompoundData* compound : kv.second.compounds )
+		for ( const b3CompoundData* compound : geometry.compounds )
 			bytes += static_cast<size_t>( compound->byteCount );
 	}
 	return bytes;

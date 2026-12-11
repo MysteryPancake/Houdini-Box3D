@@ -278,9 +278,8 @@ const SIM_DopDescription* SIM_SolverBox3D::getDescription()
 					 "Length of line per N s of impulse, with Scale Lines by Impulse.",
 					 "{ showguide == 0 } { showcontacts == 0 } { contactbyimpulse == 0 }" )
 			.templates();
-	static const bool guidesSet =
+	[[maybe_unused]] static const bool guidesSet =
 		( theDopDescription.setGuideTemplates( const_cast<PRM_Template*>( guideTemplates ) ), true );
-	(void)guidesSet;
 
 	return &theDopDescription;
 }
@@ -1051,15 +1050,15 @@ bool SIM_SolverBox3D::syncFromGeometry( SIM_Box3DWorld& worldData, SIM_ObjectArr
 
 	// Node warnings, one per kind with a count. Fallbacks only on the step a
 	// shape is built.
-	for ( const auto& fb : counts.fallbacks )
-		warnCount( objects, fb.second, "point(s): " + fb.first );
-	for ( const auto& fb : counts.objectFallbacks )
-		warnCount( objects, fb.second, "object(s): " + fb.first );
+	for ( const auto& [reason, times] : counts.fallbacks )
+		warnCount( objects, times, "point(s): " + reason );
+	for ( const auto& [reason, times] : counts.objectFallbacks )
+		warnCount( objects, times, "object(s): " + reason );
 	if ( counts.overriddenObjects > 0 )
 	{
 		std::string names;
-		for ( const auto& od : counts.overriddenData )
-			names += ( names.empty() ? "" : ", " ) + od.first;
+		for ( const auto& [dataName, times] : counts.overriddenData )
+			names += ( names.empty() ? "" : ", " ) + dataName;
 		message( objects, "point attribute(s) " + names + " override Box3D Data on " +
 							  std::to_string( counts.overriddenObjects ) +
 							  " object(s): the points' values are used. RBD Packed "

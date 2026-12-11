@@ -32,9 +32,9 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
-#include <cstring>
 #include <initializer_list>
 #include <memory>
+#include <string_view>
 #include <unordered_set>
 #include <vector>
 
@@ -89,7 +89,7 @@ const GEO_PrimVolume* findHeightVolume( const GU_Detail* gdp )
 		if ( nameH.isValid() )
 		{
 			const char* nm = static_cast<const char*>( nameH.get( *it ) );
-			if ( nm && std::strcmp( nm, "height" ) == 0 )
+			if ( nm && std::string_view( nm ) == "height" )
 				return vol;
 		}
 		else if ( !unnamed )

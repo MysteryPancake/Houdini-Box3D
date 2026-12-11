@@ -13,7 +13,7 @@
 #include "Box3DJoints.h"
 #include "Box3DMath.h" // sameFloat
 
-#include <cstring>
+#include <string_view>
 #include <vector>
 
 namespace b3dop
@@ -34,7 +34,7 @@ enum class SideFXType : int
 	Soft,
 	ConeTwist, // SIM_ConRelConeTwist   -> spherical with cone and twist limits
 };
-constexpr int kSideFXTypeCount = 5;
+inline constexpr int kSideFXTypeCount = 5;
 
 constexpr unsigned sideFXBit( SideFXType t )
 {
@@ -55,7 +55,7 @@ inline bool sideFXTypeFromDataType( const char* dataType, SideFXType& out )
 	if ( !dataType )
 		return false;
 	for ( int i = 0; i < kSideFXTypeCount; ++i )
-		if ( std::strcmp( dataType, sideFXDataType( static_cast<SideFXType>( i ) ) ) == 0 )
+		if ( std::string_view( dataType ) == sideFXDataType( static_cast<SideFXType>( i ) ) )
 		{
 			out = static_cast<SideFXType>( i );
 			return true;
@@ -76,11 +76,12 @@ enum class ConstraintMode : int
 
 inline ConstraintMode constraintModeFromString( const char* s )
 {
-	if ( s && std::strcmp( s, "position" ) == 0 )
+	const std::string_view mode = s ? std::string_view( s ) : std::string_view();
+	if ( mode == "position" )
 		return ConstraintMode::Position;
-	if ( s && std::strcmp( s, "rotation" ) == 0 )
+	if ( mode == "rotation" )
 		return ConstraintMode::Rotation;
-	if ( s && std::strcmp( s, "all" ) == 0 )
+	if ( mode == "all" )
 		return ConstraintMode::All;
 	return ConstraintMode::Position;
 }
@@ -303,10 +304,10 @@ struct SideFXContext
 };
 
 // Rest anchors closer than this have no direction (SideFXContext).
-constexpr float kSideFXCoincidentAnchors = 1e-4f;
+inline constexpr float kSideFXCoincidentAnchors = 1e-4f;
 // Anchors closer than this have no direction for a re-aimed joint
 // (SideFXJoint::reaim), Bullet's SYSequalZero.
-constexpr float kSideFXAimMinDistance = 1e-5f;
+inline constexpr float kSideFXAimMinDistance = 1e-5f;
 
 // The Box3D joint for one primitive, and how its frames sit relative to the
 // anchors.
@@ -340,7 +341,7 @@ struct SideFXJoint
 };
 
 // Below this a rest length counts as zero.
-constexpr float kSideFXMinRestLength = 1e-6f;
+inline constexpr float kSideFXMinRestLength = 1e-6f;
 
 // Implemented in Box3DSideFX.cpp (needs Box3D's joint defaults).
 SideFXJoint mapSideFX( SideFXType t, const SideFXSettings& s, ConstraintMode mode, const SideFXContext& c );
@@ -355,12 +356,12 @@ SideFXJoint mapSideFX( SideFXType t, const SideFXSettings& s, ConstraintMode mod
 // (rad/s with Ignore Mass: times the bodies' inertia about the joint; an
 // angular impulse without). Bullet's motor works per substep, so it is taken
 // at Bullet's default substeps.
-constexpr int kSideFXMotorSubsteps = 10;
+inline constexpr int kSideFXMotorSubsteps = 10;
 // Closer than this (radians) to its target, a motor has arrived and stops.
-constexpr double kConeTwistMotorArrived = 1e-6;
+inline constexpr double kConeTwistMotorArrived = 1e-6;
 // A motor's target is clamped to the joint's limits, but not to a span below
 // this (radians; Bullet's btConeTwistConstraint).
-constexpr double kConeTwistClampMinSpan = 0.05;
+inline constexpr double kConeTwistClampMinSpan = 0.05;
 
 struct ConeTwistMotor
 {

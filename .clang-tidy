@@ -16,6 +16,10 @@ Checks: >
   modernize-use-override,
   modernize-use-emplace,
   modernize-loop-convert,
+  modernize-use-using,
+  modernize-deprecated-headers,
+  modernize-make-unique,
+  modernize-concat-nested-namespaces,
   google-readability-casting,
   readability-inconsistent-declaration-parameter-name,
   misc-confusable-identifiers

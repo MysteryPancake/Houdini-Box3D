@@ -441,8 +441,8 @@ void updateAgentNames( Box3DObjectSync& os, Box3DAgentRest& rest, const GU_Agent
 		{
 			// A name another agent holds stays that agent's (the first wins): this one
 			// is tried again next scan, as the other may let go of it.
-			const auto held = os.agentByName.emplace( name, owners[t] );
-			if ( !held.second && held.first->second != owners[t] )
+			const auto [held, inserted] = os.agentByName.emplace( name, owners[t] );
+			if ( !inserted && held->second != owners[t] )
 			{
 				rest.registered[t] = 0;
 				continue;
@@ -1052,12 +1052,11 @@ void writeAgentArrays( Box3DSharedState& st, SIM_ObjectArray& objects )
 	// Kept from one step to the next: the arrays' storage.
 	UT_Fpreal32Array pivot, trans, orient, vel, ang, mass;
 	std::vector<AgentPoseJob> jobs;
-	for ( auto& kv : st.objectSync )
+	for ( auto& [objectId, os] : st.objectSync )
 	{
-		Box3DObjectSync& os = kv.second;
 		if ( os.visited != st.syncStamp || os.agents.empty() )
 			continue;
-		SIM_Object* obj = box3dObjectById( objects, kv.first );
+		SIM_Object* obj = box3dObjectById( objects, objectId );
 		if ( !obj )
 			continue;
 		SIM_GeometryCopy* geo = box3dWritableGeometry( *obj, SIM_GEOMETRY_DATANAME );

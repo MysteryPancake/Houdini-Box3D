@@ -236,7 +236,8 @@ struct NetworkReader
 	bool narrowsType( GA_Offset prim ) const
 	{
 		const char* t = conType.isValid() ? static_cast<const char*>( conType.get( prim ) ) : nullptr;
-		return t && ( std::strcmp( t, "position" ) == 0 || std::strcmp( t, "rotation" ) == 0 );
+		const std::string_view type = t ? std::string_view( t ) : std::string_view();
+		return type == "position" || type == "rotation";
 	}
 
 	// The primitive's constraint data (by `constraint_name`), or null.
@@ -624,9 +625,9 @@ private:
 	// The joint entry of a primitive (made on first sight).
 	Box3DJointEntry& entryFor( GA_Offset off )
 	{
-		const auto ins = mySt.joints.emplace( entryKey( off ) );
-		Box3DJointEntry& e = *ins.first;
-		if ( ins.second )
+		const auto [entry, made] = mySt.joints.emplace( entryKey( off ) );
+		Box3DJointEntry& e = *entry;
+		if ( made )
 		{
 			e.network = myRef.key;
 			e.prim = off;
@@ -1345,10 +1346,10 @@ void addNetworkEntries( Box3DSharedState& st )
 				grown.emplace_back( &list, list.size() );
 			list.push_back( e );
 		}
-		for ( const auto& g : grown )
+		for ( const auto& [listPtr, sizeBefore] : grown )
 		{
-			std::vector<Box3DJointEntry*>& list = *g.first;
-			const auto mid = list.begin() + static_cast<std::ptrdiff_t>( g.second );
+			std::vector<Box3DJointEntry*>& list = *listPtr;
+			const auto mid = list.begin() + static_cast<std::ptrdiff_t>( sizeBefore );
 			if ( !std::is_sorted( mid, list.end(), byPrim ) )
 				std::sort( mid, list.end(), byPrim );
 			if ( mid != list.begin() && byPrim( *mid, *( mid - 1 ) ) )
@@ -1447,8 +1448,8 @@ void syncJoints( Box3DSharedState& st, SIM_ObjectArray& objects, Box3DJointCount
 			changed |= processNetwork( st, ref, anchors, massChanged.count( ref.key ) != 0,
 									   removedOn.count( ref.key ) != 0, counts );
 	}
-	for ( const auto& kv : st.jointNetworks )
-		changed = changed || kv.second.visited != st.syncStamp;
+	for ( const auto& [key, net] : st.jointNetworks )
+		changed = changed || net.visited != st.syncStamp;
 
 	// ---- remove: joints whose primitive or network went away; make the Glue
 	// graph and count the Springs of the rest ----
@@ -1581,8 +1582,8 @@ void driveJointMotors( Box3DSharedState& st )
 	std::vector<Box3DJointEntry*>& entries = entryStore;
 	std::vector<char>& wakes = wakeStore;
 	entries.clear();
-	for ( auto& kv : st.jointNetworks )
-		entries.insert( entries.end(), kv.second.motorEntries.begin(), kv.second.motorEntries.end() );
+	for ( auto& [key, net] : st.jointNetworks )
+		entries.insert( entries.end(), net.motorEntries.begin(), net.motorEntries.end() );
 	if ( entries.empty() )
 		return;
 	wakes.assign( entries.size(), 0 );

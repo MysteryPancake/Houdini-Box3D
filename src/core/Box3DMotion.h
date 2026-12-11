@@ -18,10 +18,10 @@ namespace b3dop
 // The air density Box3D's wind assumes (b3ComputeShapeWind in shape.c), in kg
 // per cubic metre. Box3DWorld::computeWindByHandle scales the force by
 // WindParams::airDensity over this.
-constexpr float kBox3DAirDensity = 1.225f;
+inline constexpr float kBox3DAirDensity = 1.225f;
 // The relative speed Box3D's wind is capped at unless set (its samples' cap,
 // for stability).
-constexpr float kWindMaxSpeed = 10.0f;
+inline constexpr float kWindMaxSpeed = 10.0f;
 
 // One point's values. The limits are off below 0, as in Bullet; the resists
 // already include `drag` (a factor on both).

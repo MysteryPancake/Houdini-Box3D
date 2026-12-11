@@ -87,3 +87,10 @@ struct Box3DCompound
 	float pieceForce[3] = { 0, 0, 0 };
 	float pieceTorque[3] = { 0, 0, 0 };
 };
+
+// Where a piece is held: its compound, and its index in `members`.
+struct Box3DCompoundPlace
+{
+	Box3DCompound* compound = nullptr;
+	int member = -1;
+};

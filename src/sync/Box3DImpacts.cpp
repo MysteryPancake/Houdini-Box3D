@@ -335,7 +335,10 @@ void writeImpactRecords( SIM_Impacts& imp, const std::vector<Box3DImpactHit>& hi
 		chunks,
 		[&]( size_t c ) {
 			if ( parts[c] )
-				addImpactRecords( *parts[c], range( c ).first, range( c ).second, now );
+			{
+				const auto [begin, end] = range( c );
+				addImpactRecords( *parts[c], begin, end, now );
+			}
 		},
 		2, 1 );
 	for ( size_t c = 1; c < chunks; ++c )
@@ -343,7 +346,10 @@ void writeImpactRecords( SIM_Impacts& imp, const std::vector<Box3DImpactHit>& hi
 		if ( parts[c] )
 			imp.mergeImpacts( *parts[c] );
 		else // no sub-data to fill: its range goes straight in, in order
-			addImpactRecords( imp, range( c ).first, range( c ).second, now );
+		{
+			const auto [begin, end] = range( c );
+			addImpactRecords( imp, begin, end, now );
+		}
 	}
 	for ( size_t c = 1; c < chunks; ++c )
 		imp.removeNamedSubData( names[c].c_str() );
