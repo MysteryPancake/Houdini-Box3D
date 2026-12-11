@@ -5,19 +5,18 @@
 // (Box3DWorld::collideMarked, on the bodies marked here), and each point the
 // two bodies close at within the frame, each with its velocity and a frame of
 // its gravity, gives the piece whose shape it is on the impulse that would stop
-// that approach (core/Box3DGlueEstimate.h). The gravity is what makes a resting
+// that approach (core/Box3DGlueEstimateMath.h). The gravity is what makes a resting
 // body's weight a hit. Each side is the body that is there: a piece's own, or
 // the compound that carries it; pieces glued by welds count as one body too
 // (weldedBodyOf), as every glued group is one in Bullet. A held compound is
 // estimated as the body its own pieces would make, free and falling, as
 // Bullet's glue cluster is. A static or animated piece itself gets none, as a
 // Bullet affector.
-#include "core/Box3DGlueEstimate.h"
-
 #include "Box3DCompoundInternal.h"
 #include "Box3DCompoundSync.h"
 #include "Box3DHoudiniUtil.h"
 #include "Box3DJointSync.h"
+#include "core/Box3DGlueEstimateMath.h"
 #include "core/Box3DMath.h"
 
 #include <UT/UT_PerfMonAutoEvent.h>

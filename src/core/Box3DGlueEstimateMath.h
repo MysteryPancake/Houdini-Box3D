@@ -1,4 +1,4 @@
-// Box3DGlueEstimate.h
+// Box3DGlueEstimateMath.h
 //
 // Header-only, Houdini-free: the impulse estimate Bullet's Glue breaks on.
 // Before each step RBD Bullet Solver glues a group into one rigid body, moves

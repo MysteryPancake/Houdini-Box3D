@@ -92,7 +92,7 @@ What is still to do: [todo.md](todo.md). Index and rules: [CLAUDE.md](../../CLAU
   or a world rebuilt mid-simulation. Not compared with Bullet.
   No test covers a joint that keeps its group on welds by Collide Connected, a retyped far end, or the readings
   after the last compound dissolves.
-* Glue's break estimate (`core/Box3DGlueEstimate.h`, `Box3DGlueEstimate.cpp`; tests `glue_break_match`,
+* Glue's break estimate (`core/Box3DGlueEstimateMath.h`, `Box3DGlueEstimate.cpp`; tests `glue_break_match`,
   `glue_break_substeps`, `glue_fracture_vs_bullet`, `glue_impact_trace`; how it works:
   [glue-impulse.md](glue-impulse.md)), after the HDK's `SIM_BulletState` (`preBreakGlue`, `updateGlue`). Not
   matching Bullet (measured 2026-12-10):

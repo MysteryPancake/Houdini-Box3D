@@ -1,10 +1,10 @@
 // SideFX Glue's impulse model (core/Box3DGlue.h): propagation as the Glue help
 // works it, decay by the half-life, breaking over the strength, and that a
 // bond nothing hits never breaks; and the break estimate of Bullet's
-// pre-breaking (core/Box3DGlueEstimate.h).
+// pre-breaking (core/Box3DGlueEstimateMath.h).
 #include "TestUtil.h"
 #include "core/Box3DGlue.h"
-#include "core/Box3DGlueEstimate.h"
+#include "core/Box3DGlueEstimateMath.h"
 
 #include <cmath>
 #include <cstdint>

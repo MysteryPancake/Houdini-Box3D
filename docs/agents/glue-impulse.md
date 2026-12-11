@@ -1,8 +1,8 @@
 # Glue's bonds and breaking
 
 How the solver keeps Glue's bonds and breaks them. The model is Houdini-free: spread, decay and the break test in
-`core/Box3DGlue.h` (`tests/core_glue.cpp`), the estimate's formula in `core/Box3DGlueEstimate.h`. A Glue constraint as
-a joint: [joints-sidefx.md](joints-sidefx.md). A group as one body: [glue-compound.md](glue-compound.md). Index and
+`core/Box3DGlue.h` (`tests/core_glue.cpp`), the estimate's formula in `core/Box3DGlueEstimateMath.h`. A Glue constraint
+as a joint: [joints-sidefx.md](joints-sidefx.md). A group as one body: [glue-compound.md](glue-compound.md). Index and
 rules: [CLAUDE.md](../../CLAUDE.md).
 
 ## A frame

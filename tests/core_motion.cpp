@@ -1,8 +1,8 @@
 // The drag and speed limits of RBD Bullet Solver's POP-style attributes
-// (core/Box3DMotion.h), and the world inertia the spin drag works on.
+// (core/Box3DMotionMath.h), and the world inertia the spin drag works on.
 #include "TestUtil.h"
 #include "WorldTestUtil.h"
-#include "core/Box3DMotion.h"
+#include "core/Box3DMotionMath.h"
 
 #include <cmath>
 #include <cstdio>

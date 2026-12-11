@@ -10,7 +10,7 @@
 //   * each bond adds the impulses its two bodies ended up with to its `impact`,
 //     after that has decayed by the half-life;
 //   * a bond whose impact passes its strength (< 0: never) breaks. So does one
-//     whose decayed impact plus the spread estimates (core/Box3DGlueEstimate.h:
+//     whose decayed impact plus the spread estimates (core/Box3DGlueEstimateMath.h:
 //     what Bullet breaks glue on before the step, from every contact point of
 //     the glued body) passes it, and that impact is what it reports then.
 // A hit is the normal impulse of a body's contacts, as in Bullet, so a body

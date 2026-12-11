@@ -1,4 +1,4 @@
-// Box3DMotion.h
+// Box3DMotionMath.h
 //
 // Header-only, Houdini-free: the per-point drag and speed limits RBD Bullet
 // Solver reads from POP-style attributes (airresist, spinresist, drag,

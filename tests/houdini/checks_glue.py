@@ -651,7 +651,8 @@ def test_glue_break_match():
     Bullet holds from about its impact when something hits a resting glued pair, and from several times its impact when
     the glued pieces land themselves (more with speed and bounce): it breaks glue before the step on an estimate of the
     impulse at every contact point of the glued body (bullet_landing_hold, in the landing scenes' rows), which a landing
-    makes several times the impulse the step then has. Box3D breaks on the same estimate (core/Box3DGlueEstimate.h)."""
+    makes several times the impulse the step then has. Box3D breaks on the same estimate
+    (core/Box3DGlueEstimateMath.h)."""
     rows, ok = [], True
     for label, scene, frames in GLUE_MATCH_SCENES:
         got = {}

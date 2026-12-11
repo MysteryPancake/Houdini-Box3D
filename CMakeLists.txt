@@ -100,7 +100,7 @@ add_library(b3dop_core STATIC
     src/core/Box3DQuadrics.h
     src/core/Box3DJoints.h
     src/core/Box3DGlue.h
-    src/core/Box3DMotion.h
+    src/core/Box3DMotionMath.h
     src/core/Box3DBreakRules.h
     src/core/Box3DCompound.h
     src/core/Box3DSideFX.h

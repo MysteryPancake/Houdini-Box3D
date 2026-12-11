@@ -1,7 +1,7 @@
 // Box3DMotion.cpp
 //
 // The drag and speed limits RBD Bullet Solver reads from POP-style point
-// attributes (Box3DMotion.h has the maths), and Box3D's wind settings: read per
+// attributes (Box3DMotionMath.h has the maths), and Box3D's wind settings: read per
 // object when the attributes change, the drag and wind added to the force pass
 // (Box3DForces.cpp), the limits applied to the moved bodies after every Box3D
 // step.

@@ -68,7 +68,7 @@ void syncJoints( Box3DSharedState& st, SIM_ObjectArray& objects, Box3DJointCount
 // SideFX Glue (core/Box3DGlue.h) has two sources, as in RBD Bullet Solver.
 // Before the frame's steps: syncJoints lists the live bonds and their bodies;
 // estimateGlueBreaks gives each glue node its `estimate` from the contacts of
-// the glued bodies (core/Box3DGlueEstimate.h, Box3DGlueEstimate.cpp);
+// the glued bodies (core/Box3DGlueEstimateMath.h, Box3DGlueEstimate.cpp);
 // advanceGlue( dt, true ) (dt: the whole frame's time) decays each bond's
 // `impact` and queues the bonds whose impact plus the spread estimates passes
 // their strength; breakGlueBeforeStep breaks them, so the steps run without

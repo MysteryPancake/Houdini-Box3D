@@ -11,8 +11,8 @@
 #pragma once
 
 #include "Box3DJoints.h"
-#include "Box3DMath.h"	 // sameFloat
-#include "Box3DMotion.h" // kBox3DAirDensity, kWindMaxSpeed
+#include "Box3DMath.h"		 // sameFloat
+#include "Box3DMotionMath.h" // kBox3DAirDensity, kWindMaxSpeed
 #include "Box3DShapes.h"
 
 #include <cstdint>

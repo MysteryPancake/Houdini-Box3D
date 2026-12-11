@@ -5,8 +5,8 @@ how a Glue as One Body compound takes them. The other per-attribute features: [b
 Index and rules: [CLAUDE.md](../../CLAUDE.md).
 
 * **Drag and speed limits** (`airresist`, `spinresist`, `drag`, `dragexp`, `targetv`, `targetw`, `speedmin`,
-  `speedmax`, `spinmin`, `spinmax`; `Box3DMotion.cpp`, maths in `core/Box3DMotion.h`): what RBD Bullet Solver reads from
-  POP-style attributes (`SIM_BulletRigidBody::applyDrag` / `clampSpeed`). `refreshMotion` reads them once a frame, when
+  `speedmax`, `spinmin`, `spinmax`; `Box3DMotion.cpp`, maths in `core/Box3DMotionMath.h`): what RBD Bullet Solver reads
+  from POP-style attributes (`SIM_BulletRigidBody::applyDrag` / `clampSpeed`). `refreshMotion` reads them once a frame, when
   their data ids or the point count change, into `Box3DObjectSync::motion` (the points with any, by offset; not
   prop markers, since a POP node may write them every step). Drag goes in `applyToObjectBodies` (`addDrag`), last, on
   the sum of the Force DOPs and point forces, so it needs Use Force DOPs: applied implicitly as Bullet does by default

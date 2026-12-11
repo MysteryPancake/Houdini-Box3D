@@ -7,7 +7,7 @@
 
 #include "core/Box3DCompound.h"
 #include "core/Box3DGlue.h"
-#include "core/Box3DMotion.h"
+#include "core/Box3DMotionMath.h"
 #include "core/Box3DShapes.h"
 #include "core/Box3DSideFX.h"
 #include "core/Box3DWorld.h"

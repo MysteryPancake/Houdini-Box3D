@@ -26,9 +26,9 @@ src/                  The include root: includes are written "core/Box3DWorld.h"
                         (mapping, frame offsets)
     Box3DGlue.h         Header-only: SideFX Glue's impulse model (spread over bonds, half-life, break on
                         strength or on a contact estimate)
-    Box3DMotion.h       Header-only: drag and speed limits of the POP-style attributes (implicit drag, clamps)
+    Box3DMotionMath.h   Header-only: drag and speed limits of the POP-style attributes (implicit drag, clamps)
     Box3DBreakRules.h   Header-only: a Break Thresholds entry, its frame rules and Variance
-    Box3DGlueEstimate.h Header-only: the impulse estimate Bullet breaks glue on, per contact point
+    Box3DGlueEstimateMath.h Header-only: the impulse estimate Bullet breaks glue on, per contact point
     Box3DCompound.h     Header-only: glue components (union-find), merging pieces into one body and splitting
                         its velocity
     Box3DCpu.h/.cpp     Physical performance core count (the solver's Threads default)
