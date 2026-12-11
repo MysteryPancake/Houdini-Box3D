@@ -1035,10 +1035,6 @@ public:
 	// Only the pairs this changes lose their contacts or are looked for again. Not
 	// during a step.
 	void setNoCollideGroups( const std::vector<std::pair<BodyHandle, int>>& bodies );
-	// The same for the listed bodies alone (numbers above 0; others are skipped):
-	// every other body keeps the number it has, and only the listed bodies' pairs
-	// are looked at. Not during a step.
-	void updateNoCollideGroups( const std::vector<std::pair<BodyHandle, int>>& bodies );
 	int noCollideGroupByHandle( BodyHandle h ) const; // 0: none
 	size_t noCollideBodyCount() const;				  // bodies with a number
 

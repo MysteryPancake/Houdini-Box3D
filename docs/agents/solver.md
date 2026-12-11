@@ -33,7 +33,7 @@ syncFromGeometry   per object syncObject(); syncAffectorBodies (Static Objects);
                    pruneHulls; warnings
 startSourceVelocities  bodies just made for moving followers and deforming pieces start a step back, with their pose as the target
 estimateGlueBreaks, advanceGlue, breakGlueBeforeStep   Glue breaks on the contacts as the frame begins, so the steps
-                   run without those bonds (joints-sidefx.md)
+                   run without those bonds (glue-impulse.md)
 refreshMotion, refreshCompoundMotion, refreshAccelLimits   drag, wind and limits (motion-limits.md); after the break, so
                    the compounds and pieces it makes have theirs
 world.step         n = Substeps (`substeps`, at least 1; 1 when stepDt is 0). Each of the n steps: applyExternalForces (Box3D clears

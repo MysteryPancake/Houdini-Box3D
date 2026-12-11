@@ -706,32 +706,6 @@ int main()
 		w.setNoCollideGroups( {} );
 		CHECK( w.noCollideBodyCount() == 0 );
 		CHECK( floor != 0 );
-
-		// Updating some bodies keeps the others' numbers: a resting pair that gets
-		// one number passes through, and a body at a destroyed body's index takes
-		// its place in the list.
-		const BodyHandle low = drop( 9, 0.25 ), high = drop( 9, 0.76 );
-		w.setNoCollideGroups( { { otherUnder, 4 }, { otherOver, 4 }, { over, 5 } } );
-		w.updateNoCollideGroups( { { low, 6 } } );
-		CHECK( w.noCollideBodyCount() == 4 && w.noCollideGroupByHandle( otherOver ) == 4 );
-		run( 30 );
-		w.updateNoCollideGroups( { { high, 6 }, { over, 0 } } ); // 0 is skipped
-		CHECK( w.noCollideGroupByHandle( high ) == 6 && w.noCollideGroupByHandle( over ) == 5 );
-		w.wakeByHandle( high );
-		run( 60 );
-		CHECK( near( bodyY( w, high ), 0.25, 0.02 ) );
-		w.destroyBody( low );
-		const BodyHandle again = drop( 12, 2 );
-		CHECK( bodySlot( again ) == bodySlot( low ) );
-		w.updateNoCollideGroups( { { again, 7 } } );
-		CHECK( w.noCollideBodyCount() == 5 ); // in low's place, not added
-		CHECK( w.noCollideGroupByHandle( again ) == 7 && w.noCollideGroupByHandle( high ) == 6 );
-		// A body listed twice ends with its last number and keeps one place in the
-		// list, whether that number is the one it had or a new one.
-		w.updateNoCollideGroups( { { high, 8 }, { high, 6 } } );
-		CHECK( w.noCollideGroupByHandle( high ) == 6 && w.noCollideBodyCount() == 5 );
-		w.updateNoCollideGroups( { { again, 9 }, { again, 10 } } );
-		CHECK( w.noCollideGroupByHandle( again ) == 10 && w.noCollideBodyCount() == 5 );
 	}
 
 	// ---- many groups: 2500 chains of 4 pieces, numbered interleaved so that a

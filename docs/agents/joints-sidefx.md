@@ -18,52 +18,13 @@ Glue, Hard, Spring, Bullet Soft and Cone Twist mapped onto Box3D joints. Joint n
   * Glue: rigid weld holding the pieces where they are (when it is made: a network that turns on after its pieces
     moved holds them there, its frame offsets taken from the anchors moved with their pieces, `nowA` / `nowB` in
     `specFor`; Hard (all) takes the authored anchors at rest instead and pulls the pieces back, as Bullet's:
-    `bullet_late_joint`), never colliding, never broken by force or torque. It breaks on
-    the impulse of the hits it takes, as the Glue help describes Bullet's (`core/Box3DGlue.h`, Houdini-free,
-    `tests/core_glue.cpp`), from two sources as in Bullet:
-    * Before the frame's steps (Pre-Solve), the break: `estimateGlueBreaks` (`Box3DGlueEstimate.cpp`) gives each
-      glued body an estimate from its contacts as the frame begins, `advanceGlue( dt, true )` decays each bond's
-      `impact` by `impulse_halflife`, spreads the estimates over the bonds (`impulse` shares: itself 1, each bond its
-      Propagation Rate, `propagationiterations` rounds) and queues a bond whose impact plus its two bodies' results
-      passes its Strength (< 0 never; that sum is its `impact` then), and `breakGlueBeforeStep` destroys those and
-      shrinks their compounds, so the steps run without them.
-    * After each Box3D step, the hits: `collectGlueHits` adds the normal impulse the glued bodies' contacts carried
-      (the step's impulse events, `getContactImpulseSums`, on while there are glued bodies; a compound's pieces from
-      `addCompoundGlueHits`), and after the frame's steps `advanceGlue( 0, false )` spreads them the same way and adds
-      them to `impact` (what is written), queueing the bonds over their Strength. The estimate only breaks: Bullet's
-      `impact` is the real impulse, several times smaller than the estimate of a landing (`glue_impact_trace`).
-    `jointsAfterStep` writes the broken bonds with the force ones (the `broken` group, `next_constraint_name`). How the
-    frame keeps the bonds: [glue-impulse.md](glue-impulse.md).
-    Left out of the hits: contacts inside a glue group (`glueSameGroup`, [glue-compound.md](glue-compound.md)) and a
-    moving kinematic body's (`glueIgnoresContact`: Bullet's Glue counts nothing of a SOP Solver's pusher at any speed,
-    a kinematic body at rest being a ground, `glue_kinematic_hit`). A resting body's weight counts, as in Bullet. A
-    hanging piece has no contacts and holds at any Strength (`sidefx_glue`); a landing is a hit (`glue_impact`).
-    * The estimate: the carrier body of each piece with a bond left (its own, or the compound body that carries it) is
-      marked (`setPreCollideByHandle`, `setGlueMarks`), `Box3DWorld::collideMarked` (the fork's
-      `b3World_Collide`, looking a frame ahead: a body that would reach them within it has its contact now, at its
-      separation now) updates their contacts at the transforms the frame begins with, and `closingPointsByHandle`
-      reads each manifold point with its closing speed: the two bodies' velocities, each at its own point (apart for a
-      swept contact), plus a frame of each awake dynamic body's gravity (Bullet's gravity step, so resting weight counts).
-      A held compound is estimated as its members would be, free and falling (`Box3DCompound::memberMass`,
-      `GlueBody::fall`, `glueApproach`): its pieces' mass sets the impulse, as in Bullet (`glue_compound_static_break`).
-      So the weight of a body resting on a held piece cancels in the estimate (both fall alike) and counts only through
-      the step's impulses. A static or animated piece takes no estimate, only those impulses, as Bullet's affectors.
-      A point that closes and is within
-      what it closes in a frame gives (1 + e v) v / d (`glueContactEstimate`, `core/Box3DGlueEstimate.h`): e the two
-      restitutions multiplied, d the two bodies' impulse denominators at the point (`GlueBody`, from each body's pose
-      and mass data). A compound's body is its whole group's, as Bullet's cluster; a welded piece's is its own, so welds
-      stop breaking at a much lower Strength (`glue_compound_vs_welds`). A compound's shapes' owners come from its
-      sorted shape table (`memberOfHit`, shared with
-      `addCompoundGlueHits`). Nothing runs when no bond can still break, and the marks are cleared, nor while no body
-      is awake (`anyAwake`; the marks stay). How close the Strength that holds comes to Bullet's:
-      [status-areas.md](status-areas.md).
-    * A negative iteration count is the global one (the `propagate_iteration`
-    detail attribute of the network, read by `NetworkReader::glueIterations`; one round without it); the most
-    iterations of any bond set the rounds.
+    `bullet_late_joint`), never colliding, never broken by force or torque. It breaks on the impulse of the hits it
+    takes, as the Glue help describes Bullet's: the bonds, the break estimate and the hits are
+    [glue-impulse.md](glue-impulse.md), Glue as One Body and no contacts inside a glue group
+    [glue-compound.md](glue-compound.md).
     * Material: Bullet runs a glue group as one body with the pieces' friction and bounce weighted by their mass, so a
       compound's are its members' mass-weighted means (`mergedBodyProps`, `bullet_glue_materials`). On welds each piece
       keeps its own.
-  * Glue as One Body (`gluecompound`) and no contacts inside a glue group: [glue-compound.md](glue-compound.md).
   * Hard: all -> rigid weld with the anchors kept the rest length apart (as Bullet does; with none, 0 or below, the anchors are
     brought together: `bullet_hard_rest_zero`); position -> spherical joint (Bullet's pin: see "Position with a rest length" below), or a rigid
     distance joint at the rest length when the rest anchors coincide; rotation -> motor joint, angular spring only at 60 Hz / ratio 2 with

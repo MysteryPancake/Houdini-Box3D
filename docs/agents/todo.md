@@ -17,9 +17,12 @@ unverified: [status.md](status.md), [status-areas.md](status-areas.md). Index an
   (`compoundBondReady`); the anchors are placed once per point.
 * Sticky lines landing on a pile glued to the ground with Glue as One Body rebuild its held compound, as they would a
   dynamic one: the cost of a large one is not measured.
+* A wall that breaks bonds every frame (`bench.py wall:w=210,h=105,compound=1,strength=10000`) makes the Glue graph and
+  the groups whole each time: 6 to 17 ms a frame (2026-12-11). Only an incremental path would take that away.
+  Sticky lines appended every frame do the same (the joint table, the graph, `planGroups` and the full
+  `applyGlueNoCollide` pass): not measured.
 * `glue_compound_kinematic`, toppled case (INFO): a kinematic piece hitting a column of 4 glued boxes breaks the bonds on
-  welds nearly as Bullet's do (2 by frame 24, the third on 40 against Bullet's 42), but as one body all 3 on frame 14. Not
-  traced.
+  welds as Bullet's do, but as one body all 3 on frame 14. Not traced.
 * Point affectors answer nothing back: Bullet writes `Feedback` impacts onto the particles (a POP object with a
   Collide Relationship the box affects), which Box3D does not, and its box ends slower than ours after a row of moving
   particles hits it (`point_affectors`: 5.1 m against 7.5 m): Bullet's particles are not infinite mass. Cost

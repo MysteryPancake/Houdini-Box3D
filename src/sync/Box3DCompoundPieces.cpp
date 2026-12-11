@@ -96,92 +96,38 @@ void refreshLivePoses( Box3DSharedState& st )
 		c->livePoseOk = bodyPose( st.world, c->body, c->livePose );
 }
 
-void refreshGlueSlots( Box3DSharedState& st )
+void indexGlueNodes( Box3DSharedState& st )
 {
-	if ( st.glueSlotsCompounds == st.compoundsVersion && st.glueSlotsNodes == st.glueNodesVersion )
-		return;
-	st.glueSlotsCompounds = st.compoundsVersion;
-	st.glueSlotsNodes = st.glueNodesVersion;
-	int64_t top = -1;
+	std::vector<char> parked( st.glueNodes.size(), 0 );
 	for ( const auto& c : st.compounds )
-		for ( const Box3DCompoundMember& m : c->members )
-			top = std::max( top, b3dop::bodySlot( m.body ) );
-	for ( const Box3DGlueNode& n : st.glueNodes )
-		top = std::max( top, b3dop::bodySlot( n.body ) );
-	std::vector<Box3DGlueSlot>& slots = st.glueSlots;
-	slots.assign( static_cast<size_t>( top + 1 ), Box3DGlueSlot() );
-	// The slot `h` fills, null if none or if another body holds it already.
-	auto slotFor = [&slots]( BodyHandle h ) -> Box3DGlueSlot* {
-		const int64_t s = b3dop::bodySlot( h );
-		if ( s < 0 )
-			return nullptr;
-		Box3DGlueSlot& g = slots[static_cast<size_t>( s )];
-		if ( g.body && g.body != h )
+		for ( Box3DCompoundMember& m : c->members )
 		{
-			g.shared = true;
-			return nullptr;
-		}
-		g.body = h;
-		return &g;
-	};
-	for ( const auto& c : st.compounds )
-		for ( size_t k = 0; k < c->members.size(); ++k )
-		{
-			Box3DCompoundMember& m = c->members[k];
-			m.glueNode = -1;
-			if ( Box3DGlueSlot* g = slotFor( m.body ) )
-			{
-				g->compound = c.get();
-				g->member = static_cast<int>( k );
-			}
+			m.glueNode = glueNodeIndex( st, m.body );
+			if ( m.glueNode >= 0 )
+				parked[static_cast<size_t>( m.glueNode )] = 1;
 		}
 	st.looseGlueNodes.clear();
 	for ( size_t i = 0; i < st.glueNodes.size(); ++i )
-	{
-		const BodyHandle h = st.glueNodes[i].body;
-		if ( Box3DGlueSlot* g = slotFor( h ) )
-			g->node = static_cast<int>( i );
-		int member = -1;
-		if ( Box3DCompound* c = compoundOfPiece( st, h, member ) )
-			c->members[static_cast<size_t>( member )].glueNode = static_cast<int>( i );
-		else
+		if ( !parked[i] )
 			st.looseGlueNodes.push_back( static_cast<int>( i ) );
-	}
 }
 
 int glueNodeIndex( const Box3DSharedState& st, BodyHandle h )
 {
-	const int64_t s = b3dop::bodySlot( h );
-	if ( s < 0 || s >= static_cast<int64_t>( st.glueSlots.size() ) )
-		return -1;
-	const Box3DGlueSlot& g = st.glueSlots[static_cast<size_t>( s )];
-	if ( g.shared )
-	{
-		const auto it = st.glueNodeOf.find( h );
-		return it == st.glueNodeOf.end() ? -1 : it->second;
-	}
-	return g.body == h ? g.node : -1;
+	// An entry left from an earlier graph does not name the body's node in this one.
+	const size_t slot = static_cast<size_t>( b3dop::bodySlot( h ) ); // 0: past the end
+	const int node = slot < st.glueNodeBySlot.size() ? st.glueNodeBySlot[slot] : -1;
+	return node >= 0 && static_cast<size_t>( node ) < st.glueNodes.size() &&
+				   st.glueNodes[static_cast<size_t>( node )].body == h
+			   ? node
+			   : -1;
 }
 
 Box3DCompound* compoundOfPiece( const Box3DSharedState& st, BodyHandle h, int& member )
 {
-	member = -1;
-	const int64_t s = b3dop::bodySlot( h );
-	if ( s < 0 || s >= static_cast<int64_t>( st.glueSlots.size() ) )
-		return nullptr;
-	const Box3DGlueSlot& g = st.glueSlots[static_cast<size_t>( s )];
-	if ( g.shared )
-	{
-		const auto it = st.compoundOf.find( h );
-		if ( it == st.compoundOf.end() )
-			return nullptr;
-		member = it->second.second;
-		return it->second.first;
-	}
-	if ( g.body != h || !g.compound )
-		return nullptr;
-	member = g.member;
-	return g.compound;
+	const auto it = st.compoundOf.find( h );
+	member = it == st.compoundOf.end() ? -1 : it->second.second;
+	return it == st.compoundOf.end() ? nullptr : it->second.first;
 }
 
 namespace

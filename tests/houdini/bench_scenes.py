@@ -817,8 +817,8 @@ def scene_fracture(kind, p):
 
 
 @scenario("breaking", "`fracture` with a Glue Strength the landing breaks, so the cube comes apart: constraints breaking, "
-          "Glue as One Body splitting up, the broken lines written back. At Strength 100 it breaks partly (Bullet breaks "
-          "more of it than Box3D), at 1 every piece comes loose in both.",
+          "Glue as One Body splitting up, the broken lines written back. At Strength 100 it breaks partly (at their default "
+          "substeps Box3D breaks somewhat more of it than Bullet), at 1 every piece comes loose in both.",
           {"sep": 0.085, "strength": 100.0, "compound": 1, "frames": 60, "breaknames": ""},
           sweep=[{"compound": 1}, {"compound": 0}, {"strength": 1.0, "sep": 0.108}])
 def scene_breaking(kind, p):

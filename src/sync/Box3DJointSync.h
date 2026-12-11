@@ -80,13 +80,16 @@ void estimateGlueBreaks( Box3DSharedState& st, const SIM_Solver* solver );
 // Marks `bodies` (sorted) for Box3DWorld::collideMarked and takes the mark off
 // the bodies the last call marked that are not in it.
 void setGlueMarks( Box3DSharedState& st, const std::vector<b3dop::BodyHandle>& bodies );
-// The bonds advanceGlue queued before the steps: their joints destroyed, taken out of the glue
-// lists, and the compounds and glue filters worked out again, before the
+// The bonds advanceGlue queued before the steps: their joints destroyed, the glue graph made
+// again without them, and the compounds and glue filters worked out again, before the
 // frame's steps. jointsAfterStep writes them as broken. `solver` is for
 // Performance Monitor events.
 void breakGlueBeforeStep( Box3DSharedState& st, const SIM_Solver* solver );
-// Box3DJointSync.cpp: the bonds in st.glueRemoved taken out of the glue lists.
-void removeGlueBonds( Box3DSharedState& st );
+// Box3DJointSync.cpp: makes the glue graph (st.glueNodes, glueBonds, glueBondNodes) of these live two-body bonds
+// and bumps st.glueTopologyVersion.
+void buildGlueGraph( Box3DSharedState& st, std::vector<Box3DJointEntry*> bonds );
+// The same graph without the bonds that broke.
+void dropBrokenGlueBonds( Box3DSharedState& st );
 // The glue group of each node (st.glueGroup), worked out again if the bonds
 // changed since: pieces of one group are what contacts inside it (weight) are
 // told from real hits by.
@@ -106,9 +109,9 @@ bool jointLocalFramesOf( const b3dop::Box3DWorld& world, const Box3DJointEntry& 
 // The dynamic pieces of one glue group do not collide with each other, nor with
 // a compound of it, as in Bullet, where the group is one rigid body. Static and
 // kinematic pieces are left out and do not join groups. Once a frame, after
-// syncCompounds; does nothing unless the bonds, the compounds or (`retyped`) a
-// body's type changed. Box3DGlueFilter.cpp.
-void applyGlueNoCollide( Box3DSharedState& st, bool retyped );
+// syncCompounds; does nothing while st.glueTopologyVersion holds and every compound
+// has its number. Box3DGlueFilter.cpp.
+void applyGlueNoCollide( Box3DSharedState& st );
 // The live bonds as glueAdvance / glueComponents take them, in the order of
 // `glueBonds`. `withParams` adds each bond's strength settings and impact;
 // `blankBroken` turns a broken bond into one that joins nothing.

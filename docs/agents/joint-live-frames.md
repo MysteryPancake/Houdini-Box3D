@@ -57,8 +57,8 @@ after-step write-back: [joint-networks.md](joint-networks.md). Index and rules: 
     `livePose` once per anchor point, by the bond that writes the point (a fracture's point anchors about 15 bonds),
     and the bonds keep no copy: what the point holds is `Box3DJointNetwork::pointWritten`, by point offset (a point
     that no longer holds it, renumbered upstream, is compared with the bond's own anchor, `compoundAnchorNow`). The
-    bond's compound comes from `compoundOfPiece` (`Box3DSharedState::glueSlots`, brought up to date by
-    `markMovedBodies`; see [glue-compound.md](glue-compound.md)), never a pointer kept on the bond: the kept anchors
+    bond's compound comes from `compoundOfPiece` (`Box3DSharedState::compoundOf`; see
+    [glue-compound.md](glue-compound.md)), never a pointer kept on the bond: the kept anchors
     hold while the compound's `Box3DCompound::serial` and the joint handle match what they were read for (`keptSerial`,
     `keptJoint`), so a
     dissolved compound, one made in its place or a remade joint is never trusted, whatever `markCompoundBonds` did. A

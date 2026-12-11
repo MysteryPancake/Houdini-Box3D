@@ -88,9 +88,10 @@ category, mask, group; defaults every bit / every bit / 0, Box3D's `B3_DEFAULT_*
 `setNoCollideGroups` gives bodies a number: two with the same one never collide (pieces of a glue group,
 [glue-compound.md](glue-compound.md)). It is Box3D's custom filter callback (`filterNoCollide`), which reads a table
 by body index on the worker threads and is only installed while some body has a number; every shape has
-`enableCustomFiltering`. When a body's number changes, only the pairs that differ lose their contacts or are looked
+`enableCustomFiltering`. Each body also gets its number as Box3D's sweep group (`b3Body_SetSweepGroup`), so the sweep
+before the step does not search a group's bodies against each other. When a body's number changes, only the pairs that differ lose their contacts or are looked
 for again (`refilterPair`, a short-lived filter joint), so its other contacts keep their impulses and touch events.
-`updateNoCollideGroups` sets the listed bodies' numbers alone and keeps every other body's. A
+A
 filter can still keep other pairs apart, and a shared `collision_groupindex` does not bring a pair back. Test:
 `core_compound`.
 

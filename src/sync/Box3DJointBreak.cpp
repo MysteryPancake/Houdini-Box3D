@@ -167,15 +167,13 @@ void destroyBrokenJoint( b3dop::Box3DWorld& world, Box3DJointEntry& e )
 
 } // namespace
 
-// The glue group of each node (st.glueGroup), if the bonds changed.
+// The glue group of each node (st.glueGroup), if the glue graph changed.
 void refreshGlueGroups( Box3DSharedState& st )
 {
-	if ( st.glueGroupKnown && st.glueGroupSignature == st.glueSignature && st.glueGroupNodes == st.glueNodes.size() )
+	if ( st.glueGroupVersion == st.glueTopologyVersion )
 		return;
 	st.glueGroup = b3dop::glueComponents( st.glueNodes.size(), glueBondList( st, false, true ) ).of;
-	st.glueGroupSignature = st.glueSignature;
-	st.glueGroupNodes = st.glueNodes.size();
-	st.glueGroupKnown = true;
+	st.glueGroupVersion = st.glueTopologyVersion;
 }
 
 void collectGlueHits( Box3DSharedState& st, const SIM_Solver* solver )
@@ -187,7 +185,6 @@ void collectGlueHits( Box3DSharedState& st, const SIM_Solver* solver )
 	{
 		UT_PerfMonAutoSolveEvent perf( solver, "Stepping Simulation}/{Glue Hits}/{Preparing" );
 		refreshGlueGroups( st );
-		refreshGlueSlots( st );
 		compoundGroups.resize( st.compounds.size() );
 		st.compoundGroup.clear();
 		for ( size_t k = 0; k < st.compounds.size(); ++k )
@@ -221,8 +218,9 @@ void collectGlueHits( Box3DSharedState& st, const SIM_Solver* solver )
 				// lists are alike both ways) or between bodies of one group.
 				const size_t ia = static_cast<size_t>( na );
 				const size_t ib = static_cast<size_t>( nb );
-				const std::vector<b3dop::BodyHandle>& partners = st.glueNodes[ia].partners;
-				if ( std::find( partners.begin(), partners.end(), e.b ) != partners.end() ||
+				const Box3DGlueNode& n = st.glueNodes[ia];
+				const auto partners = st.gluePartners.begin() + n.partnerFirst;
+				if ( std::find( partners, partners + n.partnerCount, nb ) != partners + n.partnerCount ||
 					 st.glueGroup[ia] == st.glueGroup[ib] )
 					continue;
 				eventHits[ia] += e.impulse;
@@ -370,16 +368,6 @@ namespace
 
 using EntriesByNetwork = std::unordered_map<uint64_t, std::vector<Box3DJointEntry*>>;
 
-// A joint that broke leaves the glue state: a bond is taken out of the glue
-// lists; any other joint changes what is tied to what, so they are made again.
-void leaveGlueLists( Box3DSharedState& st, Box3DJointEntry& e )
-{
-	if ( inGlueGraph( e ) && e.glueIndex >= 0 )
-		st.glueRemoved.push_back( &e );
-	else
-		st.glueFull = true;
-}
-
 // Joints over their force / torque threshold: read their local frames (a next
 // constraint may start from them), then destroy them. Read the events before
 // destroying anything. With Substeps > 1 the force ones were destroyed after
@@ -403,7 +391,7 @@ int breakJoints( Box3DSharedState& st, EntriesByNetwork& brokeIn )
 	}
 	int broke = 0;
 	std::unordered_set<const Box3DJointEntry*> done; // a bond can be in the events twice
-	// Bonds broken before the step: destroyed, and out of the glue lists already.
+	// Bonds broken before the step: destroyed, and out of the glue graph already.
 	for ( Box3DJointEntry* e : st.glueBrokenEarly )
 		if ( done.insert( e ).second )
 		{
@@ -420,7 +408,6 @@ int breakJoints( Box3DSharedState& st, EntriesByNetwork& brokeIn )
 			destroyBrokenJoint( world, *e );
 		else if ( i >= destroyedEarlier || !e->broken )
 			continue; // broken in an earlier frame, or never made
-		leaveGlueLists( st, *e );
 		brokeIn[e->network].push_back( e );
 		++broke;
 	}
@@ -441,24 +428,16 @@ void breakGlueBeforeStep( Box3DSharedState& st, const SIM_Solver* solver )
 		if ( !e || !e->handle || !done.insert( e ).second )
 			continue;
 		destroyBrokenJoint( world, *e );
-		leaveGlueLists( st, *e );
 		st.glueBrokenEarly.push_back( e );
 	}
 	st.glueBroken.clear();
 	if ( st.glueBrokenEarly.empty() )
 		return;
 	UT_PerfMonAutoSolveEvent perf( solver, "Pre-Solve}/{Breaking Glue" );
-	// A bond the lists cannot drop in place waits for the next sync's rebuild.
-	if ( st.glueRemoved.empty() )
-	{
-		st.glueDirty = true;
-		st.touchGlueBonds();
-		return;
-	}
-	removeGlueBonds( st );
+	dropBrokenGlueBonds( st );
 	syncCompounds( st, solver );
 	driveJointMotors( st ); // a copy made again has no motor yet
-	applyGlueNoCollide( st, false );
+	applyGlueNoCollide( st );
 }
 
 namespace
@@ -667,18 +646,19 @@ float angleSinceRest( const b3dop::Box3DWorld& world, const Box3DJointEntry& e, 
 // sends one for every awake body, kinematic ones too), and the parked pieces of
 // a compound whose body is. Once per frame, so the quiet check reads a flag per
 // joint end instead of asking Box3D. A body woken after the steps (by a joint
-// breaking) has not moved, so what its joints wrote still holds. Also brings
-// st.glueSlots up to date, which compoundAnchors reads, and indexes each move
+// breaking) has not moved, so what its joints wrote still holds. Also indexes each move
 // event by its body's slot (st.movePose), where writeJointResults finds the
 // bodies' poses. `moves` holds one event per body (merged over the substeps,
 // the parked pieces of moved compounds added), so the pose is the last step's.
 void markMovedBodies( Box3DSharedState& st )
 {
-	refreshGlueSlots( st );
 	std::vector<uint8_t>& moved = st.movedBodies;
 	std::vector<uint32_t>& pose = st.movePose;
-	// glueSlots reaches every piece's slot.
-	int64_t top = static_cast<int64_t>( st.glueSlots.size() ) - 1;
+	// Every parked piece's slot is flagged with its compound's, so the flags reach those too.
+	int64_t top = -1;
+	for ( const auto& c : st.compounds )
+		for ( const Box3DCompoundMember& m : c->members )
+			top = std::max( top, b3dop::bodySlot( m.body ) );
 	for ( const b3dop::BodyMove& mv : st.moves )
 		top = std::max( top, b3dop::bodySlot( mv.handle ) );
 	moved.assign( static_cast<size_t>( top + 1 ), 0 );
@@ -1257,7 +1237,6 @@ int applyThresholdBreaks( Box3DSharedState& st, GU_Detail* gdp, const std::vecto
 		if ( e && e->handle )
 		{
 			destroyBrokenJoint( world, *e );
-			leaveGlueLists( st, *e );
 			++broke;
 		}
 		else if ( e )

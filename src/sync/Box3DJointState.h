@@ -181,8 +181,6 @@ struct alignas( 64 ) Box3DJointEntry
 	bool reaimListed = false; // in Box3DSharedState::reaimEntries
 	float reaimRest = 0.0f;
 
-	// Its place in Box3DSharedState::glueBonds, -1 when it is not a live bond.
-	int glueIndex = -1;
 	// SideFX Spring: its Hz and damping ratio come from the bodies' masses
 	// (Hooke's constant and absolute damping converted, b3dop::mapSideFX), so the
 	// masses they were made from are kept (in `extra`) and the joint is remade
@@ -361,8 +359,9 @@ struct Box3DGlueNode
 	b3dop::BodyHandle body = 0;
 	float hits = 0.0f;
 	float estimate = 0.0f;
-	std::vector<b3dop::BodyHandle> partners; // bodies it is glued to
-	std::vector<Box3DJointEntry*> bonds;	 // the live bonds it is in
+	// The nodes it is glued to are Box3DSharedState::gluePartners [partnerFirst, +partnerCount).
+	int partnerFirst = 0;
+	int partnerCount = 0;
 };
 
 // The constraint data a `constraint_name` refers to (a Box3D constraint
@@ -453,15 +452,3 @@ struct Box3DJointNetwork
 	// its anchors with to tell an edit upstream. Only those joints write it.
 	std::vector<b3dop::JointFrame> pointWritten;
 };
-
-// What one bond adds to the signature of the bond list (kGlueCountSalt for the
-// bond itself): the same whichever way round its two bodies are.
-constexpr uint64_t kGlueCountSalt = 0x9E3779B97F4A7C15ull;
-
-inline uint64_t glueBondHash( b3dop::BodyHandle bodyA, b3dop::BodyHandle bodyB )
-{
-	uint64_t a = static_cast<uint64_t>( bodyA ), b = static_cast<uint64_t>( bodyB );
-	if ( a > b )
-		std::swap( a, b );
-	return b3dop::mixHash( b3dop::mixHash( 0x5bd1e995ull, a ), b );
-}

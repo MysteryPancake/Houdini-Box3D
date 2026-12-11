@@ -62,8 +62,8 @@ sticky collisions. Index and rules: [CLAUDE.md](../../CLAUDE.md).
   other lines would read it), `writeSticky` lists the new primitives in `Box3DJointNetwork::appended` and records the
   fingerprint after its write. The next `processNetwork` with no reason for a full read reads only those
   (`NetworkPass::runAppended`), their joints stamped with the network's `liveStamp`, and Break Thresholds test every
-  line as after any change. Their Glue bonds go into the glue lists in place (`addGlueBonds`,
-  [glue-compound.md](glue-compound.md)). Otherwise the whole network is read, the appended lines with it.
+  line as after any change. Their Glue bonds have the glue graph made again, as any change to the
+  bonds does ([glue-impulse.md](glue-impulse.md)). Otherwise the whole network is read, the appended lines with it.
 * **Anchors.** Each point holds the piece's `name` from `Box3DObjectSync::byName` reversed (`pieceName`; a piece that
   is not the first with its name, or has none, makes no line: `StickyStats::noName`; a whole object body uses its
   object's name), the collider's object name, or "" for the world. A name is looked up across every object, so pieces

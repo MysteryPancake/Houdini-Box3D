@@ -94,18 +94,19 @@ What is still to do: [todo.md](todo.md). Index and rules: [CLAUDE.md](../../CLAU
   after the last compound dissolves.
 * Glue's break estimate (`core/Box3DGlueEstimate.h`, `Box3DGlueEstimate.cpp`; tests `glue_break_match`,
   `glue_break_substeps`, `glue_fracture_vs_bullet`, `glue_impact_trace`; how it works:
-  [joints-sidefx.md](joints-sidefx.md)), after the HDK's `SIM_BulletState` (`preBreakGlue`, `updateGlue`). Not
+  [glue-impulse.md](glue-impulse.md)), after the HDK's `SIM_BulletState` (`preBreakGlue`, `updateGlue`). Not
   matching Bullet (measured 2026-12-10):
   * A box dropped on a glued pair or row holds from 0.93 to 1.0 of Bullet's Strength. A pair at 2.4e4, just under
     Box3D's holding Strength, breaks a frame late at Substeps 2 and not at 4 (`glue_row_scene`, no test).
   * `glue_fracture_vs_bullet`: 0.51 to 1.11 of Bullet's Strength.
-  * `bullet_glue_corner`: 54 / 43 / 12 / 0 bonds broken against Bullet's 54 / 47 / 12 / 0.
+  * `bullet_glue_corner`: 54 / 42 / 12 / 0 bonds broken against Bullet's 54 / 47 / 12 / 0.
   * `bullet_glue_materials`: bounce 0.63 against 0.69.
   * A toppled glued column as one body (`glue_compound_kinematic`, INFO) breaks all three bonds by frame 14, Bullet
-    by frame 48 (two by 24). On welds the counts by frames 24 and 48
-    match, and the first comes after frame 2.
-  * On welds a piece's hits are its own, not its group's, by design: a 4 box row stops breaking at a fifth of one body's
-    Strength, and `glue_fracture_vs_bullet` with Glue as One Body off is at 0.11 to 0.33 of Bullet's.
+    by frame 48 (two by 24). On welds the counts on frames 2, 24 and 48 match.
+  * How much a heavy landing breaks follows how fast the solver stops the group, so Substeps in both (`bench.py
+    breaking`, Glue as One Body, bonds broken at `sep` 0.085 / 0.0415, 2026-12-11): Box3D 4207 / 41683 at 3 Substeps
+    (its default) and 2247 / 23950 at 10; Bullet 7100 / 71497 at 3 and 3915 / 33118 at 10 (its default). At 3, Box3D's
+    group is still falling after the landing frame's steps and takes a third frame of hits.
   * Cost: the look-ahead (Updating Contacts, a second pair finding over every moving shape) is about 1 ms a frame in
     `wall:w=210,h=105,compound=1` and 5 to 7 ms in the falling `fracture:sep=0.0415,compound=1`.
 * What the precompiled headers (`BOX3DDOP_PCH`) save: not measured.

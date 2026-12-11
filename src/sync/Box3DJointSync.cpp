@@ -5,6 +5,7 @@
 // the Glue lists.
 #include "Box3DJointSync.h"
 
+#include "Box3DCompoundSync.h"
 #include "Box3DHoudiniUtil.h"
 #include "Box3DJointNetwork.h"
 #include "Box3DJointSyncInternal.h"
@@ -36,6 +37,7 @@
 #include <UT/UT_Vector3.h>
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 #include <limits>
 #include <string>
 #include <string_view>
@@ -1264,117 +1266,66 @@ bool processNetwork( Box3DSharedState& st, const NetworkRef& ref, const Anchors&
 
 } // namespace
 
-// Takes the bonds that broke out of the glue lists: swapped out of the bond
-// list, out of their nodes' partners and bonds, and out of the signature. The
-// nodes they joined are kept for regrouping, and a node left without bonds
-// stays (its hits are never used) until too many have, then the lists are
-// rebuilt.
-void removeGlueBonds( Box3DSharedState& st )
+void buildGlueGraph( Box3DSharedState& st, std::vector<Box3DJointEntry*> bonds )
 {
-	for ( Box3DJointEntry* e : st.glueRemoved )
+	st.glueNodes.clear();
+	st.glueBonds = std::move( bonds );
+	st.glueBondNodes.clear();
+	st.glueBondNodes.reserve( st.glueBonds.size() );
+	const auto nodeOf = [&st]( b3dop::BodyHandle h ) {
+		int node = glueNodeIndex( st, h );
+		if ( node >= 0 )
+			return node;
+		const size_t slot = static_cast<size_t>( b3dop::bodySlot( h ) );
+		if ( slot >= st.glueNodeBySlot.size() )
+			st.glueNodeBySlot.resize( slot + 1, -1 );
+		node = static_cast<int>( st.glueNodes.size() );
+		st.glueNodeBySlot[slot] = node;
+		st.glueNodes.emplace_back();
+		st.glueNodes.back().body = h;
+		return node;
+	};
+	for ( const Box3DJointEntry* e : st.glueBonds )
 	{
-		const int i = e->glueIndex;
-		if ( i < 0 || static_cast<size_t>( i ) >= st.glueBonds.size() || st.glueBonds[static_cast<size_t>( i )] != e )
-			continue;
-		const std::pair<int, int> ab = st.glueBondNodes[static_cast<size_t>( i )];
-		Box3DGlueNode* na = &st.glueNodes[static_cast<size_t>( ab.first )];
-		Box3DGlueNode* nb = &st.glueNodes[static_cast<size_t>( ab.second )];
-		st.glueSignature -= kGlueCountSalt + glueBondHash( na->body, nb->body );
-		auto dropFrom = []( Box3DGlueNode& n, b3dop::BodyHandle other, Box3DJointEntry* bond ) {
-			const auto p = std::find( n.partners.begin(), n.partners.end(), other );
-			if ( p != n.partners.end() )
-				n.partners.erase( p );
-			const auto b = std::find( n.bonds.begin(), n.bonds.end(), bond );
-			if ( b != n.bonds.end() )
-				n.bonds.erase( b );
-			return n.bonds.empty();
-		};
-		if ( dropFrom( *na, nb->body, e ) )
-			++st.glueOrphans;
-		if ( dropFrom( *nb, na->body, e ) )
-			++st.glueOrphans;
-		st.glueTouched.push_back( ab.first );
-		st.glueTouched.push_back( ab.second );
-		const size_t last = st.glueBonds.size() - 1;
-		if ( static_cast<size_t>( i ) != last )
-		{
-			st.glueBonds[static_cast<size_t>( i )] = st.glueBonds[last];
-			st.glueBondNodes[static_cast<size_t>( i )] = st.glueBondNodes[last];
-			st.glueBonds[static_cast<size_t>( i )]->glueIndex = i;
-		}
-		st.glueBonds.pop_back();
-		st.glueBondNodes.pop_back();
-		e->glueIndex = -1;
+		const int a = nodeOf( e->bodyA ), b = nodeOf( e->bodyB );
+		++st.glueNodes[static_cast<size_t>( a )].partnerCount;
+		++st.glueNodes[static_cast<size_t>( b )].partnerCount;
+		st.glueBondNodes.emplace_back( a, b );
 	}
-	st.glueRemoved.clear();
+	// Each node's partners together in one array.
+	int first = 0;
+	for ( Box3DGlueNode& n : st.glueNodes )
+	{
+		n.partnerFirst = first;
+		first += n.partnerCount;
+		n.partnerCount = 0;
+	}
+	st.gluePartners.resize( static_cast<size_t>( first ) );
+	const auto addPartner = [&st]( int node, int partner ) {
+		Box3DGlueNode& n = st.glueNodes[static_cast<size_t>( node )];
+		st.gluePartners[static_cast<size_t>( n.partnerFirst + n.partnerCount++ )] = partner;
+	};
+	for ( const auto& [a, b] : st.glueBondNodes )
+	{
+		addPartner( a, b );
+		addPartner( b, a );
+	}
+	++st.glueTopologyVersion;
 	st.touchGlueBonds();
-	++st.glueCutVersion;
-	if ( st.glueOrphans * 4 > st.glueNodes.size() )
-		st.glueFull = true;
+}
+
+void dropBrokenGlueBonds( Box3DSharedState& st )
+{
+	std::vector<Box3DJointEntry*> left;
+	left.reserve( st.glueBonds.size() );
+	// A valid joint's bodies are live (Box3D destroys a body's joints with it), so no two bodies share a slot.
+	std::copy_if( st.glueBonds.begin(), st.glueBonds.end(), std::back_inserter( left ),
+				  [&st]( const Box3DJointEntry* e ) { return !e->broken && st.world.isJointValid( e->handle ); } );
+	buildGlueGraph( st, std::move( left ) );
 }
 
 namespace
 {
-
-// Puts the bonds of the joints made from appended primitives alone (st.jointsAppended) into the lists in place: new
-// nodes at the end, the signature, and their nodes in glueTouched for syncCompounds (glueGrown). The bodies of one
-// that is not a bond and cannot be carried are tied (planAllGroups' tiedBodies): no compound takes them, so their
-// nodes are touched too. One that filters its bodies (filtersBodies) is left to carryCompoundJoints to find.
-void addGlueBonds( Box3DSharedState& st )
-{
-	const size_t nodesBefore = st.glueNodes.size();
-	const auto nodeOf = [&st]( b3dop::BodyHandle h ) {
-		const auto ins = st.glueNodeOf.try_emplace( h, static_cast<int>( st.glueNodes.size() ) );
-		if ( ins.second )
-		{
-			st.glueNodes.emplace_back();
-			st.glueNodes.back().body = h;
-		}
-		return ins.first->second;
-	};
-	const auto touch = [&st]( int node ) {
-		st.glueTouched.push_back( node );
-		st.glueGrown = true;
-	};
-	for ( Box3DJointEntry* e : st.jointsAppended )
-	{
-		if ( e->broken || !st.world.isJointValid( e->handle ) )
-			continue;
-		if ( e->massDependent )
-			++st.springEntries;
-		if ( inGlueGraph( *e ) && e->extra && e->glueIndex < 0 && e->bodyA && e->bodyB )
-		{
-			const int a = nodeOf( e->bodyA ), b = nodeOf( e->bodyB );
-			st.glueNodes[static_cast<size_t>( a )].partners.push_back( e->bodyB );
-			st.glueNodes[static_cast<size_t>( b )].partners.push_back( e->bodyA );
-			e->glueIndex = static_cast<int>( st.glueBonds.size() );
-			st.glueNodes[static_cast<size_t>( a )].bonds.push_back( e );
-			st.glueNodes[static_cast<size_t>( b )].bonds.push_back( e );
-			st.glueBonds.push_back( e );
-			st.glueBondNodes.emplace_back( a, b );
-			st.glueSignature += kGlueCountSalt + glueBondHash( e->bodyA, e->bodyB );
-			touch( a );
-			touch( b );
-			continue;
-		}
-		// One a compound can carry moves onto it (carryCompoundJoints, which makeJoint's otherJointsMade wakes).
-		if ( carriable( *e ) )
-			continue;
-		for ( const b3dop::BodyHandle h : { e->bodyA, e->bodyB } )
-		{
-			if ( !h )
-				continue;
-			if ( st.tiedKnown )
-				st.tiedBodies.insert( h );
-			const auto n = st.glueNodeOf.find( h );
-			if ( n != st.glueNodeOf.end() )
-				touch( n->second );
-		}
-	}
-	if ( st.glueNodes.size() != nodesBefore )
-		++st.glueNodesVersion;
-	st.touchGlueBonds();
-}
 
 // Puts the entries appended reads added (st.entriesAppended) into the network lists in place, which stay in
 // primitive order: a network's new lines mostly come after its others, else the new ones are sorted and merged in.
@@ -1499,54 +1450,37 @@ void syncJoints( Box3DSharedState& st, SIM_ObjectArray& objects, Box3DJointCount
 	for ( const auto& kv : st.jointNetworks )
 		changed = changed || kv.second.visited != st.syncStamp;
 
-	// ---- remove: joints whose primitive or network went away; list the Glue
-	// bonds and count the Springs of the rest ----
-	// Bonds that only broke are taken out of the lists in place, and those of
-	// joints made from appended lines alone are put in.
-	const bool rebuild = changed || st.glueFull || ( st.glueDirty && st.glueRemoved.empty() );
-	if ( !rebuild && ( st.glueDirty || !st.jointsAppended.empty() ) )
+	// ---- remove: joints whose primitive or network went away; make the Glue
+	// graph and count the Springs of the rest ----
+	if ( !changed && st.jointsAppended.empty() && st.glueDirty )
 	{
+		// Only joints broke: the table is as it was, and the graph loses the broken bonds.
 		UT_PerfMonAutoSolveEvent perf( solver, "Pre-Solve}/{Updating Constraints}/{Updating Glue Graph" );
-		if ( st.glueDirty )
+		st.glueDirty = false;
+		dropBrokenGlueBonds( st );
+		// A Spring may be among them.
+		if ( st.springEntries > 0 )
 		{
-			st.glueDirty = false;
-			removeGlueBonds( st );
+			size_t springs = 0;
+			st.joints.forEach( [&springs]( const Box3DJointEntry& e ) {
+				if ( e.massDependent && !e.broken )
+					++springs;
+			} );
+			st.springEntries = springs;
 		}
-		addGlueBonds( st );
 	}
-	else if ( rebuild )
+	else if ( changed || !st.jointsAppended.empty() )
 	{
 		UT_PerfMonAutoSolveEvent perf( solver, "Pre-Solve}/{Updating Constraints}/{Updating Glue Graph" );
 		st.glueDirty = false;
-		st.glueFull = false;
-		st.touchGlueBonds();
-		st.glueRemoved.clear();
-		st.glueTouched.clear();
-		st.glueOrphans = 0;
-		st.networkEntriesDirty = true; // joints may have come or gone
-		st.groupsRecheck = true;	   // a piece may have gained or lost a joint
-		st.glueGroupKnown = false;	   // by node: the same bonds can list them in another order
-		st.glueNodes.clear();
-		st.glueNodeOf.clear();
-		++st.glueNodesVersion;
-		++st.glueCutVersion;
-		st.glueBonds.clear();
-		st.glueBondNodes.clear();
-		auto nodeOf = [&st]( b3dop::BodyHandle h ) {
-			const auto ins = st.glueNodeOf.try_emplace( h, static_cast<int>( st.glueNodes.size() ) );
-			if ( ins.second )
-			{
-				st.glueNodes.emplace_back();
-				st.glueNodes.back().body = h;
-			}
-			return ins.first->second;
-		};
+		st.networkEntriesDirty = st.networkEntriesDirty || changed; // joints may have come or gone
+		std::vector<Box3DJointEntry*> bonds;
+		bonds.reserve( st.glueBonds.size() + st.jointsAppended.size() );
 		size_t springs = 0;
 		st.joints.forEach( [&]( Box3DJointEntry& e ) {
 			const auto net = st.jointNetworks.find( e.network );
 			const bool live = net != st.jointNetworks.end() && net->second.visited == st.syncStamp &&
 							  e.stamp == net->second.liveStamp;
-			e.glueIndex = -1;
 			if ( live )
 			{
 				if ( e.massDependent && !e.broken )
@@ -1554,16 +1488,7 @@ void syncJoints( Box3DSharedState& st, SIM_ObjectArray& objects, Box3DJointCount
 				// Glue to the world is not a bond (Bullet does not support it either).
 				if ( inGlueGraph( e ) && e.extra && !e.broken && e.bodyA && e.bodyB &&
 					 st.world.isJointValid( e.handle ) )
-				{
-					const int a = nodeOf( e.bodyA ), b = nodeOf( e.bodyB );
-					st.glueNodes[static_cast<size_t>( a )].partners.push_back( e.bodyB );
-					st.glueNodes[static_cast<size_t>( b )].partners.push_back( e.bodyA );
-					e.glueIndex = static_cast<int>( st.glueBonds.size() );
-					st.glueNodes[static_cast<size_t>( a )].bonds.push_back( &e );
-					st.glueNodes[static_cast<size_t>( b )].bonds.push_back( &e );
-					st.glueBonds.push_back( &e );
-					st.glueBondNodes.emplace_back( a, b );
-				}
+					bonds.push_back( &e );
 				return;
 			}
 			dropCarried( st.world, e );
@@ -1579,7 +1504,7 @@ void syncJoints( Box3DSharedState& st, SIM_ObjectArray& objects, Box3DJointCount
 			st.joints.erase( e );
 		} );
 		st.springEntries = springs;
-		st.glueSignature = st.computeGlueSignature();
+		buildGlueGraph( st, std::move( bonds ) );
 	}
 	st.jointsAppended.clear();
 	addNetworkEntries( st );

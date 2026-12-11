@@ -68,7 +68,7 @@ Load only the file for the area you are changing.
 | [docs/agents/joint-networks.md](docs/agents/joint-networks.md) | Constraint relationship nodes, networks, break and write-back |
 | [docs/agents/joint-live-frames.md](docs/agents/joint-live-frames.md) | Live and local frames on the networks, upstream edits, moving world anchors |
 | [docs/agents/joints-sidefx.md](docs/agents/joints-sidefx.md) | SideFX data (Glue, Hard, Spring, Soft, Cone Twist) mapped to joints |
-| [docs/agents/glue-impulse.md](docs/agents/glue-impulse.md) | Glue's bond copy, spread graph and hits each frame |
+| [docs/agents/glue-impulse.md](docs/agents/glue-impulse.md) | Glue's bond graph, break estimate, hits, spread and break |
 | [docs/agents/cone-twist-motor.md](docs/agents/cone-twist-motor.md) | SideFX Cone Twist motors (crowd ragdoll motors and stiffness) |
 | [docs/agents/glue-compound.md](docs/agents/glue-compound.md) | Glue as One Body (`gluecompound`) |
 | [docs/agents/reference.md](docs/agents/reference.md) | Parameters, point attributes, node warnings, unsupported features |
@@ -81,7 +81,6 @@ Load only the file for the area you are changing.
 | [docs/agents/configure.md](docs/agents/configure.md) | Box3D Configure asset |
 | [docs/agents/status.md](docs/agents/status.md), [status-areas.md](docs/agents/status-areas.md) | Unverified |
 | [docs/agents/todo.md](docs/agents/todo.md) | TODO, features to add to the Box3D fork |
-| [docs/agents/glue-plan.md](docs/agents/glue-plan.md) | Plan to simplify Glue toward Bullet's single path (delete when done) |
 | [docs/agents/sop-tests.md](docs/agents/sop-tests.md) | Writing Houdini tests on the Solver SOP, and what stays on the DOP |
 | [docs/agents/piece-settings.md](docs/agents/piece-settings.md) | A piece's own shape, density, surface and filter; per-triangle mesh materials |
 | [docs/agents/sample-ports.md](docs/agents/sample-ports.md), [code](docs/agents/sample-ports-code.md) | Box3D's samples as example scenes: what is not ported, mapping a sample, checking a port, the helpers |

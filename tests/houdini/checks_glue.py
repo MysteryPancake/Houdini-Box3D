@@ -162,9 +162,9 @@ def test_glue_global_iterations():
 
 def test_glue_compound_vs_welds():
     """Glue as One Body against the same scene on weld joints (the switch off): a row of 4 glued boxes landing from 3
-    at a Strength that never breaks it stays one row on the ground (spacing 1, resting at y 0.5) in both. The welds
-    stop breaking at under half the Strength of one body: Glue's break estimate, which the landing is judged on, reads
-    a welded piece on its own and a compound's pieces as the whole row."""
+    at a Strength that never breaks it stays one row on the ground (spacing 1, resting at y 0.5) in both. Both stop
+    breaking at about the same Strength (within a quarter): Glue's break estimate, which the landing is judged on, reads
+    a welded piece and a compound's pieces as the whole row alike."""
     rows, ok = [], True
     for compound in (True, False):
         dop = glue_row_scene(f"glue_vs_welds_{int(compound)}", "box3d", 1e12, n=4, height=3.0, compound=compound,
@@ -184,10 +184,23 @@ def test_glue_compound_vs_welds():
         rows.append(f"no breaking threshold found: {strength}")
     else:
         ratio = strength[True] / strength[False]
-        ok = ok and ratio > 2.0
+        ok = ok and 0.8 <= ratio <= 1.25
         rows.append(f"Strength at which it stops breaking {strength[True]:.0f} as one body, {strength[False]:.0f} on welds "
-                    f"(ratio {ratio:.2f}, expected over 2)")
+                    f"(ratio {ratio:.2f}, expected 0.8 to 1.25)")
     return [Result("glue_compound_vs_welds", Result.PASS if ok else Result.FAIL, "; ".join(rows))]
+
+
+def test_glue_disabled_mass():
+    """A piece with `enabled` 0 glued into a group adds no mass to the break estimate: a pair of glued boxes landing from
+    3, one of them also glued to a disabled cube in the air, stops breaking at about the same Strength (within a quarter)
+    whether the cube's side is 1 or 4 (64 times the mass)."""
+    strength = {side: glue_row_threshold("box3d", 48, height=3.0, disabled=side, kind=PORTED) for side in (1, 4)}
+    if None in strength.values():
+        return [Result("glue_disabled_mass", Result.FAIL, f"no breaking threshold found: {strength}")]
+    ratio = strength[4] / strength[1]
+    return [Result("glue_disabled_mass", Result.PASS if 0.8 <= ratio <= 1.25 else Result.FAIL,
+                   f"stops breaking at {strength[1]:.0f} with a disabled cube of side 1, {strength[4]:.0f} with side 4 "
+                   f"(ratio {ratio:.2f}, expected 0.8 to 1.25)")]
 
 
 def test_glue_group_contacts():
@@ -495,13 +508,13 @@ _GLUE_RUNS = itertools.count()
 
 def glue_row_scene(tag, solver_kind, strength, n=2, height=3.0, drop=None, bounce=None, iterations=None,
                    global_iterations=None, compound=None, awake=False, substeps=None,
-                   kind="dop"):
+                   kind="dop", disabled=None):
     """n glued boxes side by side. With drop=None they fall from `height` onto the ground (the landing is the hit).
     Otherwise they rest on it and a box is dropped from `drop` above the first one. bounce: RBD Packed Object's.
     iterations: the Glue's Propagation Iterations. global_iterations: the network's propagate_iteration detail attribute.
     compound: the solver's Glue as One Body (None: its default). awake: the pieces carry an `awake` point attribute.
-    substeps: the solver's Substeps (None: its default). kind "sop": the Box3D side runs on the Solver SOP (sop_glue);
-    Bullet stays a DOP."""
+    substeps: the solver's Substeps (None: its default). disabled: the size of a cube with `enabled` 0, glued to the last
+    box of the row and clear of it. kind "sop": the Box3D side runs on the Solver SOP (sop_glue); Bullet stays a DOP."""
     y = height if drop is None else 0.5
     at = lambda i: (i, y, 0)  # noqa: E731
     attrs = {"active": 1, "awake": 1} if awake else {"active": 1}
@@ -511,6 +524,12 @@ def glue_row_scene(tag, solver_kind, strength, n=2, height=3.0, drop=None, bounc
     pieces.append(dict(GROUND, attrs=dict(attrs, active=0)))
     mid = lambda i: (i + 0.5, y, 0)  # noqa: E731
     bonds = [(i, mid(i), i + 1, mid(i)) for i in range(n - 1)]
+    if disabled is not None:
+        for piece in pieces:
+            piece["attrs"]["enabled"] = 1
+        pieces.append({"size": (disabled,) * 3, "center": (n - 0.5 + disabled / 2, y, 0),
+                       "attrs": dict(attrs, enabled=0)})
+        bonds.append((n - 1, mid(n - 1), len(pieces) - 1, mid(n - 1)))
 
     def add_global_iterations(network):
         if global_iterations is None:
@@ -930,6 +949,7 @@ TESTS = {
     "glue_strength_attribute": test_glue_strength_attribute,
     "glue_compound_break": test_glue_compound_break,
     "glue_compound_vs_welds": test_glue_compound_vs_welds,
+    "glue_disabled_mass": test_glue_disabled_mass,
     "glue_group_contacts": test_glue_group_contacts,
     "glue_compound_sleep": test_glue_compound_sleep,
     "glue_impact_scale": test_glue_impact_scale,

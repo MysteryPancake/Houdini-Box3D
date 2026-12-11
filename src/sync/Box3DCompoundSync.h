@@ -71,17 +71,15 @@ bool glueSameGroup( const Box3DSharedState& st, b3dop::BodyHandle body, int grou
 inline constexpr float kMovingKinematicSpeed2 = 1e-4f;
 bool glueIgnoresContact( const Box3DSharedState& st, b3dop::BodyHandle other, int group );
 
-// Makes st.glueSlots, st.looseGlueNodes and each member's glueNode again if
-// the compounds (compoundsVersion) or the glue graph (glueNodesVersion) changed
-// since they were made.
-void refreshGlueSlots( Box3DSharedState& st );
+// Makes st.looseGlueNodes and each member's glueNode again (syncCompounds, once
+// the glue graph or the compounds changed).
+void indexGlueNodes( Box3DSharedState& st );
 
-// A body's glue node (index into st.glueNodes), -1 if none. Reads st.glueSlots,
-// which must be current (refreshGlueSlots).
+// A body's glue node (index into st.glueNodes), -1 if none.
 int glueNodeIndex( const Box3DSharedState& st, b3dop::BodyHandle h );
 
 // A parked piece's compound and its index in the compound's members, null (and
-// `member` -1) for any other body. Reads st.glueSlots, as glueNodeIndex.
+// `member` -1) for any other body.
 Box3DCompound* compoundOfPiece( const Box3DSharedState& st, b3dop::BodyHandle h, int& member );
 
 // After each Box3D step: the glue's hits on a compound's pieces, added to
