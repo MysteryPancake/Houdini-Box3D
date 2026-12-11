@@ -392,61 +392,37 @@ def fracture_glue_left(kind, strength, frames=24, sep=0.15, tag="frac", lift=0.0
     return counts[frames], counts[1]
 
 
-def equivalent_strength(target, grid):
-    """The strength at which a curve [(strength, bonds left)] (left rising with strength) reaches `target`
-    bonds, interpolated in log space: None if the curve never gets there."""
-    if grid and target <= grid[0][1]:
-        return grid[0][0]
-    for (s0, l0), (s1, l1) in zip(grid, grid[1:]):
-        if l0 <= target <= l1:
-            if l1 == l0:
-                return s0
-            t = (target - l0) / (l1 - l0)
-            return s0 * (s1 / s0) ** t
-    return None
-
-
 # Drop heights added to fracture_glue_left's for test_glue_fracture_vs_bullet. The shattering is chaotic: a lift of a
 # fraction of a millimetre changes the count, so one landing per Strength says little; the mean over these does.
 FRACTURE_LIFTS = (0.0, 1e-4, 3e-4, 1e-3)
 
 
-def fracture_glue_left_mean(kind, strength, tag, **solver_parms):
-    """fracture_glue_left's bonds left, averaged over the drop heights in FRACTURE_LIFTS."""
-    counts = [fracture_glue_left(kind, strength, tag=f"{tag}_{i}", lift=lift, **solver_parms)[0]
+def fracture_glue_broken_mean(kind, strength, tag, **solver_parms):
+    """fracture_glue_left's bonds broken, averaged over the drop heights in FRACTURE_LIFTS."""
+    counts = [fracture_glue_left(kind, strength, tag=f"{tag}_{i}", lift=lift, **solver_parms)
               for i, lift in enumerate(FRACTURE_LIFTS)]
-    return sum(counts) / len(counts)
+    return sum(total - left for left, total in counts) / len(counts)
 
 
 def test_glue_fracture_vs_bullet():
-    """A fractured cube shattering on the ground: the Glue Strength at which Box3D leaves as many bonds
-    unbroken after the landing (frame 24) as Bullet does at 100, 300 and 1000, each count the mean over the slightly
-    different drop heights in FRACTURE_LIFTS (a single landing is chaotic). Reported as Box3D's
-    equivalent / Bullet's, both with Glue as One Body off (a weld per bond) and on (its default): a ratio of 1 is
-    the same stiffness, below 1 is Box3D stiffer (it needs less Strength to hold as much). Passes (per mode) when all
-    three are within 0.08 to 1.6. The grid reaches past 1000 so a ratio above 1 can be found. Both estimates look a
-    whole frame ahead (Box3D's with Box3DWorld::collideMarked); Box3D still holds better at low Strengths (see
-    status-areas.md)."""
-    bullet = {s: fracture_glue_left_mean("bullet", s, f"frac_bullet_{int(s)}") for s in (100.0, 300.0, 1000.0)}
-    grid = (1.0, 3.0, 10.0, 30.0, 100.0, 300.0, 1000.0, 3000.0)
+    """A fractured cube shattering on the ground: the bonds Box3D has broken after the landing (frame 24) against
+    Bullet's at Glue Strengths of 100, 300 and 1000, each count the mean over the drop heights in FRACTURE_LIFTS.
+    Reported as Box3D's count / Bullet's, with Glue as One Body off (a weld per bond) and on (its default): above 1
+    Box3D breaks more, below 1 it holds better. Passes (per mode) when all three are within 0.5 to 1.5."""
+    strengths = (100.0, 300.0, 1000.0)
+    bullet = {s: fracture_glue_broken_mean("bullet", s, f"frac_bullet_{int(s)}") for s in strengths}
     results = []
     for compound in (0, 1):
-        curve = [(s, fracture_glue_left_mean("box3d", s, f"frac_box3d_{compound}_{int(s)}", gluecompound=compound))
-                 for s in grid]
         rows, ok = [], True
-        for s, left in bullet.items():
-            equivalent = equivalent_strength(left, curve)
-            if equivalent is None:
-                ok = False
-                rows.append(f"Bullet {s:g} leaves {left:.0f}: Box3D never does (curve {[round(l) for _, l in curve]})")
-                continue
-            ratio = equivalent / s
-            ok = ok and 0.08 <= ratio <= 1.6
-            rows.append(f"Bullet {s:g} leaves {left:.0f}, Box3D does at {equivalent:.0f} (Box3D / Bullet {ratio:.2f})")
+        for s in strengths:
+            ours = fracture_glue_broken_mean("box3d", s, f"frac_box3d_{compound}_{int(s)}", gluecompound=compound)
+            ratio = ours / bullet[s] if bullet[s] else float("inf")
+            ok = ok and 0.5 <= ratio <= 1.5
+            rows.append(f"Strength {s:g}: Box3D breaks {ours:.0f}, Bullet {bullet[s]:.0f} (ratio {ratio:.2f})")
         label = "glue_fracture_vs_bullet" + ("" if compound else "_welds")
         results.append(Result(label, Result.PASS if ok else Result.FAIL,
                               f"Glue as One Body {'on' if compound else 'off'}: " + "; ".join(rows) +
-                              " (expected Box3D / Bullet within 0.08 to 1.6)"))
+                              " (expected Box3D / Bullet within 0.5 to 1.5)"))
     return results
 
 
