@@ -6,7 +6,13 @@
 // `active_agent` array has elements; the point itself gets no body (a ragdoll
 // agent is not a piece). Also writes the per-transform arrays and the agent's pose back
 // (writeAgentArrays).
+#include "Box3DAgent.h"
+
+#include "Box3DPointBody.h"
+#include "Box3DPointSync.h"
+#include "Box3DShapeBuild.h"
 #include "Box3DSolverInternal.h"
+#include "Box3DWholeObject.h"
 #include "core/Box3DAffectorMath.h" // mulMatrix4
 
 #include <GA/GA_PrimitiveTypes.h>

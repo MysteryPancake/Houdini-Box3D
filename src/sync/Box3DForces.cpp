@@ -2,7 +2,11 @@
 //
 // Force DOPs (SIM_Force data on the objects), point force / torque attributes,
 // Box3D's wind and the drag, applied to the bodies right before the step.
+#include "Box3DForces.h"
+
 #include "Box3DCompoundSync.h"
+#include "Box3DMotion.h"
+#include "Box3DPostStep.h"
 #include "Box3DSolverInternal.h"
 
 #include <GA/GA_SplittableRange.h>

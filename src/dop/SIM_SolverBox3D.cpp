@@ -8,8 +8,19 @@
 #include "core/Box3DDebug.h"
 #include "sync/Box3DAffectors.h"
 #include "sync/Box3DCompoundSync.h"
+#include "sync/Box3DContactExport.h"
+#include "sync/Box3DForces.h"
+#include "sync/Box3DGuide.h"
+#include "sync/Box3DImpacts.h"
 #include "sync/Box3DJointSync.h"
+#include "sync/Box3DMotion.h"
+#include "sync/Box3DPins.h"
+#include "sync/Box3DPointSync.h"
+#include "sync/Box3DPostStep.h"
 #include "sync/Box3DSolverInternal.h"
+#include "sync/Box3DSourceSync.h"
+#include "sync/Box3DSticky.h"
+#include "sync/Box3DTouches.h"
 
 #include <CH/CH_Manager.h>
 #include <SIM/SIM_CacheOptions.h>

@@ -4,7 +4,10 @@
 // or speculative, as points in each object's kContactsDataName geometry, for
 // the Box3D Solver SOP's Show Contact Points guide (debugging jitter and ghost
 // collisions).
+#include "sync/Box3DContactExport.h"
+
 #include "sync/Box3DSolverInternal.h"
+#include "sync/Box3DWholeObject.h"
 
 #include <GA/GA_AIFTuple.h>
 #include <GU/GU_Detail.h>

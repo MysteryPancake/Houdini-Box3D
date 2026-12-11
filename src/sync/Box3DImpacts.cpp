@@ -2,6 +2,8 @@
 //
 // After the step: Impacts, the contact points of the step recorded as impact
 // data on the objects that ask for it (Add Impact Data).
+#include "Box3DImpacts.h"
+
 #include "Box3DSolverInternal.h"
 #include "dop/SIM_SolverBox3D.h"
 

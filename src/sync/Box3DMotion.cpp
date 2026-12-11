@@ -5,7 +5,12 @@
 // object when the attributes change, the drag and wind added to the force pass
 // (Box3DForces.cpp), the limits applied to the moved bodies after every Box3D
 // step.
+#include "Box3DMotion.h"
+
+#include "Box3DPins.h"
+#include "Box3DPostStep.h"
 #include "Box3DSolverInternal.h"
+#include "Box3DSticky.h"
 #include "core/Box3DMath.h"
 
 #include <GA/GA_Handle.h>

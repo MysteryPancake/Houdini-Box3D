@@ -2,6 +2,10 @@
 //
 // After the step: Add Touch Data, what each piece touches written on its point as `touchcount`, `touchids`,
 // `touchbegan` and `touchended`.
+#include "Box3DTouches.h"
+
+#include "Box3DPointWrite.h"
+#include "Box3DPostStep.h"
 #include "Box3DSolverInternal.h"
 #include "dop/SIM_SolverBox3D.h"
 

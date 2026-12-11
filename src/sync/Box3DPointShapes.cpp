@@ -2,6 +2,10 @@
 //
 // A point's shapes: what the point and its primitive say about size, type and
 // overrides, and the plan for building them (`planShapes`).
+#include "Box3DPointShapes.h"
+
+#include "Box3DPointSync.h"
+#include "Box3DShapeBuild.h"
 #include "Box3DSolverInternal.h"
 
 #include <functional>

@@ -2,6 +2,9 @@
 //
 // A point's body settings: dynamic properties, mass, type and what a change of
 // settings does to an existing body, and making a body with its shapes.
+#include "Box3DPointBody.h"
+
+#include "Box3DShapeBuild.h"
 #include "Box3DSolverInternal.h"
 
 #include <functional>

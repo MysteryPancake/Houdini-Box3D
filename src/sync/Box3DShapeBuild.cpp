@@ -2,6 +2,8 @@
 //
 // Collision source geometry (packed primitives' pieces, cached per source) and
 // the Box3D shapes built from it, for points and for whole objects.
+#include "Box3DShapeBuild.h"
+
 #include "Box3DSolverInternal.h"
 #include "core/Box3DQuadrics.h"
 

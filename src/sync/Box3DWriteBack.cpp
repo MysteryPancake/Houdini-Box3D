@@ -2,7 +2,13 @@
 //
 // After the step: the write-back of awake bodies to their points (and whole
 // objects' Position data), `SIM_SolverBox3D::writeResultsBack`.
+#include "Box3DAgent.h"
+#include "Box3DPointSync.h"
+#include "Box3DPointWrite.h"
+#include "Box3DPostStep.h"
+#include "Box3DShapeBuild.h"
 #include "Box3DSolverInternal.h"
+#include "Box3DWholeObject.h"
 #include "dop/SIM_SolverBox3D.h"
 
 #include <GA/GA_SplittableRange.h>

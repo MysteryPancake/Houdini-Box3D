@@ -3,7 +3,16 @@
 // One body per point: reading points, the change fingerprint, the slot passes
 // (collect, read, plan, settings, apply) and syncObject(), which adds, updates
 // and removes an object's bodies.
+#include "Box3DPointSync.h"
+
+#include "Box3DAgent.h"
+#include "Box3DPointBody.h"
+#include "Box3DPointShapes.h"
+#include "Box3DPostStep.h"
+#include "Box3DShapeBuild.h"
 #include "Box3DSolverInternal.h"
+#include "Box3DSourceSync.h"
+#include "Box3DWholeObject.h"
 
 #include <functional>
 #include <limits>
@@ -11,6 +20,20 @@
 
 namespace box3dsolver
 {
+
+namespace
+{
+
+// A new packed point's `restxform` is kept while it times `orient` is the
+// packed rotation to this, per quaternion component, and its rest position
+// is `pivot` to this fraction of its magnitude (float write-back rounding is
+// far below both); else the rest is made as Bullet's (computeRestInit).
+inline constexpr double kRestAgreement = 1e-4;
+
+inline constexpr size_t kProgressEvery = 64; // points between Escape checks in the sync
+inline constexpr size_t kPlanChunk = 256;	 // shape plans between Escape checks in the pre-pass
+
+} // namespace
 
 // P / rotation / v / w of one point. A packed point's rotation: its
 // `restxform`'s times `orient` (the rotation since, as Bullet) once restxform

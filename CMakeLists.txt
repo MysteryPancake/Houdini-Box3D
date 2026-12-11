@@ -158,13 +158,30 @@ add_library(Box3DDOP SHARED
     # sop/: the SOP the Box3D Solver SOP asset moves its Geometry output with
     src/sop/SOP_Box3DMovePieces.h
     src/sop/SOP_Box3DMovePieces.cpp
-    # sync/: Houdini data -> Box3D world, the solver's parts (Box3DSolverInternal.h)
+    # sync/: Houdini data -> Box3D world, the solver's parts (each with a header of what it shares)
     src/sync/Box3DState.h
     src/sync/Box3DBodyState.h
     src/sync/Box3DJointState.h
     src/sync/Box3DCompoundState.h
     src/sync/Box3DAttribNames.h
     src/sync/Box3DSolverInternal.h
+    src/sync/Box3DShapeBuild.h
+    src/sync/Box3DPointSync.h
+    src/sync/Box3DPointShapes.h
+    src/sync/Box3DPointBody.h
+    src/sync/Box3DAgent.h
+    src/sync/Box3DWholeObject.h
+    src/sync/Box3DPostStep.h
+    src/sync/Box3DPointWrite.h
+    src/sync/Box3DImpacts.h
+    src/sync/Box3DTouches.h
+    src/sync/Box3DSticky.h
+    src/sync/Box3DPins.h
+    src/sync/Box3DForces.h
+    src/sync/Box3DMotion.h
+    src/sync/Box3DGuide.h
+    src/sync/Box3DContactExport.h
+    src/sync/Box3DSourceSync.h
     src/sync/Box3DShapeBuild.cpp
     src/sync/Box3DPointSync.cpp
     src/sync/Box3DPointShapes.cpp

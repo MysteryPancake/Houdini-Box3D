@@ -11,7 +11,12 @@
 // The same lines are also written as data on each object (the Export Collision
 // Shapes toggle, kShapesDataName): the Box3D Solver SOP imports them to draw
 // the shapes, so they follow the cached frames without the guide's lookups.
+#include "sync/Box3DGuide.h"
+
+#include "sync/Box3DContactExport.h"
+#include "sync/Box3DShapeBuild.h"
 #include "sync/Box3DSolverInternal.h"
+#include "sync/Box3DWholeObject.h"
 
 #include <GA/GA_PolyCounts.h>
 #include <GEO/GEO_PrimPoly.h>

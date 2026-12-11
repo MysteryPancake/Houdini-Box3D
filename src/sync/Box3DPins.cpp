@@ -8,8 +8,12 @@
 // line goes into the `broken` group (Bullet deletes it) and leaves `pinconstraints`, and the next joint sync drops its
 // joint. A pin that Break Thresholds broke stays in the group, so the piece is pinned again only after its `__pin` was
 // 0. Everything is in the lines and the point attribute: a scrub or reload pins the same pieces.
+#include "Box3DPins.h"
+
 #include "Box3DJointSyncInternal.h"
+#include "Box3DPostStep.h"
 #include "Box3DSolverInternal.h"
+#include "Box3DSticky.h"
 
 #include <GU/GU_PrimPoly.h>
 #include <algorithm>

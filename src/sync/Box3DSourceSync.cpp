@@ -19,7 +19,12 @@
 // just stopped following has made none: the source's motion is its new rest. A
 // `deforming` piece that follows takes the geometry as it is posed
 // (writeFollowerShapes).
+#include "sync/Box3DSourceSync.h"
+
 #include "sync/Box3DCompoundSync.h"
+#include "sync/Box3DPointWrite.h"
+#include "sync/Box3DPostStep.h"
+#include "sync/Box3DShapeBuild.h"
 #include "sync/Box3DSolverInternal.h"
 
 #include <GA/GA_Handle.h>

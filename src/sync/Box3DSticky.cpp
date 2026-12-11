@@ -7,6 +7,8 @@
 // in a constraint network (writeSticky) with the contact's `collision_*` readings and, for a welded one, the weld's
 // frames as its anchors' `current_*`. The next step's joint sync makes the joint from the line like any other, exactly
 // where the weld held, and the weld is dropped (dropStickyWelds): a scrubbed or reloaded scene sticks the same pieces.
+#include "Box3DSticky.h"
+
 #include "Box3DCompoundInternal.h" // memberOfHit
 #include "Box3DJointSyncInternal.h"
 #include "Box3DSolverInternal.h"

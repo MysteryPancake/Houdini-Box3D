@@ -100,7 +100,7 @@ The full file-by-file map is [docs/agents/layout.md](docs/agents/layout.md) (the
 * `src/dop/` holds the `SIM_Data` classes: the solver node, Box3D Data, the constraint relationship nodes.
 * `src/sop/` holds the hidden SOP the Solver SOP asset moves its Geometry output with.
 * `src/sync/` moves Houdini data into the world each step: point and object sync, shapes, joints, compounds, forces,
-  affectors, write-back. `Box3DState.h` is the shared state; `Box3DSolverInternal.h` what the solver's parts share.
+  affectors, write-back. `Box3DState.h` is the shared state; `Box3DSolverInternal.h` what most of the solver's parts share.
 * `tools/` holds a folder per job: `assets/` (`make_*.py` build the four
   digital assets), `examples/` (`make_examples.py`, with `scene_kit.py` and `box3d_samples/`, builds the example scenes
   into `examples/`, a git-ignored folder holding only its output, the tests' saved scenes in `examples/tests/` and the benchmarks'
@@ -145,9 +145,10 @@ Git Bash: run `env -u HOME hython ...`, or `subprocess` with `HOME` removed from
 * Box3D headers only in the `Box3DWorld*.cpp` files, `Box3DWorldInternal.h`, `Box3DWorldHulls.h` and
   (`math_functions.h` alone) `Box3DSideFX.cpp`; `UT/UT_DSOVersion.h` only in `SIM_Box3DRegister.cpp`; new `SIM_Data`
   classes registered in `initializeSIM`.
-* The solver's parts live in `namespace box3dsolver`; anything one part uses from another is declared in
-  `Box3DSolverInternal.h` (default arguments there, not on the definitions). Small Houdini helpers used by several
-  files go in `Box3DHoudiniUtil.h`, Houdini-free math (`kDegToRad`, `quatsDiffer`, `xformPoint`) in `Box3DMath.h`,
+* The solver's parts live in `namespace box3dsolver`; what one part uses from another is declared in the header named
+  after the file that defines it (`Box3DSticky.cpp`: `Box3DSticky.h`; default arguments there, not on the definitions).
+  `Box3DSolverInternal.h` is only for what most parts use, as an edit to it rebuilds them all; joints and compounds have
+  `*Internal.h` headers of their own. Small Houdini helpers used by several files go in `Box3DHoudiniUtil.h`, Houdini-free math (`kDegToRad`, `quatsDiffer`, `xformPoint`) in `Box3DMath.h`,
   shape math and hashing in `Box3DShapes.h`.
 * Node messages go through `SIM_SolverBox3D::message` / `warnCount` (no prefix: they show on the solver's node; first
   object; counts only when non-zero). Whole objects count separately from points (`failedObjects`, `objectFallbacks`).

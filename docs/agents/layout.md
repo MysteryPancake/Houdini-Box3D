@@ -69,8 +69,10 @@ src/                  The include root: includes are written "core/Box3DWorld.h"
     Box3DCompoundState.h   Compound members and the compound (glued groups run as one body)
     Box3DAttribNames.h     The point attributes the solver reads, by name (PointAttrs and the prop markers come
                            from it)
-    Box3DSolverInternal.h  What the solver's parts share (namespace box3dsolver); only the solver's files
-                           include it
+    Box3DSolverInternal.h  What most of the solver's parts share (namespace box3dsolver): Escape checks, parallel
+                           loops, PointAttrs
+    Box3D<Part>.h          What Box3D<Part>.cpp declares for the other parts (also in box3dsolver)
+    Box3DPointWrite.h      What the files writing point attributes after the step share (point offsets, runs by object)
     Box3DSourceSync.cpp    Animated and deforming bodies following their source SOP (`followSourceSops`)
     Box3DShapeBuild.cpp    Packed primitives, collision source geometry (pieces, summary cache), buildShapes
     Box3DPointSync.cpp     One body per point: point state, fingerprint, the slot passes, syncObject

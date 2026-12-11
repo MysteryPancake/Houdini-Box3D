@@ -3,7 +3,12 @@
 // After the step: the pieces of the post-step that are neither write-back nor
 // Impacts: queued point writes, fingerprints after our own writes, merged move
 // events, aging and dead point deletion.
+#include "Box3DPostStep.h"
+
+#include "Box3DPointSync.h"
+#include "Box3DPointWrite.h"
 #include "Box3DSolverInternal.h"
+#include "Box3DSourceSync.h"
 #include "dop/SIM_SolverBox3D.h"
 
 #include <GA/GA_SplittableRange.h>
