@@ -31,12 +31,12 @@ equal to what its body was built with.
 
 * Unpacked geometry: a point on a primitive that is not packed (`Box3DPointSlot::unpackedPrim`, set in `readSlot`)
   gets no body, and a body it had is removed. An object with such points and no packed point is not simulated at all
-  (a warning naming it, with RBD Bullet Solver's wording and severity: `SyncCounts::unsupportedObjects`); with packed
-  points too, a warning (`unpackedPrimPoints`). Loose points (no vertex) stay bodies, a Box3D extension (`pscale` /
-  `bullet_georep` points; tests `pscale`, `messages`) where Bullet gives its unsupported-geometry warning
+  (a warning naming it, with RBD Bullet Solver's wording and severity: `Warning::UnsupportedObject`); with packed
+  points too, a warning (`Warning::UnpackedPrimPoints`). Loose points (no vertex) stay bodies, a Box3D extension
+  (`pscale` / `bullet_georep` points; tests `pscale`, `messages`) where Bullet gives its unsupported-geometry warning
   (`unpacked_geometry_bullet`). RBD Point Object is not this path: it makes whole objects (`other_rbd_objects`).
-  Either keeps the object scanning every step (`problemCount`), so the message repeats. Tests `unpacked_geometry`,
-  `unpacked_geometry_bullet`.
+  Either message repeats: an unsupported object leaves `syncObject` early with `canSkip` false, and unpacked points
+  count in `problemCount`. Tests `unpacked_geometry`, `unpacked_geometry_bullet`.
 
 * Defaults: `nodeBodyDefaults()` (Box3DWorld.h), Bullet's RBD values, also for objects without Box3D Data.
   `BodySettings()` keeps the core's own values for direct use of `Box3DWorld`.
@@ -68,7 +68,7 @@ equal to what its body was built with.
   first point's starting `v`, is not copied.
 * Notes become one node warning per kind, on the step a shape is built.
 * A rebuild adds all of a body's shapes or none (`addAllShapes`): a body is never left with some of them. When it gets
-  none it is static until a later rebuild gives it shapes (a `fallbacks` warning).
+  none it is static until a later rebuild gives it shapes (`Warning::PointFallback`).
 * Point attributes win over Box3D Data, as in Bullet. `noteOverriddenData` lists the attributes present that replace
   a Box3D Data value changed from its default (`nodeBodyDefaults`; once per object, `overridesReported`): a value left
   at its default is not reported, so the Box3D Packed Object's attributes over its default Box3D Data are not.

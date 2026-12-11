@@ -5,12 +5,9 @@
 
 #include "core/Box3DWorld.h"
 
-#include <GA/GA_Types.h>
 #include <vector>
 
 class SIM_ObjectArray;
-struct Box3DMotionEntry;
-struct Box3DObjectSync;
 struct Box3DSharedState;
 
 namespace box3dsolver
@@ -47,9 +44,6 @@ void applyAccelLimits( Box3DSharedState& st, std::vector<b3dop::BodyMove>& event
 // on the objects that had some, as Bullet does after its solve (a POP Drag
 // writes them again every step; drag, dragexp and the limits stay).
 void clearMotionInputs( Box3DSharedState& st, SIM_ObjectArray& objects );
-
-// The point's entry, or null.
-const Box3DMotionEntry* findMotion( const Box3DObjectSync& os, GA_Offset off );
 
 // After a Box3D step: the moved bodies whose point has a speed or spin limit
 // get their velocity clamped, in the events (what is written back) and in the

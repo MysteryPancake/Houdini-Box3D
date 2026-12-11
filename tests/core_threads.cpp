@@ -37,7 +37,7 @@ static bool run( int workers, int side, int steps, Result& r )
 	{
 		double p[3];
 		float q[4];
-		w.getTransform( b, p, q );
+		w.getBodyTransform( b, p, q );
 		r.pos.insert( r.pos.end(), p, p + 3 );
 	}
 	return true;

@@ -508,6 +508,7 @@ struct WholeObjectScan
 	// or written since): nothing else edited it.
 	bool poseOurs;
 	SyncCounts& c;
+	Diagnostics& diagnostics;
 
 	const b3dop::BodySettings& node() const
 	{
@@ -542,11 +543,11 @@ Box3DBodyMirror* createWholeObjectBody( Box3DSharedState& st, uint64_t key, cons
 	if ( !h )
 	{
 		st.mirror.erase( res.index );
-		++s.c.failedObjects;
+		s.diagnostics.add( Warning::ObjectNoBody );
 		return nullptr;
 	}
 	if ( shapes.note )
-		++s.c.objectFallbacks[shapes.note];
+		s.diagnostics.addNamed( Warning::ObjectFallback, shapes.note );
 	entry->setPose( s.cur );
 	entry->handle = h;
 	entry->type = type;
@@ -576,12 +577,12 @@ void updateWholeObjectBody( Box3DBodyMirror& entry, const WholeObjectScan& s )
 		// static, the shapes are rebuilt (as hulls) before the retype below.
 		if ( node.type == b3dop::BodySettings::Type::Static && entry.type != b3dop::BodySettings::Type::Static )
 		{
-			world.setTypeByHandle( entry.handle, b3dop::BodySettings::Type::Static );
+			world.setType( entry.handle, b3dop::BodySettings::Type::Static );
 			entry.type = b3dop::BodySettings::Type::Static;
 			++s.c.retyped;
 		}
 		BuiltShapes shapes = wholeObjectShapes( world, s.gdp, s.m, s.pivot, s.setup );
-		world.destroyShapesByHandle( entry.handle );
+		world.destroyShapes( entry.handle );
 		b3dop::BodySettings b = node;
 		b.type = entry.type;
 		b.props = p;
@@ -594,9 +595,9 @@ void updateWholeObjectBody( Box3DBodyMirror& entry, const WholeObjectScan& s )
 		entry.compound = shapes.compound;
 		entry.shapeSig = s.sig;
 		std::copy( s.pivot, s.pivot + 3, entry.pivot );
-		world.wakeByHandle( entry.handle );
+		world.wake( entry.handle );
 		if ( shapes.note )
-			++s.c.objectFallbacks[shapes.note];
+			s.diagnostics.addNamed( Warning::ObjectFallback, shapes.note );
 		rebuilt = true;
 		++s.c.rebuilt;
 	}
@@ -615,7 +616,7 @@ void updateWholeObjectBody( Box3DBodyMirror& entry, const WholeObjectScan& s )
 	{
 		if ( edited )
 		{
-			world.setTargetTransformByHandle( entry.handle, s.cur.pos, s.cur.rot, s.stepDt );
+			world.setTargetTransform( entry.handle, s.cur.pos, s.cur.rot, s.stepDt );
 			entry.setPose( s.cur );
 			entry.driven = true;
 			++s.c.edited;
@@ -623,18 +624,18 @@ void updateWholeObjectBody( Box3DBodyMirror& entry, const WholeObjectScan& s )
 		else if ( entry.driven )
 		{
 			const float zero[3] = { 0.0f, 0.0f, 0.0f };
-			world.setVelocityByHandle( entry.handle, zero, zero );
+			world.setVelocity( entry.handle, zero, zero );
 			entry.driven = false;
 		}
 	}
 	else if ( edited )
 	{
-		world.setTransformByHandle( entry.handle, s.cur.pos, s.cur.rot );
-		world.setVelocityByHandle( entry.handle, s.cur.lin, s.cur.ang );
+		world.setTransform( entry.handle, s.cur.pos, s.cur.rot );
+		world.setVelocity( entry.handle, s.cur.lin, s.cur.ang );
 		// Moving a body does not wake it (b3Body_SetTransform): a sleeping one
 		// would stay where it was put.
 		if ( entry.dynamic() )
-			world.wakeByHandle( entry.handle );
+			world.wake( entry.handle );
 		entry.setPose( s.cur );
 		++s.c.edited;
 	}
@@ -693,7 +694,7 @@ void syncWholeObject( Box3DSharedState& st, const SIM_Object& obj, const SIM_Geo
 	for ( double d : m )
 		if ( !std::isfinite( d ) )
 		{
-			++c.failedObjects;
+			st.diagnostics.add( Warning::ObjectNoBody );
 			return;
 		}
 
@@ -728,7 +729,8 @@ void syncWholeObject( Box3DSharedState& st, const SIM_Object& obj, const SIM_Geo
 			objectBoundsExtents( gdp, m, p.boundsExtents );
 	}
 	const WholeObjectScan scan{
-		st.world, gdp, m, pivot, setup, p, wholeObjectShapeSig( gdp, m, pivot, setup ), cur, st.stepDt, poseOurs, c };
+		st.world, gdp,		 m,		   pivot, setup,		 p, wholeObjectShapeSig( gdp, m, pivot, setup ),
+		cur,	  st.stepDt, poseOurs, c,	  st.diagnostics };
 
 	if ( entry )
 		updateWholeObjectBody( *entry, scan );

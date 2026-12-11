@@ -40,13 +40,17 @@ which also zeroes a pinned piece's `v` / `w`); whole objects their `Position` da
 
 ## Warnings surfaced on the node
 
+A new one is a value of `Warning` (`Box3DDiagnostics.h`) and its text in `Box3DDiagnostics.cpp`, in the same place in
+both; the part that finds it calls `st.diagnostics.add` (`addNamed` for one that names something).
+
 One `UT_ERROR_WARNING` per kind per step with a count: shape fallbacks (on the step a shape is built), points that
 could not become a body, duplicate `id`, non-finite `P`, non-finite `v` / `w` (read as zero; `readPointState`'s
-`badVelocity`), Geometry not writable, bodies not matched to a point at write-back, whole objects that could not
-become a body or whose Position data cannot be written, affectors with no usable collision geometry, constraint
-primitives that name no known relationship, name a missing piece, carry `constraint_type` position / rotation on one
-of our nodes, are not two-point lines or could not be made, sticky lines and pins not made (no unique `name`, no
-network with the data), `deforming` pieces whose source is packed as another type or whose `name` is not unique, and point attributes that override a Box3D Data value
+`badVelocity`), Geometry not writable, bodies not matched to a point at write-back, crowd agents with no collision
+shapes or with a body that could not be made, whole objects that could not become a body or whose Position data cannot
+be written, affectors with no usable collision geometry, constraint primitives that name no known relationship, name a
+missing piece, carry `constraint_type` position / rotation on one of our nodes, are not two-point lines or could not be
+made, sticky lines and pins not made (no unique `name`, no network with the data), `deforming` pieces whose source is
+packed as another type or whose `name` is not unique, and point attributes that override a Box3D Data value
 changed from its default (once per object; RBD Packed Object writes several). Errors: world creation failed or the
 world limit was reached (`reportWorldCreationFailure`), step cancelled (a message). Also: non-finite solver Gravity
 (ignored, previous kept), non-finite forces from Force DOPs (skipped per body), and Box3D assertions that failed

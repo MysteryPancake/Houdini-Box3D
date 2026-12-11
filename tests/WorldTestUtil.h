@@ -38,7 +38,7 @@ inline b3dop::JointFrame frame( double x, double y, double z, const float q[4] =
 inline void pos( b3dop::Box3DWorld& w, b3dop::BodyHandle h, double out[3] )
 {
 	float q[4];
-	w.getTransformByHandle( h, out, q );
+	w.getTransform( h, out, q );
 }
 
 inline void steps( b3dop::Box3DWorld& w, int n )

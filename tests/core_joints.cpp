@@ -295,7 +295,7 @@ int main()
 		const JointHandle jy = w.createJoint( JointType::MotionLock, 0, slide, frame( 0, 5, 0 ), frame( 0, 5, 0 ), ys );
 		CHECK( jy != 0 );
 		const float vx[3] = { 2, 0, 0 }, none[3] = { 0, 0, 0 };
-		CHECK( w.setVelocityByHandle( slide, vx, none ) );
+		CHECK( w.setVelocity( slide, vx, none ) );
 
 		const BodyHandle spin = box( w, 10, 5, 0 );
 		JointSettings as = Box3DWorld::defaultJointSettings( JointType::MotionLock );
@@ -304,17 +304,17 @@ int main()
 		const JointHandle j = w.createJoint( JointType::MotionLock, 0, spin, frame( 10, 5, 0 ), frame( 10, 5, 0 ), as );
 		CHECK( j != 0 );
 		const float turn[3] = { 3, 3, 3 };
-		CHECK( w.setVelocityByHandle( spin, none, turn ) );
+		CHECK( w.setVelocity( spin, none, turn ) );
 		steps( w, 60 );
 
 		double p[3], q3[3];
 		pos( w, slide, p );
 		CHECK( std::fabs( p[1] - 5.0 ) < 1e-3 && p[0] > 1.5 ); // slid along x only
 		float rot[4] = {}, lin[3] = {}, ang[3] = {};
-		CHECK( w.getVelocityByHandle( spin, lin, ang ) );
+		CHECK( w.getVelocity( spin, lin, ang ) );
 		CHECK( std::fabs( ang[0] ) < 0.05f && std::fabs( ang[1] ) < 0.05f &&
 			   std::fabs( ang[2] ) > 1.0f ); // only the spin about z is left
-		w.getTransformByHandle( spin, q3, rot );
+		w.getTransform( spin, q3, rot );
 		const double at[3] = { 10, 5, 0 };
 		CHECK( dist( q3, at ) < 0.02 ); // a point
 
@@ -340,9 +340,8 @@ int main()
 		CHECK( std::fabs( p[1] - 5.0 ) < 0.02 );
 		JointFeedback fb;
 		CHECK( w.jointFeedback( j, JointType::Weld, fb ) );
-		std::printf( "weld: y=%.4f force y=%.2f (weight %.2f)\n", p[1], fb.force[1], 9.80665f * w.massByHandle( b ) );
-		CHECK( std::fabs( std::fabs( fb.force[1] ) - 9.80665f * w.massByHandle( b ) ) <
-			   0.1f * 9.80665f * w.massByHandle( b ) );
+		std::printf( "weld: y=%.4f force y=%.2f (weight %.2f)\n", p[1], fb.force[1], 9.80665f * w.mass( b ) );
+		CHECK( std::fabs( std::fabs( fb.force[1] ) - 9.80665f * w.mass( b ) ) < 0.1f * 9.80665f * w.mass( b ) );
 		// Refused: both ends the world, the same body twice.
 		const JointSettings s = Box3DWorld::defaultJointSettings( JointType::Weld );
 		CHECK( w.createJoint( JointType::Weld, 0, 0, frame( 0, 0, 0 ), frame( 0, 0, 0 ), s ) == 0 );
@@ -391,7 +390,7 @@ int main()
 		CHECK( j != 0 );
 		steps( w, 60 );
 		float v[3] = {}, av[3] = {};
-		w.getVelocityByHandle( b, v, av );
+		w.getVelocity( b, v, av );
 		CHECK( std::fabs( av[2] - 1.0f ) < 0.02f && std::fabs( av[0] ) < 1e-3f );
 		JointFeedback fb;
 		CHECK( w.jointFeedback( j, JointType::Revolute, fb ) && std::string( fb.extraName[0] ) == "current_angle" &&
@@ -400,7 +399,7 @@ int main()
 		s.motorSpeed = -2.0f;
 		w.updateJoint( j, JointType::Revolute, s );
 		steps( w, 30 );
-		w.getVelocityByHandle( b, v, av );
+		w.getVelocity( b, v, av );
 		std::printf( "revolute: angular velocity z=%.3f after the update to -2\n", av[2] );
 		CHECK( std::fabs( av[2] + 2.0f ) < 0.02f );
 	}
@@ -421,7 +420,7 @@ int main()
 		steps( w, 60 );
 		CHECK( w.jointFeedback( j, JointType::Revolute, fb ) && std::fabs( fb.extra[0] ) < 0.15f );
 
-		s.maxSpringTorque = 0.5f * 9.80665f * w.massByHandle( b ); // the anchor is 1 from the box's centre
+		s.maxSpringTorque = 0.5f * 9.80665f * w.mass( b ); // the anchor is 1 from the box's centre
 		w.updateJoint( j, JointType::Revolute, s );
 		float lowest = 0.0f;
 		for ( int i = 0; i < 60; ++i )
@@ -468,7 +467,7 @@ int main()
 		CHECK( w.create( nog ) );
 		const BodyHandle b = box( w, 0, 0, 0 );
 		const float still[3] = { 0, 0, 0 }, spin[3] = { 5, 0, 0 };
-		CHECK( w.setVelocityByHandle( b, still, spin ) );
+		CHECK( w.setVelocity( b, still, spin ) );
 		JointSettings s = Box3DWorld::defaultJointSettings( JointType::Parallel );
 		s.stiffness = 10.0f;
 		s.dampingRatio = 1.0f;
@@ -517,10 +516,10 @@ int main()
 		CHECK( w.createJoint( JointType::Wheel, 0, e, frame( 9, 5, 0 ), frame( 9, 5, 0 ), wh ) != 0 );
 		steps( w, 60 );
 		float v[3] = {}, av[3] = {};
-		w.getVelocityByHandle( c, v, av );
+		w.getVelocity( c, v, av );
 		std::printf( "motor joint: v=(%.3f, %.3f)\n", v[0], v[1] );
 		CHECK( std::fabs( v[0] - 1.0f ) < 0.05f ); // driven along x
-		w.getVelocityByHandle( e, v, av );
+		w.getVelocity( e, v, av );
 		CHECK( std::fabs( av[2] - 3.0f ) < 0.1f ); // the wheel spins about frame B's z
 	}
 
@@ -563,7 +562,7 @@ int main()
 				}
 				const float kick[3] = { toward != 1 ? 4.0f : 0.0f, 0, toward != 0 ? 4.0f : 0.0f },
 							none[3] = { 0, 0, 0 };
-				w.setVelocityByHandle( b, kick, none );
+				w.setVelocity( b, kick, none );
 				double worstX = 0.0, worstY = 0.0, worstEllipse = 0.0;
 				for ( int i = 0; i < 120; ++i )
 				{
@@ -627,7 +626,7 @@ int main()
 		CHECK( w.createJoint( JointType::Spherical, 0, b, frame( 0, 5, 0, down ), frame( 0, 5, 0, leaned ), sph ) !=
 			   0 );
 		const float kick[3] = { -4.0f, 0, 0 }, none[3] = { 0, 0, 0 };
-		w.setVelocityByHandle( b, kick, none );
+		w.setVelocity( b, kick, none );
 		double worst = 0.0;
 		for ( int i = 0; i < 60; ++i )
 		{
@@ -660,7 +659,7 @@ int main()
 		CHECK( w.create( ws ) );
 		const BodyHandle b = box( w, 0, 5, 0 );
 		JointSettings s = Box3DWorld::defaultJointSettings( JointType::Weld );
-		s.forceThreshold = 0.5f * 9.80665f * w.massByHandle( b );
+		s.forceThreshold = 0.5f * 9.80665f * w.mass( b );
 		int marker = 7;
 		const JointHandle j = w.createJoint( JointType::Weld, 0, b, frame( 0, 5, 0 ), frame( 0, 5, 0 ), s, &marker );
 		CHECK( j != 0 );
@@ -698,9 +697,9 @@ int main()
 		const BodyHandle a = box( w, 0, 0, 0 ), b = box( w, 1, 0, 0 );
 		const float turned[4] = { 0, 0.38268343f, 0, 0.92387953f }; // 45 degrees about y
 		const double pa[3] = { 10, 3, -2 };
-		w.setTransformByHandle( a, pa, turned );
+		w.setTransform( a, pa, turned );
 		const double pb[3] = { 11, 3, -2 };
-		w.setTransformByHandle( b, pb, kQid );
+		w.setTransform( b, pb, kQid );
 		const JointHandle j = w.createJoint( JointType::Weld, a, b, frame( 10.5, 3, -2 ), frame( 10.5, 3, -2 ),
 											 Box3DWorld::defaultJointSettings( JointType::Weld ) );
 		CHECK( j != 0 );
@@ -716,8 +715,8 @@ int main()
 		// exactly. The rotation held:
 		float qa[4] = {}, qb[4] = {};
 		double tmp[3];
-		w.getTransformByHandle( a, tmp, qa );
-		w.getTransformByHandle( b, tmp, qb );
+		w.getTransform( a, tmp, qa );
+		w.getTransform( b, tmp, qb );
 		CHECK( std::fabs( qa[1] - turned[1] ) < 1e-4f && std::fabs( qa[3] - turned[3] ) < 1e-4f &&
 			   std::fabs( qb[3] - 1.0f ) < 1e-4f );
 		CHECK( std::fabs( fb.angularSeparation - 0.785398f ) < 1e-3f );
@@ -740,8 +739,8 @@ int main()
 		// w x r.
 		const float spin[3] = { 0, 0, 3 };
 		const float va0[3] = { 0.75f, 0, 0 }, vb0[3] = { 3.75f, 0, 0 };
-		w.setVelocityByHandle( a, va0, spin );
-		w.setVelocityByHandle( b, vb0, spin );
+		w.setVelocity( a, va0, spin );
+		w.setVelocity( b, vb0, spin );
 		steps( w, 12 );
 		JointFrame la, lb, ma, mb;
 		CHECK( w.jointWorldFrames( j1, la, lb ) && w.jointWorldFrames( j2, ma, mb ) );
@@ -756,17 +755,17 @@ int main()
 		// live frames.
 		double pa[3], pb[3];
 		float qa[4] = {}, qb[4] = {}, va[3] = {}, wa[3] = {}, vb[3] = {}, wb[3] = {};
-		w.getTransformByHandle( a, pa, qa );
-		w.getTransformByHandle( b, pb, qb );
-		w.getVelocityByHandle( a, va, wa );
-		w.getVelocityByHandle( b, vb, wb );
+		w.getTransform( a, pa, qa );
+		w.getTransform( b, pb, qb );
+		w.getVelocity( a, va, wa );
+		w.getVelocity( b, vb, wb );
 		Box3DWorld r;
 		CHECK( r.create( ws ) );
 		const BodyHandle ra = box( r, pa[0], pa[1], pa[2] ), rb = box( r, pb[0], pb[1], pb[2] );
-		r.setTransformByHandle( ra, pa, qa );
-		r.setTransformByHandle( rb, pb, qb );
-		r.setVelocityByHandle( ra, va, wa );
-		r.setVelocityByHandle( rb, vb, wb );
+		r.setTransform( ra, pa, qa );
+		r.setTransform( rb, pb, qb );
+		r.setVelocity( ra, va, wa );
+		r.setVelocity( rb, vb, wb );
 		const JointHandle r1 = r.createJoint( JointType::Revolute, 0, ra, la, lb, rev );
 		const JointHandle r2 =
 			r.createJoint( JointType::Weld, ra, rb, ma, mb, Box3DWorld::defaultJointSettings( JointType::Weld ) );
@@ -774,8 +773,8 @@ int main()
 		steps( w, 20 );
 		steps( r, 20 );
 		double pw[3], pr[3];
-		w.getTransformByHandle( b, pw, qa );
-		r.getTransformByHandle( rb, pr, qb );
+		w.getTransform( b, pw, qa );
+		r.getTransform( rb, pr, qb );
 		std::printf( "live frames: continued (%.4f, %.4f) vs rebuilt (%.4f, %.4f)\n", pw[0], pw[1], pr[0], pr[1] );
 		CHECK( std::fabs( pw[0] - pr[0] ) < 0.01 && std::fabs( pw[1] - pr[1] ) < 0.01 );
 	}
@@ -797,7 +796,7 @@ int main()
 						   Box3DWorld::defaultJointSettings( JointType::Revolute ) );
 		CHECK( j != 0 );
 		const float spin[3] = { 0.3f, 1.0f, 0.2f }, push[3] = { 1, 0, 0 };
-		w.setVelocityByHandle( a, push, spin );
+		w.setVelocity( a, push, spin );
 		steps( w, 30 );
 		JointFrame la, lb, wa, wb, ta, tb;
 		CHECK( w.jointLocalFrames( j, la, lb ) && w.jointWorldFrames( j, wa, wb ) );
@@ -825,13 +824,13 @@ int main()
 
 		double pa[3], pb[3];
 		float qa[4] = {}, qb[4] = {};
-		w.getTransformByHandle( a, pa, qa );
-		w.getTransformByHandle( b, pb, qb );
+		w.getTransform( a, pa, qa );
+		w.getTransform( b, pb, qb );
 		Box3DWorld r;
 		CHECK( r.create( nog ) );
 		const BodyHandle ra = box( r, pa[0], pa[1], pa[2] ), rb = box( r, pb[0], pb[1], pb[2] );
-		r.setTransformByHandle( ra, pa, qa );
-		r.setTransformByHandle( rb, pb, qb );
+		r.setTransform( ra, pa, qa );
+		r.setTransform( rb, pb, qb );
 		const JointHandle rj = r.createJoint( JointType::Revolute, ra, rb, la, lb,
 											  Box3DWorld::defaultJointSettings( JointType::Revolute ), nullptr, true );
 		JointFrame ra2, rb2;
@@ -852,8 +851,8 @@ int main()
 		Box3DWorld v;
 		CHECK( v.create( nog ) );
 		const BodyHandle va = box( v, pa[0], pa[1], pa[2] ), vb = box( v, pb[0], pb[1], pb[2] );
-		v.setTransformByHandle( va, pa, qa );
-		v.setTransformByHandle( vb, pb, qb );
+		v.setTransform( va, pa, qa );
+		v.setTransform( vb, pb, qb );
 		JointFrame fwa = wa, fwb = wb;
 		for ( int k = 0; k < 3; ++k )
 		{
@@ -941,7 +940,7 @@ int main()
 				if ( !bodies[i] )
 					continue; // a world end's local frame is on Box3D's anchor body
 				BodyPose pose;
-				CHECK( w.getTransformByHandle( bodies[i], pose.p, pose.q ) );
+				CHECK( w.getTransform( bodies[i], pose.p, pose.q ) );
 				const JointFrame placed = placedFrame( pose, *local[i] );
 				for ( int k = 0; k < 3; ++k )
 					CHECK( std::fabs( placed.pos[k] - world[i]->pos[k] ) <= 1e-5 );

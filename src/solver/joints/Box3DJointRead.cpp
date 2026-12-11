@@ -695,10 +695,10 @@ void applySideFXOverrides( const std::vector<SideFXReader>& readers, b3dop::Side
 b3dop::SideFXBody sideFXBody( const b3dop::Box3DWorld& world, b3dop::BodyHandle h )
 {
 	b3dop::SideFXBody body;
-	if ( !h || world.typeByHandle( h ) != b3dop::BodySettings::Type::Dynamic )
+	if ( !h || world.type( h ) != b3dop::BodySettings::Type::Dynamic )
 		return body; // the world, static or kinematic
 	float center[3], inertia[3];
-	if ( world.getMassDataByHandle( h, body.mass, center, inertia ) )
+	if ( world.getMassData( h, body.mass, center, inertia ) )
 	{
 		body.dynamic = body.mass > 0.0f;
 		body.inertia = ( inertia[0] + inertia[1] + inertia[2] ) / 3.0f;
@@ -713,8 +713,7 @@ b3dop::SideFXBody sideFXBodyAbout( const b3dop::Box3DWorld& world, b3dop::BodyHa
 	b3dop::SideFXBody body = sideFXBody( world, h );
 	double pos[3];
 	float rot[4], center[3], inertia[3], mass = 0.0f;
-	if ( !body.dynamic || !world.getTransformByHandle( h, pos, rot ) ||
-		 !world.getMassDataByHandle( h, mass, center, inertia ) )
+	if ( !body.dynamic || !world.getTransform( h, pos, rot ) || !world.getMassData( h, mass, center, inertia ) )
 		return body;
 	double c[3];
 	const double local[3] = { center[0], center[1], center[2] };

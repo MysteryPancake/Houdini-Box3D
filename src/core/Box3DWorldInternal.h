@@ -194,7 +194,7 @@ struct Box3DWorld::Impl
 
 	// The ShapeOverrides shapes point at through their user data (null: none),
 	// one per distinct set, by hashShapeOverrides, with a count of the shapes
-	// and mesh slots using it (shapes copied by copyShapesByHandle share it);
+	// and mesh slots using it (shapes copied by copyShapes share it);
 	// the last user frees it. Only changed while shapes are made or destroyed,
 	// which Box3D allows on one thread at a time.
 	struct PooledOverrides : ShapeOverrides

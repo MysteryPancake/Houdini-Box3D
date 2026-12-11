@@ -458,7 +458,7 @@ void testConvexShapes()
 	CHECK( hw.setBodyDensity( 10, 40.0f / offVol ) ); // mass attribute 40 -> density
 	CHECK( hw.addHullShape( 10, ho ) );
 	CHECK( std::fabs( hw.bodyMass( 10 ) - 40.0f ) < 0.05f );
-	CHECK( hw.shapeCount( 10 ) == 1 );
+	CHECK( hw.bodyShapeCount( 10 ) == 1 );
 
 	// (b) L shape from two cubes, as two pieces; total mass 10.
 	const std::vector<float> pA = cube( 0, 0, 0, 0.5f ), pB = cube( 1, 0, 0, 0.5f );
@@ -469,7 +469,7 @@ void testConvexShapes()
 	CHECK( hw.addBody( 11, db, lp, qIdentity ) );
 	CHECK( hw.setBodyDensity( 11, 10.0f / ( vA + vB ) ) );
 	CHECK( hw.addHullShape( 11, hA ) && hw.addHullShape( 11, hB ) );
-	CHECK( hw.shapeCount( 11 ) == 2 && std::fabs( hw.bodyMass( 11 ) - 10.0f ) < 0.05f );
+	CHECK( hw.bodyShapeCount( 11 ) == 2 && std::fabs( hw.bodyMass( 11 ) - 10.0f ) < 0.05f );
 
 	// (c) instancing: 50 bodies, one hull build
 	for ( uint64_t i = 0; i < 50; ++i )
@@ -493,13 +493,13 @@ void testConvexShapes()
 
 	double hp[3];
 	float hq[4];
-	CHECK( hw.getTransform( 10, hp, hq ) );
+	CHECK( hw.getBodyTransform( 10, hp, hq ) );
 	std::printf( "offset hull  origin y=%.4f x=%.4f\n", hp[1], hp[0] );
 	CHECK( std::fabs( hp[1] - 0.5 ) < 0.06 ); // cube centre is on the origin's height
-	CHECK( hw.getTransform( 11, hp, hq ) );
+	CHECK( hw.getBodyTransform( 11, hp, hq ) );
 	std::printf( "L compound   origin y=%.4f\n", hp[1] );
 	CHECK( std::fabs( hp[1] - 0.5 ) < 0.06 ); // lies flat on the ground
-	CHECK( hw.getTransform( 120, hp, hq ) );
+	CHECK( hw.getBodyTransform( 120, hp, hq ) );
 	CHECK( std::fabs( hp[1] - 0.5 ) < 0.06 );
 
 	// Removing bodies releases their hulls.
@@ -648,7 +648,7 @@ void testPrimitiveOverrides()
 		const double bp[3] = { 8, 4, 0 };
 		CHECK( rw.addBody( 3, dyn, bp, qid ) );
 		CHECK( rw.addShape( 3, box ) );
-		CHECK( rw.shapeCount( 3 ) == 1 );
+		CHECK( rw.bodyShapeCount( 3 ) == 1 );
 		CHECK( std::fabs( rw.bodyMass( 3 ) - shapeVolume( box ) ) < 0.05f ); // density 1: mass = volume
 
 		// an unrotated box with the same offset, placed 3 to the side, keeps its
@@ -664,10 +664,10 @@ void testPrimitiveOverrides()
 			rw.step( 1.0f / 60.0f );
 		double p[3];
 		float q[4];
-		CHECK( rw.getTransform( 2, p, q ) );
+		CHECK( rw.getBodyTransform( 2, p, q ) );
 		std::printf( "rotated capsule rest y=%.4f\n", p[1] );
 		CHECK( std::fabs( p[1] - 0.5 ) < 0.06 );
-		CHECK( rw.getTransform( 3, p, q ) );
+		CHECK( rw.getBodyTransform( 3, p, q ) );
 		std::printf( "rotated box     rest y=%.4f\n", p[1] );
 		CHECK( std::fabs( p[1] - 2.0 ) < 0.08 );
 	}
@@ -707,8 +707,8 @@ void testPrimitiveOverrides()
 					bw.step( 1.0f / 60.0f );
 				double p[3];
 				float q[4];
-				CHECK( bw.getTransformByHandle( h, p, q ) );
-				CHECK( std::isfinite( bw.massByHandle( h ) ) && bw.massByHandle( h ) > 0.0f );
+				CHECK( bw.getTransform( h, p, q ) );
+				CHECK( std::isfinite( bw.mass( h ) ) && bw.mass( h ) > 0.0f );
 				// It lands on the slab instead of falling through or vanishing.
 				CHECK( std::isfinite( p[1] ) && p[1] > 0.2 && p[1] < 0.8 );
 			}
@@ -940,20 +940,20 @@ void testBodyExtent()
 
 	// No shapes yet: nothing to measure.
 	const b3dop::BodyHandle empty = w.createBody( dyn, pos, qIdentity );
-	CHECK( !w.extentByHandle( empty, e ) );
-	CHECK( !w.extentByHandle( 0, e ) );
+	CHECK( !w.extent( empty, e ) );
+	CHECK( !w.extent( 0, e ) );
 
 	// A 1 x 2 x 4 box: its bounding box is the same size.
 	CHECK( w.addBody( 1, dyn, pos, qIdentity ) );
 	const float half[3] = { 0.5f, 1.0f, 2.0f };
 	CHECK( w.addBoxShape( 1, half ) );
-	CHECK( w.extentByHandle( w.bodyHandle( 1 ), e ) );
+	CHECK( w.extent( w.bodyHandle( 1 ), e ) );
 	CHECK( std::fabs( e[0] - 1.0f ) < 0.05f && std::fabs( e[1] - 2.0f ) < 0.05f && std::fabs( e[2] - 4.0f ) < 0.05f );
 
 	// A sphere of radius 0.5 is 1 across in every direction.
 	CHECK( w.addBody( 2, dyn, pos, qIdentity ) );
 	CHECK( w.addSphereShape( 2, 0.5f ) );
-	CHECK( w.extentByHandle( w.bodyHandle( 2 ), e ) );
+	CHECK( w.extent( w.bodyHandle( 2 ), e ) );
 	CHECK( std::fabs( e[0] - 1.0f ) < 0.05f && std::fabs( e[1] - 1.0f ) < 0.05f && std::fabs( e[2] - 1.0f ) < 0.05f );
 }
 
@@ -1199,18 +1199,18 @@ void testPieceShapes()
 	CHECK( w.createShape( h, b, cube, false, &scaled ) );
 	w.applyMassFromShapes( h );
 	float m = 0, c[3] = {}, in[3] = {};
-	CHECK( w.getMassDataByHandle( h, m, c, in ) );
+	CHECK( w.getMassData( h, m, c, in ) );
 	CHECK( near( m, 1500.0, 1e-2 ) && near( c[0], 1.0 / 3.0, 1e-5 ) );
 	// A new body density keeps the ratio (the scale lives on the shape).
-	CHECK( w.applyMassByHandle( h, 2000.0f, false, 1.0f, true, nullptr ) );
-	CHECK( w.getMassDataByHandle( h, m, c, in ) );
+	CHECK( w.applyMass( h, 2000.0f, false, 1.0f, true, nullptr ) );
+	CHECK( w.getMassData( h, m, c, in ) );
 	CHECK( near( m, 3000.0, 1e-2 ) && near( c[0], 1.0 / 3.0, 1e-5 ) );
 	// Copied onto another body (a Glue as One Body compound), the same.
 	const BodyHandle copy = w.createBody( b, pos, qIdentity );
 	const float none[3] = { 0, 0, 0 };
-	CHECK( w.copyShapesByHandle( h, copy, none, qIdentity ) == 2 );
-	CHECK( w.applyMassByHandle( copy, 1000.0f, false, 1.0f, true, nullptr ) );
-	CHECK( w.getMassDataByHandle( copy, m, c, in ) );
+	CHECK( w.copyShapes( h, copy, none, qIdentity ) == 2 );
+	CHECK( w.applyMass( copy, 1000.0f, false, 1.0f, true, nullptr ) );
+	CHECK( w.getMassData( copy, m, c, in ) );
 	CHECK( near( m, 1500.0, 1e-2 ) && near( c[0], 1.0 / 3.0, 1e-5 ) );
 	// A scale of 0 is a massless shape; a negative or non-finite one is 1.
 	const BodyHandle odd = w.createBody( b, pos, qIdentity );
@@ -1223,8 +1223,8 @@ void testPieceShapes()
 	cube.center[0] = 2.0f;
 	scaled.densityScale = std::nanf( "" );
 	CHECK( w.createShape( odd, b, cube, false, &scaled ) );
-	CHECK( w.applyMassByHandle( odd, 1000.0f, false, 1.0f, true, nullptr ) );
-	CHECK( w.getMassDataByHandle( odd, m, c, in ) );
+	CHECK( w.applyMass( odd, 1000.0f, false, 1.0f, true, nullptr ) );
+	CHECK( w.getMassData( odd, m, c, in ) );
 	CHECK( near( m, 2000.0, 1e-2 ) && near( c[0], 1.5, 1e-5 ) );
 }
 
@@ -1264,24 +1264,24 @@ void testShapeOverrides()
 	slick.densityScale = 2.0f;
 	const BodyHandle h = w.createBody( b, pos, qIdentity );
 	CHECK( w.createShape( h, b, cube, false, &slick ) );
-	CHECK( w.applyMassByHandle( h, 1000.0f, false, 1.0f, true, nullptr ) );
+	CHECK( w.applyMass( h, 1000.0f, false, 1.0f, true, nullptr ) );
 	float m = 0, com[3] = {}, in[3] = {};
-	CHECK( w.getMassDataByHandle( h, m, com, in ) && near( m, 2000.0, 1e-2 ) );
+	CHECK( w.getMassData( h, m, com, in ) && near( m, 2000.0, 1e-2 ) );
 	float f = 0, r = 0, roll = 0, tv[3] = {};
-	CHECK( w.getMaterialByHandle( h, f, r ) && near( f, 0.1, 1e-6 ) && near( r, 0.25, 1e-6 ) );
-	w.setMaterialByHandle( h, 0.8f, 0.6f );
-	CHECK( w.getMaterialByHandle( h, f, r ) && near( f, 0.1, 1e-6 ) && near( r, 0.6, 1e-6 ) );
+	CHECK( w.getMaterial( h, f, r ) && near( f, 0.1, 1e-6 ) && near( r, 0.25, 1e-6 ) );
+	w.setMaterial( h, 0.8f, 0.6f );
+	CHECK( w.getMaterial( h, f, r ) && near( f, 0.1, 1e-6 ) && near( r, 0.6, 1e-6 ) );
 	const float along[3] = { 0, 0, 3 };
-	w.setSurfaceByHandle( h, 0.3f, along );
-	CHECK( w.getSurfaceByHandle( h, roll, tv ) && near( roll, 0.3, 1e-6 ) && tv[0] == 2.0f && tv[2] == 0.0f );
+	w.setSurface( h, 0.3f, along );
+	CHECK( w.getSurface( h, roll, tv ) && near( roll, 0.3, 1e-6 ) && tv[0] == 2.0f && tv[2] == 0.0f );
 
 	// A copy (a Glue as One Body compound) keeps them.
 	const BodyHandle copy = w.createBody( b, pos, qIdentity );
-	CHECK( w.copyShapesByHandle( h, copy, none, qIdentity ) == 1 );
-	CHECK( w.applyMassByHandle( copy, 1000.0f, false, 1.0f, true, nullptr ) );
-	CHECK( w.getMassDataByHandle( copy, m, com, in ) && near( m, 2000.0, 1e-2 ) );
-	w.setMaterialByHandle( copy, 0.7f, 0.4f );
-	CHECK( w.getMaterialByHandle( copy, f, r ) && near( f, 0.1, 1e-6 ) && near( r, 0.4, 1e-6 ) );
+	CHECK( w.copyShapes( h, copy, none, qIdentity ) == 1 );
+	CHECK( w.applyMass( copy, 1000.0f, false, 1.0f, true, nullptr ) );
+	CHECK( w.getMassData( copy, m, com, in ) && near( m, 2000.0, 1e-2 ) );
+	w.setMaterial( copy, 0.7f, 0.4f );
+	CHECK( w.getMaterial( copy, f, r ) && near( f, 0.1, 1e-6 ) && near( r, 0.4, 1e-6 ) );
 
 	// Cleaned: a negative friction is 0, a non-finite restitution and tangent
 	// velocity are not set (the body's).
@@ -1292,10 +1292,10 @@ void testShapeOverrides()
 	odd.tangentVelocity[1] = std::numeric_limits<float>::infinity();
 	const BodyHandle oh = w.createBody( b, pos, qIdentity );
 	CHECK( w.createShape( oh, b, cube, true, &odd ) );
-	CHECK( w.getMaterialByHandle( oh, f, r ) && f == 0.0f && near( r, 0.25, 1e-6 ) );
-	CHECK( w.getSurfaceByHandle( oh, roll, tv ) && tv[1] == 0.0f );
-	w.setSurfaceByHandle( oh, 0.0f, along );
-	CHECK( w.getSurfaceByHandle( oh, roll, tv ) && tv[2] == 3.0f );
+	CHECK( w.getMaterial( oh, f, r ) && f == 0.0f && near( r, 0.25, 1e-6 ) );
+	CHECK( w.getSurface( oh, roll, tv ) && tv[1] == 0.0f );
+	w.setSurface( oh, 0.0f, along );
+	CHECK( w.getSurface( oh, roll, tv ) && tv[2] == 3.0f );
 
 	// Filters: a static bar of category 2, and a body of two cubes one above the
 	// other, the lower one's mask leaving out category 2. The lower cube falls
@@ -1319,20 +1319,20 @@ void testShapeOverrides()
 	ShapeSpec upper = cube;
 	upper.center[1] = 2.0f;
 	CHECK( fw.createShape( th, b, cube, false, &ghost ) && fw.createShape( th, b, upper, false ) );
-	CHECK( fw.applyMassByHandle( th, 1000.0f, false, 1.0f, true, nullptr ) );
+	CHECK( fw.applyMass( th, 1000.0f, false, 1.0f, true, nullptr ) );
 	for ( int i = 0; i < 120; ++i )
 		fw.step( 1.0f / 60.0f );
 	double p[3];
 	float q[4];
 	// The upper cube's bottom (body y + 1.5) on the bar's top (0.1).
-	CHECK( fw.getTransformByHandle( th, p, q ) && std::fabs( p[1] + 1.4 ) < 0.05 );
+	CHECK( fw.getTransform( th, p, q ) && std::fabs( p[1] + 1.4 ) < 0.05 );
 	// A body-wide filter keeps the lower cube's mask: it stays under the bar.
 	CollisionFilter all;
 	all.category = 1;
-	fw.setFilterByHandle( th, all );
+	fw.setFilter( th, all );
 	for ( int i = 0; i < 60; ++i )
 		fw.step( 1.0f / 60.0f );
-	CHECK( fw.getTransformByHandle( th, p, q ) && std::fabs( p[1] + 1.4 ) < 0.05 );
+	CHECK( fw.getTransform( th, p, q ) && std::fabs( p[1] + 1.4 ) < 0.05 );
 }
 
 // The pool of shape overrides holds what live shapes use: shapes with equal
@@ -1363,16 +1363,16 @@ void testShapeOverridePool()
 	CHECK( w.createShape( h1, b, cube, true, &slick ) && w.createShape( h1, b, beside, true ) );
 	CHECK( w.overrideSetCount() == 1 );
 	float f = 0, r = 0;
-	CHECK( w.getMaterialByHandle( h1, f, r ) && f == 0.5f && r == 0.25f );
+	CHECK( w.getMaterial( h1, f, r ) && f == 0.5f && r == 0.25f );
 	const BodyHandle h2 = w.createBody( b, pos, qIdentity );
 	CHECK( w.createShape( h2, b, cube, true, &slick ) );
 	CHECK( w.overrideSetCount() == 1 );
 	const BodyHandle copy = w.createBody( b, pos, qIdentity );
-	CHECK( w.copyShapesByHandle( h1, copy, none, qIdentity ) == 2 );
+	CHECK( w.copyShapes( h1, copy, none, qIdentity ) == 2 );
 	w.destroyBody( h1 );
 	w.destroyBody( h2 );
 	CHECK( w.overrideSetCount() == 1 ); // the copy's
-	w.destroyShapesByHandle( copy );
+	w.destroyShapes( copy );
 	CHECK( w.overrideSetCount() == 0 );
 
 	ShapeOverrides heavy;
@@ -1380,7 +1380,7 @@ void testShapeOverridePool()
 	const BodyHandle h3 = w.createBody( b, pos, qIdentity );
 	CHECK( w.createShape( h3, b, cube, false, &heavy ) && w.createShape( h3, b, beside, false ) );
 	CHECK( w.overrideSetCount() == 1 );
-	CHECK( w.destroyShapeRangesByHandle( h3, { { 0, 1 } } ) == 1 );
+	CHECK( w.destroyShapeRanges( h3, { { 0, 1 } } ) == 1 );
 	CHECK( w.overrideSetCount() == 0 );
 
 	// A mesh's own overrides and its slots go with the mesh.

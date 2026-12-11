@@ -324,14 +324,14 @@ void followAnimation( b3dop::Box3DWorld& world, const double local[3], const dou
 		d2 += ( target.pos[k] - entry.pos[k] ) * ( target.pos[k] - entry.pos[k] );
 	if ( d2 > 1e-14 || b3dop::quatsDiffer( target.rot, entry.rot ) )
 	{
-		world.setTargetTransformByHandle( entry.handle, target.pos, target.rot, stepDt );
+		world.setTargetTransform( entry.handle, target.pos, target.rot, stepDt );
 		entry.setPose( target );
 		entry.driven = true;
 	}
 	else if ( entry.driven || retyped )
 	{
 		const float zero[3] = { 0.0f, 0.0f, 0.0f };
-		world.setVelocityByHandle( entry.handle, zero, zero );
+		world.setVelocity( entry.handle, zero, zero );
 		entry.driven = false;
 	}
 }
@@ -545,7 +545,7 @@ void syncAgentBodies( Box3DSharedState& st, Box3DObjectSync& os, int objectId, c
 		};
 		if ( !shapeSources( *agent, layer, lib ) )
 		{
-			++c.agentNoShapes;
+			st.diagnostics.add( Warning::AgentNoShapes );
 			continue;
 		}
 		const std::vector<int>* shapeTransforms = nullptr;
@@ -557,7 +557,7 @@ void syncAgentBodies( Box3DSharedState& st, Box3DObjectSync& os, int objectId, c
 		{
 			if ( !readShapes() )
 			{
-				++c.agentNoShapes;
+				st.diagnostics.add( Warning::AgentNoShapes );
 				continue;
 			}
 			for ( const TransformShape& shape : shapes )
@@ -569,7 +569,7 @@ void syncAgentBodies( Box3DSharedState& st, Box3DObjectSync& os, int objectId, c
 		GU_Agent::Matrix4ArrayConstPtr xforms;
 		if ( !agent->computeWorldTransforms( xforms ) || !xforms )
 		{
-			++c.agentFailed;
+			st.diagnostics.add( Warning::AgentNoBody );
 			continue;
 		}
 		const size_t n = static_cast<size_t>( xforms->size() );
@@ -595,7 +595,7 @@ void syncAgentBodies( Box3DSharedState& st, Box3DObjectSync& os, int objectId, c
 		{
 			if ( !readShapes() )
 			{
-				++c.agentNoShapes;
+				st.diagnostics.add( Warning::AgentNoShapes );
 				continue;
 			}
 			ensureNow();
@@ -659,7 +659,7 @@ void syncAgentBodies( Box3DSharedState& st, Box3DObjectSync& os, int objectId, c
 				if ( !shape || ti >= rest.hasPivot.size() || !rest.hasPivot[ti] ||
 					 !planBody( world, *shape, now[ti].data(), rest.pivots[ti].data(), plan ) )
 				{
-					++c.agentFailed;
+					st.diagnostics.add( Warning::AgentNoBody );
 					continue;
 				}
 				if ( !haveProps )
@@ -691,7 +691,7 @@ void syncAgentBodies( Box3DSharedState& st, Box3DObjectSync& os, int objectId, c
 				if ( !h )
 				{
 					st.mirror.erase( res.index );
-					++c.agentFailed;
+					st.diagnostics.add( Warning::AgentNoBody );
 					continue;
 				}
 				entry->setPose( plan.pose );
@@ -714,7 +714,7 @@ void syncAgentBodies( Box3DSharedState& st, Box3DObjectSync& os, int objectId, c
 						{
 							const float lin[3] = { v( 3 * t ), v( 3 * t + 1 ), v( 3 * t + 2 ) },
 										ang[3] = { w( 3 * t ), w( 3 * t + 1 ), w( 3 * t + 2 ) };
-							world.setVelocityByHandle( h, lin, ang );
+							world.setVelocity( h, lin, ang );
 							std::copy( lin, lin + 3, entry->lin );
 							std::copy( ang, ang + 3, entry->ang );
 							// An animated body: the velocity is the animation's, cleared
@@ -724,7 +724,6 @@ void syncAgentBodies( Box3DSharedState& st, Box3DObjectSync& os, int objectId, c
 						}
 					}
 				}
-				++c.agentBodies;
 				++c.added;
 			}
 			else if ( entry->handle )

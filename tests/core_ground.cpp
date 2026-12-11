@@ -77,13 +77,13 @@ int main()
 		const BodyHandle hs = addDynamic( w, ball, b );
 		const BodyHandle hc = addDynamic( w, cap, c );
 		run( w, 240 );
-		CHECK( w.getTransformByHandle( hb, p, q ) );
+		CHECK( w.getTransform( hb, p, q ) );
 		std::printf( "box on plane      y=%.4f\n", p[1] );
 		CHECK( std::fabs( p[1] - 0.5 ) < 0.03 );
-		CHECK( w.getTransformByHandle( hs, p, q ) );
+		CHECK( w.getTransform( hs, p, q ) );
 		std::printf( "sphere on plane   y=%.4f\n", p[1] );
 		CHECK( std::fabs( p[1] - 0.5 ) < 0.03 );
-		CHECK( w.getTransformByHandle( hc, p, q ) );
+		CHECK( w.getTransform( hc, p, q ) );
 		std::printf( "capsule on plane  y=%.4f\n", p[1] );
 		CHECK( std::fabs( p[1] - 0.75 ) < 0.03 );
 	}
@@ -97,7 +97,7 @@ int main()
 		const double s[3] = { 0, 6, 0 };
 		const BodyHandle hs = addDynamic( w, ball, s );
 		run( w, 240 );
-		CHECK( w.getTransformByHandle( hs, p, q ) );
+		CHECK( w.getTransform( hs, p, q ) );
 		std::printf( "sphere on raised  y=%.4f\n", p[1] );
 		CHECK( std::fabs( p[1] - 3.5 ) < 0.03 );
 	}
@@ -110,7 +110,7 @@ int main()
 		const double s[3] = { 2, 3, 0 };
 		const BodyHandle hs = addDynamic( w, ball, s );
 		run( w, 90 );
-		CHECK( w.getTransformByHandle( hs, p, q ) );
+		CHECK( w.getTransform( hs, p, q ) );
 		std::printf( "sphere on slope   x=%.4f y=%.4f\n", p[0], p[1] );
 		CHECK( p[0] < 1.0 );
 		// Resting on the surface y = tan(0.4) x, half a diameter off it along the
@@ -129,7 +129,7 @@ int main()
 		const double s[3] = { 0.3, 3, 0 };
 		const BodyHandle hs = addDynamic( w, ball, s );
 		run( w, 600 );
-		CHECK( w.getTransformByHandle( hs, p, q ) );
+		CHECK( w.getTransform( hs, p, q ) );
 		std::printf( "sphere in trough  x=%.4f y=%.4f\n", p[0], p[1] );
 		CHECK( std::fabs( p[0] ) < 0.05 );
 		CHECK( std::fabs( p[1] - 0.5 / std::cos( quarter ) ) < 0.05 );
@@ -146,9 +146,9 @@ int main()
 		const double s[3] = { 0, 5, 0 };
 		const BodyHandle hs = addDynamic( w, pea, s );
 		const float v[3] = { 0, -400, 0 }, zero[3] = { 0, 0, 0 };
-		CHECK( w.setVelocityByHandle( hs, v, zero ) );
+		CHECK( w.setVelocity( hs, v, zero ) );
 		run( w, 30 );
-		CHECK( w.getTransformByHandle( hs, p, q ) );
+		CHECK( w.getTransform( hs, p, q ) );
 		std::printf( "fast sphere       y=%.4f\n", p[1] );
 		CHECK( p[1] > 0.05 );
 	}
@@ -178,10 +178,10 @@ int main()
 			const BodyHandle h = w.createBody( dyn, s, r );
 			CHECK( w.createHullShape( h, dyn, hull ) );
 			const float v[3] = { 0.5f, -1.0f, 0.2f }, spin[3] = { 2.0f, 1.0f, -3.0f };
-			CHECK( w.setVelocityByHandle( h, v, spin ) );
+			CHECK( w.setVelocity( h, v, spin ) );
 			run( w, 360 );
 			// The lowest vertex of the hull in the world.
-			CHECK( w.getTransformByHandle( h, p, q ) );
+			CHECK( w.getTransform( h, p, q ) );
 			double low = 1e9;
 			for ( int i = 0; i < count; ++i )
 			{
@@ -195,7 +195,7 @@ int main()
 			std::printf( "hull %2d lowest vertex y=%.4f\n", trial, low );
 			CHECK( low > -0.02 && low < 0.05 );
 			float lin[3] = {}, ang[3] = {};
-			CHECK( w.getVelocityByHandle( h, lin, ang ) );
+			CHECK( w.getVelocity( h, lin, ang ) );
 			CHECK( std::fabs( lin[1] ) < 0.05f );
 		}
 	}
@@ -216,10 +216,10 @@ int main()
 		const BodyHandle hin = addDynamic( w, ball, in );
 		const BodyHandle hout = addDynamic( w, ball, out );
 		run( w, 240 );
-		CHECK( w.getTransformByHandle( hin, p, q ) );
+		CHECK( w.getTransform( hin, p, q ) );
 		std::printf( "ball on a 4 wide ground    y=%.4f\n", p[1] );
 		CHECK( std::fabs( p[1] - 0.5 ) < 0.03 );
-		CHECK( w.getTransformByHandle( hout, p, q ) );
+		CHECK( w.getTransform( hout, p, q ) );
 		std::printf( "ball past its edge         y=%.4f\n", p[1] );
 		CHECK( p[1] < -5.0 );
 		// Sizes that are zero, negative or not numbers fall back to the limits.
@@ -240,7 +240,7 @@ int main()
 		const BodySettings dyn;
 		const BodyHandle d = w.createBody( dyn, origin, qid );
 		CHECK( !w.createShape( d, dyn, groundSpec() ) );
-		CHECK( w.shapeCountByHandle( d ) == 0 );
+		CHECK( w.shapeCount( d ) == 0 );
 	}
 
 	return fails ? 1 : 0;

@@ -123,7 +123,7 @@ static bool run( int workers, Pool* pool, std::vector<double>& out )
 	{
 		double p[3];
 		float q[4];
-		w.getTransform( b, p, q );
+		w.getBodyTransform( b, p, q );
 		out.insert( out.end(), p, p + 3 );
 	}
 	return true;

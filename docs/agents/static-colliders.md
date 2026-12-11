@@ -21,9 +21,9 @@ relationship's whole group each time, which cost 60 ms a step for 2000 RBD Objec
 * Material (`affectorBodySettings`): a Box3D Data on the affector, else its `PhysicalParms` Friction / Bounce, else
   `nodeBodyDefaults()`. Bodies start static.
 * Moving: a mesh affector whose pose changes (`Box3DAffectorBody::movable`: a rigid transform, not a height field or
-  ground) is retyped kinematic on its first move and driven by `setTargetTransformByHandle(pose, stepDt)` each change,
+  ground) is retyped kinematic on its first move and driven by `setTargetTransform(pose, stepDt)` each change,
   so it pushes what it touches, as Bullet does; the velocity is cleared on the first step without one (`driven`).
-  Height fields and grounds are teleported (`setTransformByHandle`). An inactive RBD Object (Create Active Object off)
+  Height fields and grounds are teleported (`setTransform`). An inactive RBD Object (Create Active Object off)
   is one of these. Tests `bullet_inactive_push` (a box carried at 2
   and 10 m/s as Bullet does), `rbd_object_active`.
   A new mesh is built at its pose before the step (`usePreviousPose`), as `current_P` is, and driven from there (test
@@ -42,7 +42,7 @@ relationship's whole group each time, which cost 60 ms a step for 2000 RBD Objec
 
 **Meshes.** Polygons fan-triangulated; Houdini front faces are clockwise and Box3D's one-sided meshes want
 counter-clockwise, so triangles are flipped. A rotation + positive per-axis scale
-(`decomposeScaledRigid`, Box3DAffectorMath.h) goes to the body pose and the mesh scale (`setMeshScaleByHandle`), so an
+(`decomposeScaledRigid`, Box3DAffectorMath.h) goes to the body pose and the mesh scale (`setMeshScale`), so an
 animated transform never rebuilds the mesh; shear or a mirror is baked into the vertices. Either way the body sits
 where the mesh's origin lands ([bodies.md](bodies.md), "Double precision"). Signature: P and
 primitive-list data ids, counts, friction / bounce (test `collider_friction_edit`), and the matrix when baked.
@@ -65,7 +65,7 @@ position through the object's transform, radius `pscale` (`kMinPointRadius` when
 ignored), as RBD Bullet Solver sizes them. A still particle is a static body: a kinematic one links every body it
 touches into one island, so a pile on a floor of them stays awake long after it settles (in `bench.py
 particles:n=3468,frames=160` 948 boxes still move at frame 160 with kinematic spheres, 396 with static ones). A moved particle is retyped kinematic and gets
-`setTargetTransformByHandle` over the step, so it pushes what it touches; a stopped one has its velocity cleared, and
+`setTargetTransform` over the step, so it pushes what it touches; a stopped one has its velocity cleared, and
 the next step it has not moved it is static again. A new `pscale` rebuilds the sphere, and a dead particle (`dead`, or
 gone from the geometry) loses its body. Material as for any affector. One way: the particles are infinite mass, so a box
 they hit is carried at their speed (Bullet's ends slower: 7.5 m against 5.1 m in `point_affectors`), and nothing is

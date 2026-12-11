@@ -20,7 +20,7 @@ Sub-stages are written out with their whole path (opening an event inside anothe
   Dropping Sticky Welds (only with welds to drop), Planning Groups, Merging Groups, Filtering
   Glue Contacts); Driving Joints (motors, re-aimed joints, moving world anchors); Updating Motion Limits (the drag, wind
   and limit attributes); Estimating Glue Breaks (`estimateGlueBreaks`: Preparing, the glue groups and compounds;
-  Marking Bodies; Updating Contacts, `collideMarked`; Reading Points, `closingPointsByHandle`;
+  Marking Bodies; Updating Contacts, `collideMarked`; Reading Points, `closingPoints`;
   Estimating, the per-point impulses), Advancing Glue, Breaking Glue (only
   with bonds to break); Updating Sticky
   Collisions (and which points have a `__pin`).

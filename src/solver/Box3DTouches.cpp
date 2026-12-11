@@ -106,7 +106,7 @@ public:
 		if ( !c.built )
 		{
 			c.built = true;
-			myState.world.shapeKeysByHandle( body, myKeys );
+			myState.world.shapeKeys( body, myKeys );
 			for ( const Box3DCompoundMember& m : c.compound->members )
 				for ( int i = m.shapeFirst; i < m.shapeFirst + m.shapeCount; ++i )
 					if ( m.entry && static_cast<size_t>( i ) < myKeys.size() )
@@ -338,8 +338,8 @@ void recordTouches( Box3DSharedState& st, SIM_ObjectArray& objects )
 	std::unordered_map<Box3DBodyMirror*, Ids> byPiece;
 	for ( const b3dop::BodyHandle body : dirty )
 	{
-		st.world.touchingByHandle( body, touching );
-		if ( void* userData = st.world.bodyUserDataByHandle( body ) )
+		st.world.touching( body, touching );
+		if ( void* userData = st.world.bodyUserData( body ) )
 		{
 			Box3DBodyMirror* m = static_cast<Box3DBodyMirror*>( userData );
 			// A glued piece's own body is disabled: it is read through its compound's body below.

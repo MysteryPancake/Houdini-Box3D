@@ -20,12 +20,6 @@ inline constexpr const char* kPinAttribName = "__pin";
 inline constexpr const char* kPinGroup = "pinconstraints";
 void readPinsOf( Box3DObjectSync& os, const GU_Detail* gdp );
 void refreshPins( Box3DSharedState& st );
-// What a frame could not pin, for the node's warnings.
-struct PinStats
-{
-	int noName = 0;	   // a piece with no point `name`, or sharing it
-	int noNetwork = 0; // no constraint network with the Glue, Hard or Soft data the pin needs
-};
-PinStats updatePins( Box3DSharedState& st, SIM_ObjectArray& objects );
+void updatePins( Box3DSharedState& st, SIM_ObjectArray& objects );
 
 } // namespace box3dsolver

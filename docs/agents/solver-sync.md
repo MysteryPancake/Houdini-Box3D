@@ -37,7 +37,7 @@ The per-object sync pass, the skip fingerprint and threading. The step order:
    with the point that last owned it. An animated kinematic body that is settled the same way except for its pose gets
    its target set here (`driveSlot`: the target, or the velocity cleared when it stops), and is listed by pass 2 the
    same way. Box3D's target call takes no lock: on an awake body it reads that body and writes its velocity, so distinct
-   bodies run in parallel (`setAwakeTargetTransformByHandle`, `clearVelocityByHandle`, which never wakes a body). An
+   bodies run in parallel (`setAwakeTargetTransform`, `clearVelocity`, which never wakes a body). An
    asleep or disabled body would have to wake, which moves bodies between Box3D's solver sets, so it stays with pass 2.
 6. **Pass 2** (`ApplyPass`; serial, in body id order, point order for equal ids, so the bodies are created in the same
    order whatever order the points are in and the result does not depend on it, test `point_order`; the `name` index
@@ -45,8 +45,8 @@ The per-object sync pass, the skip fingerprint and threading. The step order:
    duplicate `id` -> counted, first wins (test `duplicate_id_first_point_wins`); non-finite `P` -> counted, its body
    removed; `dead` -> queued for deletion, its body removed; unknown key -> `addPointBody`; known key ->
    `updateExistingBody`: mid-simulation updates (shape rebuild, then settings), type change (`wantedType`), then the
-   animated target or an external edit (`poseDiffers`, eps 1e-5, q and -q equal -> `setTransformByHandle` only if the
-   place differs (`placeDiffers`: a `v` / `w` edit alone is not a move), then `setVelocityByHandle`). Both paths then
+   animated target or an external edit (`poseDiffers`, eps 1e-5, q and -q equal -> `setTransform` only if the
+   place differs (`placeDiffers`: a `v` / `w` edit alone is not a move), then `setVelocity`). Both paths then
    share one tail: point bookkeeping and stamp, queued point writes, the object's body list. When the scan has at
    least `kMinBulkCreate` points and the mirror holds at most a quarter as many bodies (a first frame, a rebuild),
    pass 2 runs between `beginBulkCreate` / `endBulkCreate` (a scope guard in `syncObject`): the new bodies'

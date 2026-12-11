@@ -10,7 +10,7 @@ does to a body is in [bodies.md](bodies.md); forces in [forces-affectors.md](for
 (contact detection), so collisions are found `fps * Substeps` times a second. *Constraint Iterations* (`solverpasses`)
 is Box3D's own `subStepCount`: each pass is a smaller time step for the contact / joint solve, not another iteration
 at the same positions (Box3D runs one solve and one relax per pass). Not to be confused with `restitutionIterations`.
-Kinematic targets (`setTargetTransformByHandle`) and the Glue impact decay use the whole frame's `stepDt`, so they
+Kinematic targets (`setTargetTransform`) and the Glue impact decay use the whole frame's `stepDt`, so they
 hold for any Substeps. Box3D clears its move, joint and hit events at the start of every step, so each is merged after
 every Box3D step: moves by body, joints over their force / torque threshold destroyed right after the step they broke
 in (`breakJointsInStep`, so later steps run without them) and listed in `brokenThisFrame` (marked broken once, in
@@ -40,7 +40,7 @@ world.step         n = Substeps (`substeps`, at least 1; 1 when stepDt is 0). Ea
                    forces every step), b3World_Step(stepDt / n, subSteps = Constraint Iterations), then its move events are merged
                    into st.moves by body (Box3D clears them every step; the last event wins, so fell-asleep survives).
                    applyExternalForces (Use Force DOPs): SIM_Force data per object -> getForce at each dynamic body's
-                   centre of mass, plus point force / torque -> applyForceByHandle
+                   centre of mass, plus point force / torque -> applyForce
 expandCompoundMoves  Glue as One Body: a move event per piece of a moved compound (glue-compound.md)
 writeResultsBack   awake dynamic bodies (move events): P / orient / v / w / packed transform / awake; animated pieces: v / w
 advanceGlue        the frame's hits make each Glue bond's `impact`
@@ -70,7 +70,7 @@ draws the same from its own import.
 
 **Export Contact Points** (`exportcontacts`, Visualization tab; `Box3DContactExport.cpp`). Each step, after Recording
 Impacts and before the point deletions (`piece` is a point number), every object's `kContactsDataName` (`Box3DContacts`)
-geometry is rewritten as one point per manifold point of the last Box3D step (`manifoldPointsByHandle`, speculative
+geometry is rewritten as one point per manifold point of the last Box3D step (`manifoldPoints`, speculative
 points included): `N` from the piece into what it touches, `separation`, `impulse`, `persisted`, `manifold`, `triangle`,
 `feature`, `piece`, `otherobjid`, `otherpiece` (point numbers, -1 for the ground or an agent's rig transform; a
 compound's side is the piece whose shape the point is on). Only live dynamic bodies and compound bodies are walked

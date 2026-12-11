@@ -31,21 +31,21 @@ void testFastRotation()
 	const double pa[3] = { 0, 0, 0 }, pb[3] = { 5, 0, 0 };
 	const BodyHandle a = rw.createBody( capped, pa, qid ), b = rw.createBody( fast, pb, qid );
 	CHECK( rw.createShape( a, capped, ball ) && rw.createShape( b, fast, ball ) );
-	CHECK( !rw.fastRotationByHandle( a ) && rw.fastRotationByHandle( b ) );
+	CHECK( !rw.fastRotation( a ) && rw.fastRotation( b ) );
 	const float v0[3] = { 0, 0, 0 }, spin[3] = { 0, 100, 0 }; // rad/s
-	CHECK( rw.setVelocityByHandle( a, v0, spin ) && rw.setVelocityByHandle( b, v0, spin ) );
+	CHECK( rw.setVelocity( a, v0, spin ) && rw.setVelocity( b, v0, spin ) );
 	const float dt = 1.0f / 60.0f,
 				cap = 0.25f * 3.14159265f / dt; // B3_MAX_ROTATION per step
 	rw.step( dt );
 	float lin[3], ang[3];
-	CHECK( rw.getVelocityByHandle( a, lin, ang ) && std::fabs( ang[1] - cap ) < 0.01f * cap );
-	CHECK( rw.getVelocityByHandle( b, lin, ang ) && std::fabs( ang[1] - 100.0f ) < 0.5f );
+	CHECK( rw.getVelocity( a, lin, ang ) && std::fabs( ang[1] - cap ) < 0.01f * cap );
+	CHECK( rw.getVelocity( b, lin, ang ) && std::fabs( ang[1] - 100.0f ) < 0.5f );
 	// live: turning it on lets a capped body spin up again
-	rw.setFastRotationByHandle( a, true );
-	CHECK( rw.fastRotationByHandle( a ) );
-	CHECK( rw.setVelocityByHandle( a, v0, spin ) );
+	rw.setFastRotation( a, true );
+	CHECK( rw.fastRotation( a ) );
+	CHECK( rw.setVelocity( a, v0, spin ) );
 	rw.step( dt );
-	CHECK( rw.getVelocityByHandle( a, lin, ang ) && std::fabs( ang[1] - 100.0f ) < 0.5f );
+	CHECK( rw.getVelocity( a, lin, ang ) && std::fabs( ang[1] - 100.0f ) < 0.5f );
 	std::printf( "fast rotation checks done\n" );
 }
 
@@ -76,19 +76,19 @@ void testFixedRotation()
 	const double pa[3] = { -3, 1.5, 0 }, pb[3] = { 3, 1.5, 0 };
 	const BodyHandle a = rw.createBody( free, pa, tilt ), b = rw.createBody( fixed, pb, tilt );
 	CHECK( rw.createShape( a, free, cube ) && rw.createShape( b, fixed, cube ) );
-	CHECK( !rw.fixedRotationByHandle( a ) && rw.fixedRotationByHandle( b ) );
+	CHECK( !rw.fixedRotation( a ) && rw.fixedRotation( b ) );
 	// A mass override (as the solver applies for `density` and
 	// `inertialtensorstiffness`) keeps the flag.
-	CHECK( rw.applyMassByHandle( b, 1000.0f, true, 1.0f ) && rw.fixedRotationByHandle( b ) );
+	CHECK( rw.applyMass( b, 1000.0f, true, 1.0f ) && rw.fixedRotation( b ) );
 
 	const float v0[3] = { 0, 0, 0 }, spin[3] = { 0, 5, 0 };
-	CHECK( rw.setVelocityByHandle( b, v0, spin ) ); // Box3D ignores the spin
+	CHECK( rw.setVelocity( b, v0, spin ) ); // Box3D ignores the spin
 	for ( int i = 0; i < 120; ++i )
 		rw.step( 1.0f / 60.0f );
 
 	double p[3];
 	float qa[4], qb[4], lin[3], ang[3];
-	CHECK( rw.getTransformByHandle( a, p, qa ) && rw.getTransformByHandle( b, p, qb ) );
+	CHECK( rw.getTransform( a, p, qa ) && rw.getTransform( b, p, qb ) );
 	const float tiltA = 2.0f * std::asin( std::fabs( qa[2] ) ) / kDegToRad;
 	const float tiltB = 2.0f * std::asin( std::fabs( qb[2] ) ) / kDegToRad;
 	std::printf( "fixed rotation: free box tilt %.2f deg, fixed box tilt %.2f deg, fixed box y %.3f\n", tiltA, tiltB,
@@ -98,14 +98,14 @@ void testFixedRotation()
 	// It rests on its lowest corner: half the box's diagonal in the xy plane.
 	const double corner = 0.5 * ( std::cos( 2.0 * half ) + std::sin( 2.0 * half ) );
 	CHECK( std::fabs( p[1] - corner ) < 0.05 );
-	CHECK( rw.getVelocityByHandle( b, lin, ang ) && ang[0] == 0.0f && ang[1] == 0.0f && ang[2] == 0.0f );
+	CHECK( rw.getVelocity( b, lin, ang ) && ang[0] == 0.0f && ang[1] == 0.0f && ang[2] == 0.0f );
 
 	// live: turning it off lets the body spin
-	rw.setFixedRotationByHandle( b, false );
-	CHECK( !rw.fixedRotationByHandle( b ) );
-	CHECK( rw.setVelocityByHandle( b, v0, spin ) );
+	rw.setFixedRotation( b, false );
+	CHECK( !rw.fixedRotation( b ) );
+	CHECK( rw.setVelocity( b, v0, spin ) );
 	rw.step( 1.0f / 60.0f );
-	CHECK( rw.getVelocityByHandle( b, lin, ang ) && std::fabs( ang[1] ) > 1.0f );
+	CHECK( rw.getVelocity( b, lin, ang ) && std::fabs( ang[1] ) > 1.0f );
 	std::printf( "fixed rotation checks done\n" );
 }
 
@@ -254,15 +254,15 @@ void testCcdThreshold()
 		const BodyHandle c = cw.createBody( fast, cp, qid );
 		CHECK( cw.createShape( c, fast, cube ) );
 		if ( liveSet )
-			cw.setCcdThresholdByHandle( c, threshold );
-		CHECK( std::fabs( cw.ccdThresholdByHandle( c ) - threshold ) < 1e-6f );
+			cw.setCcdThreshold( c, threshold );
+		CHECK( std::fabs( cw.ccdThreshold( c ) - threshold ) < 1e-6f );
 		const float v[3] = { 300, 0, 0 }, spin[3] = { 0, 0, 0 }; // 5 m per 1/60 step
-		CHECK( cw.setVelocityByHandle( c, v, spin ) );
+		CHECK( cw.setVelocity( c, v, spin ) );
 		for ( int i = 0; i < 3; ++i )
 			cw.step( 1.0f / 60.0f );
 		double p[3];
 		float q[4];
-		CHECK( cw.getTransformByHandle( c, p, q ) );
+		CHECK( cw.getTransform( c, p, q ) );
 		return p[0];
 	};
 	CHECK( run( 0.5f, false ) < 0.0 );	  // stopped by the wall
@@ -276,11 +276,11 @@ void testCcdThreshold()
 		BodySettings b;
 		b.props.ccdThreshold = -1.0f; // invalid: Box3D's default, no assert
 		const BodyHandle h = cw.createBody( b, p0, qid );
-		CHECK( std::fabs( cw.ccdThresholdByHandle( h ) - 0.5f ) < 1e-6f );
-		cw.setCcdThresholdByHandle( h, 0.1f );
-		CHECK( std::fabs( cw.ccdThresholdByHandle( h ) - 0.1f ) < 1e-6f );
-		cw.setCcdThresholdByHandle( h, std::nanf( "" ) );
-		CHECK( std::fabs( cw.ccdThresholdByHandle( h ) - 0.5f ) < 1e-6f );
+		CHECK( std::fabs( cw.ccdThreshold( h ) - 0.5f ) < 1e-6f );
+		cw.setCcdThreshold( h, 0.1f );
+		CHECK( std::fabs( cw.ccdThreshold( h ) - 0.1f ) < 1e-6f );
+		cw.setCcdThreshold( h, std::nanf( "" ) );
+		CHECK( std::fabs( cw.ccdThreshold( h ) - 0.5f ) < 1e-6f );
 	}
 	std::printf( "ccd threshold checks done\n" );
 }
@@ -319,14 +319,14 @@ void testCollisionFiltering()
 		fw.step( 1.0f / 60.0f );
 	double p[3];
 	float q[4];
-	CHECK( fw.getTransformByHandle( d2, p, q ) && std::fabs( p[1] - 0.5 ) < 0.1 ); // fell through d1 onto the ground
+	CHECK( fw.getTransform( d2, p, q ) && std::fabs( p[1] - 0.5 ) < 0.1 ); // fell through d1 onto the ground
 	// the default filter: d2 now collides with d1, so the two are pushed apart
 	// (they overlap exactly, so the direction is Box3D's choice)
-	fw.setFilterByHandle( d2, CollisionFilter() );
+	fw.setFilter( d2, CollisionFilter() );
 	for ( int i = 0; i < 300; ++i )
 		fw.step( 1.0f / 60.0f );
 	double o[3];
-	CHECK( fw.getTransformByHandle( d2, p, q ) && fw.getTransformByHandle( d1, o, q ) );
+	CHECK( fw.getTransform( d2, p, q ) && fw.getTransform( d1, o, q ) );
 	CHECK( std::fabs( p[0] - o[0] ) > 0.9 || std::fabs( p[1] - o[1] ) > 0.9 || std::fabs( p[2] - o[2] ) > 0.9 );
 
 	// groups: the same negative group never collides, whatever the bits; the
@@ -347,18 +347,18 @@ void testCollisionFiltering()
 		CHECK( gw.createShape( n1, neg, cube ) && gw.createShape( n2, neg, cube ) );
 		CHECK( gw.createShape( q1, pos, cube ) && gw.createShape( q2, pos, cube ) );
 		// ...so the positive group's bottom box needs the ground: keep it static
-		gw.setTypeByHandle( q1, BodySettings::Type::Static );
+		gw.setType( q1, BodySettings::Type::Static );
 		for ( int i = 0; i < 180; ++i )
 			gw.step( 1.0f / 60.0f );
 		double pn[3], pq[3];
-		CHECK( gw.getTransformByHandle( n2, pn, q ) && std::fabs( pn[1] - 0.5 ) < 0.1 ); // through n1
-		CHECK( gw.getTransformByHandle( q2, pq, q ) && std::fabs( pq[1] - 1.5 ) < 0.1 ); // stacked on q1
+		CHECK( gw.getTransform( n2, pn, q ) && std::fabs( pn[1] - 0.5 ) < 0.1 ); // through n1
+		CHECK( gw.getTransform( q2, pq, q ) && std::fabs( pq[1] - 1.5 ) < 0.1 ); // stacked on q1
 	}
 
 	// contacts: d1 rests on the ground. Asked from the ground's side, the
 	// normal points from the ground up into d1, with positive impulse
 	std::vector<ContactPoint> cps;
-	CHECK( fw.getContactsByHandle( gh, cps ) > 0 );
+	CHECK( fw.getContacts( gh, cps ) > 0 );
 	bool sawD1 = false;
 	for ( const ContactPoint& c : cps )
 		if ( c.other == d1 )
@@ -372,8 +372,8 @@ void testCollisionFiltering()
 	// manifold points: the same contact from d1's side points down into the
 	// ground, touching, and both bodies list it under one contact key
 	std::vector<ManifoldPointInfo> mps, groundMps;
-	CHECK( fw.manifoldPointsByHandle( d1, mps ) > 0 );
-	CHECK( fw.manifoldPointsByHandle( gh, groundMps ) > 0 );
+	CHECK( fw.manifoldPoints( d1, mps ) > 0 );
+	CHECK( fw.manifoldPoints( gh, groundMps ) > 0 );
 	bool sawGround = false;
 	for ( const ManifoldPointInfo& m : mps )
 		if ( m.other == gh )
@@ -405,8 +405,8 @@ void testCollisionFiltering()
 		if ( c.other == d1 )
 			fromD1 += c.impulse;
 	}
-	CHECK( std::fabs( fw.contactImpulseByHandle( gh, nullptr, 0 ) - total ) <= 1e-3f * total + 1e-6f );
-	CHECK( std::fabs( fw.contactImpulseByHandle( gh, &d1, 1 ) - ( total - fromD1 ) ) <= 1e-3f * total + 1e-6f );
+	CHECK( std::fabs( fw.contactImpulse( gh, nullptr, 0 ) - total ) <= 1e-3f * total + 1e-6f );
+	CHECK( std::fabs( fw.contactImpulse( gh, &d1, 1 ) - ( total - fromD1 ) ) <= 1e-3f * total + 1e-6f );
 
 	// live tuning is harmless and applied
 	WorldSettings tuned;
@@ -438,30 +438,29 @@ void testMassSleepKinematic()
 	const BodyHandle b = mw.createBody( dyn, p0, qid );
 	CHECK( mw.createShape( b, dyn, off ) );
 	float m, c[3], I[3];
-	mw.applyMassByHandle( b, 2.0f, false, 1.0f );
-	CHECK( mw.getMassDataByHandle( b, m, c, I ) && std::fabs( m - 2.0f ) < 1e-4f && std::fabs( c[0] - 1.0f ) < 1e-4f );
+	mw.applyMass( b, 2.0f, false, 1.0f );
+	CHECK( mw.getMassData( b, m, c, I ) && std::fabs( m - 2.0f ) < 1e-4f && std::fabs( c[0] - 1.0f ) < 1e-4f );
 	const float Ixx = I[0], Iyy = I[1]; // cube: 2 * (1+1)/12 = 1/3 each
 	CHECK( std::fabs( Ixx - 1.0f / 3.0f ) < 1e-3f && std::fabs( Iyy - 1.0f / 3.0f ) < 1e-3f );
-	mw.applyMassByHandle( b, 2.0f, true, 1.0f ); // centre moved to the origin
-	CHECK( mw.getMassDataByHandle( b, m, c, I ) && std::fabs( c[0] ) < 1e-5f );
+	mw.applyMass( b, 2.0f, true, 1.0f ); // centre moved to the origin
+	CHECK( mw.getMassData( b, m, c, I ) && std::fabs( c[0] ) < 1e-5f );
 	CHECK( std::fabs( I[0] - Ixx ) < 1e-4f && std::fabs( I[1] - ( Iyy + 2.0f ) ) < 1e-3f ); // + m d^2 off the x axis
-	mw.applyMassByHandle( b, 2.0f, false, 3.0f );											// inertialtensorstiffness 3
-	CHECK( mw.getMassDataByHandle( b, m, c, I ) && std::fabs( I[0] - 3.0f * Ixx ) < 1e-3f &&
-		   std::fabs( m - 2.0f ) < 1e-4f );
+	mw.applyMass( b, 2.0f, false, 3.0f );													// inertialtensorstiffness 3
+	CHECK( mw.getMassData( b, m, c, I ) && std::fabs( I[0] - 3.0f * Ixx ) < 1e-3f && std::fabs( m - 2.0f ) < 1e-4f );
 
 	// sleep threshold: set, back to Box3D's default, and from BodySettings at
 	// creation
-	const float def = mw.sleepThresholdByHandle( b );
-	mw.setSleepThresholdByHandle( b, 0.2f );
-	CHECK( std::fabs( mw.sleepThresholdByHandle( b ) - 0.2f ) < 1e-6f );
-	mw.setSleepThresholdByHandle( b, -1.0f );
-	CHECK( mw.sleepThresholdByHandle( b ) == def );
+	const float def = mw.sleepThreshold( b );
+	mw.setSleepThreshold( b, 0.2f );
+	CHECK( std::fabs( mw.sleepThreshold( b ) - 0.2f ) < 1e-6f );
+	mw.setSleepThreshold( b, -1.0f );
+	CHECK( mw.sleepThreshold( b ) == def );
 	BodySettings sleepy;
 	sleepy.props.sleepThreshold = 0.5f;
 	const double ps[3] = { -5, 10, 0 };
 	const BodyHandle sb = mw.createBody( sleepy, ps, qid );
-	CHECK( sb && std::fabs( mw.sleepThresholdByHandle( sb ) - 0.5f ) < 1e-6f );
-	mw.setBulletByHandle( sb, true );
+	CHECK( sb && std::fabs( mw.sleepThreshold( sb ) - 0.5f ) < 1e-6f );
+	mw.setBullet( sb, true );
 
 	// kinematic target: moves there in one step, then keeps the velocity until
 	// stopped
@@ -472,30 +471,30 @@ void testMassSleepKinematic()
 	ShapeSpec cube;
 	CHECK( mw.createShape( k, kin, cube ) );
 	const double k1[3] = { 5, 1, 0 };
-	mw.setTargetTransformByHandle( k, k1, qid, 1.0f / 60.0f );
+	mw.setTargetTransform( k, k1, qid, 1.0f / 60.0f );
 	mw.step( 1.0f / 60.0f );
 	double p[3];
 	float q[4], lin[3], ang[3];
-	CHECK( mw.getTransformByHandle( k, p, q ) && std::fabs( p[1] - 1.0 ) < 1e-3 );
-	CHECK( mw.getVelocityByHandle( k, lin, ang ) && std::fabs( lin[1] - 60.0f ) < 0.1f );
+	CHECK( mw.getTransform( k, p, q ) && std::fabs( p[1] - 1.0 ) < 1e-3 );
+	CHECK( mw.getVelocity( k, lin, ang ) && std::fabs( lin[1] - 60.0f ) < 0.1f );
 
 	// The calls the sync makes from several threads: a target on an awake body
-	// sets its velocity as setTargetTransformByHandle does; an asleep body is
+	// sets its velocity as setTargetTransform does; an asleep body is
 	// refused and stays asleep; clearing a velocity never wakes a body.
 	const double k2[3] = { 5, 2, 0 };
-	CHECK( mw.setAwakeTargetTransformByHandle( k, k2, qid, 1.0f / 60.0f ) );
-	CHECK( mw.getVelocityByHandle( k, lin, ang ) && std::fabs( lin[1] - 60.0f ) < 0.1f );
-	mw.clearVelocityByHandle( k );
-	CHECK( mw.getVelocityByHandle( k, lin, ang ) && lin[1] == 0.0f && mw.isAwakeByHandle( k ) );
+	CHECK( mw.setAwakeTargetTransform( k, k2, qid, 1.0f / 60.0f ) );
+	CHECK( mw.getVelocity( k, lin, ang ) && std::fabs( lin[1] - 60.0f ) < 0.1f );
+	mw.clearVelocity( k );
+	CHECK( mw.getVelocity( k, lin, ang ) && lin[1] == 0.0f && mw.isAwake( k ) );
 	BodySettings kinAsleep = kin;
 	kinAsleep.startAwake = false;
 	const double s0[3] = { 8, 0, 0 };
 	const BodyHandle ks = mw.createBody( kinAsleep, s0, qid );
-	CHECK( ks && mw.createShape( ks, kinAsleep, cube ) && !mw.isAwakeByHandle( ks ) );
+	CHECK( ks && mw.createShape( ks, kinAsleep, cube ) && !mw.isAwake( ks ) );
 	const double s1[3] = { 8, 1, 0 };
-	CHECK( !mw.setAwakeTargetTransformByHandle( ks, s1, qid, 1.0f / 60.0f ) && !mw.isAwakeByHandle( ks ) );
-	mw.clearVelocityByHandle( ks );
-	CHECK( !mw.isAwakeByHandle( ks ) );
+	CHECK( !mw.setAwakeTargetTransform( ks, s1, qid, 1.0f / 60.0f ) && !mw.isAwake( ks ) );
+	mw.clearVelocity( ks );
+	CHECK( !mw.isAwake( ks ) );
 	std::printf( "mass / sleep / kinematic checks done\n" );
 }
 
@@ -529,11 +528,11 @@ void testKinematicBounce()
 		{
 			x += 2.0 * dt;
 			const double target[3] = { x, 0, 0 };
-			w.setTargetTransformByHandle( k, target, qid, dt );
+			w.setTargetTransform( k, target, qid, dt );
 			w.step( dt );
 		}
 		float lin[3], ang[3];
-		CHECK( w.getVelocityByHandle( d, lin, ang ) );
+		CHECK( w.getVelocity( d, lin, ang ) );
 		// Bounce 0: carried at 2 m/s. Bounce 0.5 (the default mixing is the
 		// lower of the two): thrown off at 2 + 0.5 * 2.
 		const float expected = bounce > 0.0f ? 3.0f : 2.0f;
@@ -557,21 +556,21 @@ void testExternalForces()
 	const double at[3] = { 1, 2, 3 };
 	const BodyHandle b = fw.createBody( dyn, at, qid );
 	CHECK( b && fw.createShape( b, dyn, cube ) );
-	const float mass = fw.massByHandle( b );
+	const float mass = fw.mass( b );
 	CHECK( std::fabs( mass - 1.0f ) < 1e-4f );
 
-	// bodyStateByHandle returns what the single getters do; the centre of mass
+	// bodyState returns what the single getters do; the centre of mass
 	// of a centred cube is its origin
 	{
 		BodyState bs;
 		float l0[3], a0[3];
-		CHECK( fw.bodyStateByHandle( b, bs ) && fw.getVelocityByHandle( b, l0, a0 ) );
-		CHECK( bs.awake == fw.isAwakeByHandle( b ) && bs.mass == fw.massByHandle( b ) );
+		CHECK( fw.bodyState( b, bs ) && fw.getVelocity( b, l0, a0 ) );
+		CHECK( bs.awake == fw.isAwake( b ) && bs.mass == fw.mass( b ) );
 		CHECK( near( bs.com[0], 1 ) && near( bs.com[1], 2 ) && near( bs.com[2], 3 ) );
 		CHECK( bs.lin[0] == l0[0] && bs.lin[1] == l0[1] && bs.lin[2] == l0[2] && bs.ang[1] == a0[1] );
 		BodyState untouched;
 		untouched.mass = 42.0f;
-		CHECK( !fw.bodyStateByHandle( 0, untouched ) && untouched.mass == 42.0f );
+		CHECK( !fw.bodyState( 0, untouched ) && untouched.mass == 42.0f );
 	}
 
 	// a force acts for the coming step only: v = F / m * dt after one step,
@@ -579,49 +578,49 @@ void testExternalForces()
 	const float dt = 1.0f / 60.0f;
 	const float F[3] = { 12.0f, 0, 0 }, none[3] = { 0, 0, 0 };
 	float lin[3], ang[3];
-	fw.applyForceByHandle( b, F, none, false );
+	fw.applyForce( b, F, none, false );
 	fw.step( dt );
-	CHECK( fw.getVelocityByHandle( b, lin, ang ) );
+	CHECK( fw.getVelocity( b, lin, ang ) );
 	CHECK( std::fabs( lin[0] - 12.0f / mass * dt ) < 1e-3f );
 	CHECK( std::fabs( lin[1] ) < 1e-6f && std::fabs( lin[2] ) < 1e-6f );
 	CHECK( std::fabs( ang[0] ) < 1e-6f && std::fabs( ang[1] ) < 1e-6f && std::fabs( ang[2] ) < 1e-6f );
 	const float vAfterOne = lin[0];
 	fw.step( dt ); // not re-applied: Box3D cleared it
-	CHECK( fw.getVelocityByHandle( b, lin, ang ) );
+	CHECK( fw.getVelocity( b, lin, ang ) );
 	CHECK( std::fabs( lin[0] - vAfterOne ) < 1e-4f );
 	std::printf( "force: v after one step %.5f (expected %.5f)\n", vAfterOne, 12.0f / mass * dt );
 
 	// forces add up across calls in one step
 	const float zero[3] = { 0, 0, 0 };
-	fw.setVelocityByHandle( b, zero, zero );
+	fw.setVelocity( b, zero, zero );
 	const float F2[3] = { 0, 3.0f, 0 };
-	fw.applyForceByHandle( b, F2, none, false );
-	fw.applyForceByHandle( b, F2, none, false );
+	fw.applyForce( b, F2, none, false );
+	fw.applyForce( b, F2, none, false );
 	fw.step( dt );
-	CHECK( fw.getVelocityByHandle( b, lin, ang ) );
+	CHECK( fw.getVelocity( b, lin, ang ) );
 	CHECK( std::fabs( lin[1] - 6.0f / mass * dt ) < 1e-3f );
 
 	// a torque spins the body without moving it
-	fw.setVelocityByHandle( b, zero, zero );
+	fw.setVelocity( b, zero, zero );
 	const float T[3] = { 0, 0, 1.0f };
-	fw.applyForceByHandle( b, none, T, false );
+	fw.applyForce( b, none, T, false );
 	fw.step( dt );
-	CHECK( fw.getVelocityByHandle( b, lin, ang ) );
+	CHECK( fw.getVelocity( b, lin, ang ) );
 	CHECK( ang[2] > 0.0f );
 	CHECK( std::fabs( lin[0] ) < 1e-5f && std::fabs( lin[1] ) < 1e-5f && std::fabs( lin[2] ) < 1e-5f );
 
 	// non-finite components count as 0 (no assert, no NaN)
-	fw.setVelocityByHandle( b, zero, zero );
+	fw.setVelocity( b, zero, zero );
 	const float bad[3] = { std::nanf( "" ), 6.0f, INFINITY };
-	fw.applyForceByHandle( b, bad, bad, false );
+	fw.applyForce( b, bad, bad, false );
 	fw.step( dt );
 	double pp[3];
 	float pq[4];
-	CHECK( fw.getVelocityByHandle( b, lin, ang ) );
+	CHECK( fw.getVelocity( b, lin, ang ) );
 	CHECK( std::isfinite( lin[0] ) && std::isfinite( lin[1] ) && std::isfinite( lin[2] ) );
 	CHECK( std::fabs( lin[1] - 6.0f / mass * dt ) < 1e-3f && lin[0] == 0.0f && lin[2] == 0.0f );
 	CHECK( std::isfinite( ang[0] ) && std::isfinite( ang[1] ) && std::isfinite( ang[2] ) );
-	CHECK( fw.getTransformByHandle( b, pp, pq ) && std::isfinite( pp[0] ) && std::isfinite( pp[1] ) );
+	CHECK( fw.getTransform( b, pp, pq ) && std::isfinite( pp[0] ) && std::isfinite( pp[1] ) );
 
 	// static and kinematic bodies take nothing; handle 0 is harmless
 	BodySettings stat;
@@ -634,13 +633,13 @@ void testExternalForces()
 	const double kp[3] = { 30, 0, 0 };
 	const BodyHandle kb = fw.createBody( kin, kp, qid );
 	CHECK( kb && fw.createShape( kb, kin, cube ) );
-	fw.applyForceByHandle( sb, F, T, true );
-	fw.applyForceByHandle( kb, F, T, true );
-	fw.applyForceByHandle( 0, F, T, true );
+	fw.applyForce( sb, F, T, true );
+	fw.applyForce( kb, F, T, true );
+	fw.applyForce( 0, F, T, true );
 	fw.step( dt );
-	CHECK( fw.getVelocityByHandle( kb, lin, ang ) );
+	CHECK( fw.getVelocity( kb, lin, ang ) );
 	CHECK( lin[0] == 0.0f && ang[2] == 0.0f );
-	CHECK( fw.getVelocityByHandle( sb, lin, ang ) );
+	CHECK( fw.getVelocity( sb, lin, ang ) );
 	CHECK( lin[0] == 0.0f && ang[2] == 0.0f );
 
 	// sleeping: without wake the force is ignored, with wake it wakes the body
@@ -648,17 +647,17 @@ void testExternalForces()
 	const double sleeperPos[3] = { -10, 0, 0 };
 	const BodyHandle sleeper = fw.createBody( dyn, sleeperPos, qid );
 	CHECK( sleeper && fw.createShape( sleeper, dyn, cube ) );
-	for ( int i = 0; i < 300 && fw.isAwakeByHandle( sleeper ); ++i )
+	for ( int i = 0; i < 300 && fw.isAwake( sleeper ); ++i )
 		fw.step( dt );
-	CHECK( !fw.isAwakeByHandle( sleeper ) );
-	fw.applyForceByHandle( sleeper, F, none, false );
+	CHECK( !fw.isAwake( sleeper ) );
+	fw.applyForce( sleeper, F, none, false );
 	fw.step( dt );
-	CHECK( !fw.isAwakeByHandle( sleeper ) );
-	CHECK( fw.getVelocityByHandle( sleeper, lin, ang ) && lin[0] == 0.0f );
-	fw.applyForceByHandle( sleeper, F, none, true );
-	CHECK( fw.isAwakeByHandle( sleeper ) );
+	CHECK( !fw.isAwake( sleeper ) );
+	CHECK( fw.getVelocity( sleeper, lin, ang ) && lin[0] == 0.0f );
+	fw.applyForce( sleeper, F, none, true );
+	CHECK( fw.isAwake( sleeper ) );
 	fw.step( dt );
-	CHECK( fw.getVelocityByHandle( sleeper, lin, ang ) );
+	CHECK( fw.getVelocity( sleeper, lin, ang ) );
 	CHECK( std::fabs( lin[0] - 12.0f / mass * dt ) < 1e-3f );
 
 	// gravity as a force (m * g) falls like the world's own gravity
@@ -670,22 +669,22 @@ void testExternalForces()
 	const BodyHandle ga = gw.createBody( dyn, gp0, qid );
 	const BodyHandle gb = fw2.createBody( dyn, gp0, qid );
 	CHECK( ga && gb && gw.createShape( ga, dyn, cube ) && fw2.createShape( gb, dyn, cube ) );
-	const float gForce[3] = { 0, -9.80665f * fw2.massByHandle( gb ), 0 };
+	const float gForce[3] = { 0, -9.80665f * fw2.mass( gb ), 0 };
 	for ( int i = 0; i < 60; ++i )
 	{
-		fw2.applyForceByHandle( gb, gForce, none, false );
+		fw2.applyForce( gb, gForce, none, false );
 		gw.step( dt );
 		fw2.step( dt );
 	}
 	double ya[3], yb[3];
 	float qa[4], qb[4];
-	CHECK( gw.getTransformByHandle( ga, ya, qa ) && fw2.getTransformByHandle( gb, yb, qb ) );
+	CHECK( gw.getTransform( ga, ya, qa ) && fw2.getTransform( gb, yb, qb ) );
 	std::printf( "gravity: world y=%.4f  as force y=%.4f\n", ya[1], yb[1] );
 	CHECK( std::fabs( ya[1] - yb[1] ) < 0.02 );
 	std::printf( "external force checks done\n" );
 }
 
-// Wind (computeWindByHandle: Box3D's b3Shape_ComputeWind summed over a body's
+// Wind (computeWind: Box3D's b3Shape_ComputeWind summed over a body's
 // shapes).
 void testWind()
 {
@@ -711,7 +710,7 @@ void testWind()
 	wind.velocity[0] = 4.0f;
 	const float area = pi * 0.25f;
 	const float expected = 0.5f * kBox3DAirDensity * area * 16.0f;
-	CHECK( w.computeWindByHandle( s, wind, f, t ) );
+	CHECK( w.computeWind( s, wind, f, t ) );
 	CHECK( near( f[0], expected, 1e-4 ) && near( f[1], 0.0, 1e-6 ) && near( f[2], 0.0, 1e-6 ) );
 	CHECK( near( t[0], 0.0, 1e-6 ) && near( t[1], 0.0, 1e-6 ) && near( t[2], 0.0, 1e-6 ) );
 	std::printf( "wind: sphere force %.5f (expected %.5f)\n", f[0], expected );
@@ -719,24 +718,24 @@ void testWind()
 	// The force scales with the air density; none is no wind.
 	WindParams dense = wind;
 	dense.airDensity = 2.0f * kBox3DAirDensity;
-	CHECK( w.computeWindByHandle( s, dense, f, t ) && near( f[0], 2.0f * expected, 1e-4 ) );
+	CHECK( w.computeWind( s, dense, f, t ) && near( f[0], 2.0f * expected, 1e-4 ) );
 	WindParams vacuum = wind;
 	vacuum.airDensity = 0.0f;
-	CHECK( !w.computeWindByHandle( s, vacuum, f, t ) && f[0] == 0.0f );
+	CHECK( !w.computeWind( s, vacuum, f, t ) && f[0] == 0.0f );
 
 	// The relative speed is capped at maxSpeed; an infinite cap is no cap, a
 	// cap of 0 or NaN no wind.
 	WindParams gale = wind;
 	gale.velocity[0] = 100.0f;
 	gale.maxSpeed = 4.0f;
-	CHECK( w.computeWindByHandle( s, gale, f, t ) && near( f[0], expected, 1e-4 ) );
+	CHECK( w.computeWind( s, gale, f, t ) && near( f[0], expected, 1e-4 ) );
 	WindParams uncapped = wind;
 	uncapped.maxSpeed = INFINITY;
-	CHECK( w.computeWindByHandle( s, uncapped, f, t ) && near( f[0], expected, 1e-4 ) );
+	CHECK( w.computeWind( s, uncapped, f, t ) && near( f[0], expected, 1e-4 ) );
 	uncapped.maxSpeed = 0.0f;
-	CHECK( !w.computeWindByHandle( s, uncapped, f, t ) );
+	CHECK( !w.computeWind( s, uncapped, f, t ) );
 	uncapped.maxSpeed = std::nanf( "" );
-	CHECK( !w.computeWindByHandle( s, uncapped, f, t ) );
+	CHECK( !w.computeWind( s, uncapped, f, t ) );
 
 	// Non-finite components count as 0.
 	WindParams bad = wind;
@@ -745,19 +744,19 @@ void testWind()
 	bad.velocity[2] = 4.0f;
 	bad.drag = std::nanf( "" );
 	bad.lift = INFINITY;
-	CHECK( w.computeWindByHandle( s, bad, f, t ) );
+	CHECK( w.computeWind( s, bad, f, t ) );
 	CHECK( near( f[0], 0.0, 1e-6 ) && near( f[1], 0.0, 1e-6 ) && near( f[2], expected, 1e-4 ) );
 
 	// A body moving through still air is pushed back (drag 1); with drag 0 it
 	// feels nothing.
 	const float v[3] = { 0, 0, 3 };
-	CHECK( w.setVelocityByHandle( s, v, none ) );
+	CHECK( w.setVelocity( s, v, none ) );
 	WindParams calm;
-	CHECK( w.computeWindByHandle( s, calm, f, t ) );
+	CHECK( w.computeWind( s, calm, f, t ) );
 	CHECK( near( f[2], -0.5f * kBox3DAirDensity * area * 9.0f, 1e-4 ) );
 	calm.drag = 0.0f;
-	CHECK( w.computeWindByHandle( s, calm, f, t ) && f[2] == 0.0f );
-	CHECK( w.setVelocityByHandle( s, none, none ) );
+	CHECK( w.computeWind( s, calm, f, t ) && f[2] == 0.0f );
+	CHECK( w.setVelocity( s, none, none ) );
 
 	// Shapes add up, each pushing at its own lever from the centre of mass.
 	const double p1[3] = { 10, 0, 0 };
@@ -767,11 +766,11 @@ void testWind()
 	small.center[1] = 2.0f;
 	CHECK( pair && w.createShape( pair, dyn, ball ) && w.createShape( pair, dyn, small ) );
 	BodyState st;
-	CHECK( w.bodyStateByHandle( pair, st ) );
+	CHECK( w.bodyState( pair, st ) );
 	const float comY = static_cast<float>( st.com[1] );
 	const float fSmall = 0.5f * kBox3DAirDensity * pi * 0.0625f * 16.0f;
 	CHECK( comY > 0.0f && comY < 2.0f );
-	CHECK( w.computeWindByHandle( pair, wind, f, t ) );
+	CHECK( w.computeWind( pair, wind, f, t ) );
 	CHECK( near( f[0], expected + fSmall, 1e-4 ) );
 	// Each shape's torque about z is -(lever y) * (force x).
 	CHECK( near( t[2], -( ( 0.0f - comY ) * expected + ( 2.0f - comY ) * fSmall ), 1e-4 ) );
@@ -788,11 +787,11 @@ void testWind()
 	CHECK( wing && w.createShape( wing, dyn, plate ) );
 	float fNone[3], fUp[3], fDown[3];
 	WindParams lifted = wind;
-	CHECK( w.computeWindByHandle( wing, lifted, fNone, t ) );
+	CHECK( w.computeWind( wing, lifted, fNone, t ) );
 	lifted.lift = 0.5f;
-	CHECK( w.computeWindByHandle( wing, lifted, fUp, t ) );
+	CHECK( w.computeWind( wing, lifted, fUp, t ) );
 	lifted.lift = -0.5f;
-	CHECK( w.computeWindByHandle( wing, lifted, fDown, t ) );
+	CHECK( w.computeWind( wing, lifted, fDown, t ) );
 	CHECK( fNone[0] > 0.0f && near( fNone[1], 0.0, 1e-5 ) );
 	CHECK( std::fabs( fUp[1] ) > 0.01f && near( fUp[1], -fDown[1], 1e-5 ) );
 	CHECK( near( fUp[0] + fDown[0], 2.0f * fNone[0], 1e-4 ) );
@@ -805,14 +804,14 @@ void testWind()
 	const double p3[3] = { 30, 0, 0 };
 	const BodyHandle cap = w.createBody( dyn, p3, qid );
 	CHECK( cap && w.createShape( cap, dyn, rod ) );
-	CHECK( w.computeWindByHandle( cap, wind, f, t ) && f[0] > 0.0f );
+	CHECK( w.computeWind( cap, wind, f, t ) && f[0] > 0.0f );
 
 	// A sleeping body counts as at rest and stays asleep.
-	w.sleepByHandle( cap );
-	CHECK( !w.isAwakeByHandle( cap ) );
+	w.sleep( cap );
+	CHECK( !w.isAwake( cap ) );
 	float fAsleep[3];
-	CHECK( w.computeWindByHandle( cap, wind, fAsleep, t ) && near( fAsleep[0], f[0], 1e-5 ) );
-	CHECK( !w.isAwakeByHandle( cap ) );
+	CHECK( w.computeWind( cap, wind, fAsleep, t ) && near( fAsleep[0], f[0], 1e-5 ) );
+	CHECK( !w.isAwake( cap ) );
 
 	// Static, kinematic and disabled bodies and handle 0 take none.
 	BodySettings stat, kin;
@@ -823,21 +822,21 @@ void testWind()
 	const BodyHandle off = w.createBody( dyn, p6, qid );
 	CHECK( sb && kb && off && w.createShape( sb, stat, ball ) && w.createShape( kb, kin, ball ) &&
 		   w.createShape( off, dyn, ball ) );
-	w.setEnabledByHandle( off, false );
+	w.setEnabled( off, false );
 	for ( BodyHandle h : { sb, kb, off, BodyHandle{} } )
 	{
 		f[0] = 1.0f;
-		CHECK( !w.computeWindByHandle( h, wind, f, t ) && f[0] == 0.0f );
+		CHECK( !w.computeWind( h, wind, f, t ) && f[0] == 0.0f );
 	}
 
 	// The force, applied, moves the body as any force does.
-	const float mass = w.massByHandle( s );
-	CHECK( w.computeWindByHandle( s, wind, f, t ) );
-	w.applyForceByHandle( s, f, t, false );
+	const float mass = w.mass( s );
+	CHECK( w.computeWind( s, wind, f, t ) );
+	w.applyForce( s, f, t, false );
 	const float dt = 1.0f / 60.0f;
 	w.step( dt );
 	float lin[3], ang[3];
-	CHECK( w.getVelocityByHandle( s, lin, ang ) && near( lin[0], f[0] / mass * dt, 1e-4 ) );
+	CHECK( w.getVelocity( s, lin, ang ) && near( lin[0], f[0] / mass * dt, 1e-4 ) );
 
 	// Several threads at once give what one does: it only reads the world.
 	std::vector<BodyHandle> crowd;
@@ -847,13 +846,13 @@ void testWind()
 		const BodyHandle h = w.createBody( dyn, p, tilt );
 		CHECK( h && w.createShape( h, dyn, i % 2 == 1 ? plate : ball ) );
 		const float vi[3] = { 0.1f * static_cast<float>( i ), 0, 0 }, wi[3] = { 0, 0.05f * static_cast<float>( i ), 0 };
-		w.setVelocityByHandle( h, vi, wi );
+		w.setVelocity( h, vi, wi );
 		crowd.push_back( h );
 	}
 	lifted.lift = 0.3f;
 	std::vector<float> serial( crowd.size() * 6 );
 	for ( size_t i = 0; i < crowd.size(); ++i )
-		CHECK( w.computeWindByHandle( crowd[i], lifted, &serial[i * 6], &serial[i * 6 + 3] ) );
+		CHECK( w.computeWind( crowd[i], lifted, &serial[i * 6], &serial[i * 6 + 3] ) );
 	std::vector<std::vector<float>> results( 4, std::vector<float>( serial.size() ) );
 	std::vector<std::thread> threads;
 	threads.reserve( results.size() );
@@ -861,7 +860,7 @@ void testWind()
 		threads.emplace_back( [&, out = &r] {
 			for ( int rep = 0; rep < 20; ++rep )
 				for ( size_t i = 0; i < crowd.size(); ++i )
-					w.computeWindByHandle( crowd[i], lifted, &( *out )[i * 6], &( *out )[i * 6 + 3] );
+					w.computeWind( crowd[i], lifted, &( *out )[i * 6], &( *out )[i * 6 + 3] );
 		} );
 	for ( std::thread& th : threads )
 		th.join();
@@ -870,7 +869,7 @@ void testWind()
 	std::printf( "wind checks done\n" );
 }
 
-// Touch events: a box dropped on a floor begins touching once, the floor is listed by touchingByHandle, and it
+// Touch events: a box dropped on a floor begins touching once, the floor is listed by touching, and it
 // stops when the box is thrown up or the floor is deleted while they touch.
 void testTouchEvents()
 {
@@ -897,7 +896,7 @@ void testTouchEvents()
 
 	std::vector<TouchEvent> events;
 	std::vector<TouchingBody> touching;
-	CHECK( w.touchingByHandle( box, touching ) == 0 );
+	CHECK( w.touching( box, touching ) == 0 );
 	int begins = 0, ends = 0;
 	for ( int i = 0; i < 60; ++i )
 	{
@@ -913,12 +912,12 @@ void testTouchEvents()
 		}
 	}
 	CHECK( begins == 1 && ends == 0 );
-	CHECK( w.touchingByHandle( box, touching ) == 1 );
+	CHECK( w.touching( box, touching ) == 1 );
 	CHECK( touching[0].other == floorBody && touching[0].shape && touching[0].otherShape );
 
 	// Box3D clears the events every step: appending keeps the earlier step's.
 	const float up[3] = { 0, 8, 0 }, none[3] = { 0, 0, 0 };
-	CHECK( w.setVelocityByHandle( box, up, none ) );
+	CHECK( w.setVelocity( box, up, none ) );
 	w.step( dt );
 	w.getTouchEvents( events );
 	const int first = static_cast<int>( events.size() );
@@ -929,12 +928,12 @@ void testTouchEvents()
 	for ( const TouchEvent& e : events )
 		endsSeen += e.begin ? 0 : 1;
 	CHECK( endsSeen == 1 );
-	CHECK( w.touchingByHandle( box, touching ) == 0 );
+	CHECK( w.touching( box, touching ) == 0 );
 
 	// Settled again, then the floor is deleted: the box's side of the end event names the box, the floor's is gone.
 	for ( int i = 0; i < 120; ++i )
 		w.step( dt );
-	CHECK( w.touchingByHandle( box, touching ) == 1 );
+	CHECK( w.touching( box, touching ) == 1 );
 	w.destroyBody( floorBody );
 	w.step( dt );
 	w.getTouchEvents( events );
@@ -946,8 +945,8 @@ void testTouchEvents()
 			++deleted;
 		}
 	CHECK( deleted == 1 );
-	CHECK( w.touchingByHandle( box, touching ) == 0 );
-	CHECK( w.touchingByHandle( 0, touching ) == 0 );
+	CHECK( w.touching( box, touching ) == 0 );
+	CHECK( w.touching( 0, touching ) == 0 );
 	std::printf( "touch events checks done\n" );
 }
 
@@ -985,7 +984,7 @@ void testContactRecycling()
 	KeyedWorld rw;
 	BodyHandle box = 0;
 	CHECK( rw.create( ws ) && setup( rw, dyn, box ) );
-	CHECK( rw.contactRecyclingByHandle( box ) );
+	CHECK( rw.contactRecycling( box ) );
 	settle( rw, 120 );
 	CHECK( rw.recycledContactCount() > 0 );
 
@@ -1022,13 +1021,13 @@ void testContactRecycling()
 	BodySettings noRec = dyn;
 	noRec.props.contactRecycling = false;
 	CHECK( pw.create( ws ) && setup( pw, noRec, pbox ) );
-	CHECK( !pw.contactRecyclingByHandle( pbox ) );
+	CHECK( !pw.contactRecycling( pbox ) );
 	settle( pw, 120 );
 	CHECK( pw.recycledContactCount() == 0 );
 	// ... and turning it on later reaches the existing contact (awake dynamic
 	// body)
-	pw.setContactRecyclingByHandle( pbox, true );
-	CHECK( pw.contactRecyclingByHandle( pbox ) );
+	pw.setContactRecycling( pbox, true );
+	CHECK( pw.contactRecycling( pbox ) );
 	settle( pw, 10 );
 	CHECK( pw.recycledContactCount() > 0 );
 
@@ -1037,11 +1036,11 @@ void testContactRecycling()
 	rw.applyTuning( ws );
 	settle( rw, 10 );
 	CHECK( rw.recycledContactCount() > 0 );
-	rw.setContactRecyclingByHandle( box, false );
-	CHECK( !rw.contactRecyclingByHandle( box ) );
+	rw.setContactRecycling( box, false );
+	CHECK( !rw.contactRecycling( box ) );
 	settle( rw, 10 );
 	CHECK( rw.recycledContactCount() == 0 );
-	rw.setContactRecyclingByHandle( box, true );
+	rw.setContactRecycling( box, true );
 	settle( rw, 10 );
 	CHECK( rw.recycledContactCount() > 0 );
 
@@ -1054,15 +1053,15 @@ void testContactRecycling()
 	const BodyHandle vb = vw.createBody( dyn, vp, qid );
 	CHECK( vb && vw.createShape( vb, dyn, cube ) );
 	const float lin0[3] = { 1.0f, 2.0f, 3.0f }, ang0[3] = { 0.0f, 1.0f, 0.0f };
-	vw.setVelocityByHandle( vb, lin0, ang0 );
+	vw.setVelocity( vb, lin0, ang0 );
 	vw.step( dt );
-	vw.setContactRecyclingByHandle( vb, false );
+	vw.setContactRecycling( vb, false );
 	float lin[3], ang[3];
-	CHECK( vw.getVelocityByHandle( vb, lin, ang ) );
+	CHECK( vw.getVelocity( vb, lin, ang ) );
 	CHECK( std::fabs( lin[0] - 1.0f ) < 1e-5f && std::fabs( lin[1] - 2.0f ) < 1e-5f &&
 		   std::fabs( lin[2] - 3.0f ) < 1e-5f );
 	CHECK( std::fabs( ang[1] - 1.0f ) < 1e-5f );
-	CHECK( vw.isAwakeByHandle( vb ) && vw.isEnabledByHandle( vb ) );
+	CHECK( vw.isAwake( vb ) && vw.isEnabled( vb ) );
 
 	// a sleeping body is not woken by the change, and static bodies and handle
 	// 0 are harmless
@@ -1070,13 +1069,13 @@ void testContactRecycling()
 	KeyedWorld sw;
 	BodyHandle sbox = 0;
 	CHECK( sw.create( sleepy ) && setup( sw, dyn, sbox ) );
-	for ( int i = 0; i < 400 && sw.isAwakeByHandle( sbox ); ++i )
+	for ( int i = 0; i < 400 && sw.isAwake( sbox ); ++i )
 		sw.step( dt );
-	CHECK( !sw.isAwakeByHandle( sbox ) );
-	sw.setContactRecyclingByHandle( sbox, false );
-	CHECK( !sw.isAwakeByHandle( sbox ) && !sw.contactRecyclingByHandle( sbox ) );
-	sw.setContactRecyclingByHandle( 0, false );
-	CHECK( !sw.contactRecyclingByHandle( 0 ) );
+	CHECK( !sw.isAwake( sbox ) );
+	sw.setContactRecycling( sbox, false );
+	CHECK( !sw.isAwake( sbox ) && !sw.contactRecycling( sbox ) );
+	sw.setContactRecycling( 0, false );
+	CHECK( !sw.contactRecycling( 0 ) );
 	std::printf( "contact recycling checks done\n" );
 }
 
@@ -1118,16 +1117,16 @@ void testSurfaceMaterial()
 		const BodyHandle s = rw.createBody( ballBody, bp, qid );
 		CHECK( g && s && rw.createShape( g, stat, slab ) && rw.createShape( s, ballBody, ball ) );
 		const float lin[3] = { 5, 0, 0 }, ang[3] = { 0, 0, -10 }; // rolling without slipping: w = v / r
-		CHECK( rw.setVelocityByHandle( s, lin, ang ) );
+		CHECK( rw.setVelocity( s, lin, ang ) );
 		float rolling = 0, tv[3];
-		CHECK( rw.getSurfaceByHandle( s, rolling, tv ) );
+		CHECK( rw.getSurface( s, rolling, tv ) );
 		CHECK( rolling == ballBody.props.rollingResistance );
 		for ( int i = 0; i < 180; ++i )
 			rw.step( dt );
 		float l2[3], a2[3];
 		double p2[3];
 		float q2[4];
-		CHECK( rw.getVelocityByHandle( s, l2, a2 ) && rw.getTransformByHandle( s, p2, q2 ) );
+		CHECK( rw.getVelocity( s, l2, a2 ) && rw.getTransform( s, p2, q2 ) );
 		speedAfter[k] = l2[0];
 		xAfter[k] = p2[0];
 	}
@@ -1148,18 +1147,18 @@ void testSurfaceMaterial()
 		const BodyHandle h = cw.createBody( bad, gp, qid );
 		CHECK( h && cw.createShape( h, bad, slab ) );
 		float rr = 1, tv[3] = { 1, 1, 1 };
-		CHECK( cw.getSurfaceByHandle( h, rr, tv ) );
+		CHECK( cw.getSurface( h, rr, tv ) );
 		CHECK( rr == 0.0f && tv[0] == 0.0f && tv[1] == 0.0f && tv[2] == 0.0f );
 		const float good[3] = { 1, 2, 3 };
-		cw.setSurfaceByHandle( h, 0.25f, good );
-		CHECK( cw.getSurfaceByHandle( h, rr, tv ) );
+		cw.setSurface( h, 0.25f, good );
+		CHECK( cw.getSurface( h, rr, tv ) );
 		CHECK( rr == 0.25f && tv[0] == 1.0f && tv[1] == 2.0f && tv[2] == 3.0f );
 		const float nan3[3] = { 1, std::nanf( "" ), 3 };
-		cw.setSurfaceByHandle( h, std::nanf( "" ), nan3 );
-		CHECK( cw.getSurfaceByHandle( h, rr, tv ) );
+		cw.setSurface( h, std::nanf( "" ), nan3 );
+		CHECK( cw.getSurface( h, rr, tv ) );
 		CHECK( rr == 0.0f && tv[0] == 0.0f && tv[1] == 0.0f && tv[2] == 0.0f );
-		cw.setSurfaceByHandle( 0, 1.0f, good ); // null handle: nothing
-		CHECK( !cw.getSurfaceByHandle( 0, rr, tv ) );
+		cw.setSurface( 0, 1.0f, good ); // null handle: nothing
+		CHECK( !cw.getSurface( 0, rr, tv ) );
 	}
 
 	// A conveyor: a static slab with a tangent velocity carries a box resting
@@ -1178,7 +1177,7 @@ void testSurfaceMaterial()
 		for ( int i = 0; i < steps; ++i )
 			cw.step( dt );
 		float ang[3];
-		CHECK( cw.getVelocityByHandle( b, lin, ang ) );
+		CHECK( cw.getVelocity( b, lin, ang ) );
 	};
 	{
 		float lin[3];
@@ -1211,23 +1210,23 @@ void testSurfaceMaterial()
 		BodySettings boxBody;
 		const BodyHandle b = cw.createBody( boxBody, bp, qid );
 		CHECK( g && b && cw.createShape( g, stat, slab ) && cw.createShape( b, boxBody, cube ) );
-		for ( int i = 0; i < 400 && cw.isAwakeByHandle( b ); ++i )
+		for ( int i = 0; i < 400 && cw.isAwake( b ); ++i )
 			cw.step( dt );
-		CHECK( !cw.isAwakeByHandle( b ) );
+		CHECK( !cw.isAwake( b ) );
 		const float along[3] = { 2, 0, 0 };
-		cw.setSurfaceByHandle( g, 0.0f, along );
-		CHECK( cw.isAwakeByHandle( b ) );
+		cw.setSurface( g, 0.0f, along );
+		CHECK( cw.isAwake( b ) );
 		for ( int i = 0; i < 120; ++i )
 			cw.step( dt );
 		float lin[3], ang[3];
-		CHECK( cw.getVelocityByHandle( b, lin, ang ) );
+		CHECK( cw.getVelocity( b, lin, ang ) );
 		std::printf( "belt switched on mid-sim: box v=(%.3f, %.3f, %.3f)\n", lin[0], lin[1], lin[2] );
 		CHECK( std::fabs( lin[0] - 2.0f ) < 0.2f );
 		// and off again: it is no longer carried (friction brings it to rest)
-		cw.setSurfaceByHandle( g, 0.0f, noTangent );
+		cw.setSurface( g, 0.0f, noTangent );
 		for ( int i = 0; i < 240; ++i )
 			cw.step( dt );
-		CHECK( cw.getVelocityByHandle( b, lin, ang ) );
+		CHECK( cw.getVelocity( b, lin, ang ) );
 		CHECK( std::fabs( lin[0] ) < 0.1f );
 	}
 	std::printf( "surface material checks done\n" );
@@ -1270,10 +1269,10 @@ void testWorldSettings()
 			sw.step( 1.0f / 60.0f );
 			double bp[3];
 			float bq[4];
-			if ( sw.getTransform( 2, bp, bq ) && hit )
+			if ( sw.getBodyTransform( 2, bp, bq ) && hit )
 				peak[mode] = std::max( peak[mode], static_cast<float>( bp[1] ) );
 			float blin[3], bang[3];
-			if ( sw.getVelocity( 2, blin, bang ) && blin[1] > 1.0f )
+			if ( sw.getBodyVelocity( 2, blin, bang ) && blin[1] > 1.0f )
 				hit = true;
 		}
 	}
@@ -1338,16 +1337,16 @@ void testSleepEnable()
 	asleep.startAwake = false;
 	const BodyHandle a = sw.createBody( asleep, hi, qid );
 	CHECK( a && sw.createShape( a, asleep, cube ) );
-	CHECK( !sw.isAwakeByHandle( a ) && sw.isEnabledByHandle( a ) && sw.isSleepEnabledByHandle( a ) );
+	CHECK( !sw.isAwake( a ) && sw.isEnabled( a ) && sw.isSleepEnabled( a ) );
 	for ( int i = 0; i < 30; ++i )
 		sw.step( dt );
-	CHECK( sw.getTransformByHandle( a, p, q ) && std::fabs( p[1] - 5.0 ) < 1e-6 );
-	CHECK( !sw.isAwakeByHandle( a ) );
-	sw.wakeByHandle( a );
-	CHECK( sw.isAwakeByHandle( a ) );
+	CHECK( sw.getTransform( a, p, q ) && std::fabs( p[1] - 5.0 ) < 1e-6 );
+	CHECK( !sw.isAwake( a ) );
+	sw.wake( a );
+	CHECK( sw.isAwake( a ) );
 	for ( int i = 0; i < 30; ++i )
 		sw.step( dt );
-	CHECK( sw.getTransformByHandle( a, p, q ) && p[1] < 4.5 );
+	CHECK( sw.getTransform( a, p, q ) && p[1] < 4.5 );
 
 	// a body that may not sleep starts awake whatever startAwake says (Box3D's
 	// rule)
@@ -1355,7 +1354,7 @@ void testSleepEnable()
 	never.props.enableSleep = false;
 	const BodyHandle n = sw.createBody( never, hi, qid );
 	CHECK( n && sw.createShape( n, never, cube ) );
-	CHECK( sw.isAwakeByHandle( n ) && !sw.isSleepEnabledByHandle( n ) );
+	CHECK( sw.isAwake( n ) && !sw.isSleepEnabled( n ) );
 
 	// starts disabled: no motion, never awake; enabling makes it a normal awake
 	// body
@@ -1363,15 +1362,15 @@ void testSleepEnable()
 	off.props.enabled = false;
 	const BodyHandle d = sw.createBody( off, hi, qid );
 	CHECK( d && sw.createShape( d, off, cube ) );
-	CHECK( !sw.isEnabledByHandle( d ) && !sw.isAwakeByHandle( d ) );
+	CHECK( !sw.isEnabled( d ) && !sw.isAwake( d ) );
 	for ( int i = 0; i < 30; ++i )
 		sw.step( dt );
-	CHECK( sw.getTransformByHandle( d, p, q ) && std::fabs( p[1] - 5.0 ) < 1e-6 );
-	sw.setEnabledByHandle( d, true );
-	CHECK( sw.isEnabledByHandle( d ) && sw.isAwakeByHandle( d ) );
+	CHECK( sw.getTransform( d, p, q ) && std::fabs( p[1] - 5.0 ) < 1e-6 );
+	sw.setEnabled( d, true );
+	CHECK( sw.isEnabled( d ) && sw.isAwake( d ) );
 	for ( int i = 0; i < 30; ++i )
 		sw.step( dt );
-	CHECK( sw.getTransformByHandle( d, p, q ) && p[1] < 4.5 );
+	CHECK( sw.getTransform( d, p, q ) && p[1] < 4.5 );
 
 	// asleep and disabled together: enabling leaves it awake (Enable puts it in
 	// the awake set)
@@ -1379,20 +1378,20 @@ void testSleepEnable()
 	both.startAwake = false;
 	const BodyHandle bo = sw.createBody( both, hi, qid );
 	CHECK( bo && sw.createShape( bo, both, cube ) );
-	CHECK( !sw.isEnabledByHandle( bo ) && !sw.isAwakeByHandle( bo ) );
-	sw.setEnabledByHandle( bo, true );
-	CHECK( sw.isAwakeByHandle( bo ) );
+	CHECK( !sw.isEnabled( bo ) && !sw.isAwake( bo ) );
+	sw.setEnabled( bo, true );
+	CHECK( sw.isAwake( bo ) );
 
 	// a velocity wakes a sleeping body (why the solver skips it for a body that
 	// starts asleep)
 	const BodyHandle sv = sw.createBody( asleep, hi, qid );
 	CHECK( sv && sw.createShape( sv, asleep, cube ) );
-	CHECK( !sw.isAwakeByHandle( sv ) );
+	CHECK( !sw.isAwake( sv ) );
 	const float push[3] = { 1, 0, 0 };
-	CHECK( sw.setVelocityByHandle( sv, push, zero ) );
-	CHECK( sw.isAwakeByHandle( sv ) );
+	CHECK( sw.setVelocity( sv, push, zero ) );
+	CHECK( sw.isAwake( sv ) );
 
-	// sleepByHandle: no gravity, so the body keeps still and awake until told
+	// sleep: no gravity, so the body keeps still and awake until told
 	// to sleep
 	WorldSettings zg;
 	zg.gravity[0] = zg.gravity[1] = zg.gravity[2] = 0.0f;
@@ -1401,44 +1400,44 @@ void testSleepEnable()
 	BodySettings dyn;
 	const BodyHandle z = zw.createBody( dyn, hi, qid );
 	CHECK( z && zw.createShape( z, dyn, cube ) );
-	CHECK( zw.isAwakeByHandle( z ) );
-	zw.sleepByHandle( z );
-	CHECK( !zw.isAwakeByHandle( z ) );
+	CHECK( zw.isAwake( z ) );
+	zw.sleep( z );
+	CHECK( !zw.isAwake( z ) );
 	zw.step( dt );
-	CHECK( !zw.isAwakeByHandle( z ) );
-	zw.wakeByHandle( z );
-	CHECK( zw.isAwakeByHandle( z ) );
+	CHECK( !zw.isAwake( z ) );
+	zw.wake( z );
+	CHECK( zw.isAwake( z ) );
 	// turning sleep off wakes the body and keeps it from sleeping;
-	// sleepByHandle then does nothing
-	zw.sleepByHandle( z );
-	CHECK( !zw.isAwakeByHandle( z ) );
-	zw.setSleepEnabledByHandle( z, false );
-	CHECK( zw.isAwakeByHandle( z ) && !zw.isSleepEnabledByHandle( z ) );
-	zw.sleepByHandle( z );
-	CHECK( zw.isAwakeByHandle( z ) );
-	zw.setSleepEnabledByHandle( z, true );
-	zw.sleepByHandle( z );
-	CHECK( !zw.isAwakeByHandle( z ) );
+	// sleep then does nothing
+	zw.sleep( z );
+	CHECK( !zw.isAwake( z ) );
+	zw.setSleepEnabled( z, false );
+	CHECK( zw.isAwake( z ) && !zw.isSleepEnabled( z ) );
+	zw.sleep( z );
+	CHECK( zw.isAwake( z ) );
+	zw.setSleepEnabled( z, true );
+	zw.sleep( z );
+	CHECK( !zw.isAwake( z ) );
 	// static, disabled and null handles are left alone
 	BodySettings stat;
 	stat.type = BodySettings::Type::Static;
 	const BodyHandle st = zw.createBody( stat, hi, qid );
 	CHECK( st && zw.createShape( st, stat, cube ) );
-	zw.sleepByHandle( st );
-	zw.sleepByHandle( 0 );
-	CHECK( zw.isEnabledByHandle( st ) );
-	zw.setEnabledByHandle( z, false );
-	zw.sleepByHandle( z );
-	CHECK( !zw.isEnabledByHandle( z ) );
-	// with sleeping off in the world, sleepByHandle does nothing
+	zw.sleep( st );
+	zw.sleep( 0 );
+	CHECK( zw.isEnabled( st ) );
+	zw.setEnabled( z, false );
+	zw.sleep( z );
+	CHECK( !zw.isEnabled( z ) );
+	// with sleeping off in the world, sleep does nothing
 	WorldSettings noSleep = zg;
 	noSleep.enableSleep = false;
 	KeyedWorld nw;
 	CHECK( nw.create( noSleep ) );
 	const BodyHandle nb = nw.createBody( dyn, hi, qid );
 	CHECK( nb && nw.createShape( nb, dyn, cube ) );
-	nw.sleepByHandle( nb );
-	CHECK( nw.isAwakeByHandle( nb ) );
+	nw.sleep( nb );
+	CHECK( nw.isAwake( nb ) );
 	(void)lin;
 	(void)ang;
 	std::printf( "sleep / enable state checks done\n" );
@@ -1500,7 +1499,7 @@ void testBulkCreate()
 		{
 			double p[3];
 			float q[4];
-			CHECK( w.getTransformByHandle( h, p, q ) );
+			CHECK( w.getTransform( h, p, q ) );
 			end[bulk].insert( end[bulk].end(), p, p + 3 );
 		}
 	}
@@ -1581,7 +1580,7 @@ void testLazyPose()
 	const JointHandle joint = w.createJoint( JointType::Weld, carrier, parked, frame( 0.5, 5, 0 ), frame( 0.5, 5, 0 ),
 											 Box3DWorld::defaultJointSettings( JointType::Weld ) );
 	CHECK( joint );
-	w.setEnabledByHandle( parked, false );
+	w.setEnabled( parked, false );
 	w.setLazyPose( parked, true );
 
 	int refreshed = 0;
@@ -1590,7 +1589,7 @@ void testLazyPose()
 		double c[3];
 		pos( w, carrier, c );
 		const double p[3] = { c[0] + 1.0, c[1], c[2] };
-		w.setTransformByHandle( h, p, kQid );
+		w.setTransform( h, p, kQid );
 	} );
 	CHECK( w.hasPoseRefresher() );
 
@@ -1615,7 +1614,7 @@ void testLazyPose()
 	w.invalidateLazyPoses();
 	double cc[3];
 	float cq[4];
-	w.getTransformByHandle( carrier, cc, cq );
+	w.getTransform( carrier, cc, cq );
 	const double pp[3] = { cc[0] + 1.0, cc[1], cc[2] };
 	JointFrame at0, at1, read0, read1;
 	CHECK( w.jointWorldFramesAt( joint, cc, cq, pp, kQid, at0, at1 ) );
@@ -1627,7 +1626,7 @@ void testLazyPose()
 
 	// Enabling a lazy body puts it where it is, and it is no longer lazy.
 	w.invalidateLazyPoses();
-	w.setEnabledByHandle( parked, true );
+	w.setEnabled( parked, true );
 	CHECK( refreshed == 3 );
 	w.invalidateLazyPoses();
 	pos( w, parked, p );
@@ -1635,7 +1634,7 @@ void testLazyPose()
 
 	// A destroyed lazy body leaves nothing behind.
 	const BodyHandle extra = box( w, 3, 5, 0 );
-	w.setEnabledByHandle( extra, false );
+	w.setEnabled( extra, false );
 	w.setLazyPose( extra, true );
 	w.destroyBody( extra );
 	w.invalidateLazyPoses();

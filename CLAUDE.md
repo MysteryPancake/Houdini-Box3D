@@ -151,8 +151,9 @@ Git Bash: run `env -u HOME hython ...`, or `subprocess` with `HOME` removed from
   `Box3DSolverInternal.h` is only for what most parts use, as an edit to it rebuilds them all; joints and compounds have
   `*Internal.h` headers of their own. Small Houdini helpers used by several files go in `Box3DHoudiniUtil.h`, Houdini-free math (`kDegToRad`, `quatsDiffer`, `xformPoint`) in `Box3DMath.h`,
   shape math and hashing in `Box3DShapes.h`.
-* Node messages go through `SIM_SolverBox3D::message` / `warnCount` (no prefix: they show on the solver's node; first
-  object; counts only when non-zero). Whole objects count separately from points (`failedObjects`, `objectFallbacks`).
+* A step's warnings are counted in `Box3DSharedState::diagnostics` (`add( Warning::... )`; their texts are one table
+  in `Box3DDiagnostics.cpp`) and shown when the step ends, on the solver's node (first object, no prefix). Errors and
+  one-off messages go through `SIM_SolverBox3D::message`.
 * A `thread_local` is never captured by a lambda: naming it inside one that runs on the TBB pool (`UTparallelFor`,
   `box3dParallelFor`) gives each worker its own, empty one, which crashes or reads nothing. The scratch vectors
   kept between steps are `thread_local`, so bind a reference or pointer on the calling thread first

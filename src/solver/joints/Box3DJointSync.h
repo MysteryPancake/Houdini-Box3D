@@ -38,24 +38,13 @@ class SIM_Solver;
 struct Box3DSharedState;
 struct Box3DJointEntry;
 
+// What a sync did, for the debug log. Its warnings go to Box3DSharedState::diagnostics.
 struct Box3DJointCounts
 {
 	int networks = 0; // networks seen
 	int created = 0;  // joints made (new, or remade after a change)
 	int updated = 0;  // live setting changes
 	int removed = 0;  // joints whose primitive (or network) went away
-	// primitives whose constraint_name names no Box3D or supported SideFX
-	// constraint relationship
-	int unknown = 0;
-	int unresolved = 0; // an anchor name that matches no body
-	// a constraint_type of position or rotation on one of our own joint nodes
-	// (it is read for SideFX data only)
-	int typeIgnored = 0;
-	int badAnchorId = 0;	  // an anchor_id that is no point / vertex of its object
-	int agentAnchors = 0;	  // agent anchors on a transform with no body on or above
-	int anchorNoGeometry = 0; // anchor_id on a body whose geometry was not read
-	int notLines = 0;		  // primitives that are not two-point lines
-	int failed = 0;			  // Box3D refused (both ends the world, the same body twice, ...)
 };
 
 // True if any object has a constraint network (cheap: no geometry is read). The

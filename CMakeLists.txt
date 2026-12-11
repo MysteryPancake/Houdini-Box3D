@@ -165,6 +165,7 @@ add_library(Box3DDOP SHARED
     src/solver/joints/Box3DJointState.h
     src/solver/compound/Box3DCompoundState.h
     src/solver/Box3DAttribNames.h
+    src/solver/Box3DSparsePoints.h
     src/solver/Box3DSolverInternal.h
     src/solver/Box3DShapeBuild.h
     src/solver/Box3DPointSync.h
@@ -176,8 +177,10 @@ add_library(Box3DDOP SHARED
     src/solver/Box3DPointWrite.h
     src/solver/Box3DImpacts.h
     src/solver/Box3DTouches.h
+    src/solver/Box3DPieceNames.h
     src/solver/Box3DSticky.h
     src/solver/Box3DPins.h
+    src/solver/Box3DDiagnostics.h
     src/solver/Box3DForces.h
     src/solver/Box3DMotion.h
     src/solver/Box3DGuide.h
@@ -192,8 +195,10 @@ add_library(Box3DDOP SHARED
     src/solver/Box3DPostStep.cpp
     src/solver/Box3DWriteBack.cpp
     src/solver/Box3DImpacts.cpp
+    src/solver/Box3DPieceNames.cpp
     src/solver/Box3DSticky.cpp
     src/solver/Box3DPins.cpp
+    src/solver/Box3DDiagnostics.cpp
     src/solver/Box3DTouches.cpp
     src/solver/Box3DForces.cpp
     src/solver/Box3DMotion.cpp

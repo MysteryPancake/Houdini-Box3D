@@ -136,6 +136,18 @@ inline uint64_t geometryIdentity( const GU_Detail* gdp, bool withUniqueId = true
 	return mixHash( h, static_cast<uint64_t>( gdp->getNumPrimitives() ) );
 }
 
+// Changes with the attributes' data ids and the point count (an added or removed point moves the offsets).
+template <size_t N> uint64_t pointAttribSignature( const GU_Detail* gdp, const char* const ( &names )[N] )
+{
+	uint64_t h = b3dop::mixHash( b3dop::kHashSeed, static_cast<uint64_t>( gdp->getNumPoints() ) );
+	for ( const char* name : names )
+	{
+		const GA_Attribute* a = gdp->findPointAttribute( name );
+		h = b3dop::mixHash( h, a ? static_cast<uint64_t>( a->getDataId() ) + 1 : 0 );
+	}
+	return h;
+}
+
 // True when the detail's P is 64-bit: world positions written beside it keep
 // that precision, and what P reads back as is the double itself.
 inline bool box3dP64( const GU_Detail* gdp )

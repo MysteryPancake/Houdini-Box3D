@@ -103,7 +103,7 @@ bool Estimator::rigidPiece( BodyHandle h, b3dop::RigidPiece& out ) const
 	const b3dop::Box3DWorld& w = myState.world;
 	compoundsync::Pose pose;
 	float mass = 0, centre[3] = {}, inertia[3] = {}, off[3] = {};
-	if ( !compoundsync::bodyPose( w, h, pose ) || !w.getMassDataByHandle( h, mass, centre, inertia, off ) )
+	if ( !compoundsync::bodyPose( w, h, pose ) || !w.getMassData( h, mass, centre, inertia, off ) )
 		return false;
 	const double c3[3] = { centre[0], centre[1], centre[2] };
 	double rc[3];
@@ -139,7 +139,7 @@ Side Estimator::resolve( BodyHandle body, void* userData, uint64_t shape )
 	{
 		s.node = node;
 		s.entry = static_cast<Box3DBodyMirror*>(
-			myState.world.bodyUserDataByHandle( myState.glueNodes[static_cast<size_t>( s.node )].body ) );
+			myState.world.bodyUserData( myState.glueNodes[static_cast<size_t>( s.node )].body ) );
 	}
 	return s;
 }
@@ -172,8 +172,7 @@ const b3dop::GlueBody* Estimator::weldedBodyOf( int group )
 		{
 			const int node = myGroupNodes[static_cast<size_t>( i )];
 			const BodyHandle h = myState.glueNodes[static_cast<size_t>( node )].body;
-			if ( myState.world.typeByHandle( h ) == b3dop::BodySettings::Type::Dynamic &&
-				 myState.world.isEnabledByHandle( h ) )
+			if ( myState.world.type( h ) == b3dop::BodySettings::Type::Dynamic && myState.world.isEnabled( h ) )
 				pieces.push_back( h );
 		}
 		b3dop::GlueBody body;
@@ -197,7 +196,7 @@ const b3dop::GlueBody* Estimator::weldedBodyOf( int group )
 const b3dop::GlueBody* Estimator::bodyOf( const Side& s )
 {
 	if ( s.node >= 0 && !myCompounds.count( s.body ) &&
-		 myState.world.typeByHandle( s.body ) == b3dop::BodySettings::Type::Dynamic )
+		 myState.world.type( s.body ) == b3dop::BodySettings::Type::Dynamic )
 	{
 		if ( const b3dop::GlueBody* group = weldedBodyOf( myState.glueGroup[static_cast<size_t>( s.node )] ) )
 			return group;
@@ -219,7 +218,7 @@ const b3dop::GlueBody* Estimator::bodyOf( const Side& s )
 		for ( int i = 0; i < 3 && body.moves; ++i )
 			body.fall[i] = myState.world.settings().gravity[i] * scale;
 	}
-	else if ( myState.world.typeByHandle( s.body ) == b3dop::BodySettings::Type::Dynamic )
+	else if ( myState.world.type( s.body ) == b3dop::BodySettings::Type::Dynamic )
 	{
 		if ( !s.entry )
 			return nullptr;
@@ -245,7 +244,7 @@ float Estimator::restitutionOf( const Side& s ) const
 	if ( s.entry )
 		return s.entry->props.restitution;
 	float friction = 0.0f, restitution = 0.0f;
-	myState.world.getMaterialByHandle( s.body, friction, restitution );
+	myState.world.getMaterial( s.body, friction, restitution );
 	return restitution;
 }
 
@@ -294,18 +293,18 @@ void Estimator::run( const SIM_Solver* solver )
 			[&]( size_t k ) {
 				points[k].clear();
 				const BodyHandle h = carriers[k];
-				if ( world.typeByHandle( h ) != b3dop::BodySettings::Type::Static && !world.isAwakeByHandle( h ) )
+				if ( world.type( h ) != b3dop::BodySettings::Type::Static && !world.isAwake( h ) )
 					return;
-				world.closingPointsByHandle( h, dt, points[k] );
+				world.closingPoints( h, dt, points[k] );
 				// A held compound is no part of a sleeping body's island: what rests asleep on it gives nothing.
 				const auto c = myCompounds.find( h );
 				if ( c == myCompounds.end() || !c->second->holder )
 					return;
 				points[k].erase( std::remove_if( points[k].begin(), points[k].end(),
 												 [&world]( const b3dop::ClosingPoint& p ) {
-													 return world.typeByHandle( p.other ) ==
+													 return world.type( p.other ) ==
 																b3dop::BodySettings::Type::Dynamic &&
-															!world.isAwakeByHandle( p.other );
+															!world.isAwake( p.other );
 												 } ),
 								 points[k].end() );
 			},
@@ -321,11 +320,11 @@ void Estimator::run( const SIM_Solver* solver )
 			const float most = p.approach - std::min( p.fall, 0.0f ) - std::min( p.otherFall, 0.0f ) + myHeldFall;
 			if ( !( most > 0.0f ) || p.separation > most * dt )
 				continue;
-			const Side a = resolve( p.body, st.world.bodyUserDataByHandle( p.body ), p.shape );
+			const Side a = resolve( p.body, st.world.bodyUserData( p.body ), p.shape );
 			if ( a.node < 0 )
 				continue;
 			// A static or animated piece takes no estimate, as Bullet's affectors: only the step's real impulses.
-			if ( st.world.typeByHandle( st.glueNodes[static_cast<size_t>( a.node )].body ) !=
+			if ( st.world.type( st.glueNodes[static_cast<size_t>( a.node )].body ) !=
 				 b3dop::BodySettings::Type::Dynamic )
 				continue;
 			const int group = st.glueGroup[static_cast<size_t>( a.node )];
@@ -363,9 +362,9 @@ void setGlueMarks( Box3DSharedState& st, const std::vector<b3dop::BodyHandle>& b
 	while ( i < marked.size() || j < bodies.size() )
 	{
 		if ( j == bodies.size() || ( i < marked.size() && marked[i] < bodies[j] ) )
-			st.world.setPreCollideByHandle( marked[i++], false );
+			st.world.setPreCollide( marked[i++], false );
 		else if ( i == marked.size() || bodies[j] < marked[i] )
-			st.world.setPreCollideByHandle( bodies[j++], true );
+			st.world.setPreCollide( bodies[j++], true );
 		else
 		{
 			++i;

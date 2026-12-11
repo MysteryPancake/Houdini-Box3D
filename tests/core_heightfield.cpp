@@ -36,7 +36,7 @@ int main()
 		std::vector<float> flat( nx * nz, 1.0f );
 		const BodyHandle hf = w.createBody( st, origin, qid );
 		CHECK( w.createHeightFieldShape( hf, st, flat.data(), nx, nz, unit ) );
-		CHECK( w.shapeCountByHandle( hf ) == 1 );
+		CHECK( w.shapeCount( hf ) == 1 );
 
 		// Refused: dynamic body, too few points, bad scale, non-finite height.
 		const BodyHandle d = w.createBody( dyn, origin, qid );
@@ -49,20 +49,20 @@ int main()
 		std::vector<float> bad = flat;
 		bad[10] = NAN;
 		CHECK( !w.createHeightFieldShape( hf, st, bad.data(), nx, nz, unit ) );
-		CHECK( w.shapeCountByHandle( hf ) == 1 );
+		CHECK( w.shapeCount( hf ) == 1 );
 
 		const double bp[3] = { 4, 3, 4 };
 		const BodyHandle box = w.createBody( dyn, bp, qid );
 		CHECK( w.createShape( box, dyn, bs ) );
 		for ( int i = 0; i < 240; ++i )
 			w.step( 1.0f / 60.0f );
-		CHECK( w.getTransformByHandle( box, p, q ) );
+		CHECK( w.getTransform( box, p, q ) );
 		std::printf( "box on flat field     y=%.4f\n", p[1] );
 		CHECK( std::fabs( p[1] - 1.5 ) < 0.05 );
 
 		// Released by a shape rebuild, with the body and with the world.
-		w.destroyShapesByHandle( hf );
-		CHECK( w.shapeCountByHandle( hf ) == 0 );
+		w.destroyShapes( hf );
+		CHECK( w.shapeCount( hf ) == 0 );
 		CHECK( w.createHeightFieldShape( hf, st, flat.data(), nx, nz, unit ) );
 		w.destroyBody( hf );
 		const BodyHandle hf2 = w.createBody( st, origin, qid );
@@ -88,7 +88,7 @@ int main()
 		CHECK( w.createShape( box, dyn, bs ) );
 		for ( int i = 0; i < 240; ++i )
 			w.step( 1.0f / 60.0f );
-		CHECK( w.getTransformByHandle( box, p, q ) );
+		CHECK( w.getTransform( box, p, q ) );
 		std::printf( "box on posed field    y=%.4f\n", p[1] );
 		CHECK( std::fabs( p[1] - 6.5 ) < 0.05 );
 	}
@@ -108,7 +108,7 @@ int main()
 		CHECK( w.createShape( sph, dyn, ss ) );
 		for ( int i = 0; i < 60; ++i )
 			w.step( 1.0f / 60.0f );
-		CHECK( w.getTransformByHandle( sph, p, q ) );
+		CHECK( w.getTransform( sph, p, q ) );
 		std::printf( "sphere on ramp        z=%.4f y=%.4f\n", p[2], p[1] );
 		CHECK( p[2] < 5.5 );		// rolled downhill
 		CHECK( p[1] > 0.5 * p[2] ); // above the surface
@@ -133,10 +133,10 @@ int main()
 		CHECK( w.createShape( box2, dyn, bs ) );
 		for ( int i = 0; i < 120; ++i )
 			w.step( 1.0f / 60.0f );
-		CHECK( w.getTransformByHandle( box, p, q ) );
+		CHECK( w.getTransform( box, p, q ) );
 		std::printf( "box over hole         y=%.4f\n", p[1] );
 		CHECK( p[1] < -1.0 );
-		CHECK( w.getTransformByHandle( box2, p, q ) );
+		CHECK( w.getTransform( box2, p, q ) );
 		std::printf( "box beside hole       y=%.4f\n", p[1] );
 		CHECK( std::fabs( p[1] - 0.5 ) < 0.05 );
 	}

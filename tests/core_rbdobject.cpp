@@ -132,7 +132,7 @@ int main()
 		const BodyHandle h = w.createBody( b, p, q );
 		CHECK( h != 0 && w.createShape( h, b, s.spec ) );
 		float mass = 0.0f, c[3], inertia[3];
-		CHECK( w.getMassDataByHandle( h, mass, c, inertia ) && near( mass, 1000.0, 1e-2 ) );
+		CHECK( w.getMassData( h, mass, c, inertia ) && near( mass, 1000.0, 1e-2 ) );
 		std::printf( "1 m box at density 1000: %.2f kg\n", mass );
 	}
 
@@ -208,14 +208,14 @@ int main()
 			BodySettings b = s.node;
 			const BodyHandle h = w.createBody( b, p, q );
 			CHECK( h != 0 && w.createShape( h, b, s.spec, false ) );
-			CHECK( w.applyMassByHandle( h, b.props.density, true, inertiaScale, true, inverse ) );
+			CHECK( w.applyMass( h, b.props.density, true, inertiaScale, true, inverse ) );
 			return h;
 		};
 		float mass = 0.0f, c[3], I[3], off[3];
 
 		// computed: a 1000 kg cube is 1000 / 6 on every axis
 		BodyHandle h = makeBody( 1.0f, nullptr );
-		CHECK( w.getMassDataByHandle( h, mass, c, I, off ) && near( mass, 1000.0, 1e-2 ) );
+		CHECK( w.getMassData( h, mass, c, I, off ) && near( mass, 1000.0, 1e-2 ) );
 		CHECK( near( I[0], 1000.0 / 6.0, 0.05 ) && near( I[1], 1000.0 / 6.0, 0.05 ) &&
 			   near( I[2], 1000.0 / 6.0, 0.05 ) );
 
@@ -223,7 +223,7 @@ int main()
 		// mass stays computed
 		const float diag[6] = { 0.1f, 0.05f, 1.0f / 30.0f, 0, 0, 0 };
 		h = makeBody( 1.0f, diag );
-		CHECK( w.getMassDataByHandle( h, mass, c, I, off ) );
+		CHECK( w.getMassData( h, mass, c, I, off ) );
 		CHECK( near( mass, 1000.0, 1e-2 ) );
 		CHECK( near( I[0], 10.0, 1e-3 ) && near( I[1], 20.0, 1e-3 ) && near( I[2], 30.0, 1e-3 ) );
 		CHECK( near( off[0], 0.0, 1e-4 ) && near( off[1], 0.0, 1e-4 ) && near( off[2], 0.0, 1e-4 ) );
@@ -231,7 +231,7 @@ int main()
 
 		// inertialtensorstiffness scales it
 		h = makeBody( 2.0f, diag );
-		CHECK( w.getMassDataByHandle( h, mass, c, I, off ) && near( I[0], 20.0, 1e-3 ) && near( I[1], 40.0, 1e-3 ) &&
+		CHECK( w.getMassData( h, mass, c, I, off ) && near( I[0], 20.0, 1e-3 ) && near( I[1], 40.0, 1e-3 ) &&
 			   near( I[2], 60.0, 1e-3 ) );
 
 		// off-diagonal terms: the inverse of the inverse comes back
@@ -239,7 +239,7 @@ int main()
 		float expect[6];
 		CHECK( invertSymmetric3( full, expect ) );
 		h = makeBody( 1.0f, full );
-		CHECK( w.getMassDataByHandle( h, mass, c, I, off ) );
+		CHECK( w.getMassData( h, mass, c, I, off ) );
 		CHECK( near( I[0], expect[0], 1e-3 ) && near( I[1], expect[1], 1e-3 ) && near( I[2], expect[2], 1e-3 ) );
 		CHECK( near( off[0], expect[3], 1e-3 ) && near( off[1], expect[4], 1e-3 ) && near( off[2], expect[5], 1e-3 ) );
 
@@ -248,8 +248,8 @@ int main()
 		BodySettings b = s.node;
 		h = w.createBody( b, p, q );
 		CHECK( h != 0 && w.createShape( h, b, s.spec, false ) );
-		CHECK( !w.applyMassByHandle( h, b.props.density, true, 1.0f, true, zero ) );
-		CHECK( w.getMassDataByHandle( h, mass, c, I, off ) && near( I[0], 1000.0 / 6.0, 0.05 ) );
+		CHECK( !w.applyMass( h, b.props.density, true, 1.0f, true, zero ) );
+		CHECK( w.getMassData( h, mass, c, I, off ) && near( I[0], 1000.0 / 6.0, 0.05 ) );
 		std::printf( "custom inertia: %.2f %.2f %.2f\n", 10.0, 20.0, 30.0 );
 	}
 
@@ -267,9 +267,9 @@ int main()
 		const BodyHandle h = w.createBody( b, p, q );
 		CHECK( h != 0 && w.createShape( h, b, spec, false ) );
 		const float diag[6] = { 0.1f, 0.1f, 0.1f, 0, 0, 0 };
-		CHECK( w.applyMassByHandle( h, b.props.density, true, 1.0f, true, diag ) );
+		CHECK( w.applyMass( h, b.props.density, true, 1.0f, true, diag ) );
 		float mass = 0.0f, c[3], I[3];
-		CHECK( w.getMassDataByHandle( h, mass, c, I ) && near( c[0], 0.0, 1e-6 ) && near( I[0], 10.0, 1e-3 ) &&
+		CHECK( w.getMassData( h, mass, c, I ) && near( c[0], 0.0, 1e-6 ) && near( I[0], 10.0, 1e-3 ) &&
 			   near( mass, 1000.0, 1e-2 ) );
 	}
 

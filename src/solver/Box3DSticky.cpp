@@ -9,6 +9,7 @@
 // where the weld held, and the weld is dropped (dropStickyWelds): a scrubbed or reloaded scene sticks the same pieces.
 #include "solver/Box3DSticky.h"
 
+#include "solver/Box3DPieceNames.h"
 #include "solver/Box3DSolverInternal.h"
 #include "solver/compound/Box3DCompoundInternal.h" // memberOfHit
 #include "solver/joints/Box3DJointSyncInternal.h"
@@ -38,41 +39,13 @@ uint64_t pieceKeyOf( const Box3DBodyMirror& m )
 	return b3dop::makeBodyKey( m.objectId, m.pointId );
 }
 
-// The same whichever side asked.
-uint64_t pairKeyOf( uint64_t a, uint64_t b )
-{
-	if ( a > b )
-		std::swap( a, b );
-	return b3dop::mixHash( b3dop::mixHash( b3dop::kHashSeed, a ), b );
-}
-
-const Box3DStickyEntry* findSticky( const Box3DObjectSync& os, GA_Offset off )
-{
-	const auto it = std::lower_bound( os.sticky.begin(), os.sticky.end(), off,
-									  []( const Box3DStickyEntry& e, GA_Offset o ) { return e.off < o; } );
-	return it != os.sticky.end() && it->off == off ? &*it : nullptr;
-}
-
 const Box3DStickyEntry* stickyOf( const Box3DBodyMirror& m )
 {
-	return m.sync && m.pointOff >= 0 ? findSticky( *m.sync, static_cast<GA_Offset>( m.pointOff ) ) : nullptr;
-}
-
-// Changes with the attributes' data ids and the point count (an added or removed point moves the offsets).
-uint64_t stickySignature( const GU_Detail* gdp )
-{
-	uint64_t h = b3dop::mixHash( b3dop::kHashSeed, static_cast<uint64_t>( gdp->getNumPoints() ) );
-	for ( const char* name : { kStickyMinImpulseName, kStickyMaxObjectsName, kStickyMaxPointsName, kStickyIgnoreName } )
-	{
-		const GA_Attribute* a = gdp->findPointAttribute( name );
-		h = b3dop::mixHash( h, a ? static_cast<uint64_t>( a->getDataId() ) + 1 : 0 );
-	}
-	return h;
+	return m.sync ? m.sync->sticky.find( m.pointOff ) : nullptr;
 }
 
 void readSticky( const GU_Detail* gdp, std::vector<Box3DStickyEntry>& out )
 {
-	out.clear();
 	const GA_ROHandleF minH( gdp, GA_ATTRIB_POINT, kStickyMinImpulseName );
 	if ( !minH.isValid() )
 		return;
@@ -385,7 +358,8 @@ void decideHits( Box3DSharedState& st, SIM_ObjectArray& objects, bool weld, cons
 		// both pieces (each asks) is the one line.
 		order.resize( hits.size() );
 		for ( size_t i = 0; i < hits.size(); ++i )
-			order[i] = { pairKeyOf( hits[i].keyA, hits[i].keyB ), hits[i].impulse, static_cast<uint32_t>( i ) };
+			order[i] = { StickyCounts::pairKey( hits[i].keyA, hits[i].keyB ), hits[i].impulse,
+						 static_cast<uint32_t>( i ) };
 		UTparallelSort( order.begin(), order.end(), []( const StickyOrder& x, const StickyOrder& y ) {
 			if ( x.pair != y.pair )
 				return x.pair < y.pair;
@@ -497,12 +471,12 @@ void decideHits( Box3DSharedState& st, SIM_ObjectArray& objects, bool weld, cons
 			continue;
 		if ( !canWrite( p.net ) )
 		{
-			++st.stickyNoNetwork;
+			st.diagnostics.add( Warning::StickyNoNetwork );
 			continue;
 		}
 		if ( !p.named )
 		{
-			++st.stickyNoName;
+			st.diagnostics.add( Warning::StickyNoName );
 			continue;
 		}
 		const int made = std::min( std::max( 1, p.entry->maxPoints ) - p.have, static_cast<int>( p.chosen ) );
@@ -542,43 +516,11 @@ void decideHits( Box3DSharedState& st, SIM_ObjectArray& objects, bool weld, cons
 
 } // namespace
 
-// Box3DObjectSync::byName reversed into stickyNames, again only when byName changed.
-void preparePieceNames( Box3DObjectSync* os )
-{
-	if ( !os || os->wholeObject || !os->namesKnown || os->stickyNamesSig == os->nameSig )
-		return;
-	os->stickyNames.clear();
-	os->stickyNames.reserve( os->byName.size() );
-	for ( const auto& [name, mirror] : os->byName )
-		os->stickyNames.emplace( mirror, name );
-	os->stickyNamesSig = os->nameSig;
-}
-
-// As the joint sync finds the piece again.
-const std::string* pieceName( const std::unordered_map<int, std::string>& objectNames, const Box3DBodyMirror& m )
-{
-	const Box3DObjectSync* os = m.sync;
-	if ( !os )
-		return nullptr;
-	// An RBD Object style body is its object, which the joint sync finds by the object's name.
-	if ( os->wholeObject )
-	{
-		const auto it = objectNames.find( m.objectId );
-		return it != objectNames.end() && !it->second.empty() ? &it->second : nullptr;
-	}
-	if ( !os->namesKnown )
-		return nullptr;
-	const auto it = os->stickyNames.find( &m );
-	return it == os->stickyNames.end() ? nullptr : &it->second;
-}
-
 void readStickyOf( Box3DObjectSync& os, const GU_Detail* gdp )
 {
-	const uint64_t sig = stickySignature( gdp );
-	if ( sig == os.stickySig )
-		return;
-	readSticky( gdp, os.sticky );
-	os.stickySig = sig;
+	const uint64_t sig = pointAttribSignature(
+		gdp, { kStickyMinImpulseName, kStickyMaxObjectsName, kStickyMaxPointsName, kStickyIgnoreName } );
+	os.sticky.refresh( sig, [gdp]( std::vector<Box3DStickyEntry>& entries ) { readSticky( gdp, entries ); } );
 }
 
 void refreshSticky( Box3DSharedState& st )
@@ -599,8 +541,6 @@ void beginSticky( Box3DSharedState& st, SIM_ObjectArray& objects )
 	st.stickyHits.clear();
 	st.stickySlots.clear();
 	st.stickyLines.clear();
-	st.stickyNoName = 0;
-	st.stickyNoNetwork = 0;
 	st.stickyObjectNames.clear();
 }
 
@@ -748,11 +688,11 @@ void findStickyHits( Box3DSharedState& st, std::vector<uint64_t>& slotKeys )
 				const Box3DBodyMirror* m = os.bodies[k - spans[span].first];
 				if ( !m || !m->handle || m->pointOff < 0 || m->inCompound || m->agentBody || !cst.isLive( *m ) )
 					continue;
-				const Box3DStickyEntry* e = findSticky( os, static_cast<GA_Offset>( m->pointOff ) );
-				if ( !e || !cst.world.isAwakeByHandle( m->handle ) )
+				const Box3DStickyEntry* e = os.sticky.find( m->pointOff );
+				if ( !e || !cst.world.isAwake( m->handle ) )
 					continue;
 				points.clear();
-				cst.world.manifoldPointsByHandle( m->handle, points );
+				cst.world.manifoldPoints( m->handle, points );
 				addStickyHits(
 					cst, points, colliders, [&]( const b3dop::ManifoldPointInfo& ) { return std::make_pair( m, e ); },
 					out );
@@ -794,17 +734,17 @@ void findStickyHits( Box3DSharedState& st, std::vector<uint64_t>& slotKeys )
 		if ( std::none_of( c->members.begin(), c->members.end(),
 						   [&]( const Box3DCompoundMember& m ) { return entryOf( m.entry ) != nullptr; } ) )
 			continue;
-		const bool awake = st.world.isAwakeByHandle( c->body );
+		const bool awake = st.world.isAwake( c->body );
 		if ( !awake && !( c->holder && st.world.anyAwake() ) )
 			continue;
 		points.clear();
-		st.world.manifoldPointsByHandle( c->body, points );
+		st.world.manifoldPoints( c->body, points );
 		Compound& own = compounds.at( c->body );
 		addStickyHits(
 			st, points, colliders,
 			[&]( const b3dop::ManifoldPointInfo& p ) {
 				const Box3DBodyMirror* m =
-					!c->holder || st.world.isAwakeByHandle( p.other ) ? pieceOfShape( own, p.shape ) : nullptr;
+					!c->holder || st.world.isAwake( p.other ) ? pieceOfShape( own, p.shape ) : nullptr;
 				return std::make_pair( m, entryOf( m ) );
 			},
 			glued );
@@ -835,7 +775,7 @@ void collectSticky( Box3DSharedState& st, SIM_ObjectArray& objects, bool weld, c
 	st.stickyHits.clear();
 }
 
-StickyStats writeSticky( Box3DSharedState& st, SIM_ObjectArray& objects )
+void writeSticky( Box3DSharedState& st, SIM_ObjectArray& objects )
 {
 	std::unordered_map<uint64_t, std::vector<const Box3DStickyLine*>> byNetwork;
 	std::vector<uint64_t> networkOrder;
@@ -906,11 +846,7 @@ StickyStats writeSticky( Box3DSharedState& st, SIM_ObjectArray& objects )
 	if ( st.stickyCountsKnown )
 		st.stickyCountsKey = stickyStateKey( st, objects );
 
-	StickyStats stats;
-	stats.noName = st.stickyNoName;
-	stats.noNetwork = st.stickyNoNetwork;
 	st.stickyLines.clear();
-	return stats;
 }
 
 } // namespace box3dsolver

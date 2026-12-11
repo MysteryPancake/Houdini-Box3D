@@ -24,7 +24,7 @@ void applyGlueNoCollide( Box3DSharedState& st )
 	// new body has no number yet.
 	const bool bodiesKnown = w.noCollideBodyCount() == st.glueNoCollideBodies &&
 							 std::all_of( st.compounds.begin(), st.compounds.end(), [&w]( const auto& c ) {
-								 return c->holder || w.noCollideGroupByHandle( c->body ) != 0;
+								 return c->holder || w.noCollideGroup( c->body ) != 0;
 							 } );
 	if ( bodiesKnown && st.glueNoCollideVersion == st.glueTopologyVersion )
 		return;
@@ -37,7 +37,7 @@ void applyGlueNoCollide( Box3DSharedState& st )
 
 	std::vector<char> dynamic( st.glueNodes.size(), 0 );
 	for ( size_t i = 0; i < dynamic.size(); ++i )
-		dynamic[i] = w.typeByHandle( st.glueNodes[i].body ) == b3dop::BodySettings::Type::Dynamic;
+		dynamic[i] = w.type( st.glueNodes[i].body ) == b3dop::BodySettings::Type::Dynamic;
 	std::vector<b3dop::GlueBond> bonds = glueBondList( st, false, true );
 	for ( b3dop::GlueBond& g : bonds )
 		if ( g.a >= 0 && g.b >= 0 && !( dynamic[static_cast<size_t>( g.a )] && dynamic[static_cast<size_t>( g.b )] ) )
@@ -46,7 +46,7 @@ void applyGlueNoCollide( Box3DSharedState& st )
 
 	std::vector<int> previous( st.glueNodes.size(), 0 );
 	for ( size_t i = 0; i < previous.size(); ++i )
-		previous[i] = w.noCollideGroupByHandle( st.glueNodes[i].body );
+		previous[i] = w.noCollideGroup( st.glueNodes[i].body );
 	const std::vector<int> numbers = b3dop::stableGroupNumbers( groups, previous, st.glueNoCollideLast );
 	std::vector<std::pair<b3dop::BodyHandle, int>> bodies;
 	bodies.reserve( numbers.size() + st.compounds.size() );

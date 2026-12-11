@@ -147,14 +147,14 @@ int main()
 		s.halfExtents[1] = s.halfExtents[2] = 0.5f;
 		w.createShape( h, b, s );
 		float i[6], mass, centre[3], local[3];
-		CHECK( w.inertiaWorldByHandle( h, i ) );
-		CHECK( w.getMassDataByHandle( h, mass, centre, local ) );
+		CHECK( w.inertiaWorld( h, i ) );
+		CHECK( w.getMassData( h, mass, centre, local ) );
 		// About the long axis it is m / 12 (1 + 1), about the others m / 12 (4 +
 		// 1).
 		CHECK( near( i[1], mass / 6.0, 1e-3 * mass ) && near( i[0], 5.0 * mass / 12.0, 1e-3 * mass ) &&
 			   near( i[2], 5.0 * mass / 12.0, 1e-3 * mass ) );
 		CHECK( near( i[3], 0.0, 1e-3 * mass ) && near( i[4], 0.0, 1e-3 * mass ) && near( i[5], 0.0, 1e-3 * mass ) );
-		CHECK( !w.inertiaWorldByHandle( 0, i ) );
+		CHECK( !w.inertiaWorld( 0, i ) );
 	}
 
 	// ---- the inertia of the box over a hull (Bullet's convex hulls) ----
@@ -192,33 +192,33 @@ int main()
 		const float tetra[12] = { 1, 1, 1, 1, -1, -1, -1, 1, -1, -1, -1, 1 };
 		const BodyHandle t = hullBody( tetra, 4, 5 );
 		float e[3] = { 0, 0, 0 };
-		CHECK( w.boundsInertiaExtentsByHandle( t, nullptr, 0.0f, e ) );
+		CHECK( w.boundsInertiaExtents( t, nullptr, 0.0f, e ) );
 		CHECK( near( e[0], 2.0, 1e-3 ) && near( e[1], 2.0, 1e-3 ) && near( e[2], 2.0, 1e-3 ) );
-		CHECK( w.boundsInertiaExtentsByHandle( t, nullptr, 0.08f, e ) );
+		CHECK( w.boundsInertiaExtents( t, nullptr, 0.08f, e ) );
 		CHECK( near( e[0], 2.08, 1e-3 ) );
 		// A box hull, upright and turned: exact already.
 		const float cube[24] = { -1, -1, -1, 1, -1, -1, -1, 1, -1, 1, 1, -1, -1, -1, 1, 1, -1, 1, -1, 1, 1, 1, 1, 1 };
-		CHECK( !w.boundsInertiaExtentsByHandle( hullBody( cube, 8, 10 ), nullptr, 0.0f, e ) );
+		CHECK( !w.boundsInertiaExtents( hullBody( cube, 8, 10 ), nullptr, 0.0f, e ) );
 		const float c = 0.70710678f; // the cube turned 45 degrees about z
 		const float turnedCube[24] = { -c, -c, -1, c, -c, -1, -c, c, -1, c, c, -1,
 									   -c, -c, 1,  c, -c, 1,  -c, c, 1,	 c, c, 1 };
-		CHECK( !w.boundsInertiaExtentsByHandle( hullBody( turnedCube, 8, 15 ), nullptr, 0.0f, e ) );
+		CHECK( !w.boundsInertiaExtents( hullBody( turnedCube, 8, 15 ), nullptr, 0.0f, e ) );
 		// No shape, one sphere: not. Two spheres 4 apart: the box over them.
 		BodySettings b;
 		const double p0[3] = { 0, 20, 0 };
 		const BodyHandle two = w.createBody( b, p0, kQid );
-		CHECK( !w.boundsInertiaExtentsByHandle( two, nullptr, 0.0f, e ) );
+		CHECK( !w.boundsInertiaExtents( two, nullptr, 0.0f, e ) );
 		ShapeSpec ball;
 		ball.type = ShapeType::Sphere;
 		ball.radius = 0.5f;
 		CHECK( w.createShape( two, b, ball ) );
-		CHECK( !w.boundsInertiaExtentsByHandle( two, nullptr, 0.0f, e ) );
+		CHECK( !w.boundsInertiaExtents( two, nullptr, 0.0f, e ) );
 		ball.center[0] = 4.0f;
 		CHECK( w.createShape( two, b, ball ) );
-		CHECK( w.boundsInertiaExtentsByHandle( two, nullptr, 0.0f, e ) );
+		CHECK( w.boundsInertiaExtents( two, nullptr, 0.0f, e ) );
 		CHECK( near( e[0], 5.0, 1e-3 ) && near( e[1], 1.0, 1e-3 ) );
 		// The rest frame turned 90 degrees about z: the long side is y.
-		CHECK( w.boundsInertiaExtentsByHandle( two, q90z, 0.0f, e ) );
+		CHECK( w.boundsInertiaExtents( two, q90z, 0.0f, e ) );
 		CHECK( near( e[0], 1.0, 1e-3 ) && near( e[1], 5.0, 1e-3 ) );
 	}
 

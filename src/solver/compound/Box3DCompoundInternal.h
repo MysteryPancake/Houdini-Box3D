@@ -43,7 +43,7 @@ b3dop::BodyMove moveAt( Box3DBodyMirror& entry, BodyHandle body, const Pose& pp,
 bool carryCompoundJoints( Box3DSharedState& st );
 
 // The member a shape of the compound's body is a copy of (by the key
-// shapeKeysByHandle names it with), -1 if none. c.shapeMembers is made again
+// shapeKeys names it with), -1 if none. c.shapeMembers is made again
 // when a key is missing, once per `remade` (shapes recreated with the same count
 // leave it stale).
 int memberOfHit( const Box3DSharedState& st, Box3DCompound& c, uint64_t key, bool& remade );

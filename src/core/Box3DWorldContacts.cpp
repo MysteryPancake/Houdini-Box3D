@@ -76,8 +76,8 @@ int fetchContacts( b3BodyId id, std::vector<b3ContactData>& data )
 
 } // namespace
 
-float Box3DWorld::contactImpulseByHandle( BodyHandle h, const BodyHandle* skip, size_t skipCount,
-										  const std::function<bool( BodyHandle )>* ignore ) const
+float Box3DWorld::contactImpulse( BodyHandle h, const BodyHandle* skip, size_t skipCount,
+								  const std::function<bool( BodyHandle )>* ignore ) const
 {
 	if ( !h )
 		return 0.0f;
@@ -186,7 +186,7 @@ int Box3DWorld::contactImpulsesByShapeKey( BodyHandle h, std::vector<ShapeImpuls
 	return static_cast<int>( out.size() );
 }
 
-int Box3DWorld::shapeKeysByHandle( BodyHandle h, std::vector<uint64_t>& out ) const
+int Box3DWorld::shapeKeys( BodyHandle h, std::vector<uint64_t>& out ) const
 {
 	out.clear();
 	if ( !h )
@@ -201,7 +201,7 @@ int Box3DWorld::shapeKeysByHandle( BodyHandle h, std::vector<uint64_t>& out ) co
 	return got;
 }
 
-int Box3DWorld::getContactsByHandle( BodyHandle h, std::vector<ContactPoint>& out ) const
+int Box3DWorld::getContacts( BodyHandle h, std::vector<ContactPoint>& out ) const
 {
 	out.clear();
 	if ( !h )
@@ -242,7 +242,7 @@ int Box3DWorld::getContactsByHandle( BodyHandle h, std::vector<ContactPoint>& ou
 	return static_cast<int>( out.size() );
 }
 
-int Box3DWorld::manifoldPointsByHandle( BodyHandle h, std::vector<ManifoldPointInfo>& out ) const
+int Box3DWorld::manifoldPoints( BodyHandle h, std::vector<ManifoldPointInfo>& out ) const
 {
 	if ( !h )
 		return 0;
@@ -342,7 +342,7 @@ b3Vec3 velocityAt( const BodyMotion& m, const double p[3] )
 
 } // namespace
 
-int Box3DWorld::closingPointsByHandle( BodyHandle h, float dt, std::vector<ClosingPoint>& out ) const
+int Box3DWorld::closingPoints( BodyHandle h, float dt, std::vector<ClosingPoint>& out ) const
 {
 	if ( !h || !isValid() )
 		return 0;
@@ -509,7 +509,7 @@ int Box3DWorld::getTouchEvents( std::vector<TouchEvent>& out, bool append ) cons
 	return static_cast<int>( out.size() - before );
 }
 
-int Box3DWorld::touchingByHandle( BodyHandle h, std::vector<TouchingBody>& out ) const
+int Box3DWorld::touching( BodyHandle h, std::vector<TouchingBody>& out ) const
 {
 	out.clear();
 	if ( !h )

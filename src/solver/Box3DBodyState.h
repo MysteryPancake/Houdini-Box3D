@@ -12,6 +12,7 @@
 #include "core/Box3DSideFX.h"
 #include "core/Box3DWorld.h"
 #include "solver/Box3DAttribNames.h"
+#include "solver/Box3DSparsePoints.h"
 
 #include <GA/GA_Types.h>
 #include <GU/GU_AgentLayer.h>
@@ -720,10 +721,8 @@ struct Box3DObjectSync
 	// Some body has `pointForced`: the object is visited for forces even when it
 	// has none this step.
 	bool pointForcedAny = false;
-	// The points with a drag or a speed limit (airresist ... speedmax), sorted
-	// by offset, read again when the attributes' data ids change.
-	std::vector<Box3DMotionEntry> motion;
-	uint64_t motionSig = 0;
+	// The points with a drag or a speed limit (airresist ... speedmax).
+	Box3DSparsePoints<Box3DMotionEntry> motion;
 	// Some point has a non-zero airresist, spinresist, targetv or targetw: they
 	// are inputs for one step, zeroed after it (as Bullet's clearForces).
 	bool motionInputs = false;
@@ -732,12 +731,10 @@ struct Box3DObjectSync
 	// Some point has a speed or spin limit (applySpeedLimits looks at it): an
 	// object with only drag or wind skips the clamp.
 	bool motionLimits = false;
-	// The points that ask for sticky collisions, sorted by offset, read again when the attributes' data ids change.
-	std::vector<Box3DStickyEntry> sticky;
-	uint64_t stickySig = 0;
-	// The points with a `__pin` above 0, sorted by offset, read again when its data id or the point count changes.
-	std::vector<Box3DPinEntry> pins;
-	uint64_t pinSig = 0;
+	// The points that ask for sticky collisions.
+	Box3DSparsePoints<Box3DStickyEntry> sticky;
+	// The points with a `__pin` above 0.
+	Box3DSparsePoints<Box3DPinEntry> pins;
 
 	// Bodies by their point's `name` (first point wins), for joint anchors.
 	// Rebuilt by each full scan while some object has a joint network
@@ -748,10 +745,10 @@ struct Box3DObjectSync
 	// byName is not built. A scan that hashes the same leaves byName untouched.
 	uint64_t nameSig = 0;
 	// byName reversed, for sticky lines and pins (pieceName): a body's name if it is the first with it, made again when
-	// nameSig differs from stickyNamesSig (byName changed). Names by value: byName may be made again from the same
+	// nameSig differs from pieceNamesSig (byName changed). Names by value: byName may be made again from the same
 	// pairs, which hash the same.
-	std::unordered_map<const Box3DBodyMirror*, std::string> stickyNames;
-	uint64_t stickyNamesSig = 0;
+	std::unordered_map<const Box3DBodyMirror*, std::string> pieceNames;
+	uint64_t pieceNamesSig = 0;
 	// Scratch of the scan in progress: its named points (sorted by finish).
 	std::vector<std::pair<GA_Offset, Box3DBodyMirror*>> namedPoints;
 	Box3DSyncFingerprint fp;

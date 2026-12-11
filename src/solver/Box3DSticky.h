@@ -3,13 +3,9 @@
 // Sticky collisions (Box3DSticky.cpp).
 #pragma once
 
-#include <string>
-#include <unordered_map>
-
 class GU_Detail;
 class SIM_ObjectArray;
 class SIM_Solver;
-struct Box3DBodyMirror;
 struct Box3DObjectSync;
 struct Box3DSharedState;
 
@@ -36,17 +32,6 @@ void refreshSticky( Box3DSharedState& st );
 void collectSticky( Box3DSharedState& st, SIM_ObjectArray& objects, bool weld, const SIM_Solver* solver );
 void dropStickyWelds( Box3DSharedState& st );
 void beginSticky( Box3DSharedState& st, SIM_ObjectArray& objects );
-// What a frame could not make into lines, for the node's warnings.
-struct StickyStats
-{
-	int noName = 0;	   // a piece with no point `name`, or sharing it
-	int noNetwork = 0; // no network with Glue data
-};
-StickyStats writeSticky( Box3DSharedState& st, SIM_ObjectArray& objects );
-// A piece's `name` as a constraint line names it (sticky lines, pins): its point's, if it is the first with it, else
-// null. preparePieceNames makes the object's names (Box3DObjectSync::stickyNames) again when byName changed; call it
-// on the solve thread before pieceName, which only reads. objectNames: an RBD Object style body's object name.
-void preparePieceNames( Box3DObjectSync* os );
-const std::string* pieceName( const std::unordered_map<int, std::string>& objectNames, const Box3DBodyMirror& m );
+void writeSticky( Box3DSharedState& st, SIM_ObjectArray& objects );
 
 } // namespace box3dsolver

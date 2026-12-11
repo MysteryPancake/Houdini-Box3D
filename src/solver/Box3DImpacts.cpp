@@ -91,7 +91,7 @@ void attributeCompoundEvents( Box3DSharedState& st, std::vector<b3dop::ContactIm
 		if ( !l.indexed )
 		{
 			l.indexed = true;
-			st.world.shapeKeysByHandle( body, keys );
+			st.world.shapeKeys( body, keys );
 			for ( const Box3DCompoundMember& m : l.compound->members )
 				for ( int i = m.shapeFirst; i < m.shapeFirst + m.shapeCount; ++i )
 					if ( static_cast<size_t>( i ) < keys.size() )
@@ -220,7 +220,7 @@ void impactPlanRecords( Box3DSharedState& st, const std::vector<b3dop::ContactIm
 				const bool otherWants =
 					o && st.isLive( *o ) && o->sync->addImpact && !otherAwake &&
 					( !o->dynamic() ||
-					  ( o->inCompound && world.typeByHandle( otherHandle ) != b3dop::BodySettings::Type::Dynamic ) );
+					  ( o->inCompound && world.type( otherHandle ) != b3dop::BodySettings::Type::Dynamic ) );
 				if ( ( !selfWants && !otherWants ) || ( speedFilter && !world.hadHitEvent( selfHandle, otherHandle ) ) )
 					continue;
 				if ( selfWants )

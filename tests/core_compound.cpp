@@ -60,7 +60,7 @@ double bodyY( const Box3DWorld& w, BodyHandle h )
 {
 	double p[3];
 	float q[4];
-	w.getTransformByHandle( h, p, q );
+	w.getTransform( h, p, q );
 	return p[1];
 }
 
@@ -111,14 +111,14 @@ int main()
 		const BodyHandle all = w.createBody( b, p, kQid );
 		for ( int i = 0; i < n; ++i )
 			CHECK( w.createShape( all, b, cube( static_cast<float>( i ) * 2.0f * kHalf ) ) );
-		CHECK( w.shapeCountByHandle( all ) == n );
-		CHECK( near( w.massByHandle( all ), n * w.massByHandle( one ), 1e-3 ) );
+		CHECK( w.shapeCount( all ) == n );
+		CHECK( near( w.mass( all ), n * w.mass( one ), 1e-3 ) );
 
 		// Mass data set in place of the shapes' reads back as set.
 		const float center[3] = { 0.1f, 0.2f, 0.3f }, diag[3] = { 5.0f, 6.0f, 7.0f }, off[3] = { 0.1f, 0.2f, 0.3f };
-		w.setMassDataByHandle( all, 42.0f, center, diag, off );
+		w.setMassData( all, 42.0f, center, diag, off );
 		float mass = 0.0f, c2[3], d2[3], o2[3];
-		CHECK( w.getMassDataByHandle( all, mass, c2, d2, o2 ) && near( mass, 42.0, 1e-6 ) );
+		CHECK( w.getMassData( all, mass, c2, d2, o2 ) && near( mass, 42.0, 1e-6 ) );
 		for ( int k = 0; k < 3; ++k )
 			CHECK( near( c2[k], center[k], 1e-6 ) && near( d2[k], diag[k], 1e-6 ) && near( o2[k], off[k], 1e-6 ) );
 	}
@@ -208,7 +208,7 @@ int main()
 				for ( int i = 0; i < 3; ++i )
 					CHECK( i == hit ? per[static_cast<size_t>( i )] > 0.0f : per[static_cast<size_t>( i )] == 0.0f );
 				// The per-piece impulses add up to the body's.
-				CHECK( near( total, w.contactImpulseByHandle( h, nullptr, 0 ), 1e-4 * total + 1e-6 ) );
+				CHECK( near( total, w.contactImpulse( h, nullptr, 0 ), 1e-4 * total + 1e-6 ) );
 			}
 		}
 	}
@@ -247,17 +247,17 @@ int main()
 			const HullId hull = w.createHull( pts.data(), 8 );
 			CHECK( hull != 0 );
 			CHECK( w.createHullShape( hullBody, b, hull ) );
-			CHECK( w.copyShapesByHandle( hullBody, viaHull, pl.c, q ) == 1 );
+			CHECK( w.copyShapes( hullBody, viaHull, pl.c, q ) == 1 );
 			w.applyMassFromShapes( viaHull );
 			// Hulls moved ahead give the same shapes.
 			const BodyHandle viaBaked = w.createBody( b, p, kQid );
 			BakedShapes baked;
-			w.bakeShapesByHandle( hullBody, pl.c, q, baked );
-			CHECK( w.copyShapesByHandle( hullBody, viaBaked, pl.c, q, &baked ) == 1 );
+			w.bakeShapes( hullBody, pl.c, q, baked );
+			CHECK( w.copyShapes( hullBody, viaBaked, pl.c, q, &baked ) == 1 );
 			baked.clear();
 			w.applyMassFromShapes( viaBaked );
 			float mb = 0, cb[3] = {}, ib[3] = {}, mh = 0, ch[3] = {}, ih[3] = {};
-			CHECK( w.getMassDataByHandle( viaBaked, mb, cb, ib ) && w.getMassDataByHandle( viaHull, mh, ch, ih ) );
+			CHECK( w.getMassData( viaBaked, mb, cb, ib ) && w.getMassData( viaHull, mh, ch, ih ) );
 			CHECK( mb == mh );
 			for ( int i = 0; i < 3; ++i )
 				CHECK( cb[i] == ch[i] && ib[i] == ih[i] );
@@ -272,7 +272,7 @@ int main()
 				box.rot[i] = q[i];
 			CHECK( w.createShape( viaBox, b, box ) );
 			float m0 = 0, m1 = 0, c0[3] = {}, c1[3] = {}, i0[3] = {}, i1[3] = {};
-			CHECK( w.getMassDataByHandle( viaHull, m0, c0, i0 ) && w.getMassDataByHandle( viaBox, m1, c1, i1 ) );
+			CHECK( w.getMassData( viaHull, m0, c0, i0 ) && w.getMassData( viaBox, m1, c1, i1 ) );
 			CHECK( near( m0, m1, 1e-4 * m1 ) );
 			for ( int i = 0; i < 3; ++i )
 			{
@@ -301,7 +301,7 @@ int main()
 		const BodyHandle mover = w.createBody( kb, start, kQid );
 		CHECK( w.createShape( mover, kb, cube( 0.0f ) ) );
 		const float v[3] = { 6, 0, 0 }, none[3] = { 0, 0, 0 };
-		CHECK( w.setVelocityByHandle( mover, v, none ) );
+		CHECK( w.setVelocity( mover, v, none ) );
 
 		// The hit: the first step with an impulse is on the nearest piece alone
 		// (the piece a glue hit is read from), the mover keeps its speed and pose,
@@ -310,7 +310,7 @@ int main()
 		std::vector<float> impulses;
 		bool hit = false;
 		// The impulse events name the shape of the compound that was touched, which
-		// shapeKeysByHandle places among its pieces' (creation order).
+		// shapeKeys places among its pieces' (creation order).
 		w.enableContactImpulseEvents( true );
 		std::vector<b3dop::ContactImpulse> events;
 		std::vector<uint64_t> keys;
@@ -326,7 +326,7 @@ int main()
 			{
 				if ( !( ev.impulse > 0.0f ) || ( ev.a != compound && ev.b != compound ) )
 					continue;
-				w.shapeKeysByHandle( compound, keys );
+				w.shapeKeys( compound, keys );
 				const uint64_t shape = ev.a == compound ? ev.shapeA : ev.shapeB;
 				for ( size_t k = 0; k < keys.size(); ++k )
 					if ( keys[k] == shape )
@@ -358,9 +358,9 @@ int main()
 			++steps, w.step( kDt );
 		double pm[3], pc[3];
 		float qm[4] = {}, qc[4] = {}, lin[3] = {}, spin[3] = {};
-		CHECK( w.getTransformByHandle( mover, pm, qm ) );
-		CHECK( w.getTransformByHandle( compound, pc, qc ) );
-		CHECK( w.getVelocityByHandle( mover, lin, spin ) );
+		CHECK( w.getTransform( mover, pm, qm ) );
+		CHECK( w.getTransform( compound, pc, qc ) );
+		CHECK( w.getVelocity( mover, lin, spin ) );
 		const double travelled = -2.0 + 6.0 * steps * static_cast<double>( kDt );
 		std::printf( "kinematic after %d steps: x %.3f (a free run %.3f), speed "
 					 "%.4f, compound x %.3f\n",
@@ -368,14 +368,14 @@ int main()
 		CHECK( near( lin[0], 6.0, 1e-4 ) );
 		CHECK( near( pm[0], travelled, 1e-3 ) );
 		float compLin[3], compSpin[3];
-		CHECK( w.getVelocityByHandle( compound, compLin, compSpin ) );
+		CHECK( w.getVelocity( compound, compLin, compSpin ) );
 		CHECK( near( compLin[0], 6.0, 0.3 ) && pc[0] > 0.5 );
 		// Pushed on its axis: the contact's corners leave a little sideways speed.
 		CHECK( std::fabs( compLin[1] ) < 1.0f && std::fabs( compLin[2] ) < 1.0f );
 		(void)compSpin;
 	}
 
-	// ---- contactImpulseByHandle: contacts the caller ignores are left out ----
+	// ---- contactImpulse: contacts the caller ignores are left out ----
 	{
 		Box3DWorld w;
 		CHECK( w.create( ws ) );
@@ -389,17 +389,17 @@ int main()
 		for ( int i = 0; i < 60; ++i )
 			w.step( kDt );
 		// The lower cube presses on the ground and carries the upper one.
-		const float all = w.contactImpulseByHandle( lower, nullptr, 0 );
+		const float all = w.contactImpulse( lower, nullptr, 0 );
 		const std::function<bool( BodyHandle )> notUpper = [upper]( BodyHandle h ) { return h == upper; };
 		const std::function<bool( BodyHandle )> everything = []( BodyHandle ) { return true; };
-		const float ground = w.contactImpulseByHandle( lower, nullptr, 0, &notUpper );
+		const float ground = w.contactImpulse( lower, nullptr, 0, &notUpper );
 		CHECK( all > 0.0f && ground > 0.0f && ground < all );
 		// Skipping the upper cube by handle comes to the same.
-		CHECK( near( ground, w.contactImpulseByHandle( lower, &upper, 1 ), 1e-5 * all ) );
-		CHECK( w.contactImpulseByHandle( lower, nullptr, 0, &everything ) == 0.0f );
+		CHECK( near( ground, w.contactImpulse( lower, &upper, 1 ), 1e-5 * all ) );
+		CHECK( w.contactImpulse( lower, nullptr, 0, &everything ) == 0.0f );
 	}
 
-	// ---- the impulse events add up, body by body, to contactImpulseByHandle
+	// ---- the impulse events add up, body by body, to contactImpulse
 	// for the awake bodies (what the Glue's hits read; a body asleep has no
 	// events, and the Glue gives it no hits) ----
 	{
@@ -440,10 +440,10 @@ int main()
 				if ( e.a == h || e.b == h )
 					fromSums += e.impulse;
 			agree = agree && near( fromSums, fromEvents, 1e-5 * ( fromEvents + 1e-9 ) );
-			if ( w.isAwakeByHandle( h ) )
+			if ( w.isAwake( h ) )
 			{
 				++awake;
-				const double perBody = w.contactImpulseByHandle( h, nullptr, 0 );
+				const double perBody = w.contactImpulse( h, nullptr, 0 );
 				agree = agree && perBody > 0.0 && near( fromEvents, perBody, 1e-4 * perBody );
 			}
 			else
@@ -506,21 +506,20 @@ int main()
 
 		const BodyHandle all = w.createBody( b, pa, kQid );
 		const float none[3] = { 0, 0, 0 }, shift[3] = { 0.5f, 0, 0 };
-		CHECK( w.copyShapesByHandle( a, all, none, kQid ) == 1 );
-		CHECK( w.copyShapesByHandle( bb, all, shift, kQid ) == 2 );
-		CHECK( w.shapeCountByHandle( all ) == 3 );
+		CHECK( w.copyShapes( a, all, none, kQid ) == 1 );
+		CHECK( w.copyShapes( bb, all, shift, kQid ) == 2 );
+		CHECK( w.shapeCount( all ) == 3 );
 		w.applyMassFromShapes( all );
 		// Masses add, and the centre is between the pieces' centres.
-		CHECK(
-			near( w.massByHandle( all ), w.massByHandle( a ) + w.massByHandle( bb ), 1e-4 * w.massByHandle( all ) ) );
+		CHECK( near( w.mass( all ), w.mass( a ) + w.mass( bb ), 1e-4 * w.mass( all ) ) );
 		float m = 0, c[3] = {}, in[3] = {}, off[3] = {};
-		CHECK( w.getMassDataByHandle( all, m, c, in, off ) );
+		CHECK( w.getMassData( all, m, c, in, off ) );
 
 		// Box3D's inertia of the compound agrees with merging the two pieces.
 		auto piece = [&]( BodyHandle h, double x, double y ) {
 			RigidPiece p;
 			float mm = 0, cc[3] = {}, ii[3] = {}, oo[3] = {};
-			CHECK( w.getMassDataByHandle( h, mm, cc, ii, oo ) );
+			CHECK( w.getMassData( h, mm, cc, ii, oo ) );
 			p.mass = mm;
 			p.pos[0] = x + cc[0];
 			p.pos[1] = y + cc[1];
@@ -544,8 +543,8 @@ int main()
 		const float tri[9] = { 0, 0, 0, 1, 0, 0, 0, 0, 1 };
 		const int32_t idx[3] = { 0, 1, 2 };
 		CHECK( w.createMeshShape( ground, st, tri, 3, idx, 1 ) );
-		CHECK( w.copyShapesByHandle( ground, all, none, kQid ) == -1 );
-		CHECK( w.copyShapesByHandle( a, a, none, kQid ) == -1 );
+		CHECK( w.copyShapes( ground, all, none, kQid ) == -1 );
+		CHECK( w.copyShapes( a, a, none, kQid ) == -1 );
 	}
 
 	// ---- taking pieces out of a compound: the shapes that stay keep their
@@ -559,21 +558,21 @@ int main()
 		for ( int i = 0; i < 3; ++i )
 			CHECK( w.createShape( h, b, cube( static_cast<float>( i ) * 2.0f * kHalf ) ) );
 		float m3 = 0, c[3] = {}, in[3] = {};
-		CHECK( w.getMassDataByHandle( h, m3, c, in ) );
+		CHECK( w.getMassData( h, m3, c, in ) );
 		// The middle one goes: two pieces left, centre between 0 and 1.
-		CHECK( w.destroyShapeRangesByHandle( h, { { 1, 1 } } ) == 1 );
+		CHECK( w.destroyShapeRanges( h, { { 1, 1 } } ) == 1 );
 		w.applyMassFromShapes( h );
 		float m2 = 0;
-		CHECK( w.shapeCountByHandle( h ) == 2 && w.getMassDataByHandle( h, m2, c, in ) );
+		CHECK( w.shapeCount( h ) == 2 && w.getMassData( h, m2, c, in ) );
 		CHECK( near( m2, m3 * 2.0f / 3.0f, 1e-4 * m3 ) && near( c[0], 0.5, 1e-4 ) );
 		// Then the first of those (position 0): what stays is the piece at x = 1.
-		CHECK( w.destroyShapeRangesByHandle( h, { { 0, 1 } } ) == 1 );
+		CHECK( w.destroyShapeRanges( h, { { 0, 1 } } ) == 1 );
 		w.applyMassFromShapes( h );
-		CHECK( w.shapeCountByHandle( h ) == 1 && w.getMassDataByHandle( h, m2, c, in ) );
+		CHECK( w.shapeCount( h ) == 1 && w.getMassData( h, m2, c, in ) );
 		CHECK( near( c[0], 1.0, 1e-4 ) );
 		// Out of range and an empty list destroy nothing.
-		CHECK( w.destroyShapeRangesByHandle( h, { { 5, 2 }, { -3, 2 } } ) == 0 );
-		CHECK( w.destroyShapeRangesByHandle( h, {} ) == 0 && w.destroyShapeRangesByHandle( 0, { { 0, 1 } } ) == 0 );
+		CHECK( w.destroyShapeRanges( h, { { 5, 2 }, { -3, 2 } } ) == 0 );
+		CHECK( w.destroyShapeRanges( h, {} ) == 0 && w.destroyShapeRanges( 0, { { 0, 1 } } ) == 0 );
 	}
 	{
 		// Three cubes moving as one rigid body; one leaves. The others still move
@@ -661,7 +660,7 @@ int main()
 		const BodyHandle under = drop( 0, 0.25 ), over = drop( 0, 0.76 );
 		const BodyHandle otherUnder = drop( 3, 0.25 ), otherOver = drop( 3, 0.76 );
 		w.setNoCollideGroups( { { under, 1 }, { over, 1 }, { otherUnder, 1 }, { otherOver, 2 } } );
-		CHECK( w.noCollideBodyCount() == 4 && w.noCollideGroupByHandle( over ) == 1 );
+		CHECK( w.noCollideBodyCount() == 4 && w.noCollideGroup( over ) == 1 );
 		run( 60 );
 		CHECK( near( bodyY( w, over ), 0.25, 0.02 ) ); // through it, onto the floor
 		CHECK( near( bodyY( w, otherOver ), 0.75, 0.02 ) );
@@ -689,20 +688,20 @@ int main()
 		// ...and one starts when they no longer have it, without anything moving
 		// them: the overlapping pair is pushed apart.
 		w.setNoCollideGroups( { { under, 1 } } );
-		CHECK( w.noCollideBodyCount() == 1 && w.noCollideGroupByHandle( over ) == 0 );
-		w.wakeByHandle( over );
-		w.wakeByHandle( under );
+		CHECK( w.noCollideBodyCount() == 1 && w.noCollideGroup( over ) == 0 );
+		w.wake( over );
+		w.wake( under );
 		run( 120 );
 		double pa[3], pb[3];
 		float rot[4];
-		CHECK( w.getTransformByHandle( under, pa, rot ) && w.getTransformByHandle( over, pb, rot ) );
+		CHECK( w.getTransform( under, pa, rot ) && w.getTransform( over, pb, rot ) );
 		CHECK( std::hypot( pa[0] - pb[0], pa[1] - pb[1], pa[2] - pb[2] ) > 0.45 );
 
 		// A destroyed body's index, used again, has no number.
 		w.setNoCollideGroups( { { under, 1 } } );
 		w.destroyBody( under );
 		const BodyHandle reused = drop( 6, 2 );
-		CHECK( w.noCollideGroupByHandle( reused ) == 0 );
+		CHECK( w.noCollideGroup( reused ) == 0 );
 		w.setNoCollideGroups( {} );
 		CHECK( w.noCollideBodyCount() == 0 );
 		CHECK( floor != 0 );
@@ -853,35 +852,35 @@ int main()
 		// half a cube from it, swings round it, and the centre stays where it was.
 		const BodyHandle spun = pair( 0.0 );
 		const float none[3] = { 0, 0, 0 }, spin[3] = { 0, 0, 2.0f };
-		CHECK( w.setVelocityByHandle( spun, none, spin ) );
+		CHECK( w.setVelocity( spun, none, spin ) );
 		w.step( kDt );
 		double pos[3];
 		float rot[4] = {}, lin[3] = {}, ang[3] = {};
-		CHECK( w.getTransformByHandle( spun, pos, rot ) );
+		CHECK( w.getTransform( spun, pos, rot ) );
 		const double theta = 2.0 * kDt;
 		CHECK( near( pos[1], -kHalf * std::sin( theta ), 2e-4 ) );
 		CHECK( near( pos[0], kHalf - kHalf * std::cos( theta ), 2e-4 ) );
-		CHECK( w.getVelocityByHandle( spun, lin, ang ) );
+		CHECK( w.getVelocity( spun, lin, ang ) );
 		CHECK( near( lin[0], 0.0, 1e-3 ) && near( lin[1], 0.0, 1e-3 ) );
 
 		// The linear velocity is the centre's, so a spin-free body moves its origin
 		// at the same speed.
 		const BodyHandle slid = pair( 10.0 );
 		const float push[3] = { 1.0f, 0, 0 };
-		CHECK( w.setVelocityByHandle( slid, push, none ) );
+		CHECK( w.setVelocity( slid, push, none ) );
 		w.step( kDt );
-		CHECK( w.getTransformByHandle( slid, pos, rot ) );
+		CHECK( w.getTransform( slid, pos, rot ) );
 		CHECK( near( pos[0], kDt, 1e-4 ) );
 
 		// Forces add up within a step: two calls move a body twice as fast as one.
 		const BodyHandle once = pair( 20.0 ), twice = pair( 30.0 );
 		const float up[3] = { 0, 50.0f, 0 };
-		w.applyForceByHandle( once, up, none, false );
-		w.applyForceByHandle( twice, up, none, false );
-		w.applyForceByHandle( twice, up, none, false );
+		w.applyForce( once, up, none, false );
+		w.applyForce( twice, up, none, false );
+		w.applyForce( twice, up, none, false );
 		w.step( kDt );
 		float v1[3], v2[3];
-		CHECK( w.getVelocityByHandle( once, v1, ang ) && w.getVelocityByHandle( twice, v2, ang ) );
+		CHECK( w.getVelocity( once, v1, ang ) && w.getVelocity( twice, v2, ang ) );
 		CHECK( v1[1] > 1e-3f && near( v2[1], 2.0 * v1[1], 1e-3 * v1[1] ) );
 	}
 
@@ -898,14 +897,14 @@ int main()
 		CHECK( w.createShape( bb, b, cube( 0.0f ) ) );
 		CHECK( w.createJoint( JointType::Weld, a, bb, frameAt( 0.5, 5 ), frameAt( 0.5, 5 ),
 							  Box3DWorld::defaultJointSettings( JointType::Weld ) ) != 0 );
-		w.setEnabledByHandle( a, false );
-		w.setEnabledByHandle( bb, false );
+		w.setEnabled( a, false );
+		w.setEnabled( bb, false );
 		for ( int i = 0; i < 30; ++i )
 			w.step( kDt );
 		// Parked: nothing moves.
 		CHECK( near( bodyY( w, a ), 5.0, 1e-4 ) && near( bodyY( w, bb ), 5.0, 1e-4 ) );
 		// One enabled again: it falls as a free body, not held by the weld.
-		w.setEnabledByHandle( a, true );
+		w.setEnabled( a, true );
 		for ( int i = 0; i < 30; ++i )
 			w.step( kDt );
 		const double fall = 0.5 * 9.80665 * 0.5 * 0.5; // after half a second
@@ -925,35 +924,35 @@ int main()
 		CHECK( w.createShape( resting, b, cube( 0.0f ) ) );
 		for ( int i = 0; i < 10; ++i ) // settled, not yet asleep
 			w.step( kDt );
-		CHECK( w.isAwakeByHandle( resting ) );
-		w.setPreCollideByHandle( resting, true );
+		CHECK( w.isAwake( resting ) );
+		w.setPreCollide( resting, true );
 		// A cube made just above the ground (within Box3D's speculative distance),
 		// falling: no step has seen it yet.
 		const double above[3] = { 2, kHalf + 0.01, 0 };
 		const BodyHandle falling = w.createBody( b, above, kQid );
 		CHECK( w.createShape( falling, b, cube( 0.0f ) ) );
 		const float down[3] = { 0, -3, 0 }, still[3] = { 0, 0, 0 };
-		CHECK( w.setVelocityByHandle( falling, down, still ) );
+		CHECK( w.setVelocity( falling, down, still ) );
 		w.collideMarked( kDt );
 		const double g = 9.80665 * kDt;
 		std::vector<ClosingPoint> points;
 		// Resting: the ground closes on it at one frame of gravity.
-		CHECK( w.closingPointsByHandle( resting, kDt, points ) >= 4 );
+		CHECK( w.closingPoints( resting, kDt, points ) >= 4 );
 		for ( const ClosingPoint& p : points )
 			CHECK( near( p.approach, g, 0.02 * g ) && p.normal[1] < -0.99f && p.other != resting );
 		// Not marked: its new contact was made but not updated.
 		points.clear();
-		CHECK( w.closingPointsByHandle( falling, kDt, points ) == 0 );
-		w.setPreCollideByHandle( falling, true );
+		CHECK( w.closingPoints( falling, kDt, points ) == 0 );
+		w.setPreCollide( falling, true );
 		w.collideMarked( kDt );
-		CHECK( w.closingPointsByHandle( falling, kDt, points ) >= 4 );
+		CHECK( w.closingPoints( falling, kDt, points ) >= 4 );
 		for ( const ClosingPoint& p : points )
 			CHECK( near( p.approach, 3.0 + g, 1e-3 ) && near( p.separation, 0.01, 2e-3 ) );
 		// The steps keep the contacts: the cube lands as one never marked does.
 		const double twin[3] = { -2, kHalf + 0.01, 0 };
 		const BodyHandle plain = w.createBody( b, twin, kQid );
 		CHECK( w.createShape( plain, b, cube( 0.0f ) ) );
-		CHECK( w.setVelocityByHandle( plain, down, still ) );
+		CHECK( w.setVelocity( plain, down, still ) );
 		for ( int i = 0; i < 10; ++i )
 		{
 			w.collideMarked( kDt );
@@ -977,17 +976,17 @@ int main()
 		CHECK( w.createShape( resting, b, cube( 0.0f ) ) );
 		for ( int i = 0; i < 5; ++i )
 			w.step( frame );
-		w.setPreCollideByHandle( resting, true );
+		w.setPreCollide( resting, true );
 		// 0.3 above its top, falling at 12 m/s: 0.5 a frame.
 		const double above[3] = { 0, 3 * kHalf + 0.3, 0 };
 		const BodyHandle fast = w.createBody( b, above, kQid );
 		CHECK( w.createShape( fast, b, cube( 0.0f ) ) );
 		const float down[3] = { 0, -12, 0 }, still[3] = { 0, 0, 0 };
-		CHECK( w.setVelocityByHandle( fast, down, still ) );
+		CHECK( w.setVelocity( fast, down, still ) );
 		w.collideMarked( frame );
 		std::vector<ClosingPoint> points;
 		int fromFast = 0;
-		w.closingPointsByHandle( resting, frame, points );
+		w.closingPoints( resting, frame, points );
 		for ( const ClosingPoint& p : points )
 			if ( p.other == fast )
 			{
@@ -1017,7 +1016,7 @@ int main()
 			const double at[3] = { 0, kHalf + 2.0, 0 };
 			const BodyHandle box = w.createBody( b, at, kQid );
 			CHECK( w.createShape( box, b, cube( 0.0f ) ) );
-			w.setPreCollideByHandle( box, marked != 0 );
+			w.setPreCollide( box, marked != 0 );
 			bool rising = false;
 			double last = bodyY( w, box );
 			for ( int i = 0; i < 48; ++i )
@@ -1056,7 +1055,7 @@ int main()
 				CHECK( w.createShape( resting, b, cube( 0.0f ) ) );
 				for ( int i = 0; i < 5; ++i )
 					w.step( frame );
-				w.setPreCollideByHandle( resting, marked != 0 );
+				w.setPreCollide( resting, marked != 0 );
 				// From 2 to the side along x at 20 m/s, no gravity: past it in 4 frames.
 				BodySettings f = b;
 				f.props.gravityScale = 0.0f;
@@ -1064,15 +1063,15 @@ int main()
 				const BodyHandle fast = w.createBody( f, from, kQid );
 				CHECK( w.createShape( fast, f, cube( 0.0f ) ) );
 				const float along[3] = { 20, 0, 0 }, still[3] = { 0, 0, 0 };
-				CHECK( w.setVelocityByHandle( fast, along, still ) );
+				CHECK( w.setVelocity( fast, along, still ) );
 				for ( int i = 0; i < 6; ++i )
 				{
 					w.collideMarked( frame );
 					w.step( frame );
 				}
 				float rot[4], spin[3];
-				CHECK( w.getTransformByHandle( fast, pos[marked], rot ) );
-				CHECK( w.getVelocityByHandle( fast, vel[marked], spin ) );
+				CHECK( w.getTransform( fast, pos[marked], rot ) );
+				CHECK( w.getVelocity( fast, vel[marked], spin ) );
 				restY[marked] = bodyY( w, resting );
 			}
 			for ( int k = 0; k < 3; ++k )

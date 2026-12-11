@@ -30,7 +30,7 @@ double dropBall( KeyedWorld& w, double x, double z, const BodySettings& dyn = Bo
 		w.step( 1.0f / 60.0f );
 	double p[3];
 	float q[4];
-	w.getTransformByHandle( ball, p, q );
+	w.getTransform( ball, p, q );
 	w.destroyBody( ball );
 	return p[1];
 }
@@ -53,7 +53,7 @@ double bounceRise( KeyedWorld& w, double x, double z, float restitution )
 		w.step( 1.0f / 60.0f );
 		double p[3];
 		float q[4];
-		w.getTransformByHandle( ball, p, q );
+		w.getTransform( ball, p, q );
 		ys.push_back( p[1] );
 	}
 	w.destroyBody( ball );
@@ -135,7 +135,7 @@ int main()
 	const BodyHandle ground = w.createBody( st, origin, qid );
 	CHECK( ground != 0 );
 	CHECK( w.createCompoundShape( ground, st, children.data(), static_cast<int>( children.size() ) ) );
-	CHECK( w.shapeCountByHandle( ground ) == 1 ); // one shape, six children
+	CHECK( w.shapeCount( ground ) == 1 ); // one shape, six children
 
 	struct Case
 	{
@@ -155,9 +155,9 @@ int main()
 
 	// A compound's materials are baked in: the body setters leave it alone (no Box3D assert), and the ball rests as
 	// before.
-	w.setMaterialByHandle( ground, 0.1f, 0.9f );
+	w.setMaterial( ground, 0.1f, 0.9f );
 	const float tangent[3] = { 1.0f, 0.0f, 0.0f };
-	w.setSurfaceByHandle( ground, 0.2f, tangent );
+	w.setSurface( ground, 0.2f, tangent );
 	CHECK( std::fabs( dropBall( w, 6.0, 0.0 ) - 2.25 ) < 0.05 );
 
 	// The guide geometry: one outline per child.
@@ -182,13 +182,13 @@ int main()
 	bad.mesh.triangles = badTris;
 	bad.mesh.triangleCount = 1;
 	CHECK( !w.createCompoundShape( ground, st, &bad, 1 ) );
-	CHECK( w.shapeCountByHandle( ground ) == 1 );
+	CHECK( w.shapeCount( ground ) == 1 );
 	w.destroyBody( d );
 
 	// A compound is rebuilt, not edited: destroying the shapes frees it, and a
 	// body can take a second one.
-	w.destroyShapesByHandle( ground );
-	CHECK( w.shapeCountByHandle( ground ) == 0 );
+	w.destroyShapes( ground );
+	CHECK( w.shapeCount( ground ) == 0 );
 	CHECK( w.createCompoundShape( ground, st, children.data(), 2 ) );
 	CHECK( std::fabs( dropBall( w, 6.0, 0.0 ) - 2.25 ) < 0.05 );
 	CHECK( w.estimatedBytes() > 0 );
@@ -208,7 +208,7 @@ int main()
 	}
 	const BodyHandle floorBody = w.createBody( st, origin, qid );
 	CHECK( w.createCompoundShape( floorBody, st, tiles.data(), static_cast<int>( tiles.size() ) ) );
-	CHECK( w.shapeCountByHandle( floorBody ) == 1 );
+	CHECK( w.shapeCount( floorBody ) == 1 );
 	CHECK( std::fabs( dropBall( w, 41.0, 41.0 ) - 0.25 ) < 0.05 );
 
 	// A Plane child puts its top through the body origin (as createShape's ground does), not its middle.
@@ -235,7 +235,7 @@ int main()
 		CHECK( !w.createCompoundShape( b, st, &refused, 1 ) );
 		refused = slab( NAN, 0.0f );
 		CHECK( !w.createCompoundShape( b, st, &refused, 1 ) );
-		CHECK( w.shapeCountByHandle( b ) == 0 );
+		CHECK( w.shapeCount( b ) == 0 );
 		w.destroyBody( b );
 	}
 
@@ -251,16 +251,16 @@ int main()
 		cat4.filter.category = 4;
 		CHECK( w.createCompoundShape( b, st, &first, 1, &cat2 ) );
 		CHECK( w.createCompoundShape( b, st, &second, 1, &cat4 ) );
-		CHECK( w.shapeCountByHandle( b ) == 2 );
+		CHECK( w.shapeCount( b ) == 2 );
 		BodySettings ball;
 		ball.props.filter.mask = ~static_cast<uint64_t>( 4 );
 		CHECK( std::fabs( dropBall( w, -60.0, 60.0, ball ) - 0.25 ) < 0.05 );
 		CHECK( dropBall( w, -70.0, 60.0, ball ) < -5.0 );
 		CollisionFilter nothing;
 		nothing.mask = 0;
-		w.setFilterByHandle( b, nothing );
+		w.setFilter( b, nothing );
 		CHECK( dropBall( w, -60.0, 60.0, ball ) < -5.0 );
-		w.setFilterByHandle( b, CollisionFilter() );
+		w.setFilter( b, CollisionFilter() );
 		CHECK( std::fabs( dropBall( w, -60.0, 60.0, ball ) - 0.25 ) < 0.05 );
 		w.destroyBody( b );
 	}
@@ -302,7 +302,7 @@ int main()
 					hi[k] = std::max( hi[k], o.verts[v + k] );
 				}
 		double blo[3], bhi[3];
-		CHECK( w.boundsByHandle( b, blo, bhi ) );
+		CHECK( w.bounds( b, blo, bhi ) );
 		CHECK( lo[0] <= blo[0] + 0.1 && hi[0] >= bhi[0] - 0.1 && lo[2] <= blo[2] + 0.1 && hi[2] >= bhi[2] - 0.1 );
 		w.destroyBody( b );
 	}

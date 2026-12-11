@@ -11,7 +11,7 @@ Index and rules: [CLAUDE.md](../../CLAUDE.md).
   prop markers, since a POP node may write them every step). Drag goes in `applyToObjectBodies` (`addDrag`), last, on
   the sum of the Force DOPs and point forces, so it needs Use Force DOPs: applied implicitly as Bullet does by default
   (the velocity the body would have after the step, with gravity, is slowed by `applyImplicitDrag`, and the force that
-  gives the change is the drag; spin works on the world inertia, `Box3DWorld::inertiaWorldByHandle`). Every Box3D step
+  gives the change is the drag; spin works on the world inertia, `Box3DWorld::inertiaWorld`). Every Box3D step
   of a frame applies it, so the result depends on Substeps as Bullet's does on its own. `airresist`, `spinresist`,
   `targetv` and `targetw` are inputs for one step: `clearMotionInputs` zeroes them after the frame, as Bullet's
   `clearForces`. The limits clamp the move events after every Box3D step (`applySpeedLimits`) and the body, so a body
@@ -36,7 +36,7 @@ Index and rules: [CLAUDE.md](../../CLAUDE.md).
   `solver_sop_world_scale_drag`, `core_motion`.
 * **Wind** (`wind`, `windlift`, `airdensity`, `windmaxspeed`; Box3D Data's Wind folder for points without the last
   three; the solver's `ambientwind`): Box3D's own wind, not a Bullet feature, through the fork's `b3Shape_ComputeWind`
-  (`Box3DWorld::computeWindByHandle`, [core.md](core.md)). `refreshMotion` reads it with the drag into `MotionParams`;
+  (`Box3DWorld::computeWind`, [core.md](core.md)). `refreshMotion` reads it with the drag into `MotionParams`;
   the attributes persist (`clearMotionInputs` leaves them) and Box3D Data's values are part of the signature. The air
   is `Box3DSharedState::ambientWind` (set each frame) plus `wind`; with no `wind` attribute a point with lift takes
   `targetv` (POP Wind's), and one without lift none, so POP Wind's own drag is not counted twice. `addWind` adds it to

@@ -12,10 +12,10 @@ SIM_DataFilterNone())` with a `SIM_EachDataCallback` (`ForceCollector`) that cas
 Only objects with force DOPs or non-zero point forces are visited, and only their own bodies
 (`Box3DObjectSync::bodies`, rebuilt by each full scan and kept while the object is skipped): skip bodies that are not
 `dynamic()`, are not `props.enabled`, or are asleep while `forceswake` is off. For each remaining body one
-`bodyStateByHandle` call reads awake, mass, world centre of mass and `v` / `w` (it replaces four separate calls; with
-only point forces and no Force DOP just `isAwakeByHandle` is read, and only when `forceswake` is off). Mass, centre of
+`bodyState` call reads awake, mass, world centre of mass and `v` / `w` (it replaces four separate calls; with
+only point forces and no Force DOP just `isAwake` is read, and only when `forceswake` is off). Mass, centre of
 mass and velocities go into `SIM_Force::getForce(object, pos, vel, angvel, mass, force, torque)` for every force on
-the object, summed, and the sum goes in through `applyForceByHandle` (`b3Body_ApplyForceToCenter` +
+the object, summed, and the sum goes in through `applyForce` (`b3Body_ApplyForceToCenter` +
 `b3Body_ApplyTorque`).
 
 * Box3D adds `invMass * force` and `invInertiaWorld * torque` in every substep's velocity integration
@@ -23,7 +23,7 @@ the object, summed, and the sum goes in through `applyForceByHandle` (`b3Body_Ap
   a rebuilt world has none. `Box3DWorld` does not track them.
 * Box3D ignores a force on a body that is not in the awake set. `wake = false` (the default) therefore skips sleeping
   bodies, which is what keeps gravity-like forces from holding resting bodies awake; `forceswake` passes `wake = true`.
-* Non-finite sums are skipped and counted (`ForceStats::nonFinite`, one node warning). `applyForceByHandle` also
+* Non-finite sums are skipped and counted (`Warning::NonFiniteForce`, one node warning). `applyForce` also
   sanitizes (`finiteVec3`) because Box3D asserts on non-finite vectors.
 * Substeps (the solver's, whole Box3D steps) apply the forces again before each step, so a force is evaluated once per
   step. The point `force` / `torque` the first step read and cleared are applied again in the others
@@ -64,7 +64,7 @@ the object, summed, and the sum goes in through `applyForceByHandle` (`b3Body_Ap
 * Sampling: each force is sampled as its own Sample Mode asks (`SIM_Force::getOptimalForceSampling`, a point unless
   the Force DOP is set otherwise). Sphere: `getForceOnSphere` with the radius of a sphere of the same volume as the
   body's bounding box. Circle: the force's direction comes from a point sample, then `getForceOnCircle` with the
-  radius of a circle of the same area as the box seen along that direction. The box is `Box3DWorld::extentByHandle`
+  radius of a circle of the same area as the box seen along that direction. The box is `Box3DWorld::extent`
   (world axes, so a turned body counts larger; read only when a force asks). A body with no shapes falls back to the
   point sample. Not used: `getPointForces`. RBD Bullet Solver ignores Sample Mode and samples every force at a point,
   so a force set to Circle or Sphere is stronger here than in Bullet (`bullet_force_sampling`).

@@ -19,8 +19,6 @@
 namespace box3dsolver
 {
 
-struct SyncCounts;
-
 // A point's `bullet_georep` via the shared-string handle (an int read), each
 // distinct handle parsed once per scan (handles are per attribute table, so the
 // map is per scan). Without the shared-string interface the string is parsed
@@ -188,7 +186,8 @@ struct ShapePlan
 // keeps them all at the defaults). Reported once per object: on its first full
 // scan, and again only if the set changes. (`active` is left out: it only takes
 // over Body Type when 0.)
-void noteOverriddenData( const GU_Detail* gdp, Box3DObjectSync& os, SyncCounts& c, const b3dop::BodySettings& node );
+void noteOverriddenData( const GU_Detail* gdp, Box3DObjectSync& os, Diagnostics& diagnostics,
+						 const b3dop::BodySettings& node );
 
 // A point's shapes from its current attributes and packed geometry. Only the
 // hull cache is touched, no body.

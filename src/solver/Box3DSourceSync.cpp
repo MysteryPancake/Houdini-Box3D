@@ -920,8 +920,6 @@ void followSourceSops( Box3DSharedState& st, SIM_ObjectArray& objects, double no
 {
 	FoundSops found;
 	st.sourceStarts.clear();
-	st.sourceTypeMismatches = 0;
-	st.sourceSharedNames = 0;
 	for ( int i = 0; i < objects.entries(); ++i )
 	{
 		SIM_Object& obj = *objects( i );
@@ -1107,8 +1105,8 @@ void followSourceSops( Box3DSharedState& st, SIM_ObjectArray& objects, double no
 					f.refused = true;
 			}
 		}
-		st.sourceSharedNames += distinctCount( sharedPieces );
-		st.sourceTypeMismatches += distinctCount( mismatchedPieces );
+		st.diagnostics.add( Warning::SourceSharedName, distinctCount( sharedPieces ) );
+		st.diagnostics.add( Warning::SourceTypeMismatch, distinctCount( mismatchedPieces ) );
 		if ( !releases.empty() )
 			markReleased( &lock.getGdp(), releases );
 		if ( markStart )
@@ -1143,7 +1141,7 @@ template <class F> void forSourceStarts( Box3DSharedState& st, const F& f )
 				continue;
 			// Box3D ignores a disabled body's target, and a sleeping one's slow target: moved back, it would stay
 			// there.
-			if ( !st.world.isAwakeByHandle( e->handle ) )
+			if ( !st.world.isAwake( e->handle ) )
 				continue;
 			const auto it = starts.find( static_cast<GA_Offset>( e->pointOff ) );
 			if ( it != starts.end() )
@@ -1162,7 +1160,7 @@ void placeSourceStarts( Box3DSharedState& st )
 		return;
 	forSourceStarts( st, [&]( auto&, Box3DBodyMirror& e, const Box3DSourceStart& start ) {
 		if ( start.resumed )
-			st.world.setTransformByHandle( e.handle, start.before.pos, start.before.rot );
+			st.world.setTransform( e.handle, start.before.pos, start.before.rot );
 	} );
 }
 
@@ -1171,8 +1169,8 @@ void startSourceVelocities( Box3DSharedState& st )
 	bool moved = false;
 	if ( st.stepDt > 0.0f )
 		forSourceStarts( st, [&]( auto& os, Box3DBodyMirror& e, const Box3DSourceStart& start ) {
-			st.world.setTransformByHandle( e.handle, start.before.pos, start.before.rot );
-			st.world.setTargetTransformByHandle( e.handle, e.pos, e.rot, st.stepDt );
+			st.world.setTransform( e.handle, start.before.pos, start.before.rot );
+			st.world.setTargetTransform( e.handle, e.pos, e.rot, st.stepDt );
 			e.driven = true;
 			os.anyDriven = true;
 			os.canSkip = false; // the next scan clears the velocity

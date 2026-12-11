@@ -94,7 +94,7 @@ public:
 	bool setBodyType( uint64_t id, BodySettings::Type type )
 	{
 		Entry* e = find( id );
-		if ( !e || !setTypeByHandle( e->handle, type ) )
+		if ( !e || !setType( e->handle, type ) )
 			return false;
 		e->settings.type = type;
 		return true;
@@ -103,7 +103,7 @@ public:
 	{
 		const BodyHandle h = bodyHandle( id );
 		if ( h )
-			out = typeByHandle( h );
+			out = type( h );
 		return h != 0;
 	}
 	bool setBodyDensity( uint64_t id,
@@ -140,31 +140,31 @@ public:
 		Entry* e = find( id );
 		return e && createHullShape( e->handle, e->settings, hull, true );
 	}
-	int shapeCount( uint64_t id ) const
+	int bodyShapeCount( uint64_t id ) const
 	{
-		return shapeCountByHandle( bodyHandle( id ) );
+		return shapeCount( bodyHandle( id ) );
 	}
 	float bodyMass( uint64_t id ) const
 	{
-		return massByHandle( bodyHandle( id ) );
+		return mass( bodyHandle( id ) );
 	}
 
 	// ---- pose and velocity ----------------------------------------------
-	bool getTransform( uint64_t id, double outPos[3], float outRotXYZW[4] ) const
+	bool getBodyTransform( uint64_t id, double outPos[3], float outRotXYZW[4] ) const
 	{
-		return getTransformByHandle( bodyHandle( id ), outPos, outRotXYZW );
+		return getTransform( bodyHandle( id ), outPos, outRotXYZW );
 	}
-	bool getVelocity( uint64_t id, float outLinear[3], float outAngular[3] ) const
+	bool getBodyVelocity( uint64_t id, float outLinear[3], float outAngular[3] ) const
 	{
-		return getVelocityByHandle( bodyHandle( id ), outLinear, outAngular );
+		return getVelocity( bodyHandle( id ), outLinear, outAngular );
 	}
-	bool setVelocity( uint64_t id, const float linear[3], const float angular[3] )
+	bool setBodyVelocity( uint64_t id, const float linear[3], const float angular[3] )
 	{
-		return setVelocityByHandle( bodyHandle( id ), linear, angular );
+		return setVelocity( bodyHandle( id ), linear, angular );
 	}
-	bool setTransform( uint64_t id, const double pos[3], const float rotXYZW[4] )
+	bool setBodyTransform( uint64_t id, const double pos[3], const float rotXYZW[4] )
 	{
-		return setTransformByHandle( bodyHandle( id ), pos, rotXYZW );
+		return setTransform( bodyHandle( id ), pos, rotXYZW );
 	}
 
 private:

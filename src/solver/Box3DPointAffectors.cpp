@@ -104,31 +104,31 @@ void syncPointSpheres( Box3DSharedState& st, Box3DAffectorBody& ab, const GU_Det
 			{
 				if ( !s.kinematic )
 				{
-					st.world.setTypeByHandle( s.handle, b3dop::BodySettings::Type::Kinematic );
+					st.world.setType( s.handle, b3dop::BodySettings::Type::Kinematic );
 					// Box3D refuses silently, so read the type back
-					s.kinematic = st.world.typeByHandle( s.handle ) == b3dop::BodySettings::Type::Kinematic;
+					s.kinematic = st.world.type( s.handle ) == b3dop::BodySettings::Type::Kinematic;
 				}
 				if ( s.kinematic )
-					st.world.setTargetTransformByHandle( s.handle, pos, rot, st.stepDt );
+					st.world.setTargetTransform( s.handle, pos, rot, st.stepDt );
 				else
-					st.world.setTransformByHandle( s.handle, pos, rot );
+					st.world.setTransform( s.handle, pos, rot );
 			}
 			else
-				st.world.setTransformByHandle( s.handle, pos, rot );
+				st.world.setTransform( s.handle, pos, rot );
 			b3dop::copy3( s.pos, pos );
 			s.driven = s.kinematic && st.stepDt > 0.0f;
 			++counts.moved;
 		}
 		else if ( s.driven )
 		{
-			st.world.setVelocityByHandle( s.handle, zero, zero ); // it stopped
+			st.world.setVelocity( s.handle, zero, zero ); // it stopped
 			s.driven = false;
 		}
 		else if ( s.kinematic )
 		{
 			// Still for a whole step: static again.
-			st.world.setTypeByHandle( s.handle, b3dop::BodySettings::Type::Static );
-			s.kinematic = st.world.typeByHandle( s.handle ) != b3dop::BodySettings::Type::Static;
+			st.world.setType( s.handle, b3dop::BodySettings::Type::Static );
+			s.kinematic = st.world.type( s.handle ) != b3dop::BodySettings::Type::Static;
 		}
 	}
 

@@ -27,7 +27,7 @@ namespace b3dop
 namespace
 {
 
-// Where copyShapesByHandle puts a shape on its new body.
+// Where copyShapes puts a shape on its new body.
 b3Transform copiedShapeTransform( const float center[3], const float rotXYZW[4] )
 {
 	float rot[4] = { rotXYZW[0], rotXYZW[1], rotXYZW[2], rotXYZW[3] };
@@ -264,8 +264,7 @@ void BakedShapes::clear()
 	myHulls.clear();
 }
 
-void Box3DWorld::bakeShapesByHandle( BodyHandle src, const float center[3], const float rotXYZW[4],
-									 BakedShapes& out ) const
+void Box3DWorld::bakeShapes( BodyHandle src, const float center[3], const float rotXYZW[4], BakedShapes& out ) const
 {
 	out.clear();
 	if ( !src || !center || !rotXYZW || !finite3( center ) || !finite3( rotXYZW ) || !std::isfinite( rotXYZW[3] ) )
@@ -273,7 +272,7 @@ void Box3DWorld::bakeShapesByHandle( BodyHandle src, const float center[3], cons
 	std::vector<b3ShapeId> shapes;
 	const int got = bodyShapes( b3LoadBodyId( src ), shapes );
 	const b3Transform local = copiedShapeTransform( center, rotXYZW );
-	// Creation order, as copyShapesByHandle.
+	// Creation order, as copyShapes.
 	for ( int i = got - 1; i >= 0; --i )
 	{
 		const b3ShapeId s = shapes[static_cast<size_t>( i )];
@@ -283,8 +282,8 @@ void Box3DWorld::bakeShapesByHandle( BodyHandle src, const float center[3], cons
 	}
 }
 
-int Box3DWorld::copyShapesByHandle( BodyHandle src, BodyHandle dst, const float center[3], const float rotXYZW[4],
-									const BakedShapes* baked )
+int Box3DWorld::copyShapes( BodyHandle src, BodyHandle dst, const float center[3], const float rotXYZW[4],
+							const BakedShapes* baked )
 {
 	if ( !src || !dst || src == dst || !center || !rotXYZW || !finite3( center ) || !finite3( rotXYZW ) ||
 		 !std::isfinite( rotXYZW[3] ) )
@@ -1217,7 +1216,7 @@ bool Box3DWorld::bodyShapeOutlines( BodyHandle h, std::vector<ShapeOutline>& out
 	return true;
 }
 
-void Box3DWorld::setMeshScaleByHandle( BodyHandle h, const float scale[3] )
+void Box3DWorld::setMeshScale( BodyHandle h, const float scale[3] )
 {
 	if ( !h || !scale || !finite3( scale ) )
 		return;
@@ -1234,7 +1233,7 @@ void Box3DWorld::setMeshScaleByHandle( BodyHandle h, const float scale[3] )
 	}
 }
 
-void Box3DWorld::destroyShapesByHandle( BodyHandle h )
+void Box3DWorld::destroyShapes( BodyHandle h )
 {
 	if ( !h )
 		return;
@@ -1247,7 +1246,7 @@ void Box3DWorld::destroyShapesByHandle( BodyHandle h )
 	myImpl->releaseBodyResources( h );
 }
 
-int Box3DWorld::destroyShapeRangesByHandle( BodyHandle h, const std::vector<std::pair<int, int>>& ranges )
+int Box3DWorld::destroyShapeRanges( BodyHandle h, const std::vector<std::pair<int, int>>& ranges )
 {
 	if ( !h )
 		return 0;
@@ -1316,7 +1315,7 @@ bool isBoxOutline( const Box3DWorld::ShapeOutline& o )
 
 } // namespace
 
-bool Box3DWorld::boundsInertiaExtentsByHandle( BodyHandle h, const float* restRot, float pad, float extents[3] ) const
+bool Box3DWorld::boundsInertiaExtents( BodyHandle h, const float* restRot, float pad, float extents[3] ) const
 {
 	std::vector<ShapeOutline> shapes;
 	if ( !bodyShapeOutlines( h, shapes ) || shapes.empty() )
@@ -1362,7 +1361,7 @@ bool Box3DWorld::boundsInertiaExtentsByHandle( BodyHandle h, const float* restRo
 	return true;
 }
 
-bool Box3DWorld::extentByHandle( BodyHandle h, float out[3] ) const
+bool Box3DWorld::extent( BodyHandle h, float out[3] ) const
 {
 	if ( !h || b3Body_GetShapeCount( b3LoadBodyId( h ) ) == 0 )
 		return false;
@@ -1375,7 +1374,7 @@ bool Box3DWorld::extentByHandle( BodyHandle h, float out[3] ) const
 	return finite3( out ) && out[0] >= 0.0f && out[1] >= 0.0f && out[2] >= 0.0f;
 }
 
-bool Box3DWorld::boundsByHandle( BodyHandle h, double lo[3], double hi[3] ) const
+bool Box3DWorld::bounds( BodyHandle h, double lo[3], double hi[3] ) const
 {
 	if ( !h )
 		return false;
@@ -1392,7 +1391,7 @@ bool Box3DWorld::boundsByHandle( BodyHandle h, double lo[3], double hi[3] ) cons
 	return true;
 }
 
-void Box3DWorld::setFilterByHandle( BodyHandle h, const CollisionFilter& f )
+void Box3DWorld::setFilter( BodyHandle h, const CollisionFilter& f )
 {
 	if ( !h )
 		return;
@@ -1529,7 +1528,7 @@ void Box3DWorld::setNoCollideGroups( const std::vector<std::pair<BodyHandle, int
 	}
 }
 
-int Box3DWorld::noCollideGroupByHandle( BodyHandle h ) const
+int Box3DWorld::noCollideGroup( BodyHandle h ) const
 {
 	return h ? noCollideGroupOf( myImpl->noCollide, h ) : 0;
 }
@@ -1539,7 +1538,7 @@ size_t Box3DWorld::noCollideBodyCount() const
 	return myImpl->noCollideBodies.size();
 }
 
-int Box3DWorld::shapeCountByHandle( BodyHandle h ) const
+int Box3DWorld::shapeCount( BodyHandle h ) const
 {
 	return h ? b3Body_GetShapeCount( b3LoadBodyId( h ) ) : 0;
 }

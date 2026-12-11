@@ -25,7 +25,8 @@ namespace box3dsolver
 // keeps them all at the defaults). Reported once per object: on its first full
 // scan, and again only if the set changes. (`active` is left out: it only takes
 // over Body Type when 0.)
-void noteOverriddenData( const GU_Detail* gdp, Box3DObjectSync& os, SyncCounts& c, const b3dop::BodySettings& node )
+void noteOverriddenData( const GU_Detail* gdp, Box3DObjectSync& os, Diagnostics& diagnostics,
+						 const b3dop::BodySettings& node )
 {
 	const b3dop::BodySettings d = b3dop::nodeBodyDefaults();
 	const b3dop::BodyProps &n = node.props, &p = d.props;
@@ -77,10 +78,10 @@ void noteOverriddenData( const GU_Detail* gdp, Box3DObjectSync& os, SyncCounts& 
 	os.overridesReported = found;
 	if ( found.empty() )
 		return;
-	++c.overriddenObjects;
+	diagnostics.add( Warning::OverriddenData );
 	for ( size_t i = 0; i < kCount; ++i )
 		if ( hit[i] )
-			++c.overriddenData[overriding[i].first];
+			diagnostics.addNamed( Warning::OverriddenData, overriding[i].first );
 }
 
 namespace

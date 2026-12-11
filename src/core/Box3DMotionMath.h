@@ -16,7 +16,7 @@ namespace b3dop
 {
 
 // The air density Box3D's wind assumes (b3ComputeShapeWind in shape.c), in kg
-// per cubic metre. Box3DWorld::computeWindByHandle scales the force by
+// per cubic metre. Box3DWorld::computeWind scales the force by
 // WindParams::airDensity over this.
 inline constexpr float kBox3DAirDensity = 1.225f;
 // The relative speed Box3D's wind is capped at unless set (its samples' cap,
@@ -37,7 +37,7 @@ struct MotionParams
 	// accelmax / angaccelmax: the most the constraints (contacts and joints) may
 	// change the velocity / spin, per second.
 	float maxAccel = -1.0f, maxAngAccel = -1.0f;
-	// Box3D's wind (Box3DWorld::computeWindByHandle): the air's velocity at the
+	// Box3D's wind (Box3DWorld::computeWind): the air's velocity at the
 	// point (the solver's ambient wind is added to it), the lift, the air
 	// density (kg per cubic unit) and the cap on the relative speed. Off while
 	// the density is not above 0.

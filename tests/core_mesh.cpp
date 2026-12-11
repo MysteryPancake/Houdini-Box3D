@@ -30,7 +30,7 @@ int main()
 	const BodyHandle floorBody = w.createBody( st, origin, qid );
 	CHECK( floorBody != 0 );
 	CHECK( w.createMeshShape( floorBody, st, verts, 4, tris, 2 ) );
-	CHECK( w.shapeCountByHandle( floorBody ) == 1 );
+	CHECK( w.shapeCount( floorBody ) == 1 );
 
 	// Refused: dynamic body, bad index, non-finite vertex, too few triangles.
 	BodySettings dyn;
@@ -44,7 +44,7 @@ int main()
 	nanVerts[4] = NAN;
 	CHECK( !w.createMeshShape( floorBody, st, nanVerts, 4, tris, 2 ) );
 	CHECK( !w.createMeshShape( floorBody, st, verts, 4, tris, 0 ) );
-	CHECK( w.shapeCountByHandle( floorBody ) == 1 );
+	CHECK( w.shapeCount( floorBody ) == 1 );
 	w.destroyBody( d );
 
 	const double boxPos[3] = { 0, 2.0, 0 }, spherePos[3] = { 3, 2.0, 3 };
@@ -66,17 +66,17 @@ int main()
 
 	double p[3];
 	float outQ[4];
-	CHECK( w.getTransformByHandle( box, p, outQ ) );
+	CHECK( w.getTransform( box, p, outQ ) );
 	std::printf( "box on mesh    y=%.4f\n", p[1] );
 	CHECK( std::fabs( p[1] - 0.5 ) < 0.05 );
-	CHECK( w.getTransformByHandle( sph, p, outQ ) );
+	CHECK( w.getTransform( sph, p, outQ ) );
 	std::printf( "sphere on mesh y=%.4f\n", p[1] );
 	CHECK( std::fabs( p[1] - 0.5 ) < 0.05 );
 
 	// Mesh storage is released with the body, by shape rebuild, and with the
 	// world.
-	w.destroyShapesByHandle( floorBody );
-	CHECK( w.shapeCountByHandle( floorBody ) == 0 );
+	w.destroyShapes( floorBody );
+	CHECK( w.shapeCount( floorBody ) == 0 );
 	CHECK( w.createMeshShape( floorBody, st, verts, 4, tris, 2 ) );
 	w.destroyBody( floorBody );
 	const BodyHandle f2 = w.createBody( st, origin, qid );
@@ -97,13 +97,13 @@ int main()
 		CHECK( sw.createShape( bx, dyn, bs ) );
 		for ( int i = 0; i < 240; ++i )
 			sw.step( 1.0f / 60.0f );
-		CHECK( sw.getTransformByHandle( bx, p, outQ ) );
+		CHECK( sw.getTransform( bx, p, outQ ) );
 		std::printf( "box on scaled mesh   y=%.4f\n", p[1] );
 		CHECK( std::fabs( p[1] - 2.5 ) < 0.05 );
-		sw.setMeshScaleByHandle( fl, s1 ); // wakes what touches it
+		sw.setMeshScale( fl, s1 ); // wakes what touches it
 		for ( int i = 0; i < 240; ++i )
 			sw.step( 1.0f / 60.0f );
-		CHECK( sw.getTransformByHandle( bx, p, outQ ) );
+		CHECK( sw.getTransform( bx, p, outQ ) );
 		std::printf( "box on rescaled mesh y=%.4f\n", p[1] );
 		CHECK( std::fabs( p[1] - 1.5 ) < 0.05 );
 	}
@@ -309,7 +309,7 @@ int main()
 			mw.step( 1.0f / 60.0f );
 		double landed[3];
 		float q[4];
-		CHECK( mw.getTransformByHandle( bx, landed, q ) );
+		CHECK( mw.getTransform( bx, landed, q ) );
 		CHECK( std::fabs( landed[1] - 0.5 ) < 0.05 );
 		mw.destroyBody( floors.back() );
 		CHECK( mw.meshCount() == 0 );
@@ -350,7 +350,7 @@ int main()
 			mw.step( 1.0f / 60.0f );
 		double landed[3];
 		float q[4];
-		CHECK( mw.getTransformByHandle( bx, landed, q ) );
+		CHECK( mw.getTransform( bx, landed, q ) );
 		CHECK( std::fabs( landed[1] - 0.5 ) < 0.05 );
 	}
 
@@ -412,7 +412,7 @@ int main()
 			CHECK( mw.meshRefitCount() == ( keep ? kSteps - 1 : 0 ) );
 			double at[3];
 			float q[4];
-			CHECK( mw.getTransformByHandle( bx, at, q ) );
+			CHECK( mw.getTransform( bx, at, q ) );
 			rest[keep ? 1 : 0] = at[1];
 
 			const int before = mw.meshRefitCount();
@@ -427,7 +427,7 @@ int main()
 	}
 
 	// ---- which meshes are refitted, with the shapes of one body made again as a
-	// deforming piece's are (destroyShapesByHandle): a quad and a sliver on its edge ----
+	// deforming piece's are (destroyShapes): a quad and a sliver on its edge ----
 	{
 		KeyedWorld mw;
 		CHECK( mw.create( WorldSettings() ) );
@@ -448,7 +448,7 @@ int main()
 			const int before = mw.meshRefitCount();
 			if ( flagFirst )
 				mw.setMeshesChange( true );
-			mw.destroyShapesByHandle( floor );
+			mw.destroyShapes( floor );
 			if ( !flagFirst )
 				mw.setMeshesChange( true );
 			CHECK( mw.createMeshShape( floor, st, xyz, 5, sliverTris, 3, 0.0f, nullptr, slots ? &mats : nullptr ) );
@@ -504,12 +504,12 @@ int main()
 			{
 				y += 2.0 * dt;
 				const double target[3] = { 0, y, 0 };
-				kw.setTargetTransformByHandle( kinFloor, target, qid, dt );
+				kw.setTargetTransform( kinFloor, target, qid, dt );
 				kw.step( dt );
 			}
 			double cp[3];
 			float cq[4];
-			CHECK( kw.getTransformByHandle( cube, cp, cq ) );
+			CHECK( kw.getTransform( cube, cp, cq ) );
 			// The floor ends at y 2: the cube is carried up on it, about 0.5 above.
 			CHECK( std::fabs( cp[1] - 2.55 ) < 0.1 );
 			std::printf( "kinematic %s floor, gap %.2f: cube y %.2f\n", useMesh ? "mesh" : "box", gap, cp[1] );
@@ -551,7 +551,7 @@ int main()
 				const BodyHandle tb = mw.createBody( fs, far, qid );
 				CHECK( mw.createMeshShape( tb, fs, stripVerts, 6, stripTris, 4, 0.0f, nullptr, &twin ) );
 			}
-			mw.setMaterialByHandle( fb, 0.0f, 0.0f );
+			mw.setMaterial( fb, 0.0f, 0.0f );
 			BodySettings cb;
 			cb.props.friction = 1.0f;
 			ShapeSpec cubeShape;
@@ -560,15 +560,15 @@ int main()
 			const BodyHandle lc = mw.createBody( cb, lp, qid ), rc = mw.createBody( cb, rp, qid );
 			CHECK( mw.createShape( lc, cb, cubeShape ) && mw.createShape( rc, cb, cubeShape ) );
 			const float push[3] = { 3, 0, 0 }, still[3] = { 0, 0, 0 };
-			mw.setVelocityByHandle( lc, push, still );
-			mw.setVelocityByHandle( rc, push, still );
+			mw.setVelocity( lc, push, still );
+			mw.setVelocity( rc, push, still );
 			for ( int i = 0; i < 60; ++i )
 				mw.step( 1.0f / 60.0f );
 			double cubePos[3];
 			float q[4];
-			CHECK( mw.getTransformByHandle( lc, cubePos, q ) );
+			CHECK( mw.getTransform( lc, cubePos, q ) );
 			left = cubePos[0] + 5.0;
-			CHECK( mw.getTransformByHandle( rc, cubePos, q ) );
+			CHECK( mw.getTransform( rc, cubePos, q ) );
 			right = cubePos[0] + 5.0;
 		};
 		double left = 0, right = 0;
@@ -608,13 +608,13 @@ int main()
 		const BodyHandle gc = rw.createBody( ghost, gp, qid ), sc = rw.createBody( solid, sp, qid );
 		ShapeSpec cubeShape;
 		CHECK( rw.createShape( gc, ghost, cubeShape ) && rw.createShape( sc, solid, cubeShape ) );
-		rw.setFilterByHandle( fb, CollisionFilter() );
+		rw.setFilter( fb, CollisionFilter() );
 		for ( int i = 0; i < 60; ++i )
 			rw.step( 1.0f / 60.0f );
 		double at[3];
 		float rot[4];
-		CHECK( rw.getTransformByHandle( gc, at, rot ) && at[1] < -1.0 );
-		CHECK( rw.getTransformByHandle( sc, at, rot ) && std::fabs( at[1] - 0.5 ) < 0.05 );
+		CHECK( rw.getTransform( gc, at, rot ) && at[1] < -1.0 );
+		CHECK( rw.getTransform( sc, at, rot ) && std::fabs( at[1] - 0.5 ) < 0.05 );
 	}
 
 	// A mesh belt carries a box along its tangent velocity, as a hull belt does
@@ -645,7 +645,7 @@ int main()
 		for ( int i = 0; i < 120; ++i )
 			bw.step( 1.0f / 60.0f );
 		float lin[3], ang[3];
-		CHECK( bw.getVelocityByHandle( rider, lin, ang ) );
+		CHECK( bw.getVelocity( rider, lin, ang ) );
 		std::printf( "mesh belt (%s): box v=(%.3f, %.3f, %.3f)\n", slotted ? "slot" : "body", lin[0], lin[1], lin[2] );
 		CHECK( std::fabs( lin[0] - 2.0f ) < 0.2f );
 	}

@@ -33,11 +33,11 @@ times smaller than the estimate of a landing, as Bullet's `impact` is (`glue_imp
 
 `estimateGlueBreaks` (`Box3DGlueEstimate.cpp`) gives each glued body an estimate from its contacts as the frame begins.
 
-* The carrier body of each piece with a bond (its own, or its compound's) is marked (`setPreCollideByHandle`,
+* The carrier body of each piece with a bond (its own, or its compound's) is marked (`setPreCollide`,
   `setGlueMarks`). `Box3DWorld::collideMarked` (the fork's `b3World_Collide`, looking a frame ahead: a body that would
   reach them within it has its contact now, at its separation now) updates their contacts at the transforms the frame
   begins with.
-* `closingPointsByHandle` reads each manifold point with its closing speed: the two bodies' velocities, each at its own
+* `closingPoints` reads each manifold point with its closing speed: the two bodies' velocities, each at its own
   point (apart for a swept contact), plus a frame of each awake dynamic body's gravity (Bullet's gravity step, so
   resting weight counts).
 * A point that closes, and is within what it closes in a frame, gives (1 + e v) v / d (`glueContactEstimate`): e the two
@@ -60,7 +60,7 @@ times smaller than the estimate of a landing, as Bullet's `impact` is (`glue_imp
 
 * `collectGlueHits` adds the normal impulse the glued bodies' contacts carried: the step's impulse events (on while
   there are glued bodies), read in one pass as one record per body pair (`getContactImpulseSums`;
-  `contactImpulseByHandle` agrees with them for awake bodies in `core_compound`). A compound's pieces take theirs from
+  `contactImpulse` agrees with them for awake bodies in `core_compound`). A compound's pieces take theirs from
   `addCompoundGlueHits` (`contactImpulsesByShapeKey`), then the nodes in no compound (`looseGlueNodes`) take the rest.
 * Left out: contacts between glued neighbours or within one group (`glueSameGroup`, which joins through static pieces
   too), and a moving kinematic body's (`glueIgnoresContact`: Bullet's Glue counts nothing of a SOP Solver's pusher at

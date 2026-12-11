@@ -266,7 +266,7 @@ bool Box3DWorld::create( const WorldSettings& s, std::shared_ptr<TaskRunner> tas
 	else
 		myImpl->settings.contactRecycleDistance = WorldSettings().contactRecycleDistance;
 	b3World_EnableWarmStarting( myImpl->worldId, s.warmStarting );
-	// Only bodies marked with setPreCollideByHandle (glue) have swept contacts.
+	// Only bodies marked with setPreCollide (glue) have swept contacts.
 	b3World_EnablePreCollideSweep( myImpl->worldId, true );
 	myImpl->hitPairs.clear();
 	return true;
@@ -406,7 +406,7 @@ int Box3DWorld::bodyCount() const
 	return myImpl->liveBodies;
 }
 
-bool Box3DWorld::setTypeByHandle( BodyHandle h, BodySettings::Type type )
+bool Box3DWorld::setType( BodyHandle h, BodySettings::Type type )
 {
 	if ( !h )
 		return false;
@@ -414,7 +414,7 @@ bool Box3DWorld::setTypeByHandle( BodyHandle h, BodySettings::Type type )
 	return true;
 }
 
-BodySettings::Type Box3DWorld::typeByHandle( BodyHandle h ) const
+BodySettings::Type Box3DWorld::type( BodyHandle h ) const
 {
 	switch ( h ? b3Body_GetType( b3LoadBodyId( h ) ) : b3_dynamicBody )
 	{
@@ -427,7 +427,7 @@ BodySettings::Type Box3DWorld::typeByHandle( BodyHandle h ) const
 	}
 }
 
-void Box3DWorld::setMaterialByHandle( BodyHandle h, float friction, float restitution )
+void Box3DWorld::setMaterial( BodyHandle h, float friction, float restitution )
 {
 	if ( !h )
 		return;
@@ -446,7 +446,7 @@ void Box3DWorld::setMaterialByHandle( BodyHandle h, float friction, float restit
 	}
 }
 
-void Box3DWorld::setDampingByHandle( BodyHandle h, float linear, float angular )
+void Box3DWorld::setDamping( BodyHandle h, float linear, float angular )
 {
 	if ( !h )
 		return;
@@ -455,7 +455,7 @@ void Box3DWorld::setDampingByHandle( BodyHandle h, float linear, float angular )
 	b3Body_SetAngularDamping( id, angular );
 }
 
-void Box3DWorld::setGravityScaleByHandle( BodyHandle h, float gravityScale )
+void Box3DWorld::setGravityScale( BodyHandle h, float gravityScale )
 {
 	if ( h )
 		b3Body_SetGravityScale( b3LoadBodyId( h ), gravityScale );
@@ -483,7 +483,7 @@ void rebuildContacts( b3BodyId id )
 
 } // namespace
 
-void Box3DWorld::setContactRecyclingByHandle( BodyHandle h, bool flag )
+void Box3DWorld::setContactRecycling( BodyHandle h, bool flag )
 {
 	if ( !h )
 		return;
@@ -498,7 +498,7 @@ void Box3DWorld::setContactRecyclingByHandle( BodyHandle h, bool flag )
 	rebuildContacts( id );
 }
 
-void Box3DWorld::setSurfaceByHandle( BodyHandle h, float rollingResistance, const float tangentVelocity[3] )
+void Box3DWorld::setSurface( BodyHandle h, float rollingResistance, const float tangentVelocity[3] )
 {
 	if ( !h )
 		return;
@@ -529,48 +529,48 @@ void Box3DWorld::setSurfaceByHandle( BodyHandle h, float rollingResistance, cons
 	rebuildContacts( id );
 }
 
-void Box3DWorld::setSleepEnabledByHandle( BodyHandle h, bool enableSleep )
+void Box3DWorld::setSleepEnabled( BodyHandle h, bool enableSleep )
 {
 	if ( h )
 		b3Body_EnableSleep( b3LoadBodyId( h ), enableSleep );
 }
 
-void Box3DWorld::setFastRotationByHandle( BodyHandle h, bool flag )
+void Box3DWorld::setFastRotation( BodyHandle h, bool flag )
 {
 	if ( h )
 		b3Body_AllowFastRotation( b3LoadBodyId( h ), flag ); // no-op when unchanged
 }
 
-bool Box3DWorld::fastRotationByHandle( BodyHandle h ) const
+bool Box3DWorld::fastRotation( BodyHandle h ) const
 {
 	return h && b3Body_IsFastRotationAllowed( b3LoadBodyId( h ) );
 }
 
-void Box3DWorld::setFixedRotationByHandle( BodyHandle h, bool flag )
+void Box3DWorld::setFixedRotation( BodyHandle h, bool flag )
 {
 	if ( h )
 		b3Body_SetFixedRotation( b3LoadBodyId( h ), flag ); // no-op when unchanged
 }
 
-bool Box3DWorld::fixedRotationByHandle( BodyHandle h ) const
+bool Box3DWorld::fixedRotation( BodyHandle h ) const
 {
 	return h && b3Body_IsFixedRotation( b3LoadBodyId( h ) );
 }
 
-void Box3DWorld::setBulletByHandle( BodyHandle h, bool flag )
+void Box3DWorld::setBullet( BodyHandle h, bool flag )
 {
 	if ( h )
 		b3Body_SetBullet( b3LoadBodyId( h ), flag );
 }
 
-void Box3DWorld::setPreCollideByHandle( BodyHandle h, bool flag )
+void Box3DWorld::setPreCollide( BodyHandle h, bool flag )
 {
 	// A body destroyed since it was marked has lost its mark with it.
 	if ( h && b3Body_IsValid( b3LoadBodyId( h ) ) )
 		b3Body_EnablePreCollide( b3LoadBodyId( h ), flag );
 }
 
-void Box3DWorld::setEnabledByHandle( BodyHandle h, bool enabled )
+void Box3DWorld::setEnabled( BodyHandle h, bool enabled )
 {
 	if ( !h )
 		return;
@@ -590,12 +590,12 @@ void Box3DWorld::setEnabledByHandle( BodyHandle h, bool enabled )
 	}
 }
 
-bool Box3DWorld::isEnabledByHandle( BodyHandle h ) const
+bool Box3DWorld::isEnabled( BodyHandle h ) const
 {
 	return h && b3Body_IsEnabled( b3LoadBodyId( h ) );
 }
 
-void Box3DWorld::wakeByHandle( BodyHandle h )
+void Box3DWorld::wake( BodyHandle h )
 {
 	if ( !h )
 		return;
@@ -604,7 +604,7 @@ void Box3DWorld::wakeByHandle( BodyHandle h )
 		b3Body_SetAwake( id, true );
 }
 
-void Box3DWorld::sleepByHandle( BodyHandle h )
+void Box3DWorld::sleep( BodyHandle h )
 {
 	if ( !h || !myImpl->settings.enableSleep )
 		return;
@@ -614,7 +614,7 @@ void Box3DWorld::sleepByHandle( BodyHandle h )
 	b3Body_SetAwake( id, false );
 }
 
-bool Box3DWorld::bodyStateByHandle( BodyHandle h, BodyState& out ) const
+bool Box3DWorld::bodyState( BodyHandle h, BodyState& out ) const
 {
 	if ( !h )
 		return false;
@@ -628,7 +628,7 @@ bool Box3DWorld::bodyStateByHandle( BodyHandle h, BodyState& out ) const
 	return true;
 }
 
-bool Box3DWorld::inertiaWorldByHandle( BodyHandle h, float out[6] ) const
+bool Box3DWorld::inertiaWorld( BodyHandle h, float out[6] ) const
 {
 	if ( !h )
 		return false;
@@ -645,7 +645,7 @@ bool Box3DWorld::inertiaWorldByHandle( BodyHandle h, float out[6] ) const
 	return true;
 }
 
-void Box3DWorld::applyForceByHandle( BodyHandle h, const float force[3], const float torque[3], bool wake )
+void Box3DWorld::applyForce( BodyHandle h, const float force[3], const float torque[3], bool wake )
 {
 	if ( !h )
 		return;
@@ -662,7 +662,7 @@ void Box3DWorld::applyForceByHandle( BodyHandle h, const float force[3], const f
 		b3Body_ApplyTorque( id, t, wake );
 }
 
-bool Box3DWorld::computeWindByHandle( BodyHandle h, const WindParams& wind, float force[3], float torque[3] ) const
+bool Box3DWorld::computeWind( BodyHandle h, const WindParams& wind, float force[3], float torque[3] ) const
 {
 	for ( int k = 0; k < 3; ++k )
 		force[k] = torque[k] = 0.0f;
@@ -698,8 +698,8 @@ bool Box3DWorld::computeWindByHandle( BodyHandle h, const WindParams& wind, floa
 	return true;
 }
 
-bool Box3DWorld::applyMassByHandle( BodyHandle h, float density, bool comAtOrigin, float inertiaScale,
-									bool setShapeDensity, const float* inverseInertia )
+bool Box3DWorld::applyMass( BodyHandle h, float density, bool comAtOrigin, float inertiaScale, bool setShapeDensity,
+							const float* inverseInertia )
 {
 	if ( !h )
 		return true;
@@ -762,8 +762,8 @@ bool Box3DWorld::applyMassByHandle( BodyHandle h, float density, bool comAtOrigi
 	return customOk;
 }
 
-bool Box3DWorld::getMassDataByHandle( BodyHandle h, float& mass, float center[3], float inertiaDiag[3],
-									  float* inertiaOff ) const
+bool Box3DWorld::getMassData( BodyHandle h, float& mass, float center[3], float inertiaDiag[3],
+							  float* inertiaOff ) const
 {
 	if ( !h )
 		return false;
@@ -782,8 +782,8 @@ bool Box3DWorld::getMassDataByHandle( BodyHandle h, float& mass, float center[3]
 	return true;
 }
 
-void Box3DWorld::setMassDataByHandle( BodyHandle h, float mass, const float center[3], const float inertiaDiag[3],
-									  const float inertiaOff[3] )
+void Box3DWorld::setMassData( BodyHandle h, float mass, const float center[3], const float inertiaDiag[3],
+							  const float inertiaOff[3] )
 {
 	if ( !h || !( mass >= 0.0f ) || !std::isfinite( mass ) || !finite3( center ) || !finite3( inertiaDiag ) ||
 		 !finite3( inertiaOff ) )
@@ -797,7 +797,7 @@ void Box3DWorld::setMassDataByHandle( BodyHandle h, float mass, const float cent
 	b3Body_SetMassData( b3LoadBodyId( h ), md );
 }
 
-void Box3DWorld::setCcdThresholdByHandle( BodyHandle h, float threshold )
+void Box3DWorld::setCcdThreshold( BodyHandle h, float threshold )
 {
 	if ( !h )
 		return;
@@ -805,12 +805,12 @@ void Box3DWorld::setCcdThresholdByHandle( BodyHandle h, float threshold )
 	b3Body_SetSafetyFactor( b3LoadBodyId( h ), t );
 }
 
-float Box3DWorld::ccdThresholdByHandle( BodyHandle h ) const
+float Box3DWorld::ccdThreshold( BodyHandle h ) const
 {
 	return h ? b3Body_GetSafetyFactor( b3LoadBodyId( h ) ) : 0.0f;
 }
 
-void Box3DWorld::setSleepThresholdByHandle( BodyHandle h, float threshold )
+void Box3DWorld::setSleepThreshold( BodyHandle h, float threshold )
 {
 	if ( !h )
 		return;
@@ -818,12 +818,12 @@ void Box3DWorld::setSleepThresholdByHandle( BodyHandle h, float threshold )
 	b3Body_SetSleepThreshold( b3LoadBodyId( h ), t );
 }
 
-float Box3DWorld::sleepThresholdByHandle( BodyHandle h ) const
+float Box3DWorld::sleepThreshold( BodyHandle h ) const
 {
 	return h ? b3Body_GetSleepThreshold( b3LoadBodyId( h ) ) : 0.0f;
 }
 
-void Box3DWorld::setTargetTransformByHandle( BodyHandle h, const double pos[3], const float rotXYZW[4], float timeStep )
+void Box3DWorld::setTargetTransform( BodyHandle h, const double pos[3], const float rotXYZW[4], float timeStep )
 {
 	if ( !h || !( timeStep > 0.0f ) )
 		return;
@@ -834,8 +834,7 @@ void Box3DWorld::setTargetTransformByHandle( BodyHandle h, const double pos[3], 
 	b3Body_SetTargetTransform( id, t, timeStep, true );
 }
 
-bool Box3DWorld::setAwakeTargetTransformByHandle( BodyHandle h, const double pos[3], const float rotXYZW[4],
-												  float timeStep )
+bool Box3DWorld::setAwakeTargetTransform( BodyHandle h, const double pos[3], const float rotXYZW[4], float timeStep )
 {
 	if ( !h )
 		return false;
@@ -854,7 +853,7 @@ bool Box3DWorld::setAwakeTargetTransformByHandle( BodyHandle h, const double pos
 	return true;
 }
 
-void Box3DWorld::clearVelocityByHandle( BodyHandle h )
+void Box3DWorld::clearVelocity( BodyHandle h )
 {
 	if ( !h )
 		return;
@@ -948,7 +947,7 @@ b3ShapeId bodyValueShape( int n, ShapeOverrides::Field f )
 
 } // namespace
 
-bool Box3DWorld::getMaterialByHandle( BodyHandle h, float& friction, float& restitution ) const
+bool Box3DWorld::getMaterial( BodyHandle h, float& friction, float& restitution ) const
 {
 	friction = restitution = 0.0f;
 	if ( !h )
@@ -961,7 +960,7 @@ bool Box3DWorld::getMaterialByHandle( BodyHandle h, float& friction, float& rest
 	return true;
 }
 
-bool Box3DWorld::getSurfaceByHandle( BodyHandle h, float& rollingResistance, float tangentVelocity[3] ) const
+bool Box3DWorld::getSurface( BodyHandle h, float& rollingResistance, float tangentVelocity[3] ) const
 {
 	rollingResistance = 0.0f;
 	tangentVelocity[0] = tangentVelocity[1] = tangentVelocity[2] = 0.0f;
@@ -980,7 +979,7 @@ bool Box3DWorld::getSurfaceByHandle( BodyHandle h, float& rollingResistance, flo
 	return true;
 }
 
-bool Box3DWorld::getDampingByHandle( BodyHandle h, float& linear, float& angular ) const
+bool Box3DWorld::getDamping( BodyHandle h, float& linear, float& angular ) const
 {
 	linear = angular = 0.0f;
 	if ( !h )
@@ -990,12 +989,12 @@ bool Box3DWorld::getDampingByHandle( BodyHandle h, float& linear, float& angular
 	return true;
 }
 
-float Box3DWorld::gravityScaleByHandle( BodyHandle h ) const
+float Box3DWorld::gravityScale( BodyHandle h ) const
 {
 	return h ? b3Body_GetGravityScale( b3LoadBodyId( h ) ) : 0.0f;
 }
 
-bool Box3DWorld::contactRecyclingByHandle( BodyHandle h ) const
+bool Box3DWorld::contactRecycling( BodyHandle h ) const
 {
 	return h && b3Body_IsContactRecyclingEnabled( b3LoadBodyId( h ) );
 }
@@ -1035,12 +1034,12 @@ int Box3DWorld::recycledContactCount() const
 	return isValid() ? b3World_GetCounters( myImpl->worldId ).recycledContactCount : 0;
 }
 
-bool Box3DWorld::isSleepEnabledByHandle( BodyHandle h ) const
+bool Box3DWorld::isSleepEnabled( BodyHandle h ) const
 {
 	return h && b3Body_IsSleepEnabled( b3LoadBodyId( h ) );
 }
 
-bool Box3DWorld::isAwakeByHandle( BodyHandle h ) const
+bool Box3DWorld::isAwake( BodyHandle h ) const
 {
 	return h && b3Body_IsAwake( b3LoadBodyId( h ) );
 }
@@ -1050,12 +1049,12 @@ bool Box3DWorld::anyAwake() const
 	return isValid() && b3World_GetAwakeBodyCount( myImpl->worldId ) > 0;
 }
 
-float Box3DWorld::massByHandle( BodyHandle h ) const
+float Box3DWorld::mass( BodyHandle h ) const
 {
 	return h ? b3Body_GetMass( b3LoadBodyId( h ) ) : 0.0f;
 }
 
-bool Box3DWorld::getTransformByHandle( BodyHandle h, double outPos[3], float outRotXYZW[4] ) const
+bool Box3DWorld::getTransform( BodyHandle h, double outPos[3], float outRotXYZW[4] ) const
 {
 	if ( !h )
 		return false;
@@ -1066,7 +1065,7 @@ bool Box3DWorld::getTransformByHandle( BodyHandle h, double outPos[3], float out
 	return true;
 }
 
-bool Box3DWorld::getVelocityByHandle( BodyHandle h, float outLinear[3], float outAngular[3] ) const
+bool Box3DWorld::getVelocity( BodyHandle h, float outLinear[3], float outAngular[3] ) const
 {
 	if ( !h )
 		return false;
@@ -1076,7 +1075,7 @@ bool Box3DWorld::getVelocityByHandle( BodyHandle h, float outLinear[3], float ou
 	return true;
 }
 
-bool Box3DWorld::setVelocityByHandle( BodyHandle h, const float linear[3], const float angular[3] )
+bool Box3DWorld::setVelocity( BodyHandle h, const float linear[3], const float angular[3] )
 {
 	if ( !h )
 		return false;
@@ -1087,7 +1086,7 @@ bool Box3DWorld::setVelocityByHandle( BodyHandle h, const float linear[3], const
 	return true;
 }
 
-void* Box3DWorld::bodyUserDataByHandle( BodyHandle h ) const
+void* Box3DWorld::bodyUserData( BodyHandle h ) const
 {
 	// A handle kept for a while may name a body destroyed since.
 	return h && b3Body_IsValid( b3LoadBodyId( h ) ) ? b3Body_GetUserData( b3LoadBodyId( h ) ) : nullptr;
@@ -1099,7 +1098,7 @@ void Box3DWorld::setBodyUserData( BodyHandle h, void* userData )
 		b3Body_SetUserData( b3LoadBodyId( h ), userData );
 }
 
-bool Box3DWorld::setTransformByHandle( BodyHandle h, const double pos[3], const float rotXYZW[4] )
+bool Box3DWorld::setTransform( BodyHandle h, const double pos[3], const float rotXYZW[4] )
 {
 	if ( !h )
 		return false;
@@ -1161,7 +1160,7 @@ void Box3DWorld::freshenPose( BodyHandle h ) const
 	if ( it->second.load( std::memory_order_acquire ) == epoch )
 		return;
 	// Another thread reading the body meanwhile must wait for the lock: the
-	// epoch is stored once the transform is set (setTransformByHandle), not
+	// epoch is stored once the transform is set (setTransform), not
 	// before.
 	if ( d.poseRefresher )
 		d.poseRefresher( h );

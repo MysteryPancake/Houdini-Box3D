@@ -143,11 +143,11 @@ void applyBodyMass( b3dop::Box3DWorld& world, b3dop::BodyHandle h, const b3dop::
 	{
 		// Bullet's convex hulls and compounds: the inertia of the box over them.
 		float extents[3];
-		if ( world.boundsInertiaExtentsByHandle( h, restRot, b3dop::kBulletInertiaPad, extents ) &&
+		if ( world.boundsInertiaExtents( h, restRot, b3dop::kBulletInertiaPad, extents ) &&
 			 b3dop::boundsInverseInertiaIn( extents, effectiveMass( p, volume ), restRot, boxInverse ) )
 			inverse = boxInverse;
 	}
-	world.applyMassByHandle( h, boxDensity( p, volume ), !p.computeCom, p.inertiaScale, setShapeDensity, inverse );
+	world.applyMass( h, boxDensity( p, volume ), !p.computeCom, p.inertiaScale, setShapeDensity, inverse );
 }
 
 // `awake` for a new body: the point's value, else the Box3D Data default.
@@ -161,7 +161,7 @@ bool retypeBody( b3dop::Box3DWorld& world, Box3DBodyMirror& entry, b3dop::BodySe
 {
 	if ( entry.type == want )
 		return false;
-	world.setTypeByHandle( entry.handle, want );
+	world.setType( entry.handle, want );
 	entry.type = want;
 	entry.driven = false;
 	// The mass comes back from the shapes: centre back to the point.
@@ -289,7 +289,7 @@ bool addAllShapes( b3dop::Box3DWorld& world, b3dop::BodyHandle h, const b3dop::B
 	if ( added == static_cast<int>( shapes.pieces.size() ) )
 		return added > 0;
 	if ( added > 0 )
-		world.destroyShapesByHandle( h );
+		world.destroyShapes( h );
 	return false;
 }
 
@@ -316,8 +316,8 @@ b3dop::BodyHandle createBodyWithShapes( b3dop::Box3DWorld& world, const b3dop::B
 	applyBodyMass( world, h, p, shapes.totalVolume, entry.restRot, false );
 	const bool hasVel = !std::all_of( pose.lin, pose.lin + 3, []( float v ) { return v == 0.0f; } ) ||
 						!std::all_of( pose.ang, pose.ang + 3, []( float v ) { return v == 0.0f; } );
-	if ( giveVelocity && hasVel && b.type != b3dop::BodySettings::Type::Static && world.isAwakeByHandle( h ) )
-		world.setVelocityByHandle( h, pose.lin, pose.ang );
+	if ( giveVelocity && hasVel && b.type != b3dop::BodySettings::Type::Static && world.isAwake( h ) )
+		world.setVelocity( h, pose.lin, pose.ang );
 	return h;
 }
 
@@ -352,32 +352,31 @@ unsigned applyPropChanges( b3dop::Box3DWorld& world, Box3DBodyMirror& e, const b
 	if ( !shapesRebuilt )
 	{
 		apply( p.friction != o.friction || p.restitution != o.restitution,
-			   [&] { world.setMaterialByHandle( h, p.friction, p.restitution ); } );
+			   [&] { world.setMaterial( h, p.friction, p.restitution ); } );
 		if ( massChanged )
 		{
 			applyBodyMass( world, h, p, e.volume, e.restRot );
 			changed |= kPropsChanged | kMassChanged;
 		}
-		apply( p.filter != o.filter, [&] { world.setFilterByHandle( h, p.filter ); } );
+		apply( p.filter != o.filter, [&] { world.setFilter( h, p.filter ); } );
 	}
 	else if ( massChanged )
 		changed |= kMassChanged;
 	apply( p.linearDamping != o.linearDamping || p.angularDamping != o.angularDamping,
-		   [&] { world.setDampingByHandle( h, p.linearDamping, p.angularDamping ); } );
-	apply( p.gravityScale != o.gravityScale, [&] { world.setGravityScaleByHandle( h, p.gravityScale ); } );
-	apply( p.ccdThreshold != o.ccdThreshold, [&] { world.setCcdThresholdByHandle( h, p.ccdThreshold ); } );
-	apply( p.sleepThreshold != o.sleepThreshold, [&] { world.setSleepThresholdByHandle( h, p.sleepThreshold ); } );
-	apply( p.fastRotation != o.fastRotation, [&] { world.setFastRotationByHandle( h, p.fastRotation ); } );
-	apply( p.fixedRotation != o.fixedRotation, [&] { world.setFixedRotationByHandle( h, p.fixedRotation ); } );
-	apply( p.fastObject != o.fastObject, [&] { world.setBulletByHandle( h, p.fastObject ); } );
+		   [&] { world.setDamping( h, p.linearDamping, p.angularDamping ); } );
+	apply( p.gravityScale != o.gravityScale, [&] { world.setGravityScale( h, p.gravityScale ); } );
+	apply( p.ccdThreshold != o.ccdThreshold, [&] { world.setCcdThreshold( h, p.ccdThreshold ); } );
+	apply( p.sleepThreshold != o.sleepThreshold, [&] { world.setSleepThreshold( h, p.sleepThreshold ); } );
+	apply( p.fastRotation != o.fastRotation, [&] { world.setFastRotation( h, p.fastRotation ); } );
+	apply( p.fixedRotation != o.fixedRotation, [&] { world.setFixedRotation( h, p.fixedRotation ); } );
+	apply( p.fastObject != o.fastObject, [&] { world.setBullet( h, p.fastObject ); } );
 	apply( p.rollingResistance != o.rollingResistance ||
 			   !std::equal( p.tangentVelocity, p.tangentVelocity + 3, o.tangentVelocity ),
-		   [&] { world.setSurfaceByHandle( h, p.rollingResistance, p.tangentVelocity ); } );
-	apply( p.contactRecycling != o.contactRecycling,
-		   [&] { world.setContactRecyclingByHandle( h, p.contactRecycling ); } );
-	apply( p.enableSleep != o.enableSleep, [&] { world.setSleepEnabledByHandle( h, p.enableSleep ); } );
+		   [&] { world.setSurface( h, p.rollingResistance, p.tangentVelocity ); } );
+	apply( p.contactRecycling != o.contactRecycling, [&] { world.setContactRecycling( h, p.contactRecycling ); } );
+	apply( p.enableSleep != o.enableSleep, [&] { world.setSleepEnabled( h, p.enableSleep ); } );
 	apply( p.enabled != o.enabled, [&] {
-		world.setEnabledByHandle( h, p.enabled );
+		world.setEnabled( h, p.enabled );
 		if ( p.enabled )
 			// Box3D enables a body awake; the awake check after this applies a 0
 			e.awake = true;

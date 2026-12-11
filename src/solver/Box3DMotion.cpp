@@ -72,12 +72,7 @@ uint64_t hashFloat( uint64_t h, float v )
 // point moves the offsets) and the wind defaults.
 uint64_t motionSignature( const GU_Detail* gdp, const WindDefaults& wind, float worldScale )
 {
-	uint64_t h = b3dop::mixHash( b3dop::kHashSeed, static_cast<uint64_t>( gdp->getNumPoints() ) );
-	for ( const char* name : kMotionAttribNames )
-	{
-		const GA_Attribute* a = gdp->findPointAttribute( name );
-		h = b3dop::mixHash( h, a ? static_cast<uint64_t>( a->getDataId() ) + 1 : 0 );
-	}
+	uint64_t h = pointAttribSignature( gdp, kMotionAttribNames );
 	h = hashFloat( h, wind.lift );
 	h = hashFloat( h, wind.airDensity );
 	h = hashFloat( h, wind.maxSpeed );
@@ -114,7 +109,6 @@ bool hasAnyMotionAttrib( const GU_Detail* gdp )
 void readMotion( const GU_Detail* gdp, const WindDefaults& windDefault, float worldScale,
 				 std::vector<Box3DMotionEntry>& out, bool& inputs, bool& accel )
 {
-	out.clear();
 	inputs = false;
 	accel = false;
 	if ( !hasAnyMotionAttrib( gdp ) && !windDefault.on() )
@@ -213,7 +207,7 @@ void readMotion( const GU_Detail* gdp, const WindDefaults& windDefault, float wo
 		return;
 	}
 	// Read-only: each range gathers its own points, merged under a lock and
-	// sorted by offset afterwards (findMotion searches by offset).
+	// sorted by offset afterwards (Box3DSparsePoints searches by offset).
 	std::mutex mergeLock;
 	UTparallelFor( GA_SplittableRange( range ), [&]( const GA_SplittableRange& r ) {
 		std::vector<Box3DMotionEntry> mine;
@@ -251,9 +245,7 @@ void refreshMotion( Box3DSharedState& st, SIM_ObjectArray& objects )
 			os.motionAccel = false;
 			os.motionLimits = false;
 			os.sticky.clear(); // nor one a sticky collision's attributes
-			os.stickySig = 0;
-			os.pins.clear(); // nor a pin
-			os.pinSig = 0;
+			os.pins.clear();   // nor a pin
 			continue;
 		}
 		const SIM_Geometry* geo = SIM_DATA_GETCONST( *obj, SIM_GEOMETRY_DATANAME, SIM_Geometry );
@@ -266,13 +258,10 @@ void refreshMotion( Box3DSharedState& st, SIM_ObjectArray& objects )
 		readStickyOf( os, gdp ); // sticky collisions' attributes, under the same lock
 		readPinsOf( os, gdp );	 // and `__pin`
 		const WindDefaults wind = windDefaults( *obj, st.worldScale );
-		const uint64_t sig = motionSignature( gdp, wind, st.worldScale );
-		if ( sig != os.motionSig )
-		{
-			readMotion( gdp, wind, st.worldScale, os.motion, os.motionInputs, os.motionAccel );
-			os.motionLimits = hasLimits( os.motion );
-			os.motionSig = sig;
-		}
+		os.motion.refresh( motionSignature( gdp, wind, st.worldScale ), [&]( std::vector<Box3DMotionEntry>& entries ) {
+			readMotion( gdp, wind, st.worldScale, entries, os.motionInputs, os.motionAccel );
+			os.motionLimits = hasLimits( entries );
+		} );
 		any = any || !os.motion.empty();
 	}
 	st.anyMotion = any;
@@ -307,9 +296,7 @@ void refreshCompoundMotion( Box3DSharedState& st )
 				const Box3DBodyMirror* e = m.entry;
 				const double w = m.mass > 0.0f ? m.mass : 0.0;
 				mass += w;
-				const Box3DMotionEntry* me = e && e->sync && !e->sync->motion.empty() && e->pointOff >= 0
-												 ? findMotion( *e->sync, static_cast<GA_Offset>( e->pointOff ) )
-												 : nullptr;
+				const Box3DMotionEntry* me = e && e->sync ? e->sync->motion.find( e->pointOff ) : nullptr;
 				const b3dop::MotionParams p = me ? me->params : b3dop::MotionParams();
 				air += w * p.airResist;
 				spin += w * p.spinResist;
@@ -366,13 +353,6 @@ void refreshCompoundMotion( Box3DSharedState& st )
 	}
 }
 
-const Box3DMotionEntry* findMotion( const Box3DObjectSync& os, GA_Offset off )
-{
-	const auto it = std::lower_bound( os.motion.begin(), os.motion.end(), off,
-									  []( const Box3DMotionEntry& e, GA_Offset o ) { return e.off < o; } );
-	return it != os.motion.end() && it->off == off ? &*it : nullptr;
-}
-
 void applySpeedLimits( Box3DSharedState& st, std::vector<b3dop::BodyMove>& events )
 {
 	if ( !st.anyMotion )
@@ -383,11 +363,11 @@ void applySpeedLimits( Box3DSharedState& st, std::vector<b3dop::BodyMove>& event
 		if ( !e || !e->sync || !e->sync->motionLimits || !e->dynamic() || e->wholeObject || e->inCompound ||
 			 mv.fellAsleep || e->pointOff < 0 )
 			continue;
-		const Box3DMotionEntry* m = findMotion( *e->sync, static_cast<GA_Offset>( e->pointOff ) );
+		const Box3DMotionEntry* m = e->sync->motion.find( e->pointOff );
 		if ( !m || !m->params.hasLimits() )
 			continue;
 		if ( b3dop::clampMotion( m->params, mv.lin, mv.ang ) )
-			st.world.setVelocityByHandle( mv.handle, mv.lin, mv.ang );
+			st.world.setVelocity( mv.handle, mv.lin, mv.ang );
 	}
 	// The compounds with limits: their bodies have no entry (their pieces'
 	// velocities are worked out from them afterwards, expandCompoundMoves).
@@ -404,7 +384,7 @@ void applySpeedLimits( Box3DSharedState& st, std::vector<b3dop::BodyMove>& event
 			continue;
 		const auto it = limited.find( mv.handle );
 		if ( it != limited.end() && b3dop::clampMotion( it->second->motion, mv.lin, mv.ang ) )
-			st.world.setVelocityByHandle( mv.handle, mv.lin, mv.ang );
+			st.world.setVelocity( mv.handle, mv.lin, mv.ang );
 	}
 }
 
@@ -433,7 +413,7 @@ void refreshAccelLimits( Box3DSharedState& st )
 		{
 			if ( !e->handle || !e->dynamic() || e->inCompound || e->pointOff < 0 )
 				continue;
-			const Box3DMotionEntry* m = findMotion( os, static_cast<GA_Offset>( e->pointOff ) );
+			const Box3DMotionEntry* m = os.motion.find( e->pointOff );
 			if ( m && m->params.hasAccelLimits() )
 				add( e->handle, m->params, e->props );
 		}
@@ -447,7 +427,7 @@ void beginAccelLimits( Box3DSharedState& st )
 {
 	for ( Box3DAccelSlot& s : st.accelSlots )
 	{
-		if ( !st.world.getVelocityByHandle( s.body, s.lin0, s.ang0 ) )
+		if ( !st.world.getVelocity( s.body, s.lin0, s.ang0 ) )
 		{
 			std::fill( s.lin0, s.lin0 + 3, 0.0f );
 			std::fill( s.ang0, s.ang0 + 3, 0.0f );
@@ -492,7 +472,7 @@ void applyAccelLimits( Box3DSharedState& st, std::vector<b3dop::BodyMove>& event
 		{
 			// What gravity, the step's forces and the damping alone make of the
 			// velocity.
-			const float mass = w.massByHandle( mv.handle );
+			const float mass = w.mass( mv.handle );
 			const float invMass = mass > 0.0f ? 1.0f / mass : 0.0f;
 			float accel[3], expected[3];
 			for ( int k = 0; k < 3; ++k )
@@ -506,7 +486,7 @@ void applyAccelLimits( Box3DSharedState& st, std::vector<b3dop::BodyMove>& event
 			float alpha[3] = { 0.0f, 0.0f, 0.0f }, expected[3];
 			float inertia[6], inverse[6];
 			if ( ( s.torque[0] != 0.0f || s.torque[1] != 0.0f || s.torque[2] != 0.0f ) &&
-				 w.inertiaWorldByHandle( mv.handle, inertia ) && b3dop::invertSymmetric3( inertia, inverse ) )
+				 w.inertiaWorld( mv.handle, inertia ) && b3dop::invertSymmetric3( inertia, inverse ) )
 			{
 				const float* t = s.torque;
 				alpha[0] = inverse[0] * t[0] + inverse[3] * t[1] + inverse[4] * t[2];
@@ -517,7 +497,7 @@ void applyAccelLimits( Box3DSharedState& st, std::vector<b3dop::BodyMove>& event
 			changed |= b3dop::clampConstraintChange( s.maxAngAccel, dt, expected, mv.ang );
 		}
 		if ( changed )
-			w.setVelocityByHandle( mv.handle, mv.lin, mv.ang );
+			w.setVelocity( mv.handle, mv.lin, mv.ang );
 	}
 }
 

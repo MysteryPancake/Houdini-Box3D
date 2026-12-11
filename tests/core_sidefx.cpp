@@ -22,7 +22,7 @@ SideFXBody bodyOf( const Box3DWorld& w, BodyHandle h )
 {
 	SideFXBody b;
 	float c[3] = {}, inertia[3] = {};
-	if ( h && w.getMassDataByHandle( h, b.mass, c, inertia ) )
+	if ( h && w.getMassData( h, b.mass, c, inertia ) )
 	{
 		b.dynamic = true;
 		b.inertia = ( inertia[0] + inertia[1] + inertia[2] ) / 3.0f;
@@ -569,7 +569,7 @@ int main()
 			CHECK( make( w, SideFXType::ConeTwist, s, ConstraintMode::All, 0, b, frame( 0, 5, 0 ), frame( 0, 5, 0 ) ) !=
 				   0 );
 			const float kick[3] = { toward == 0 ? 4.0f : 0.0f, 0, toward == 1 ? 3.0f : 0.0f }, none[3] = { 0, 0, 0 };
-			w.setVelocityByHandle( b, kick, none );
+			w.setVelocity( b, kick, none );
 			double worst = 0.0;
 			for ( int i = 0; i < 120; ++i )
 			{

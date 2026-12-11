@@ -252,7 +252,7 @@ void collectGlueHits( Box3DSharedState& st, const SIM_Solver* solver )
 			// A sleeping dynamic body has none this step. A static or animated piece takes them too, as in Bullet: its
 			// only hits, since it takes no estimate.
 			Box3DGlueNode& n = st.glueNodes[i];
-			if ( world.typeByHandle( n.body ) != b3dop::BodySettings::Type::Dynamic || world.isAwakeByHandle( n.body ) )
+			if ( world.type( n.body ) != b3dop::BodySettings::Type::Dynamic || world.isAwake( n.body ) )
 				n.hits += eventHits[i];
 		}
 	}
@@ -635,7 +635,7 @@ float angleSinceRest( const b3dop::Box3DWorld& world, const Box3DJointEntry& e, 
 	for ( int i = 0; i < 2; ++i )
 	{
 		double pos[3];
-		if ( bodies[i] && !world.getTransformByHandle( bodies[i], pos, now[i] ) )
+		if ( bodies[i] && !world.getTransform( bodies[i], pos, now[i] ) )
 			return fallback;
 	}
 	return angleSinceRest( e, now[0], now[1] );
@@ -717,7 +717,7 @@ bool bodyPoseNow( const b3dop::Box3DWorld& world, const Box3DSharedState& st, b3
 			return true;
 		}
 	}
-	return world.getTransformByHandle( h, out.p, out.q );
+	return world.getTransform( h, out.p, out.q );
 }
 
 // A live joint's frames, its bodies' rotations (identity for the world) and,

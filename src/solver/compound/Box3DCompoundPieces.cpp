@@ -137,11 +137,11 @@ namespace
 // made for (shrink destroys shapes; it also clears the table).
 void refreshShapeMembers( const Box3DSharedState& st, Box3DCompound& c )
 {
-	const int count = st.world.shapeCountByHandle( c.body );
+	const int count = st.world.shapeCount( c.body );
 	if ( c.shapeMembersCount == count )
 		return;
 	thread_local std::vector<uint64_t> keys;
-	st.world.shapeKeysByHandle( c.body, keys );
+	st.world.shapeKeys( c.body, keys );
 	c.shapeMembers.clear();
 	for ( size_t k = 0; k < c.members.size(); ++k )
 	{
@@ -178,14 +178,13 @@ void addCompoundGlueHits( Box3DSharedState& st, Box3DCompound& c, int group )
 {
 	// A held compound is read whenever anything moves: a static body is never awake itself.
 	const bool held = c.holder != 0;
-	if ( held ? !st.world.anyAwake() : !st.world.isAwakeByHandle( c.body ) )
+	if ( held ? !st.world.anyAwake() : !st.world.isAwake( c.body ) )
 		return;
 	// Contacts with pieces of its own group (one on welds resting on it, say)
 	// carry weight, not hits.
 	// A held compound also touches sleeping bodies, whose impulses are of the step they fell asleep in.
 	const std::function<bool( BodyHandle )> ignored = [&st, group, held]( BodyHandle other ) {
-		return ( held && !st.world.isAwakeByHandle( other ) ) ||
-			   ( group >= 0 && glueIgnoresContact( st, other, group ) );
+		return ( held && !st.world.isAwake( other ) ) || ( group >= 0 && glueIgnoresContact( st, other, group ) );
 	};
 	st.world.contactImpulsesByShapeKey( c.body, c.shapeHits, &ignored );
 	if ( c.shapeHits.empty() )
@@ -215,7 +214,7 @@ bool compoundPieceState( Box3DSharedState& st, const Box3DBodyMirror& piece, b3d
 	bool awake = false;
 	b3dop::BodyState own;
 	if ( !bodyPose( st.world, c.body, cp ) || !bodyMotion( st.world, c.body, mb, awake ) ||
-		 !st.world.bodyStateByHandle( piece.handle, own ) )
+		 !st.world.bodyState( piece.handle, own ) )
 		return false;
 	const Pose pp = placed( cp, m );
 	out.awake = awake;
@@ -228,7 +227,7 @@ bool compoundPieceState( Box3DSharedState& st, const Box3DBodyMirror& piece, b3d
 bool compoundPieceAwake( Box3DSharedState& st, const Box3DBodyMirror& piece )
 {
 	const auto it = st.compoundOf.find( piece.handle );
-	return it != st.compoundOf.end() && st.world.isAwakeByHandle( it->second.compound->body );
+	return it != st.compoundOf.end() && st.world.isAwake( it->second.compound->body );
 }
 
 bool compoundPieceForce( Box3DSharedState& st, const Box3DBodyMirror& piece, float force[3], float torque[3],
@@ -241,7 +240,7 @@ bool compoundPieceForce( Box3DSharedState& st, const Box3DBodyMirror& piece, flo
 	const Box3DCompoundMember& m = c.members[static_cast<size_t>( it->second.member )];
 	Pose cp;
 	b3dop::BodyState cs;
-	if ( !bodyPose( st.world, c.body, cp ) || !st.world.bodyStateByHandle( c.body, cs ) )
+	if ( !bodyPose( st.world, c.body, cp ) || !st.world.bodyState( c.body, cs ) )
 		return false;
 	const Pose pp = placed( cp, m );
 	// The torque about the compound's centre of mass: the piece's own plus

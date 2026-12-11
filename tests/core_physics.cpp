@@ -49,23 +49,23 @@ void testBodyBasics()
 
 	double outP[3];
 	float outQ[4], outLin[3], outAng[3];
-	CHECK( w.getTransform( 2, outP, outQ ) );
-	CHECK( w.getVelocity( 2, outLin, outAng ) );
+	CHECK( w.getBodyTransform( 2, outP, outQ ) );
+	CHECK( w.getBodyVelocity( 2, outLin, outAng ) );
 	std::printf( "box    rest y=%.4f  |v|=%.5f\n", outP[1], std::fabs( outLin[1] ) );
 	CHECK( std::fabs( outP[1] - 0.5 ) < 0.05 ); // resting on ground top (y=0) + half extent
 	CHECK( std::fabs( outLin[1] ) < 0.1 );
-	CHECK( w.getTransform( 3, outP, outQ ) );
+	CHECK( w.getBodyTransform( 3, outP, outQ ) );
 	std::printf( "sphere rest y=%.4f\n", outP[1] );
 	CHECK( std::fabs( outP[1] - 0.5 ) < 0.05 );
 
 	// push state in and read it back (what the solver does for external edits)
 	const double newPos[3] = { 5, 7, -2 };
-	CHECK( w.setTransform( 2, newPos, qIdentity ) );
+	CHECK( w.setBodyTransform( 2, newPos, qIdentity ) );
 	const float setLin[3] = { 1, 2, 3 }, setAng[3] = { 0.5f, 0, 0 };
-	CHECK( w.setVelocity( 2, setLin, setAng ) );
-	CHECK( w.getTransform( 2, outP, outQ ) );
+	CHECK( w.setBodyVelocity( 2, setLin, setAng ) );
+	CHECK( w.getBodyTransform( 2, outP, outQ ) );
 	CHECK( std::fabs( outP[0] - 5 ) < 1e-5 && std::fabs( outP[1] - 7 ) < 1e-5 && std::fabs( outP[2] + 2 ) < 1e-5 );
-	CHECK( w.getVelocity( 2, outLin, outAng ) );
+	CHECK( w.getBodyVelocity( 2, outLin, outAng ) );
 	CHECK( std::fabs( outLin[0] - 1 ) < 1e-5 && std::fabs( outLin[2] - 3 ) < 1e-5 &&
 		   std::fabs( outAng[0] - 0.5f ) < 1e-5 );
 
@@ -76,27 +76,27 @@ void testBodyBasics()
 		CHECK( w.bodyHandle( 9999 ) == 0 );
 		double hp[3];
 		float hq[4] = {}, hlin[3] = {}, hang[3] = {};
-		CHECK( w.getTransformByHandle( h, hp, hq ) );
-		CHECK( w.getTransform( 2, outP, outQ ) );
+		CHECK( w.getTransform( h, hp, hq ) );
+		CHECK( w.getBodyTransform( 2, outP, outQ ) );
 		CHECK( hp[0] == outP[0] && hp[1] == outP[1] && hp[2] == outP[2] && hq[3] == outQ[3] );
-		CHECK( w.getVelocityByHandle( h, hlin, hang ) );
+		CHECK( w.getVelocity( h, hlin, hang ) );
 		CHECK( hlin[0] == outLin[0] && hlin[2] == outLin[2] && hang[0] == outAng[0] );
 		const double np2[3] = { -4, 8, 1 };
 		const float v2[3] = { 0, 1, 0 }, a2[3] = { 0, 0, 2 };
-		CHECK( w.setTransformByHandle( h, np2, qIdentity ) );
-		CHECK( w.setVelocityByHandle( h, v2, a2 ) );
-		CHECK( w.getTransform( 2, outP, outQ ) );
+		CHECK( w.setTransform( h, np2, qIdentity ) );
+		CHECK( w.setVelocity( h, v2, a2 ) );
+		CHECK( w.getBodyTransform( 2, outP, outQ ) );
 		CHECK( std::fabs( outP[0] + 4 ) < 1e-5 && std::fabs( outP[1] - 8 ) < 1e-5 );
-		CHECK( w.getVelocity( 2, outLin, outAng ) );
+		CHECK( w.getBodyVelocity( 2, outLin, outAng ) );
 		CHECK( std::fabs( outLin[1] - 1 ) < 1e-5 && std::fabs( outAng[2] - 2 ) < 1e-5 );
-		CHECK( !w.getTransformByHandle( 0, hp, hq ) );
+		CHECK( !w.getTransform( 0, hp, hq ) );
 		// distinct bodies get distinct handles
 		CHECK( w.bodyHandle( 3 ) != h );
 	}
 
 	w.removeBody( 2 );
 	CHECK( !w.hasBody( 2 ) && w.bodyCount() == 2 );
-	CHECK( !w.getTransform( 2, outP, outQ ) );
+	CHECK( !w.getBodyTransform( 2, outP, outQ ) );
 	w.destroy();
 	CHECK( !w.isValid() );
 }
@@ -151,17 +151,17 @@ void testPointMapping()
 	CHECK( pw.addBody( makeBodyKey( 1, 2 ), dyn, spherePos, qIdentity ) );
 	CHECK( pw.addShape( makeBodyKey( 1, 2 ), makeShapeSpec( ShapeType::Sphere, 1.0f, one ) ) );
 	const float v0[3] = { 1, 0, 0 }, w0[3] = { 0, 0, 0 };
-	CHECK( pw.setVelocity( makeBodyKey( 1, 1 ), v0, w0 ) ); // initial `v`
+	CHECK( pw.setBodyVelocity( makeBodyKey( 1, 1 ), v0, w0 ) ); // initial `v`
 
 	pw.step( 1.0f / 60.0f );
-	CHECK( pw.getVelocity( makeBodyKey( 1, 1 ), outLin, outAng ) );
+	CHECK( pw.getBodyVelocity( makeBodyKey( 1, 1 ), outLin, outAng ) );
 	CHECK( outLin[0] > 0.9f ); // v attribute honoured
 
 	for ( int i = 0; i < 300; ++i )
 		pw.step( 1.0f / 60.0f );
-	CHECK( pw.getTransform( makeBodyKey( 1, 1 ), outP, outQ ) );
+	CHECK( pw.getBodyTransform( makeBodyKey( 1, 1 ), outP, outQ ) );
 	CHECK( std::fabs( outP[1] - 0.5 ) < 0.05 ); // rests on ground
-	CHECK( pw.getTransform( makeBodyKey( 1, 2 ), outP, outQ ) );
+	CHECK( pw.getBodyTransform( makeBodyKey( 1, 2 ), outP, outQ ) );
 	CHECK( std::fabs( outP[1] - 0.5 ) < 0.05 );
 
 	// active 1 -> 0: becomes static and stops moving.
@@ -170,9 +170,9 @@ void testPointMapping()
 	CHECK( pw.setBodyType( makeBodyKey( 1, 2 ), BodySettings::Type::Static ) );
 	CHECK( pw.getBodyType( makeBodyKey( 1, 2 ), ty ) && ty == BodySettings::Type::Static );
 	const double lift[3] = { 2, 5, 0 };
-	CHECK( pw.setTransform( makeBodyKey( 1, 2 ), lift, qIdentity ) );
+	CHECK( pw.setBodyTransform( makeBodyKey( 1, 2 ), lift, qIdentity ) );
 	pw.step( 1.0f / 60.0f );
-	CHECK( pw.getTransform( makeBodyKey( 1, 2 ), outP, outQ ) );
+	CHECK( pw.getBodyTransform( makeBodyKey( 1, 2 ), outP, outQ ) );
 	CHECK( std::fabs( outP[1] - 5.0 ) < 1e-4 ); // static: gravity ignored
 
 	// Point removed -> body removed, others untouched.
@@ -187,7 +187,7 @@ void testPointMapping()
 	CHECK( pw.addShape( makeBodyKey( 1, 10 ), makeShapeSpec( ShapeType::Capsule, 1.0f, stand ) ) );
 	for ( int i = 0; i < 300; ++i )
 		pw.step( 1.0f / 60.0f );
-	CHECK( pw.getTransform( makeBodyKey( 1, 10 ), outP, outQ ) );
+	CHECK( pw.getBodyTransform( makeBodyKey( 1, 10 ), outP, outQ ) );
 	CHECK( std::fabs( outP[1] - 1.5 ) < 0.06 ); // capsule: 3 tall
 	CHECK( pw.bodyMass( makeBodyKey( 1, 10 ) ) > 0.0f );
 
@@ -198,7 +198,7 @@ void testPointMapping()
 		CHECK( pw.addShape( makeBodyKey( 1, 11 ), makeShapeSpec( ShapeType::Cylinder, 1.0f, stand ) ) );
 		for ( int i = 0; i < 300; ++i )
 			pw.step( 1.0f / 60.0f );
-		CHECK( pw.getTransform( makeBodyKey( 1, 11 ), outP, outQ ) );
+		CHECK( pw.getBodyTransform( makeBodyKey( 1, 11 ), outP, outQ ) );
 		CHECK( std::fabs( outP[1] - 1.5 ) < 0.06 );
 		CHECK( pw.bodyMass( makeBodyKey( 1, 11 ) ) > 0.0f );
 	}
@@ -213,7 +213,7 @@ void testPointMapping()
 		ShapeSpec sp = makeShapeSpec( ShapeType::Capsule, 1.0f, stand );
 		sp.center[0] = 5.0f;
 		CHECK( w3.addShape( makeBodyKey( 1, 1 ), sp ) );
-		CHECK( w3.shapeCount( makeBodyKey( 1, 1 ) ) == 1 );
+		CHECK( w3.bodyShapeCount( makeBodyKey( 1, 1 ) ) == 1 );
 	}
 
 	std::printf( "point-mapping checks done\n" );
@@ -249,7 +249,7 @@ void testMoveEvents()
 	CHECK( mv.userData == &tag && mv.handle == ew.bodyHandle( 2 ) );
 	double p[3];
 	float q[4];
-	CHECK( ew.getTransformByHandle( mv.handle, p, q ) );
+	CHECK( ew.getTransform( mv.handle, p, q ) );
 	CHECK( mv.pos[0] == p[0] && mv.pos[1] == p[1] && mv.pos[2] == p[2] );
 	CHECK( mv.rot[0] == q[0] && mv.rot[3] == q[3] );
 
@@ -278,7 +278,7 @@ void testMoveEvents()
 	CHECK( ew.getMoveEvents( all ) == 0 );
 	// a transform set by the caller is not a move event
 	const double np[3] = { 5, 0.5, 0 };
-	CHECK( ew.setTransformByHandle( ew.bodyHandle( 2 ), np, q0 ) );
+	CHECK( ew.setTransform( ew.bodyHandle( 2 ), np, q0 ) );
 	CHECK( ew.getMoveEvents( all ) == 0 );
 
 	// bodySlot: distinct and dense for live bodies, a destroyed body's slot
@@ -393,7 +393,7 @@ void testHandleBuild()
 		CHECK( falling != 0 && hw.createShape( falling, dyn, cubeSpec ) );
 		CHECK( hw.bodyCount() == 2 );
 		const float lin[3] = { 1, 0, 0 }, ang[3] = { 0, 0, 0 };
-		CHECK( hw.setVelocityByHandle( falling, lin, ang ) );
+		CHECK( hw.setVelocity( falling, lin, ang ) );
 		hw.step( 1.0f / 60.0f );
 		bool sawTag = false;
 		std::vector<BodyMove> moves;
@@ -453,21 +453,21 @@ void testHandleBuild()
 			hw.step( 1.0f / 60.0f );
 		double p1[3], p2[3];
 		float q1[4], q2[4];
-		CHECK( hw.getTransformByHandle( once2, p1, q1 ) && hw.getTransform( 501, p2, q2 ) );
+		CHECK( hw.getTransform( once2, p1, q1 ) && hw.getBodyTransform( 501, p2, q2 ) );
 		CHECK( std::fabs( p1[1] - p2[1] ) < 1e-3 ); // same resting height
 		for ( int i = 0; i < 4; ++i )
 			CHECK( std::fabs( q1[i] - q2[i] ) < 1e-3f );
 
-		// setTypeByHandle: a dynamic body made static stops falling
+		// setType: a dynamic body made static stops falling
 		const double fp[3] = { 20, 5, 0 };
 		const BodyHandle hover = hw.createBody( dyn, fp, qIdentity );
 		CHECK( hover != 0 && hw.createShape( hover, dyn, cubeSpec ) );
-		CHECK( hw.setTypeByHandle( hover, BodySettings::Type::Static ) );
+		CHECK( hw.setType( hover, BodySettings::Type::Static ) );
 		for ( int i = 0; i < 30; ++i )
 			hw.step( 1.0f / 60.0f );
 		double hp[3];
 		float hq[4];
-		CHECK( hw.getTransformByHandle( hover, hp, hq ) && std::fabs( hp[1] - 5.0 ) < 1e-6 );
+		CHECK( hw.getTransform( hover, hp, hq ) && std::fabs( hp[1] - 5.0 ) < 1e-6 );
 
 		// destroyBody releases the hulls the body used; the count drops by one per
 		// body
@@ -557,63 +557,63 @@ void testMidSimChanges()
 	const double p0[3] = { 0, 0.5, 0 };
 	const BodyHandle b = dw.createBody( dyn, p0, qid );
 	CHECK( b && dw.createShape( b, dyn, cube ) );
-	CHECK( std::fabs( dw.massByHandle( b ) - 1.0f ) < 1e-4f );
+	CHECK( std::fabs( dw.mass( b ) - 1.0f ) < 1e-4f );
 
 	// friction / restitution reach the shapes
-	dw.setMaterialByHandle( b, 0.25f, 0.75f );
+	dw.setMaterial( b, 0.25f, 0.75f );
 	float f = 0, r = 0;
-	CHECK( dw.getMaterialByHandle( b, f, r ) && f == 0.25f && r == 0.75f );
+	CHECK( dw.getMaterial( b, f, r ) && f == 0.25f && r == 0.75f );
 
 	// damping, gravity scale
-	dw.setDampingByHandle( b, 0.5f, 2.0f );
+	dw.setDamping( b, 0.5f, 2.0f );
 	float ld = 0, ad = 0;
-	CHECK( dw.getDampingByHandle( b, ld, ad ) && ld == 0.5f && ad == 2.0f );
-	dw.setGravityScaleByHandle( b, -1.0f );
-	CHECK( dw.gravityScaleByHandle( b ) == -1.0f );
+	CHECK( dw.getDamping( b, ld, ad ) && ld == 0.5f && ad == 2.0f );
+	dw.setGravityScale( b, -1.0f );
+	CHECK( dw.gravityScale( b ) == -1.0f );
 
 	// mass via density (volume 1 -> mass = density); inertia follows the shape
-	dw.applyMassByHandle( b, 7.0f, false, 1.0f, true );
-	CHECK( std::fabs( dw.massByHandle( b ) - 7.0f ) < 1e-4f );
+	dw.applyMass( b, 7.0f, false, 1.0f, true );
+	CHECK( std::fabs( dw.mass( b ) - 7.0f ) < 1e-4f );
 
 	// gravity scale -1 floats the body up
 	for ( int i = 0; i < 30; ++i )
 		dw.step( 1.0f / 60.0f );
 	double p[3];
 	float q[4];
-	CHECK( dw.getTransformByHandle( b, p, q ) && p[1] > 0.6 );
+	CHECK( dw.getTransform( b, p, q ) && p[1] > 0.6 );
 
 	// sleep permission: a body that may not sleep is awake and stays so
-	dw.setGravityScaleByHandle( b, 0.0f );
+	dw.setGravityScale( b, 0.0f );
 	const float zero[3] = { 0, 0, 0 };
-	dw.setVelocityByHandle( b, zero, zero );
-	dw.setSleepEnabledByHandle( b, false );
-	CHECK( !dw.isSleepEnabledByHandle( b ) );
+	dw.setVelocity( b, zero, zero );
+	dw.setSleepEnabled( b, false );
+	CHECK( !dw.isSleepEnabled( b ) );
 	for ( int i = 0; i < 200; ++i )
 		dw.step( 1.0f / 60.0f );
-	CHECK( dw.isAwakeByHandle( b ) );
-	dw.setSleepEnabledByHandle( b, true );
-	CHECK( dw.isSleepEnabledByHandle( b ) );
+	CHECK( dw.isAwake( b ) );
+	dw.setSleepEnabled( b, true );
+	CHECK( dw.isSleepEnabled( b ) );
 	for ( int i = 0; i < 200; ++i )
 		dw.step( 1.0f / 60.0f );
-	CHECK( !dw.isAwakeByHandle( b ) ); // still body, allowed to sleep: asleep
+	CHECK( !dw.isAwake( b ) ); // still body, allowed to sleep: asleep
 
 	// disabled: does not move, keeps its shapes; enabled again: moves
-	dw.setGravityScaleByHandle( b, 1.0f );
-	dw.wakeByHandle( b );
-	CHECK( dw.isAwakeByHandle( b ) );
-	dw.setEnabledByHandle( b, false );
-	CHECK( !dw.isEnabledByHandle( b ) );
+	dw.setGravityScale( b, 1.0f );
+	dw.wake( b );
+	CHECK( dw.isAwake( b ) );
+	dw.setEnabled( b, false );
+	CHECK( !dw.isEnabled( b ) );
 	double before[3];
-	CHECK( dw.getTransformByHandle( b, before, q ) );
+	CHECK( dw.getTransform( b, before, q ) );
 	for ( int i = 0; i < 10; ++i )
 		dw.step( 1.0f / 60.0f );
-	CHECK( dw.getTransformByHandle( b, p, q ) && p[1] == before[1] );
-	CHECK( dw.shapeCountByHandle( b ) == 1 );
-	dw.setEnabledByHandle( b, true );
-	CHECK( dw.isEnabledByHandle( b ) );
+	CHECK( dw.getTransform( b, p, q ) && p[1] == before[1] );
+	CHECK( dw.shapeCount( b ) == 1 );
+	dw.setEnabled( b, true );
+	CHECK( dw.isEnabled( b ) );
 	for ( int i = 0; i < 10; ++i )
 		dw.step( 1.0f / 60.0f );
-	CHECK( dw.getTransformByHandle( b, p, q ) && p[1] < before[1] );
+	CHECK( dw.getTransform( b, p, q ) && p[1] < before[1] );
 
 	// rebuild: drop the shapes, add a bigger cube; mass recomputed from the new
 	// shape
@@ -630,34 +630,34 @@ void testMidSimChanges()
 	float hv = 0;
 	const HullId big = dw.createHull( pts, 8, &hv ); // 2x2x2, volume 8
 	CHECK( big && std::fabs( hv - 8.0f ) < 1e-3f );
-	dw.destroyShapesByHandle( b );
-	CHECK( dw.shapeCountByHandle( b ) == 0 );
+	dw.destroyShapes( b );
+	CHECK( dw.shapeCount( b ) == 0 );
 	BodySettings dense = dyn;
 	dense.props.density = 7.0f / 8.0f; // keep mass 7
 	CHECK( dw.createHullShape( b, dense, big, false ) );
 	dw.applyMassFromShapes( b );
-	CHECK( dw.shapeCountByHandle( b ) == 1 );
-	CHECK( std::fabs( dw.massByHandle( b ) - 7.0f ) < 1e-3f );
+	CHECK( dw.shapeCount( b ) == 1 );
+	CHECK( std::fabs( dw.mass( b ) - 7.0f ) < 1e-3f );
 	// rebuilding again releases the hull it used: prune empties the cache
-	dw.destroyShapesByHandle( b );
+	dw.destroyShapes( b );
 	CHECK( dw.createShape( b, dyn, cube ) );
 	dw.pruneHulls();
 	CHECK( dw.hullCacheSize() == 0 );
 	// and the body comes to rest on the ground at its new size
 	for ( int i = 0; i < 240; ++i )
 		dw.step( 1.0f / 60.0f );
-	CHECK( dw.getTransformByHandle( b, p, q ) && std::fabs( p[1] - 0.5 ) < 0.05 );
+	CHECK( dw.getTransform( b, p, q ) && std::fabs( p[1] - 0.5 ) < 0.05 );
 
 	// handle 0 is ignored everywhere
-	dw.setMaterialByHandle( 0, 1, 1 );
-	dw.setDampingByHandle( 0, 1, 1 );
-	dw.setGravityScaleByHandle( 0, 1 );
-	dw.setSleepEnabledByHandle( 0, true );
-	dw.applyMassByHandle( 0, 1, false, 1, true );
-	dw.setEnabledByHandle( 0, false );
-	dw.destroyShapesByHandle( 0 );
-	dw.wakeByHandle( 0 );
-	CHECK( !dw.isEnabledByHandle( 0 ) && dw.massByHandle( 0 ) == 0.0f && dw.shapeCountByHandle( 0 ) == 0 );
+	dw.setMaterial( 0, 1, 1 );
+	dw.setDamping( 0, 1, 1 );
+	dw.setGravityScale( 0, 1 );
+	dw.setSleepEnabled( 0, true );
+	dw.applyMass( 0, 1, false, 1, true );
+	dw.setEnabled( 0, false );
+	dw.destroyShapes( 0 );
+	dw.wake( 0 );
+	CHECK( !dw.isEnabled( 0 ) && dw.mass( 0 ) == 0.0f && dw.shapeCount( 0 ) == 0 );
 
 	// the world's sleep switch wins: with sleep off in the world a body never
 	// sleeps
@@ -667,22 +667,22 @@ void testMidSimChanges()
 	CHECK( nw.create( noSleep ) );
 	const BodyHandle nb = nw.createBody( dyn, p0, qid );
 	CHECK( nb && nw.createShape( nb, dyn, cube ) );
-	nw.setSleepEnabledByHandle( nb, true );
+	nw.setSleepEnabled( nb, true );
 	const float zv[3] = { 0, 0, 0 };
-	nw.setVelocityByHandle( nb, zv, zv );
+	nw.setVelocity( nb, zv, zv );
 	for ( int i = 0; i < 120; ++i )
 		nw.step( 1.0f / 60.0f );
-	CHECK( nw.isAwakeByHandle( nb ) ); // still falling, but more to the point: never sleeps
+	CHECK( nw.isAwake( nb ) ); // still falling, but more to the point: never sleeps
 	// tuning on the live world: turning sleep back on lets it sleep once it
 	// rests
 	WorldSettings on = noSleep;
 	on.enableSleep = true;
 	on.gravity[1] = 0.0f;
 	nw.applyTuning( on );
-	nw.setVelocityByHandle( nb, zv, zv );
+	nw.setVelocity( nb, zv, zv );
 	for ( int i = 0; i < 120; ++i )
 		nw.step( 1.0f / 60.0f );
-	CHECK( !nw.isAwakeByHandle( nb ) );
+	CHECK( !nw.isAwake( nb ) );
 	std::printf( "mid-sim update checks done\n" );
 }
 

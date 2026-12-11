@@ -77,7 +77,7 @@ its state in the object's `Position` data instead of point attributes.
   scanning, so its velocity is cleared. Debug builds log `scan skipped`.
 * Edits: Position data other than the one the mirror agrees with and differing from the mirror (`poseDiffers`), or a new
   pivot, teleports a static or dynamic body and wakes it (`b3Body_SetTransform` does not), as an edited point does. Test
-  `rbd_object_moved_at_rest`. A kinematic one (a Kinematic Box3D Data) gets `setTargetTransformByHandle(cur, stepDt)`
+  `rbd_object_moved_at_rest`. A kinematic one (a Kinematic Box3D Data) gets `setTargetTransform(cur, stepDt)`
   instead, so it pushes what it touches, and its velocity is cleared on the first step without an edit (`driven`), as an
   `animated` point. It is not written back. Test `rbd_object_kinematic_pushes`, against Bullet
   `bullet_kinematic_object_push`.

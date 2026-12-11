@@ -46,6 +46,7 @@
 #include <vector>
 
 using namespace jointsync;
+using box3dsolver::Warning;
 
 namespace
 {
@@ -788,7 +789,7 @@ private:
 		if ( e.handle )
 			++myCounts.created;
 		else
-			++myCounts.failed;
+			mySt.diagnostics.add( Warning::ConstraintNotMade );
 	}
 
 	// The anchor as authored (P / orient). With an anchor_id on a whole object or
@@ -861,7 +862,7 @@ private:
 		if ( noBodyA || noBodyB )
 		{
 			if ( ( noBodyA && !expectedA ) || ( noBodyB && !expectedB ) )
-				++myCounts.agentAnchors;
+				mySt.diagnostics.add( Warning::ConstraintAgentAnchor );
 			myNet.needsBodies = true;
 			dropJoint( e );
 			return false;
@@ -881,7 +882,7 @@ private:
 			};
 			const bool goneA = goneEnd( p0 ), goneB = goneEnd( p1 );
 			if ( !goneA && !goneB )
-				++myCounts.unresolved;
+				mySt.diagnostics.add( Warning::ConstraintUnresolved );
 			myNet.needsBodies = true;
 			dropJoint( e );
 			return false; // not stamped: removed; retried when bodies change
@@ -893,7 +894,7 @@ private:
 				   agentB = myRd.anchorKind( p1 ) == AnchorKind::Agent;
 		if ( ( agentA && !( ab.entry && ab.entry->agentBody ) ) || ( agentB && !( bb.entry && bb.entry->agentBody ) ) )
 		{
-			++myCounts.agentAnchors;
+			mySt.diagnostics.add( Warning::ConstraintAgentAnchor );
 			myNet.needsBodies = true;
 			dropJoint( e );
 			return false;
@@ -947,7 +948,8 @@ private:
 		if ( badAnchor != AnchorLookup::Ok )
 		{
 			myNet.needsBodies = true;
-			++( badAnchor == AnchorLookup::NoGeometry ? myCounts.anchorNoGeometry : myCounts.badAnchorId );
+			mySt.diagnostics.add( badAnchor == AnchorLookup::NoGeometry ? Warning::ConstraintAnchorNoGeometry
+																		: Warning::ConstraintBadAnchorId );
 			dropJoint( e );
 			return false; // not stamped: removed
 		}
@@ -1007,17 +1009,17 @@ private:
 		const GA_Primitive& prim = *r.prim;
 		if ( prim.getVertexCount() != 2 )
 		{
-			++myCounts.notLines;
+			mySt.diagnostics.add( Warning::ConstraintNotLine );
 			return;
 		}
 		const Box3DJointKind* kind = r.kind;
 		if ( !kind )
 		{
-			++myCounts.unknown;
+			mySt.diagnostics.add( Warning::ConstraintUnknownName );
 			return;
 		}
 		if ( !kind->sideFX && myRd.narrowsType( off ) )
-			++myCounts.typeIgnored;
+			mySt.diagnostics.add( Warning::ConstraintTypeIgnored );
 
 		Box3DJointEntry& e = entryFor( off );
 
@@ -1537,7 +1539,7 @@ void driveWorldAnchors( Box3DSharedState& st )
 	{
 		const Box3DJointExtra& x = *e->extra;
 		b3dop::JointFrame now;
-		if ( !w.getTransformByHandle( e->anchorBody, now.pos, now.rot ) )
+		if ( !w.getTransform( e->anchorBody, now.pos, now.rot ) )
 			continue;
 		float q[4] = { x.anchorTarget.rot[0], x.anchorTarget.rot[1], x.anchorTarget.rot[2], x.anchorTarget.rot[3] };
 		b3dop::sanitizeQuat( q );
@@ -1546,14 +1548,14 @@ void driveWorldAnchors( Box3DSharedState& st )
 		if ( !frameEdited( x.anchorTarget, now ) || !( st.stepDt > 0.0f ) )
 		{
 			const float zero[3] = { 0.0f, 0.0f, 0.0f };
-			w.setVelocityByHandle( e->anchorBody, zero, zero );
+			w.setVelocity( e->anchorBody, zero, zero );
 			continue;
 		}
 		// Reached by the end of the frame.
-		w.setTargetTransformByHandle( e->anchorBody, x.anchorTarget.pos, q, st.stepDt );
+		w.setTargetTransform( e->anchorBody, x.anchorTarget.pos, q, st.stepDt );
 		const b3dop::BodyHandle other = e->anchorOnA ? e->bodyB : e->bodyA;
 		if ( other )
-			w.wakeByHandle( other );
+			w.wake( other );
 	}
 }
 
@@ -1640,7 +1642,7 @@ void driveJointMotors( Box3DSharedState& st )
 			for ( const b3dop::BodyHandle h :
 				  { carried ? e.extra->carriedA : e.bodyA, carried ? e.extra->carriedB : e.bodyB } )
 				if ( h )
-					w.wakeByHandle( h );
+					w.wake( h );
 		}
 }
 
@@ -1661,8 +1663,7 @@ void reaimJoints( Box3DSharedState& st )
 		if ( e->broken || !st.world.isJointValid( e->handle ) )
 			continue;
 		// A joint nothing moves is left alone (moving its frame would wake it).
-		if ( !( ( e->bodyA && st.world.isAwakeByHandle( e->bodyA ) ) ||
-				( e->bodyB && st.world.isAwakeByHandle( e->bodyB ) ) ) )
+		if ( !( ( e->bodyA && st.world.isAwake( e->bodyA ) ) || ( e->bodyB && st.world.isAwake( e->bodyB ) ) ) )
 			continue;
 		double shift[3] = { e->adjA.pos[0], e->adjA.pos[1], e->adjA.pos[2] };
 		if ( st.world.reaimJointFrameA( e->handle, e->reaimRest, b3dop::kSideFXAimMinDistance, shift ) )

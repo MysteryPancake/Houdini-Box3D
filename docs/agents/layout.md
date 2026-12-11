@@ -67,6 +67,8 @@ src/                  The include root: includes are written "core/Box3DWorld.h"
                            affector bodies
     Box3DAttribNames.h     The point attributes the solver reads, by name (PointAttrs and the prop markers come
                            from it)
+    Box3DSparsePoints.h    Settings kept for the points that have them (motion limits, sticky, pins): read again when
+                           the attributes' data ids change, found by point offset
     Box3DSolverInternal.h  What most of the solver's parts share (namespace box3dsolver): Escape checks, parallel
                            loops, PointAttrs
     Box3D<Part>.h          What Box3D<Part>.cpp declares for the other parts (also in box3dsolver)
@@ -83,7 +85,9 @@ src/                  The include root: includes are written "core/Box3DWorld.h"
     Box3DPostStep.cpp      After the step: queued point writes, merged move events, aging, dead points
     Box3DForces.cpp        Force DOPs and point force / torque
     Box3DMotion.cpp        Drag and speed limit attributes: `refreshMotion`, `applySpeedLimits`, `clearMotionInputs`
+    Box3DPieceNames.cpp    A piece's `name` as the lines the solver adds name it (sticky, pins)
     Box3DPins.cpp          After the step: `__pin` lines on the networks and pinned pieces stopped (`updatePins`)
+    Box3DDiagnostics.cpp   A step's warnings: the counts the parts add to and the table of their texts
     Box3DGuide.cpp         The solver's guide geometry: every body's collision shapes
     Box3DContactExport.cpp Export Contact Points: the last step's manifold points as data on each object
     Box3DGlueEstimate.cpp  Glue's break estimate for a step's contacts (what Bullet breaks glue on)

@@ -40,7 +40,7 @@ rules: [CLAUDE.md](../../CLAUDE.md).
   kAgentTransforms + transform` in the object's key space. Each scan stamps them, so they go when their agent does, and
   retypes a body when its `active_agent` element flips. A 0 is a transform that follows the animation: a kinematic
   body (`followAnimation`) driven each scan to where the agent's pose has its shape now
-  (`setTargetTransformByHandle` over the step), so it moves with the animation's velocity as Bullet's does, the
+  (`setTargetTransform` over the step), so it moves with the animation's velocity as Bullet's does, the
   ragdoll's joints hang from it, and a body turned dynamic carries on from the animated pose with that velocity; a
   body just turned kinematic drops the velocity it had as a ragdoll (else it would coast on it for a step). Else the
   node's type.
@@ -92,8 +92,9 @@ rules: [CLAUDE.md](../../CLAUDE.md).
   no simulated body keeps its local transform under its parent (`GU_Agent::setWorldTransforms`), and with no
   simulated body at all nothing is written, so an animated agent keeps its animation. This reproduces Bullet's pose
   exactly from the same arrays (its joints' origins equal the arrays' prediction to 1e-4).
-* Counts: `SyncCounts::agentBodies`, `agentFailed` (a transform whose shape or pose failed) and `agentNoShapes` (an
-  agent without a collision layer).
+* Warnings: `Warning::AgentNoShapes` (no collision layer, shape library or bound shape) and `Warning::AgentNoBody`
+  (a transform whose body could not be made, or an agent whose transforms could not be computed). Both repeat
+  every step.
 
 ## What Bullet does (measured, Houdini 22.0, the PinnedRagdolls and PartialRagdolls examples)
 

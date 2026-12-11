@@ -564,7 +564,7 @@ bool rebuildPointShapes( ScanContext& ctx, const Box3DPointSlot& s, const ShapeP
 
 	const b3dop::BodyHandle h = entry.handle;
 	world.setMeshesChange( s.deforming ); // before the old shapes go: a new mesh can keep their tree
-	world.destroyShapesByHandle( h );
+	world.destroyShapes( h );
 	storePlan( entry, plan );
 	entry.shapeless = true;
 	if ( plan.type != b3dop::ShapeType::None )
@@ -580,8 +580,8 @@ bool rebuildPointShapes( ScanContext& ctx, const Box3DPointSlot& s, const ShapeP
 	}
 	world.setMeshesChange( false );
 	applyBodyMass( world, h, p, plan.shapes().totalVolume, entry.restRot,
-				   false );	 // even with no shapes: clears Box3D's dirty mass
-	world.wakeByHandle( h ); // let it re-settle
+				   false ); // even with no shapes: clears Box3D's dirty mass
+	world.wake( h );		// let it re-settle
 	B3D_DEBUG_LOG_VERBOSE( "  body id=%lld: collision shape rebuilt", static_cast<long long>( s.bid ) );
 	return true;
 }
@@ -655,10 +655,11 @@ void updateExistingBody( ScanContext& ctx, Box3DSharedState& st, Box3DPointSlot&
 			{
 				++c.rebuilt;
 				if ( !note.empty() )
-					++c.fallbacks[note];
+					st.diagnostics.addNamed( Warning::PointFallback, note );
 				if ( noShape )
-					++c.fallbacks["the rebuilt collision shape could not be created; the "
-								  "body is static until it gets one"];
+					st.diagnostics.addNamed( Warning::PointFallback,
+											 "the rebuilt collision shape could not be created; the "
+											 "body is static until it gets one" );
 			}
 		}
 		const unsigned changed = applyPropChanges( world, entry, p, shapesRebuilt );
@@ -675,9 +676,9 @@ void updateExistingBody( ScanContext& ctx, Box3DSharedState& st, Box3DPointSlot&
 			if ( want != entry.awake )
 			{
 				if ( want )
-					world.wakeByHandle( entry.handle );
+					world.wake( entry.handle );
 				else
-					world.sleepByHandle( entry.handle );
+					world.sleep( entry.handle );
 				entry.awake = want;
 			}
 		}
@@ -706,7 +707,7 @@ void updateExistingBody( ScanContext& ctx, Box3DSharedState& st, Box3DPointSlot&
 		// or it would carry on as a kinematic one.
 		if ( poseDiffers( cur, entry ) )
 		{
-			world.setTargetTransformByHandle( entry.handle, cur.pos, cur.rot, st.stepDt );
+			world.setTargetTransform( entry.handle, cur.pos, cur.rot, st.stepDt );
 			entry.setPose( cur );
 			entry.driven = true;
 			++c.edited;
@@ -714,7 +715,7 @@ void updateExistingBody( ScanContext& ctx, Box3DSharedState& st, Box3DPointSlot&
 		else if ( entry.driven || retyped )
 		{
 			const float zero[3] = { 0.0f, 0.0f, 0.0f };
-			world.setVelocityByHandle( entry.handle, zero, zero );
+			world.setVelocity( entry.handle, zero, zero );
 			entry.driven = false;
 		}
 		anyDriven = anyDriven || entry.driven;
@@ -725,8 +726,8 @@ void updateExistingBody( ScanContext& ctx, Box3DSharedState& st, Box3DPointSlot&
 		// Moving a body updates its shapes' bounds in the broad phase: only when
 		// its place changed, not for an edit of v or w alone.
 		if ( placeDiffers( cur, entry ) )
-			world.setTransformByHandle( entry.handle, cur.pos, cur.rot );
-		world.setVelocityByHandle( entry.handle, cur.lin, cur.ang );
+			world.setTransform( entry.handle, cur.pos, cur.rot );
+		world.setVelocity( entry.handle, cur.lin, cur.ang );
 		entry.setPose( cur );
 		// A glued piece: its compound is dissolved before the step, the piece
 		// keeping this pose.
@@ -947,9 +948,10 @@ void readSlot( const ScanContext& ctx, int objectId, Box3DPointSlot& s )
 }
 
 // The problems that keep an object scanning every step (retried and reported).
-int problemCount( const SyncCounts& c )
+int problemCount( const Diagnostics& d )
 {
-	return c.failed + c.duplicates + c.badP + c.unpackedPrimPoints + static_cast<int>( c.unsupportedObjects.size() );
+	return d.count( Warning::PointNoBody ) + d.count( Warning::DuplicateId ) + d.count( Warning::NonFiniteP ) +
+		   d.count( Warning::UnpackedPrimPoints );
 }
 
 void readSlots( const ScanContext& ctx, int objectId, SlotList& snaps )
@@ -1076,7 +1078,7 @@ bool quietSlot( const ScanContext& ctx, const Box3DPointSlot& s, const b3dop::Bo
 
 // updateExistingBody's animated target for a settled kinematic body, done here
 // so the points run in parallel. Box3D's target call on an awake body reads
-// only that body and writes its velocity (setAwakeTargetTransformByHandle). An
+// only that body and writes its velocity (setAwakeTargetTransform). An
 // asleep body would have to wake, which moves bodies between Box3D's solver
 // sets, so it stays with the apply pass. True if done.
 bool driveSlot( const ScanContext& ctx, Box3DPointSlot& s, const b3dop::BodyProps* props )
@@ -1088,7 +1090,7 @@ bool driveSlot( const ScanContext& ctx, Box3DPointSlot& s, const b3dop::BodyProp
 		return false;
 	if ( poseDiffers( s.cur, e ) )
 	{
-		if ( !ctx.world.setAwakeTargetTransformByHandle( e.handle, s.cur.pos, s.cur.rot, ctx.st.stepDt ) )
+		if ( !ctx.world.setAwakeTargetTransform( e.handle, s.cur.pos, s.cur.rot, ctx.st.stepDt ) )
 			return false;
 		e.setPose( s.cur );
 		e.driven = true;
@@ -1096,7 +1098,7 @@ bool driveSlot( const ScanContext& ctx, Box3DPointSlot& s, const b3dop::BodyProp
 	}
 	else if ( e.driven )
 	{
-		ctx.world.clearVelocityByHandle( e.handle ); // the target stopped
+		ctx.world.clearVelocity( e.handle ); // the target stopped
 		e.driven = false;
 	}
 	return true;
@@ -1338,11 +1340,11 @@ private:
 		const b3dop::BodyHandle handle = addPointBody( myCtx, s, plan, animated, p, entry, fallbackNote );
 		if ( !handle )
 		{
-			++myC.failed;
+			mySt.diagnostics.add( Warning::PointNoBody );
 			return false;
 		}
 		if ( !fallbackNote.empty() )
-			++myC.fallbacks[fallbackNote];
+			mySt.diagnostics.addNamed( Warning::PointFallback, fallbackNote );
 		entry.setPose( s.cur );
 		entry.type = wantedType( myCtx.node, s.active, animated, entry.shapeless );
 		entry.handle = handle;
@@ -1447,17 +1449,17 @@ private:
 
 		if ( entry && entry->stamp == mySt.syncStamp )
 		{
-			++myC.duplicates; // two points with the same `id`: first wins
+			mySt.diagnostics.add( Warning::DuplicateId ); // two points with the same `id`: first wins
 			return;
 		}
 
 		if ( !s.ok )
 		{
-			++myC.badP; // not stamped: the body (if any) is removed
+			mySt.diagnostics.add( Warning::NonFiniteP ); // not stamped: the body (if any) is removed
 			return;
 		}
 		if ( s.badVelocity )
-			++myC.badVelocity; // simulated, with the bad v / w read as zero
+			mySt.diagnostics.add( Warning::NonFiniteVelocity ); // simulated, with the bad v / w read as zero
 
 		// `dead`: out of the simulation, and deleted after the step when reaping.
 		// Not stamped, so its body goes with the gone points'.
@@ -1582,9 +1584,9 @@ void syncObject( Box3DSharedState& st, const SIM_Object& obj, SyncCounts& c, Ste
 	os.canSkip = false;
 	++st.fullScans;
 	os.liveStamp = st.syncStamp;
-	const int problems0 = problemCount( c );
+	const int problems0 = problemCount( st.diagnostics );
 	if ( dataNode )
-		noteOverriddenData( gdp, os, c, node );
+		noteOverriddenData( gdp, os, st.diagnostics, node );
 	else
 		os.overridesReported.clear(); // reported afresh if a Box3D Data comes back
 
@@ -1635,12 +1637,12 @@ void syncObject( Box3DSharedState& st, const SIM_Object& obj, SyncCounts& c, Ste
 		{
 			os.idsCreate = false; // not simulated: its geometry gets no `id`
 			os.idWrites.clear();
-			c.unsupportedObjects.emplace_back( obj.getName().c_str() );
+			st.diagnostics.addNamed( Warning::UnsupportedObject, obj.getName().c_str() );
 			os.entryCount = 0;
 			names.finish( st, os ); // no names: joints stop resolving to its bodies
 			return;
 		}
-		c.unpackedPrimPoints += unpacked;
+		st.diagnostics.add( Warning::UnpackedPrimPoints, unpacked );
 	}
 	SlotPlans plans;
 	bool planned = false;
@@ -1691,7 +1693,8 @@ void syncObject( Box3DSharedState& st, const SIM_Object& obj, SyncCounts& c, Ste
 	os.propsKnown = true;
 	os.anyDeforming = apply.anyDeforming;
 	os.anyDriven = apply.anyDriven;
-	os.canSkip = problemCount( c ) == problems0 && !apply.anyDeforming && !apply.anyDriven && !os.anyAgents;
+	os.canSkip =
+		problemCount( st.diagnostics ) == problems0 && !apply.anyDeforming && !apply.anyDriven && !os.anyAgents;
 }
 
 } // namespace box3dsolver

@@ -161,7 +161,7 @@ Workarounds in the wrapper that the engine could own, roughly by value:
   the hull is thin (thinner than the larger of `B3_LINEAR_SLOP` and 0.1% of its largest extent), so
   `createHullWithKey` retries smaller vertex budgets (a triangulated hull hits the half-edge limit well below the
   vertex limit), and `fitShapeOriented` and `hullCentroid` use the same ladder (`kHullBudgets`). Wanted: simplify until it fits, or say which limit failed.
-* **Mass overrides that persist.** Houdini's point is the centre of mass. `applyMassByHandle` therefore moves the
+* **Mass overrides that persist.** Houdini's point is the centre of mass. `applyMass` therefore moves the
   centre to the body origin (parallel axis theorem by hand), scales the inertia or installs an explicit one with
   `b3Body_SetMassData`, and must run again after every shape change or type change, before the next step. Wanted: a
   body-level override (centre at origin, inertia scale, explicit inertia) that survives
@@ -173,9 +173,9 @@ Workarounds in the wrapper that the engine could own, roughly by value:
   a hit event (`updateHitEvents`, `hadHitEvent`). Wanted: events that accumulate until cleared, so the per-step
   merging goes.
 * **Live contact recycling flag.** `b3Body_EnableContactRecycling` only reaches contacts made afterwards (`contact.c`
-  sets the flag at creation), so `setContactRecyclingByHandle` disables and enables the body (`rebuildContacts`).
+  sets the flag at creation), so `setContactRecycling` disables and enables the body (`rebuildContacts`).
   That wakes the touching bodies and zeroes the body's velocity, which the wrapper saves and restores. Wanted: the
-  setter updates existing contacts. `setSurfaceByHandle` rebuilds after a rolling resistance or tangent velocity
+  setter updates existing contacts. `setSurface` rebuilds after a rolling resistance or tangent velocity
   change too. The material itself needs no rebuild (the shape setters invalidate recycling and
   `b3UpdateConvexContact` and the mesh contact update re-read it), but sleeping bodies resting on the changed body do
   not update their contacts: the rebuild is what wakes them (a conveyor turned on under resting boxes). Waking the

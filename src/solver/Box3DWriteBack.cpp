@@ -525,26 +525,19 @@ void SIM_SolverBox3D::writeResultsBack( SIM_Box3DWorld& worldData, SIM_ObjectArr
 		moved = collectMovedBodies( *st );
 	}
 	int missing = moved.missing;
-	int wholeNotWritten = 0;
 	if ( !moved.wholeMoves.empty() )
 	{
 		UT_PerfMonAutoSolveEvent perf( this,
 									   "Post-Solve}/{Exporting Simulation Results}/{Writing Back}/{Whole Objects" );
-		wholeNotWritten = writeWholeObjects( *st, objects, moved.wholeMoves, this );
+		st->diagnostics.add( Warning::ObjectNotWritten, writeWholeObjects( *st, objects, moved.wholeMoves, this ) );
 	}
-	warnCount( objects, wholeNotWritten,
-			   "object(s) have Position data the solver cannot write (not a "
-			   "Position or Motion); their results were not written back" );
-
 	const auto reportMissing = [&]( int count ) {
 		if ( !count )
 			return;
 		B3D_DEBUG_LOG_VERBOSE( "  writeBack: %d moved bodies had no readable state or no "
 							   "point to write to",
 							   count );
-		warnCount( objects, count,
-				   "body(ies) could not be matched to a point; their results were "
-				   "not written back" );
+		st->diagnostics.add( Warning::BodyNotMatched, count );
 	};
 
 	std::vector<Box3DWriteItem>& items = st->writeItems;

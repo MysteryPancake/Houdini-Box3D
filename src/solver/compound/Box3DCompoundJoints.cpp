@@ -52,7 +52,7 @@ bool endMoves( const b3dop::Box3DWorld& w, const CarriedEnd& end )
 {
 	if ( end.compound )
 		return !end.compound->holder;
-	return end.body && w.typeByHandle( end.body ) == b3dop::BodySettings::Type::Dynamic;
+	return end.body && w.type( end.body ) == b3dop::BodySettings::Type::Dynamic;
 }
 
 // Whether `h` holds the compound (a static or animated piece of its group).

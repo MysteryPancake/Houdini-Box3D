@@ -6,11 +6,11 @@ sticky collisions. Index and rules: [CLAUDE.md](../../CLAUDE.md).
 * **Settings.** `refreshMotion` calls `readStickyOf` under the geometry lock it already holds: it reads
   `minstickycollisionimpulse` (0 or more asks), `maxstickycollisionobjects`, `maxstickycollisionpoints` (at least 1)
   and `stickycollisionignore` per object into `Box3DObjectSync::sticky` (`Box3DStickyEntry`, sorted by point offset),
-  again only when the attributes' data ids or the point count change (`stickySignature`, as the motion limits).
+  again only when the attributes' data ids or the point count change (`pointAttribSignature`, as the motion limits).
   `refreshSticky` then sets `anySticky`. A whole object has no points and never asks. Box3D Configure writes them
   (`OFF_VALUES` gives the points outside an entry's group -1).
 * **Finding contacts.** `collectSticky` runs after every Box3D step, only while `anySticky`: for each awake asking piece
-  `manifoldPointsByHandle` gives its contact points, and a point whose `impulse` (Box3D's total normal impulse of that
+  `manifoldPoints` gives its contact points, and a point whose `impulse` (Box3D's total normal impulse of that
   step) reaches the piece's minimum becomes a `Box3DStickyHit` in `st.stickyHits`, decided in that step (below). A
   contact point is decided once a frame (`stickySlots`: contact, manifold, point and asking piece), in the first step
   that reaches the minimum (the last step's slots are not kept: no later step reads them). The impulse of one step
@@ -37,13 +37,13 @@ sticky collisions. Index and rules: [CLAUDE.md](../../CLAUDE.md).
   before), drops the count. Per pair, the asking piece's rules decide: an ignore pattern (`multiMatch`, against the
   other's object name), the most other pieces (a new pair needs each side's count, where it asks, below its maximum)
   and the most lines per pair. A pair whose network writeSticky cannot write to (`writableNetworkGeometry`) is
-  `StickyStats::noNetwork`, so every line taken is written and counted. Each line taken is a `Box3DStickyLine` in
+  `Warning::StickyNoNetwork`, so every line taken is written and counted. Each line taken is a `Box3DStickyLine` in
   `st.stickyLines`. Everything a pair needs that the counts do not change (its distinct points, rules, ignore, lines
   so far, network and names) is read on many threads (`StickyPair`, above `kMinParallelStickyPairs` pairs); the
   counts, `writableNetworkGeometry` (asked once per network in the step), the welds and the lines are then taken in
   pair order on the solve thread, so the lines are the same on any number of threads. The object names are made on the
   frame's first hit and kept for its later steps (`stickyObjectNames`); a piece's name is `Box3DObjectSync::byName`
-  reversed (`preparePieceNames` into `stickyNames`, made again only when `nameSig` changes).
+  reversed (`preparePieceNames` into `pieceNames`, `Box3DPieceNames.cpp`, made again only when `nameSig` changes).
 * **Welding in the step.** A line decided before the frame's last step is welded at once (`Box3DStickyLine::weld`: a
   rigid Box3D weld of `defaultJointSettings`, no user data, frames at the contact point), so the pieces hold through
   the frame's later steps. One from the last step needs none: no step runs before the next sync. Body A is the line's
@@ -65,7 +65,7 @@ sticky collisions. Index and rules: [CLAUDE.md](../../CLAUDE.md).
   line as after any change. Their Glue bonds have the glue graph made again, as any change to the
   bonds does ([glue-impulse.md](glue-impulse.md)). Otherwise the whole network is read, the appended lines with it.
 * **Anchors.** Each point holds the piece's `name` from `Box3DObjectSync::byName` reversed (`pieceName`; a piece that
-  is not the first with its name, or has none, makes no line: `StickyStats::noName`; a whole object body uses its
+  is not the first with its name, or has none, makes no line: `Warning::StickyNoName`; a whole object body uses its
   object's name), the collider's object name, or "" for the world. A name is looked up across every object, so pieces
   in different objects that share one (a ground and another piece both named `piece0`) are one anchor: a line to one
   resolves to the other, and its pair is not the one counted, so `maxstickycollisionpoints` stops limiting it.
@@ -79,7 +79,7 @@ sticky collisions. Index and rules: [CLAUDE.md](../../CLAUDE.md).
 * **Network.** `pickNetwork`: with Use Internal Constraint Networks (`stickyinternal`) and both pieces in one object,
   that object's internal network; else the relationship named by External Constraint Network (`stickynetwork`, empty:
   the lowest key found); else the asking piece's internal one. It needs a Glue kind (`kinds`, by data name `Glue`),
-  else `StickyStats::noNetwork`. A write whose lines must be read with the rest (see "Reading only the new lines")
+  else `Warning::StickyNoNetwork`. A write whose lines must be read with the rest (see "Reading only the new lines")
   zeroes the network's `fingerprint` and `valueKnown`; the other writes record the fingerprint again, unless a full
   read is still to come.
 * **Not done:** see [todo.md](todo.md). Tests: `sticky_collisions`, `configure_sticky`.

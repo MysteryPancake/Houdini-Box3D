@@ -16,6 +16,7 @@
 #include "core/Box3DWorld.h"
 #include "solver/Box3DAttribNames.h"
 #include "solver/Box3DBodyState.h"
+#include "solver/Box3DDiagnostics.h"
 #include "solver/compound/Box3DCompoundState.h"
 #include "solver/joints/Box3DJointState.h"
 
@@ -257,8 +258,7 @@ struct Box3DSharedState
 	Box3DMirrorMap mirror;									// key: makeBodyKey(object id, point id)
 	std::unordered_map<int, Box3DSourceCache> sourceCaches; // per object: what its animated pieces follow
 	std::vector<Box3DSourceStart> sourceStarts;				// this step's, for startSourceVelocities
-	int sourceTypeMismatches = 0; // this step's `deforming` pieces whose source is packed as another type
-	int sourceSharedNames = 0;	  // and those left alone because their name is not unique
+	box3dsolver::Diagnostics diagnostics;					// this step's warnings
 
 	// Bumped once per sync; stampedCount current entries (equal to mirror.size():
 	// nothing to remove).
@@ -502,7 +502,6 @@ struct Box3DSharedState
 	bool stickyInternal = true;
 	std::vector<Box3DStickyHit> stickyHits;
 	std::vector<Box3DStickyLine> stickyLines;
-	int stickyNoName = 0, stickyNoNetwork = 0;
 	// The frame's object names (by object id), made on the frame's first hit: no sync runs between its steps.
 	std::unordered_map<int, std::string> stickyObjectNames;
 	// The contact points already decided this frame (by contact, point and asking piece): a later step's reading of
@@ -529,7 +528,7 @@ struct Box3DSharedState
 	std::vector<Box3DBodyMirror*> pinIdle;
 	uint64_t pinKey = 0;
 	bool pinKnown = false;
-	int pinNoName = 0, pinNoNetwork = 0;
+	int pinNoName = 0, pinNoNetwork = 0; // the pins that plan could not make
 
 	double stampTime = 0.0; // SIM_Engine::getSimulationTime() at the last solve
 	bool stamped = false;
@@ -576,8 +575,8 @@ struct Box3DSharedState
 				   joints.bytes() + mapBytes( jointNetworks ) + mapBytes( slots );
 		for ( const auto& [id, os] : objectSync )
 		{
-			n += os.bodies.capacity() * sizeof( Box3DBodyMirror* ) + mapBytes( os.byName ) +
-				 mapBytes( os.stickyNames ) + os.overridesReported.capacity();
+			n += os.bodies.capacity() * sizeof( Box3DBodyMirror* ) + mapBytes( os.byName ) + mapBytes( os.pieceNames ) +
+				 os.overridesReported.capacity();
 		}
 		for ( const auto& [id, list] : slots )
 			n += list.capacity() * sizeof( Box3DPointSlot );

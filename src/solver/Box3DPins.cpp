@@ -10,9 +10,9 @@
 // 0. Everything is in the lines and the point attribute: a scrub or reload pins the same pieces.
 #include "solver/Box3DPins.h"
 
+#include "solver/Box3DPieceNames.h"
 #include "solver/Box3DPostStep.h"
 #include "solver/Box3DSolverInternal.h"
-#include "solver/Box3DSticky.h"
 #include "solver/joints/Box3DJointSyncInternal.h"
 
 #include <GU/GU_PrimPoly.h>
@@ -27,24 +27,6 @@ namespace box3dsolver
 
 namespace
 {
-
-// Changes with the attribute's data id and the point count (an added or removed point moves the offsets).
-uint64_t pinSignature( const GU_Detail* gdp )
-{
-	const GA_Attribute* a = gdp->findPointAttribute( kPinAttribName );
-	const uint64_t h = b3dop::mixHash( b3dop::kHashSeed, static_cast<uint64_t>( gdp->getNumPoints() ) );
-	return b3dop::mixHash( h, a ? static_cast<uint64_t>( a->getDataId() ) + 1 : 0 );
-}
-
-const Box3DPinEntry* findPin( const Box3DObjectSync& os, int64_t off )
-{
-	if ( off < 0 )
-		return nullptr;
-	const GA_Offset o = static_cast<GA_Offset>( off );
-	const auto it = std::lower_bound( os.pins.begin(), os.pins.end(), o,
-									  []( const Box3DPinEntry& e, GA_Offset x ) { return e.off < x; } );
-	return it != os.pins.end() && it->off == o ? &*it : nullptr;
-}
 
 // The SideFX data a `__pin` value's line uses: false for a value that pins nothing.
 bool pinType( int pin, b3dop::SideFXType& out )
@@ -136,7 +118,7 @@ uint64_t pinStateKey( const Box3DSharedState& st, SIM_ObjectArray& objects )
 	uint64_t h = b3dop::mixHash( b3dop::mixHash( b3dop::kHashSeed, st.bodyVersion ), st.nameVersion );
 	for ( const auto& [id, os] : st.objectSync )
 		if ( os.visited == st.syncStamp && !os.pins.empty() )
-			h += b3dop::mixHash( static_cast<uint64_t>( id ), os.pinSig );
+			h += b3dop::mixHash( static_cast<uint64_t>( id ), os.pins.signature() );
 	forEachNetworkGeometry( st, objects, [&h]( uint64_t key, const Box3DJointNetwork& net, const GU_Detail& gdp ) {
 		const GA_PrimitiveGroup* grp = gdp.findPrimitiveGroup( kPinGroup );
 		const GA_PrimitiveGroup* broken = gdp.findPrimitiveGroup( kBrokenGroup );
@@ -266,7 +248,7 @@ void writePinLines( GU_Detail* gdp, const std::vector<PinAdd>& adds, const b3dop
 		const Box3DBodyMirror& m = *a.entry;
 		double now[3] = { m.pos[0], m.pos[1], m.pos[2] };
 		float rot[4];
-		world.getTransformByHandle( m.handle, now, rot ); // leaves `now` as the mirror's if it fails
+		world.getTransform( m.handle, now, rot ); // leaves `now` as the mirror's if it fails
 		double rest[3] = { now[0], now[1], now[2] };
 		jointsync::AnchorBody body;
 		body.handle = m.handle;
@@ -335,9 +317,9 @@ void releasePinLines( GU_Detail* gdp, const std::vector<GA_Offset>& prims )
 }
 
 // Works out which pins to add and release and which pieces the lines hold (st.pinHeld), and writes the lines.
-PinStats planPins( Box3DSharedState& st, SIM_ObjectArray& objects )
+void planPins( Box3DSharedState& st, SIM_ObjectArray& objects )
 {
-	PinStats stats;
+	st.pinNoName = st.pinNoNetwork = 0;
 	std::vector<PinLine> lines;
 	readPinLines( st, objects, lines );
 	// Each piece's lines, by network and name (another object's piece may share the name): whether one holds.
@@ -362,7 +344,7 @@ PinStats planPins( Box3DSharedState& st, SIM_ObjectArray& objects )
 		preparePieceNames( &os );
 		for ( Box3DBodyMirror* m : os.bodies )
 		{
-			const Box3DPinEntry* pin = findPin( os, m->pointOff );
+			const Box3DPinEntry* pin = os.pins.find( m->pointOff );
 			b3dop::SideFXType type;
 			if ( !pin || !pinType( pin->pin, type ) )
 				continue;
@@ -375,14 +357,14 @@ PinStats planPins( Box3DSharedState& st, SIM_ObjectArray& objects )
 			const std::string* kind = nullptr;
 			if ( !pickPinNetwork( st, m->objectId, type, key, kind ) )
 			{
-				++stats.noNetwork;
+				++st.pinNoNetwork;
 				continue;
 			}
 			const std::string* name = pieceName( noObjectNames, *m );
 			if ( !name )
 			{
 				namesUnknown = namesUnknown || !os.namesKnown;
-				++stats.noName;
+				++st.pinNoName;
 				continue;
 			}
 			PieceKey piece{ key, *name };
@@ -419,7 +401,7 @@ PinStats planPins( Box3DSharedState& st, SIM_ObjectArray& objects )
 		SIM_GeometryCopy* geo = writableNetworkGeometry( objects, net );
 		if ( !geo )
 		{
-			stats.noNetwork += static_cast<int>( write.adds.size() );
+			st.pinNoNetwork += static_cast<int>( write.adds.size() );
 			continue;
 		}
 		{
@@ -437,7 +419,6 @@ PinStats planPins( Box3DSharedState& st, SIM_ObjectArray& objects )
 		rereadNetwork( net );
 	}
 	st.pinLines = lines.size() - released + added > 0;
-	return stats;
 }
 
 // The pieces the pins hold stop, as Bullet's pin solver zeroes `v` and `w` after its step: in Box3D, the mirror and
@@ -479,7 +460,7 @@ void zeroHeldPieces( Box3DSharedState& st, SIM_ObjectArray& objects )
 				for ( size_t k = i; k < end; ++k )
 				{
 					Box3DBodyMirror* m = moving[k];
-					st.world.setVelocityByHandle( m->handle, zero, zero );
+					st.world.setVelocity( m->handle, zero, zero );
 					std::fill( m->lin, m->lin + 3, 0.0f );
 					std::fill( m->ang, m->ang + 3, 0.0f );
 					const GA_Offset off = static_cast<GA_Offset>( m->pointOff );
@@ -505,24 +486,21 @@ void zeroHeldPieces( Box3DSharedState& st, SIM_ObjectArray& objects )
 
 void readPinsOf( Box3DObjectSync& os, const GU_Detail* gdp )
 {
-	const uint64_t sig = pinSignature( gdp );
-	if ( sig == os.pinSig )
-		return;
-	os.pinSig = sig;
-	os.pins.clear();
-	const GA_Attribute* attr = gdp->findPointAttribute( kPinAttribName );
-	// An int handle also binds a float attribute (truncating), so a float one is read as a float and rounded.
-	const bool isFloat = attr && attr->getStorageClass() == GA_STORECLASS_FLOAT;
-	const GA_ROHandleI intH( isFloat ? nullptr : attr );
-	const GA_ROHandleF floatH( isFloat ? attr : nullptr );
-	if ( !intH.isValid() && !floatH.isValid() )
-		return;
-	for ( GA_Iterator it( gdp->getPointRange() ); !it.atEnd(); ++it )
-	{
-		const int pin = isFloat ? static_cast<int>( std::lround( floatH.get( *it ) ) ) : intH.get( *it );
-		if ( pin > 0 )
-			os.pins.push_back( { *it, pin } );
-	}
+	os.pins.refresh( pointAttribSignature( gdp, { kPinAttribName } ), [gdp]( std::vector<Box3DPinEntry>& entries ) {
+		const GA_Attribute* attr = gdp->findPointAttribute( kPinAttribName );
+		// An int handle also binds a float attribute (truncating), so a float one is read as a float and rounded.
+		const bool isFloat = attr && attr->getStorageClass() == GA_STORECLASS_FLOAT;
+		const GA_ROHandleI intH( isFloat ? nullptr : attr );
+		const GA_ROHandleF floatH( isFloat ? attr : nullptr );
+		if ( !intH.isValid() && !floatH.isValid() )
+			return;
+		for ( GA_Iterator it( gdp->getPointRange() ); !it.atEnd(); ++it )
+		{
+			const int pin = isFloat ? static_cast<int>( std::lround( floatH.get( *it ) ) ) : intH.get( *it );
+			if ( pin > 0 )
+				entries.push_back( { *it, pin } );
+		}
+	} );
 }
 
 void refreshPins( Box3DSharedState& st )
@@ -533,15 +511,14 @@ void refreshPins( Box3DSharedState& st )
 	st.anyPins = any;
 }
 
-PinStats updatePins( Box3DSharedState& st, SIM_ObjectArray& objects )
+void updatePins( Box3DSharedState& st, SIM_ObjectArray& objects )
 {
-	PinStats stats;
 	if ( !st.anyPins && !st.pinLines )
 	{
 		st.pinHeld.clear();
 		st.pinIdle.clear();
 		st.pinKnown = false;
-		return stats;
+		return;
 	}
 	// The held pieces stand while the bodies do (bodyVersion is in the key); a piece that stopped or started being
 	// dynamic plans again.
@@ -552,20 +529,15 @@ PinStats updatePins( Box3DSharedState& st, SIM_ObjectArray& objects )
 		plan = st.pinIdle[i]->dynamic();
 	if ( plan )
 	{
-		stats = planPins( st, objects );
+		planPins( st, objects );
 		// After the writes (every lock released): they are not a change.
 		st.pinKey = pinStateKey( st, objects );
 		st.pinKnown = true;
-		st.pinNoName = stats.noName;
-		st.pinNoNetwork = stats.noNetwork;
 	}
-	else
-	{
-		stats.noName = st.pinNoName;
-		stats.noNetwork = st.pinNoNetwork;
-	}
+	// The plan's, every frame it stands.
+	st.diagnostics.add( Warning::PinNoName, st.pinNoName );
+	st.diagnostics.add( Warning::PinNoNetwork, st.pinNoNetwork );
 	zeroHeldPieces( st, objects );
-	return stats;
 }
 
 } // namespace box3dsolver

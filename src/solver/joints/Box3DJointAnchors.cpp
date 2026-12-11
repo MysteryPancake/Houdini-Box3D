@@ -225,7 +225,7 @@ b3dop::JointFrame restToNow( const b3dop::Box3DWorld& world, const AnchorBody& b
 	const Box3DBodyMirror* e = body.entry;
 	double pos[3];
 	float rot[4];
-	if ( !body.handle || !e || !e->packed || !e->hasRest || !world.getTransformByHandle( body.handle, pos, rot ) )
+	if ( !body.handle || !e || !e->packed || !e->hasRest || !world.getTransform( body.handle, pos, rot ) )
 		return f;
 	float since[4];
 	box3dAbsoluteToRest( e->restRot, rot, since );
@@ -250,7 +250,7 @@ void nowToRest( const b3dop::Box3DWorld& world, const AnchorBody& body, double p
 	const Box3DBodyMirror* e = body.entry;
 	double pos[3];
 	float rot[4];
-	if ( !body.handle || !e || !e->packed || !e->hasRest || !world.getTransformByHandle( body.handle, pos, rot ) )
+	if ( !body.handle || !e || !e->packed || !e->hasRest || !world.getTransform( body.handle, pos, rot ) )
 		return;
 	float since[4];
 	box3dAbsoluteToRest( e->restRot, rot, since );
@@ -277,7 +277,7 @@ void restRotationOf( const b3dop::Box3DWorld& world, const AnchorBody& body, flo
 		return;
 	}
 	double pos[3];
-	if ( !world.getTransformByHandle( body.handle, pos, out ) )
+	if ( !world.getTransform( body.handle, pos, out ) )
 	{
 		out[0] = out[1] = out[2] = 0.0f;
 		out[3] = 1.0f;

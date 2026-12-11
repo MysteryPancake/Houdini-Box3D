@@ -35,8 +35,8 @@ source geometry is not read or hashed at all. This relies on whoever edits a sou
 sphere / capsule / cylinder specs, meshes) and attaches it with `b3CreateBakedCompoundShape`: one shape and one
 broad-phase proxy for any number of pieces, static bodies only. Box3D copies the hulls and meshes into the compound,
 so the world keeps only the compound itself (`OwnedGeometry::compounds`, freed with the body or by
-`destroyShapesByHandle`) and frees the meshes it built for the children at once. A compound has one filter and its
-children's surfaces are baked in: `setMaterialByHandle` and `setSurfaceByHandle` skip it, and a change to a child is a
+`destroyShapes`) and frees the meshes it built for the children at once. A compound has one filter and its
+children's surfaces are baked in: `setMaterial` and `setSurface` skip it, and a change to a child is a
 destroy and a new compound (the sync does it when the body's friction, bounce, rolling resistance or tangent velocity
 change: `compoundSurfaceChanged`, `BuiltShapes::compound` kept as `Box3DBodyMirror::compound`). `bodyShapeOutlines` gives an outline per child, thinned past `kMaxCompoundOutlineChildren` (`core_baked_compound`).
 
@@ -47,7 +47,7 @@ static ones only (Box3D's rule, plus the fork's mesh contact fix for a moving me
 per world by content (`Impl::sharedMeshes`, keyed by a hash of vertices, indices, weld and material slots; a count of
 users frees one with its last body; `meshCount()`), so instances of one piece and identical affectors build and hold one
 mesh; each shape keeps its own scale and slot materials. A mesh's scale changes in place
-(`setMeshScaleByHandle`); a height field's cannot. While `setMeshesChange` is on (an affector rebuilt
+(`setMeshScale`); a height field's cannot. While `setMeshesChange` is on (an affector rebuilt
 for more than its material, a `deforming` piece) a new mesh's tree takes Box3D's median split: a third less time to
 build on an 80,000 triangle grid, the step's time the same. A mesh whose last body goes while it is on waits in
 `Impl::retiredMeshes` (by `topologyKey`, the hash of its triangles and slots) until the flag is set again, so turn it

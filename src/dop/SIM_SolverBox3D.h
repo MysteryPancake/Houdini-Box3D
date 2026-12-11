@@ -20,6 +20,10 @@ class SIM_Box3DWorld;
 class SIM_Guide;
 class SIM_Engine;
 struct StepProgress;
+namespace box3dsolver
+{
+class Diagnostics;
+}
 class SIM_Object;
 class SIM_ObjectArray;
 
@@ -146,10 +150,9 @@ private:
 	// rebuild only has the geometry to work from.
 	void writeResultsBack( SIM_Box3DWorld& worldData, SIM_ObjectArray& objects );
 
-	// A node message on the first object. warnCount: "<n> <text>", only when
-	// n > 0.
+	// A node message on the first object. report: one for each warning that has something to say.
 	void message( SIM_ObjectArray& objects, const std::string& text, UT_ErrorSeverity severity = UT_ERROR_WARNING );
-	void warnCount( SIM_ObjectArray& objects, int n, const std::string& text );
+	void report( SIM_ObjectArray& objects, const box3dsolver::Diagnostics& diagnostics );
 
 	static const SIM_DopDescription* getDescription();
 

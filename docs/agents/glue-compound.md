@@ -17,14 +17,14 @@ holds the group (`holds`: a static or animated piece, below). Otherwise the whol
 
 * Each piece keeps its own body, disabled (`parkPieces`): Box3D parks a disabled body's joints, so the welds sleep and
   the per-point sync, mirror and joints stay as they are. The compound body carries copies of the pieces' shapes
-  (`copyShapesByHandle`) and takes their velocity (`mergePieces`).
+  (`copyShapes`) and takes their velocity (`mergePieces`).
 * Its mass and inertia are summed from the pieces' own (`applyMemberMass`, so a piece's inertia scale and custom or
   bounding box inertia count; test `glue_compound_inertia`), a large compound in blocks of `kMassBlock` on several
   threads. Setting it gives the body its extents too, so `applyMassFromShapes` runs only for a body given no mass (a
   held one). The body-level settings and the material are the pieces'
   combined (`mergedBodyProps` in `core/Box3DCompound.h`, kept as `Box3DCompound::bodyProps`; test
   `glue_compound_settings`).
-* `buildCompound` reads the pieces and moves their hulls on all threads (`bakeShapesByHandle`), then adds the shapes.
+* `buildCompound` reads the pieces and moves their hulls on all threads (`bakeShapes`), then adds the shapes.
   When much of the world merges (`kMinBulkMerge`), `mergeNewGroups` builds every body inside one `beginBulkCreate`
   before parking any piece: removing a proxy would put the waiting ones in the tree at once.
 * The parked bodies are lazy (`setLazyPose`, [core.md](core.md)): their transforms are not set each step, and whatever
@@ -40,7 +40,7 @@ holds the group (`holds`: a static or animated piece, below). Otherwise the whol
   compound again (`indexGlueNodes`).
 * A compound that is still its group stays. One that lost pieces keeps its body for the largest group left (`shrink`):
   the pieces that leave are enabled where the compound has them, their shapes are destroyed together
-  (`destroyShapeRangesByHandle`, the fork's `b3DestroyShapes`), and the body takes the velocity of the rest,
+  (`destroyShapeRanges`, the fork's `b3DestroyShapes`), and the body takes the velocity of the rest,
   `v + w x (new centre - old centre)`, so the contacts of the pieces that stay survive. The pieces that left may form
   new compounds.
 * A compound is dissolved whole when a piece is removed, rebuilt, changed (`shapeSig`, `props`) or edited by another
@@ -110,7 +110,7 @@ copies a joint that is not a bond onto the compound's body, its local frames mov
   state from the compound (`compoundPieceState`).
 * Impact data is made for pieces too: a compound's body has no entry, so `attributeCompoundEvents` (`Box3DImpacts.cpp`)
   points each event's user data at the piece whose shape the point is on (`ContactImpulse::shapeA` / `shapeB` against
-  `shapeKeysByHandle` and the members' shape ranges) before the records are planned. The Impact Min Speed filter still
+  `shapeKeys` and the members' shape ranges) before the records are planned. The Impact Min Speed filter still
   asks about the compound's own body. The collision guide follows the pieces as well (tests `glue_compound_impacts`,
   `glue_compound_guide`).
 * `compound_id` (`queueCompoundIds`, with the solver's Write Compound IDs on): each member's point shows the lowest

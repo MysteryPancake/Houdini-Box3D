@@ -38,6 +38,8 @@
 #include <unordered_set>
 #include <vector>
 
+using box3dsolver::Warning;
+
 namespace
 {
 
@@ -487,7 +489,7 @@ void updateAffector( Box3DSharedState& st, Box3DAffectorBody& ab, const Affector
 {
 	if ( !ab.handle )
 	{
-		++counts.failed;
+		st.diagnostics.add( Warning::AffectorNoGeometry );
 		return;
 	}
 
@@ -496,7 +498,7 @@ void updateAffector( Box3DSharedState& st, Box3DAffectorBody& ab, const Affector
 	const b3dop::BodyProps& props = in.body.props;
 	if ( ab.rolling != props.rollingResistance || !std::equal( ab.tangent, ab.tangent + 3, props.tangentVelocity ) )
 	{
-		st.world.setSurfaceByHandle( ab.handle, props.rollingResistance, props.tangentVelocity );
+		st.world.setSurface( ab.handle, props.rollingResistance, props.tangentVelocity );
 		ab.rolling = props.rollingResistance;
 		b3dop::copy3( ab.tangent, props.tangentVelocity );
 	}
@@ -518,14 +520,14 @@ void updateAffector( Box3DSharedState& st, Box3DAffectorBody& ab, const Affector
 			// Reach the new pose within the step, so the body pushes what it touches.
 			if ( !ab.kinematic )
 			{
-				st.world.setTypeByHandle( ab.handle, b3dop::BodySettings::Type::Kinematic );
+				st.world.setType( ab.handle, b3dop::BodySettings::Type::Kinematic );
 				ab.kinematic = true;
 			}
-			st.world.setTargetTransformByHandle( ab.handle, pos, rot, st.stepDt );
+			st.world.setTargetTransform( ab.handle, pos, rot, st.stepDt );
 			ab.driven = true;
 		}
 		else
-			st.world.setTransformByHandle( ab.handle, pos, rot );
+			st.world.setTransform( ab.handle, pos, rot );
 		b3dop::copy3( ab.pos, pos );
 		b3dop::copy4( ab.rot, rot );
 	}
@@ -533,12 +535,12 @@ void updateAffector( Box3DSharedState& st, Box3DAffectorBody& ab, const Affector
 	{
 		// Stopped: clear the velocity the last target left.
 		const float zero[3] = { 0.0f, 0.0f, 0.0f };
-		st.world.setVelocityByHandle( ab.handle, zero, zero );
+		st.world.setVelocity( ab.handle, zero, zero );
 		ab.driven = false;
 	}
 	if ( !sameScale )
 	{
-		st.world.setMeshScaleByHandle( ab.handle, in.scale );
+		st.world.setMeshScale( ab.handle, in.scale );
 		b3dop::copy3( ab.scale, in.scale );
 	}
 	if ( !samePose || !sameScale )
@@ -779,13 +781,13 @@ void buildAffector( Box3DSharedState& st, Box3DAffectorBody& ab, int objectId, c
 		const b3dop::BodyHandle h = st.world.createBody( body, in.pos, in.rot, nullptr );
 		if ( !h )
 		{
-			++counts.failed;
+			st.diagnostics.add( Warning::AffectorNoGeometry );
 			return;
 		}
 		if ( !st.world.createShape( h, body, b3dop::groundSpec( st.world.settings().ground ) ) )
 		{
 			st.world.destroyBody( h );
-			++counts.failed;
+			st.diagnostics.add( Warning::AffectorNoGeometry );
 			return;
 		}
 		built( h, in.pos, in.rot, in.scale );
@@ -798,7 +800,7 @@ void buildAffector( Box3DSharedState& st, Box3DAffectorBody& ab, int objectId, c
 	{
 		if ( !buildHeightFieldBody( st, ab, in, heights, baked ) )
 		{
-			++counts.failed;
+			st.diagnostics.add( Warning::AffectorNoGeometry );
 			return;
 		}
 		built( ab.handle, in.pos, in.rot, in.scale );
@@ -809,7 +811,7 @@ void buildAffector( Box3DSharedState& st, Box3DAffectorBody& ab, int objectId, c
 
 	if ( mesh.tris.empty() )
 	{
-		++counts.failed;
+		st.diagnostics.add( Warning::AffectorNoGeometry );
 		return;
 	}
 	const float* verts = mesh.xyz.data();
@@ -835,14 +837,14 @@ void buildAffector( Box3DSharedState& st, Box3DAffectorBody& ab, int objectId, c
 	const b3dop::BodyHandle h = st.world.createBody( body, bodyPos, bodyRot, nullptr );
 	if ( !h )
 	{
-		++counts.failed;
+		st.diagnostics.add( Warning::AffectorNoGeometry );
 		return;
 	}
 	if ( !st.world.createMeshShape( h, body, verts, static_cast<int>( mesh.xyz.size() / 3 ), mesh.tris.data(),
 									static_cast<int>( mesh.tris.size() / 3 ), 0.0f, bodyScale ) )
 	{
 		st.world.destroyBody( h );
-		++counts.failed;
+		st.diagnostics.add( Warning::AffectorNoGeometry );
 		return;
 	}
 	built( h, bodyPos, bodyRot, bodyScale );
@@ -905,7 +907,7 @@ void syncAffectorBodies( Box3DSharedState& st, SIM_ObjectArray& objects, Box3DAf
 		const SIM_Geometry* geo = obj->getGeometry();
 		if ( !geo && !plane )
 		{
-			++counts.noGeo;
+			st.diagnostics.add( Warning::AffectorNoGeometry );
 			continue;
 		}
 		// The lock and detail exist for the polygons and height fields only.
@@ -917,7 +919,7 @@ void syncAffectorBodies( Box3DSharedState& st, SIM_ObjectArray& objects, Box3DAf
 			gdp = lock->getGdp();
 			if ( !gdp )
 			{
-				++counts.noGeo;
+				st.diagnostics.add( Warning::AffectorNoGeometry );
 				continue;
 			}
 		}
@@ -932,7 +934,7 @@ void syncAffectorBodies( Box3DSharedState& st, SIM_ObjectArray& objects, Box3DAf
 		AffectorInput in;
 		if ( !readAffectorTransform( *obj, in ) )
 		{
-			++counts.failed;
+			st.diagnostics.add( Warning::AffectorNoGeometry );
 			continue;
 		}
 		in.body = affectorBodySettings( *obj );
@@ -944,7 +946,7 @@ void syncAffectorBodies( Box3DSharedState& st, SIM_ObjectArray& objects, Box3DAf
 			{
 				destroyAffector( st, ab );
 				ab.poseKnown = false;
-				++counts.failed;
+				st.diagnostics.add( Warning::AffectorNoGeometry );
 				continue;
 			}
 			in.plane = true;
@@ -980,7 +982,7 @@ void syncAffectorBodies( Box3DSharedState& st, SIM_ObjectArray& objects, Box3DAf
 			{
 				destroyAffector( st, ab );
 				ab.poseKnown = false;
-				++counts.failed;
+				st.diagnostics.add( Warning::AffectorNoGeometry );
 				continue;
 			}
 		}
@@ -998,7 +1000,7 @@ void syncAffectorBodies( Box3DSharedState& st, SIM_ObjectArray& objects, Box3DAf
 		{
 			destroyAffector( st, ab );
 			ab.poseKnown = false;
-			++counts.failed;
+			st.diagnostics.add( Warning::AffectorNoGeometry );
 			continue;
 		}
 		// Geometry that replaces another is taken to keep changing (a deforming collider); a new material is not that.

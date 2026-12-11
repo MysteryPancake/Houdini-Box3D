@@ -27,7 +27,7 @@ static bool fallOnce( double& y )
 		w.step( 1.0f / 60.0f );
 	double pos[3];
 	float q[4];
-	w.getTransform( 1, pos, q );
+	w.getBodyTransform( 1, pos, q );
 	y = pos[1];
 	return true; // the world is destroyed with `w`
 }

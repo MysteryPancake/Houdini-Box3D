@@ -6,7 +6,7 @@ is updated: [bodies.md](bodies.md). Index and rules: [CLAUDE.md](../../CLAUDE.md
 ## Per-attribute features
 
 * **Centre of mass** (`computecom`, default on as Bullet's): `applyBodyMass` ->
-  `applyMassByHandle(comAtOrigin = !computecom)` after creation, rebuild, retype to dynamic and mass changes. On,
+  `applyMass(comAtOrigin = !computecom)` after creation, rebuild, retype to dynamic and mass changes. On,
   Box3D keeps the shapes' own centre of mass and the point (the body origin, a packed point's pivot) orbits it;
   velocity is the centre's. Off, the centre is moved to the point. Bullet moves the point to the centre of mass and
   writes `pivot` instead; the packed transform (where the geometry is), `v` and `w` agree, also with a joint, point
@@ -18,7 +18,7 @@ is updated: [bodies.md](bodies.md). Index and rules: [CLAUDE.md](../../CLAUDE.md
   `BodyProps::shapeBoundsInertia`, Advanced › Mass & Inertia, off by default in the DOP and the Solver SOP): Bullet takes a convex hull's inertia
   from the solid box over its bounding box plus the collision margin, which is much larger than the hull's own, so
   its pieces spin more slowly. With the toggle on `applyBodyMass` gives a body whose shapes are hulls (or several
-  shapes) that box's inertia: `Box3DWorld::boundsInertiaExtentsByHandle` measures the shapes' extents in the rest
+  shapes) that box's inertia: `Box3DWorld::boundsInertiaExtents` measures the shapes' extents in the rest
   frame (`restRot`) plus `kBulletInertiaPad`, and `boundsInverseInertiaIn` turns the box's tensor back into the
   body's axes. Whole objects take it too (`syncWholeObject` sets `shapeBoundsInertia`; RBD State's own Use Bounding Box
   inertia, `whole-object.md`, replaces it, and the RBD Bullet Solver reads neither that nor Compute Inertial Tensor:
@@ -46,7 +46,7 @@ is updated: [bodies.md](bodies.md). Index and rules: [CLAUDE.md](../../CLAUDE.md
   to its mask. A group whose pieces have different patterns lets all of them in. Ignoring one piece by name (rather
   than a group) and ignoring a DOP object by name are not representable.
 * **Animated** (`animated` with `active = 0`): kinematic; a pose edit becomes
-  `setTargetTransformByHandle(cur, stepDt)` and a step without one zeroes the velocity, on the thread pool for awake
+  `setTargetTransform(cur, stepDt)` and a step without one zeroes the velocity, on the thread pool for awake
   bodies with nothing else to apply (solver-sync.md, pass 1c). Only `v` and `w` are written back, the velocity the
   target asked for ([write-back.md](write-back.md); Box3D's `w` is a small-angle one, about 1% low at 30 degrees a
   step; `solver_sop_animated_velocity_bullet`). A dynamic body made animated again loses its velocity.
@@ -117,16 +117,16 @@ is updated: [bodies.md](bodies.md). Index and rules: [CLAUDE.md](../../CLAUDE.md
   * `awake` is state: `isAwake` at creation, then edge-triggered. `Box3DBodyMirror::awake` is the attribute as last read
     or written; a `checkProps` scan that finds a different value treats it as a user write (wake or sleep), and the
     write-back writes the attribute only when a move event disagrees with the mirror.
-  * `sleepByHandle` sleeps the whole island and Box3D may refuse; the next move event then writes `awake = 1` back.
+  * `sleep` sleeps the whole island and Box3D may refuse; the next move event then writes `awake = 1` back.
   * Forced sleep also sleeps touching bodies, but Box3D reports no move events for them, so their `awake` stays 1
     until they wake and sleep normally.
 * **Contact recycling** (`contactrecycling`): per-body flag; the distance is world-wide
   (`WorldSettings::contactRecycleDistance`, set after `b3CreateWorld`). A pair recycles only if both bodies have the
-  flag. Existing contacts keep the flag they were made with, so `setContactRecyclingByHandle` rebuilds an awake dynamic
+  flag. Existing contacts keep the flag they were made with, so `setContactRecycling` rebuilds an awake dynamic
   body's contacts (disable + enable, velocity saved and restored).
 * **Rolling resistance and conveyor velocity** (`rollingresistance`, `tangentvelocity`): the shapes' surface
   material (negatives become 0). Tangent velocity is shape-local, so friction must be above 0. Live changes
-  (`setSurfaceByHandle`) also rebuild the body's contacts, because Box3D skips material updates on recycled contacts.
+  (`setSurface`) also rebuild the body's contacts, because Box3D skips material updates on recycled contacts.
   Affector meshes keep these out of their signature, so an animated belt speed updates the shapes, not the mesh.
 * **Impacts** (Box3D Data Add Impact Data): `recordImpacts` records Box3D's contact impulse events of the step (one
   per manifold point, in the awake set) for both bodies whose object asks (the sleeping side too, unless it is an

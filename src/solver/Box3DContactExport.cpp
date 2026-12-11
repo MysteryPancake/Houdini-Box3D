@@ -47,7 +47,7 @@ public:
 		if ( !l.indexed )
 		{
 			l.indexed = true;
-			myState.world.shapeKeysByHandle( body, myKeys );
+			myState.world.shapeKeys( body, myKeys );
 			for ( const Box3DCompoundMember& m : l.compound->members )
 				for ( int i = m.shapeFirst; i < m.shapeFirst + m.shapeCount; ++i )
 					if ( static_cast<size_t>( i ) < myKeys.size() )
@@ -86,7 +86,7 @@ void gatherBody( const Box3DSharedState& st, b3dop::BodyHandle h,
 				 std::vector<b3dop::ManifoldPointInfo>& out )
 {
 	scratch.clear();
-	st.world.manifoldPointsByHandle( h, scratch );
+	st.world.manifoldPoints( h, scratch );
 	for ( const b3dop::ManifoldPointInfo& p : scratch )
 		if ( owner.emplace( p.contact, h ).first->second == h )
 			out.push_back( p );

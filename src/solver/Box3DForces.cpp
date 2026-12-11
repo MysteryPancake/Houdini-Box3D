@@ -202,7 +202,7 @@ bool readExtent( const b3dop::Box3DWorld& world, ForceJob& job )
 	if ( !job.extentRead )
 	{
 		job.extentRead = true;
-		job.extentValid = world.extentByHandle( job.body->handle, job.extent );
+		job.extentValid = world.extent( job.body->handle, job.extent );
 	}
 	return job.extentValid;
 }
@@ -461,7 +461,7 @@ void addWind( const b3dop::Box3DWorld& world, const float ambient[3], std::vecto
 		if ( !job.wind )
 			return;
 		float f[3], t[3];
-		if ( world.computeWindByHandle( job.body->handle, windParams( job.wind->params, ambient ), f, t ) )
+		if ( world.computeWind( job.body->handle, windParams( job.wind->params, ambient ), f, t ) )
 		{
 			job.force += UT_Vector3( f[0], f[1], f[2] );
 			job.torque += UT_Vector3( t[0], t[1], t[2] );
@@ -511,8 +511,7 @@ void dragOn( const b3dop::Box3DWorld& world, const float gravity[3], float dt, b
 			dragForce[k] = ( after[k] - before[k] ) / ( invMass * dt );
 	}
 	float inertia[6], inverse[6];
-	if ( m.spinResist > 0.0f && world.inertiaWorldByHandle( h, inertia ) &&
-		 b3dop::invertSymmetric3( inertia, inverse ) )
+	if ( m.spinResist > 0.0f && world.inertiaWorld( h, inertia ) && b3dop::invertSymmetric3( inertia, inverse ) )
 	{
 		const auto mul = []( const float sym[6], const float* v, float out[3] ) {
 			out[0] = sym[0] * v[0] + sym[3] * v[1] + sym[4] * v[2];
@@ -553,12 +552,12 @@ void applyCompoundWind( Box3DSharedState& st, bool wake )
 	for ( const auto& cp : st.compounds )
 	{
 		Box3DCompound& c = *cp;
-		if ( !c.hasMotion || !c.motion.hasWind() || ( !wake && !world.isAwakeByHandle( c.body ) ) )
+		if ( !c.hasMotion || !c.motion.hasWind() || ( !wake && !world.isAwake( c.body ) ) )
 			continue;
 		float f[3], t[3];
-		if ( !world.computeWindByHandle( c.body, windParams( c.motion, st.ambientWind ), f, t ) )
+		if ( !world.computeWind( c.body, windParams( c.motion, st.ambientWind ), f, t ) )
 			continue;
-		world.applyForceByHandle( c.body, f, t, wake );
+		world.applyForce( c.body, f, t, wake );
 		for ( int k = 0; k < 3; ++k )
 		{
 			c.pieceForce[k] += f[k];
@@ -581,13 +580,13 @@ void applyCompoundDrag( Box3DSharedState& st, float dt )
 		if ( !c.hasMotion || !c.motion.hasDrag() || c.members.empty() )
 			continue;
 		b3dop::BodyState s;
-		if ( !world.bodyStateByHandle( c.body, s ) || !s.awake )
+		if ( !world.bodyState( c.body, s ) || !s.awake )
 			continue;
 		float df[3] = { 0, 0, 0 }, dtq[3] = { 0, 0, 0 };
 		dragOn( world, g, dt, c.body, c.bodyProps.gravityScale, c.motion, s, c.pieceForce, c.pieceTorque, df, dtq );
 		if ( b3dop::finite3( df ) && b3dop::finite3( dtq ) )
 		{
-			world.applyForceByHandle( c.body, df, dtq, false );
+			world.applyForce( c.body, df, dtq, false );
 			noteAccelForce( st, c.body, df, dtq );
 		}
 	}
@@ -622,7 +621,7 @@ bool applyPointForcesParallel( Box3DSharedState& st, const SIM_Solver* solver, B
 				continue;
 			e->pointForced = false;
 			if ( e->handle && e->dynamic() && !e->inCompound )
-				world.wakeByHandle( e->handle );
+				world.wake( e->handle );
 		}
 	}
 	std::atomic<int> applied( 0 ), nonFinite( 0 );
@@ -637,7 +636,7 @@ bool applyPointForcesParallel( Box3DSharedState& st, const SIM_Solver* solver, B
 			Box3DBodyMirror* e = os.bodies[i];
 			const PointForce* own =
 				pointForces.empty() ? nullptr : cursor.find( static_cast<GA_Offset>( e->pointOff ) );
-			if ( own && e->handle && e->dynamic() && e->props.enabled && world.isAwakeByHandle( e->handle ) )
+			if ( own && e->handle && e->dynamic() && e->props.enabled && world.isAwake( e->handle ) )
 			{
 				e->pointForced = !e->inCompound;
 				const float f[3] = { own->force.x(), own->force.y(), own->force.z() };
@@ -646,7 +645,7 @@ bool applyPointForcesParallel( Box3DSharedState& st, const SIM_Solver* solver, B
 					++mineNonFinite;
 				else if ( f[0] != 0.0f || f[1] != 0.0f || f[2] != 0.0f || t[0] != 0.0f || t[1] != 0.0f || t[2] != 0.0f )
 				{
-					world.applyForceByHandle( e->handle, f, t, false );
+					world.applyForce( e->handle, f, t, false );
 					++mineApplied;
 				}
 			}
@@ -697,7 +696,7 @@ void applyToObjectBodies( Box3DSharedState& st, const SIM_Solver* solver, const 
 		{
 			e->pointForced = false;
 			if ( e->handle && e->dynamic() && !e->inCompound )
-				world.wakeByHandle( e->handle );
+				world.wake( e->handle );
 		}
 		if ( !e->handle || !e->dynamic() || !e->props.enabled )
 			continue;
@@ -713,7 +712,7 @@ void applyToObjectBodies( Box3DSharedState& st, const SIM_Solver* solver, const 
 		// (applyCompoundDrag, applyCompoundWind), not theirs.
 		if ( !piece && !os.motion.empty() && !e->wholeObject )
 		{
-			const Box3DMotionEntry* m = findMotion( os, static_cast<GA_Offset>( e->pointOff ) );
+			const Box3DMotionEntry* m = os.motion.find( e->pointOff );
 			if ( m && m->params.hasDrag() )
 				job.drag = m;
 			if ( m && m->params.hasWind() )
@@ -727,15 +726,14 @@ void applyToObjectBodies( Box3DSharedState& st, const SIM_Solver* solver, const 
 		}
 		if ( !forces.empty() || job.drag || job.wind )
 		{
-			const bool read =
-				piece ? compoundPieceState( st, *e, job.state ) : world.bodyStateByHandle( e->handle, job.state );
+			const bool read = piece ? compoundPieceState( st, *e, job.state ) : world.bodyState( e->handle, job.state );
 			if ( !read || ( !wake && !job.state.awake ) ) // Box3D would ignore the force anyway
 			{
 				jobs.pop_back();
 				continue;
 			}
 		}
-		else if ( !wake && !( piece ? compoundPieceAwake( st, *e ) : world.isAwakeByHandle( e->handle ) ) )
+		else if ( !wake && !( piece ? compoundPieceAwake( st, *e ) : world.isAwake( e->handle ) ) )
 		{
 			jobs.pop_back();
 			continue;
@@ -824,9 +822,9 @@ void applyToObjectBodies( Box3DSharedState& st, const SIM_Solver* solver, const 
 	// change), so the bodies can go on several threads.
 	const auto toBox3D = [&]( const ForceJob& job ) {
 		if ( job.hasForce )
-			world.applyForceByHandle( job.target, job.fv, job.tv, wake );
+			world.applyForce( job.target, job.fv, job.tv, wake );
 		if ( job.hasDrag )
-			world.applyForceByHandle( job.target, job.dfv, job.dtv, false );
+			world.applyForce( job.target, job.dfv, job.dtv, false );
 	};
 	const bool threaded = !wake && jobs.size() >= minParallelForces();
 	// `jobs` is thread_local: the workers need this thread's, not their own.

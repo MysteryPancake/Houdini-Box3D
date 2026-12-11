@@ -22,8 +22,6 @@ struct Box3DAffectorCounts
 	int added = 0;		   // bodies built (first time, or geometry / material changed)
 	int moved = 0;		   // poses updated (animated Static Object)
 	int removed = 0;	   // bodies destroyed (no longer an affector)
-	int failed = 0;		   // could not be built (no polygons, bad points, Box3D refused)
-	int noGeo = 0;		   // no Geometry data: skipped
 	int baked = 0;		   // built with a scaled / sheared transform baked into the vertices
 	int heightFields = 0;  // of `added`: built from a height field
 	int planes = 0;		   // of `added`: grounds (Ground Plane DOP)

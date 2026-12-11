@@ -75,7 +75,7 @@ struct BodyMove
 };
 
 // What the external-force pass needs of one body, read in one call
-// (bodyStateByHandle).
+// (bodyState).
 struct BodyState
 {
 	bool awake = false;
@@ -85,7 +85,7 @@ struct BodyState
 	float ang[3] = { 0, 0, 0 };
 };
 
-// The wind on a body (computeWindByHandle): the settings of Box3D's
+// The wind on a body (computeWind): the settings of Box3D's
 // b3Shape_ApplyWind, plus the air density.
 struct WindParams
 {
@@ -195,7 +195,7 @@ struct WorldSettings
 	RestitutionMixing restitutionMixing = RestitutionMixing::Maximum;
 };
 
-// One contact point of a body after a step (getContactsByHandle).
+// One contact point of a body after a step (getContacts).
 struct ContactPoint
 {
 	BodyHandle other = 0;
@@ -205,11 +205,11 @@ struct ContactPoint
 };
 
 // One manifold point of a body's contacts after a step, touching or
-// speculative (manifoldPointsByHandle).
+// speculative (manifoldPoints).
 struct ManifoldPointInfo
 {
 	BodyHandle body = 0, other = 0; // the body asked about, the one it touches
-	// The point's shape on this body and on the other, as shapeKeysByHandle
+	// The point's shape on this body and on the other, as shapeKeys
 	// lists them.
 	uint64_t shape = 0, otherShape = 0;
 	void *userData = nullptr, *otherUserData = nullptr; // of the bodies
@@ -231,7 +231,7 @@ struct ManifoldPointInfo
 struct ContactImpulse
 {
 	BodyHandle a = 0, b = 0;
-	// The shapes of the two bodies the point is between, as shapeKeysByHandle
+	// The shapes of the two bodies the point is between, as shapeKeys
 	// lists them.
 	uint64_t shapeA = 0, shapeB = 0;
 	void *userDataA = nullptr, *userDataB = nullptr; // of the bodies
@@ -241,12 +241,12 @@ struct ContactImpulse
 	bool awakeA = false, awakeB = false;			 // in the awake set when it was made
 };
 
-// One manifold point of a body's contacts as they are now (closingPointsByHandle),
+// One manifold point of a body's contacts as they are now (closingPoints),
 // with how fast the two bodies close there as the next step begins.
 struct ClosingPoint
 {
 	BodyHandle body = 0, other = 0;		// the body asked about, the one it touches
-	uint64_t shape = 0, otherShape = 0; // as shapeKeysByHandle lists them
+	uint64_t shape = 0, otherShape = 0; // as shapeKeys lists them
 	void* otherUserData = nullptr;		// of the other body
 	// The point on the body and on the other, world space, each about its own
 	// centre of mass. They are apart for a contact swept ahead (collideMarked):
@@ -274,7 +274,7 @@ struct TouchEvent
 	bool begin = false;								 // else the shapes stopped touching
 };
 
-// One body a body touches (touchingByHandle): its handle and user data, and the
+// One body a body touches (touching): its handle and user data, and the
 // shape of each side the contact is between.
 struct TouchingBody
 {
@@ -295,7 +295,7 @@ struct ContactImpulseSum
 // body's shape they were on (contactImpulsesByShapeKey).
 struct ShapeImpulse
 {
-	uint64_t shape = 0;	  // the key shapeKeysByHandle gives the shape
+	uint64_t shape = 0;	  // the key shapeKeys gives the shape
 	float impulse = 0.0f; // N*s, > 0
 };
 
@@ -351,7 +351,7 @@ struct BodyProps
 	// The solver's Bounding Box Inertia, for packed pieces (not whole
 	// objects, which have their own inertia choice): a body whose shapes are
 	// hulls (or several shapes) gets the inertia of the solid box over them, as
-	// Bullet's convex hulls and compounds do (boundsInertiaExtentsByHandle); a
+	// Bullet's convex hulls and compounds do (boundsInertiaExtents); a
 	// single box, sphere or capsule keeps its own. Ignored when customInertia or
 	// boundsInertia is set.
 	bool shapeBoundsInertia = false;
@@ -446,7 +446,7 @@ struct BodyProps
 	}
 };
 
-// The moved hulls of one body's shapes (Box3DWorld::bakeShapesByHandle), one per
+// The moved hulls of one body's shapes (Box3DWorld::bakeShapes), one per
 // shape in creation order, null for a shape that is no hull.
 class BakedShapes
 {
@@ -467,10 +467,10 @@ private:
 
 // A shape's own settings in place of its body's (a packed piece's). A material
 // or filter field applies only when its bit is in `set`; the others are the
-// body's, at creation and through setMaterialByHandle, setSurfaceByHandle and
-// setFilterByHandle, which leave a set field alone. The density scale always
+// body's, at creation and through setMaterial, setSurface and
+// setFilter, which leave a set field alone. The density scale always
 // applies: the shape's density is the body's times it. The shape keeps all of
-// them, so applyMassByHandle and copyShapesByHandle carry them. Cleaned when a
+// them, so applyMass and copyShapes carry them. Cleaned when a
 // shape is made: a negative friction, restitution or rolling resistance is 0, a
 // non-finite one or a tangent velocity with a non-finite component is not set,
 // and a negative or non-finite density scale is 1.
@@ -662,8 +662,8 @@ public:
 	// ---- stepping ----------------------------------------------------
 	void step( float timeStep );
 	// The start of the next step, now: new pairs for every moved shape, and the
-	// contacts of the bodies marked with setPreCollideByHandle updated where the
-	// bodies are, so closingPointsByHandle reads them before the step (Box3D's
+	// contacts of the bodies marked with setPreCollide updated where the
+	// bodies are, so closingPoints reads them before the step (Box3D's
 	// b3World_Collide). The step then keeps them. Until its shapes meet, such a
 	// look-ahead contact is left out of the manifold points, the touching bodies
 	// and the touch events. Contact begin events it makes come with the step's, so read the last step's events first. A
@@ -677,7 +677,7 @@ public:
 	// No hash maps: createBody returns the handle and shape calls take the
 	// caller's BodySettings. Hulls are tracked per handle, so destroyBody
 	// releases them. A shape add recomputes the mass unless updateMass is false;
-	// after adding with false, call applyMassFromShapes or applyMassByHandle
+	// after adding with false, call applyMassFromShapes or applyMass
 	// before the next step (the solver always does it that way).
 	BodyHandle createBody( const BodySettings& body, const double position[3], const float rotationXYZW[4],
 						   void* userData = nullptr ); // 0 on failure
@@ -692,22 +692,22 @@ public:
 	// [first, first + count) pairs (a compound's pieces), leaving the others in
 	// order. The mass is not updated (call applyMassFromShapes). Returns how
 	// many were destroyed.
-	int destroyShapeRangesByHandle( BodyHandle h, const std::vector<std::pair<int, int>>& ranges );
+	int destroyShapeRanges( BodyHandle h, const std::vector<std::pair<int, int>>& ranges );
 	// Copies every shape of `src` onto `dst` (same density, material, filter and
 	// overrides)
 	// moved by `center` / `rotXYZW` in dst's space, in creation order; the mass
 	// is not updated (call applyMassFromShapes). Hulls, spheres and capsules
 	// only. Returns how many were added, or -1 if there is a shape of another
 	// kind or a body or a shape could not be made (some may be added by then:
-	// destroyShapesByHandle(dst) clears them).
-	// `baked` (optional): what bakeShapesByHandle made for the same arguments,
+	// destroyShapes(dst) clears them).
+	// `baked` (optional): what bakeShapes made for the same arguments,
 	// with the same result.
-	int copyShapesByHandle( BodyHandle src, BodyHandle dst, const float center[3], const float rotXYZW[4],
-							const BakedShapes* baked = nullptr );
-	// The slow part of copyShapesByHandle, the moved hulls, worked out ahead.
+	int copyShapes( BodyHandle src, BodyHandle dst, const float center[3], const float rotXYZW[4],
+					const BakedShapes* baked = nullptr );
+	// The slow part of copyShapes, the moved hulls, worked out ahead.
 	// Only reads the world, so several threads may bake at once while nothing
 	// changes it.
-	void bakeShapesByHandle( BodyHandle src, const float center[3], const float rotXYZW[4], BakedShapes& out ) const;
+	void bakeShapes( BodyHandle src, const float center[3], const float rotXYZW[4], BakedShapes& out ) const;
 	// While on, new meshes are built for speed over quality: for geometry that
 	// is expected to change again soon (a deforming collider). Off by default.
 	// Turn it on before destroying the old shapes: a new mesh with the same
@@ -717,10 +717,10 @@ public:
 	// CCW). Static or kinematic bodies only; false for a dynamic body, fewer than
 	// 3 vertices or 1 triangle, non-finite vertices or out-of-range indices.
 	// weldTolerance > 0 welds nearby vertices. The mesh belongs to the body: it
-	// is freed with the body or by destroyShapesByHandle. Triangle meshes are
+	// is freed with the body or by destroyShapes. Triangle meshes are
 	// single-sided and have no mass. `scale` (optional, per axis, positive)
 	// scales the vertices in body space without rebuilding the mesh;
-	// setMeshScaleByHandle changes it later. `materials` (optional): its
+	// setMeshScale changes it later. `materials` (optional): its
 	// per-triangle materials; false for an index past its slotCount or a
 	// slotCount out of range. `overrides` (optional): the mesh's own settings
 	// in place of the body's, as createShape's (a filter, for one mesh of a
@@ -735,9 +735,9 @@ public:
 	// the children it reaches. Static bodies only (false for any other, no
 	// children, a child that cannot be made, or too many). The compound is
 	// immutable: to change a child, destroy the body's shapes and make it again.
-	// Each child's surface is baked into it (a later setMaterialByHandle or
-	// setSurfaceByHandle does not reach it); `overrides` (optional) is the one
-	// shape's, of which only the filter is used (setFilterByHandle changes it
+	// Each child's surface is baked into it (a later setMaterial or
+	// setSurface does not reach it); `overrides` (optional) is the one
+	// shape's, of which only the filter is used (setFilter changes it
 	// later). The compound and its meshes belong to the body, as a mesh does.
 	bool createCompoundShape( BodyHandle h, const BodySettings& body, const CompoundChild* children, int childCount,
 							  const ShapeOverrides* overrides = nullptr );
@@ -752,18 +752,18 @@ public:
 	// heights or too few points. The data belongs to the body, like a mesh.
 	bool createHeightFieldShape( BodyHandle h, const BodySettings& body, const float* heights, int countX, int countZ,
 								 const float scale[3], const uint8_t* holes = nullptr );
-	void setMeshScaleByHandle( BodyHandle h,
-							   const float scale[3] ); // every mesh shape of the body
+	void setMeshScale( BodyHandle h,
+					   const float scale[3] ); // every mesh shape of the body
 	void applyMassFromShapes( BodyHandle h );
-	bool setTypeByHandle( BodyHandle h,
-						  BodySettings::Type type );	   // static / kinematic / dynamic
-	BodySettings::Type typeByHandle( BodyHandle h ) const; // Dynamic for a null handle
+	bool setType( BodyHandle h,
+				  BodySettings::Type type );	   // static / kinematic / dynamic
+	BodySettings::Type type( BodyHandle h ) const; // Dynamic for a null handle
 
 	// ---- changes to existing bodies (handle API)
 	// Take effect from the next step. Only Box3D's own rules wake a body
 	// (disabling sleep does).
 	// Every shape but in a field its ShapeOverrides sets; contacts follow.
-	void setMaterialByHandle( BodyHandle h, float friction, float restitution );
+	void setMaterial( BodyHandle h, float friction, float restitution );
 	// Rolling resistance (negative / non-finite -> 0) and conveyor velocity
 	// (non-finite -> 0), every shape but in a field its ShapeOverrides sets.
 	// Box3D re-reads the materials of contacts it updates, but a sleeping body
@@ -771,78 +771,78 @@ public:
 	// would not move them: on a change an enabled body's contacts are dropped
 	// and rebuilt (disable + enable: touching bodies wake, velocity kept),
 	// except a sleeping dynamic body, which takes the change when it wakes.
-	void setSurfaceByHandle( BodyHandle h, float rollingResistance, const float tangentVelocity[3] );
-	void setDampingByHandle( BodyHandle h, float linear, float angular );
-	void setGravityScaleByHandle( BodyHandle h, float gravityScale );
-	void setSleepEnabledByHandle( BodyHandle h,
-								  bool enableSleep ); // the world switch applies on top
-	void setBulletByHandle( BodyHandle h, bool flag );
+	void setSurface( BodyHandle h, float rollingResistance, const float tangentVelocity[3] );
+	void setDamping( BodyHandle h, float linear, float angular );
+	void setGravityScale( BodyHandle h, float gravityScale );
+	void setSleepEnabled( BodyHandle h,
+						  bool enableSleep ); // the world switch applies on top
+	void setBullet( BodyHandle h, bool flag );
 	// Whether collideMarked updates the body's contacts. A handle whose body
 	// was destroyed is ignored.
-	void setPreCollideByHandle( BodyHandle h, bool flag );
-	void setFastRotationByHandle( BodyHandle h, bool flag );
+	void setPreCollide( BodyHandle h, bool flag );
+	void setFastRotation( BodyHandle h, bool flag );
 	// On: the body's inverse inertia is zero and its angular velocity is held at
 	// zero. Box3D keeps the flag through mass changes.
-	void setFixedRotationByHandle( BodyHandle h, bool flag );
+	void setFixedRotation( BodyHandle h, bool flag );
 	// Box3D copies a body's recycling flag into each contact when the contact is
 	// made, so on its own a change only reaches new contacts. For an awake
 	// dynamic body the existing ones are dropped too (disable + enable, velocity
 	// kept) so they are rebuilt with the new setting. A sleeping, static or
 	// kinematic body only affects contacts made from now on.
-	void setContactRecyclingByHandle( BodyHandle h, bool flag );
-	void setEnabledByHandle( BodyHandle h,
-							 bool enabled ); // disabled: no motion, no collisions
+	void setContactRecycling( BodyHandle h, bool flag );
+	void setEnabled( BodyHandle h,
+					 bool enabled ); // disabled: no motion, no collisions
 	// Remove every shape (releasing its hulls, dropping its contacts) so new ones
 	// can be added with updateMass = false, followed by one mass update.
-	void destroyShapesByHandle( BodyHandle h );
-	void wakeByHandle( BodyHandle h );
+	void destroyShapes( BodyHandle h );
+	void wake( BodyHandle h );
 	// Put a body to sleep, and with it every body touching it (an island). Does
 	// nothing for a static or disabled body, a body that may not sleep, or when
 	// the world's sleeping is off. Box3D can refuse (an island waiting to be
-	// split), so check isAwakeByHandle if it matters.
-	void sleepByHandle( BodyHandle h );
+	// split), so check isAwake if it matters.
+	void sleep( BodyHandle h );
 	// ---- external forces (handle API) -----------------------------------------
 	// The size (x, y, z) of the body's bounding box in world axes, from its
 	// shapes. False for a null handle or a body with no shapes (zero size).
-	bool extentByHandle( BodyHandle h, float out[3] ) const;
+	bool extent( BodyHandle h, float out[3] ) const;
 	// A force (N) through the centre of mass and a torque (N*m) about it, in
 	// world space, for the NEXT step only: Box3D adds both to its integration in
 	// every substep and clears them when the step ends, so call this once per
 	// step before step(). Non-finite components count as 0. Only dynamic bodies
 	// take them. A sleeping body ignores them unless `wake`, which wakes it
 	// first; a constant force with wake = true therefore keeps every body awake.
-	void applyForceByHandle( BodyHandle h, const float force[3], const float torque[3], bool wake );
+	void applyForce( BodyHandle h, const float force[3], const float torque[3], bool wake );
 	// The wind's force through the centre of mass and torque about it, world
 	// space, summed over the body's spheres, capsules and hulls (Box3D's
 	// b3Shape_ComputeWind; other shapes take none), to pass to
-	// applyForceByHandle. Reads the world only, so several threads may call it
+	// applyForce. Reads the world only, so several threads may call it
 	// at once while none changes the world. A sleeping body counts as at rest.
 	// Non-finite velocity components and a non-finite drag or lift count as 0.
 	// False, with zero force and torque, for no body, a body that is not
 	// dynamic or is disabled, airDensity or maxSpeed not above 0, or a
 	// non-finite result.
-	bool computeWindByHandle( BodyHandle h, const WindParams& wind, float force[3], float torque[3] ) const;
+	bool computeWind( BodyHandle h, const WindParams& wind, float force[3], float torque[3] ) const;
 	// isAwake, mass, world centre of mass and both velocities in one call: what a
-	// force evaluation reads per body. Same values as isAwakeByHandle /
-	// massByHandle / getVelocityByHandle (the first two are in the test-only
+	// force evaluation reads per body. Same values as isAwake /
+	// mass / getVelocity (the first two are in the test-only
 	// section). False for no body (out untouched).
-	bool bodyStateByHandle( BodyHandle h, BodyState& out ) const;
+	bool bodyState( BodyHandle h, BodyState& out ) const;
 	// The body's inertia tensor about its centre of mass in world axes, as xx yy
 	// zz xy xz yz. False for no body.
-	bool inertiaWorldByHandle( BodyHandle h, float out[6] ) const;
+	bool inertiaWorld( BodyHandle h, float out[6] ) const;
 	// The full side lengths, plus `pad`, of the box over the body's shapes in the
 	// frame the body is at rest in (`restRot`: x, y, z, w, taking body space into
 	// it; null: the body's axes), for the inertia of that box (Bullet's for a
 	// convex hull or a compound). False, `extents` untouched, for a body with one
 	// box (found as a hull of six perpendicular faces), sphere or capsule, whose
 	// own inertia is exact, for a mesh, and for no shape.
-	bool boundsInertiaExtentsByHandle( BodyHandle h, const float* restRot, float pad, float extents[3] ) const;
+	bool boundsInertiaExtents( BodyHandle h, const float* restRot, float pad, float extents[3] ) const;
 
 	// Set every shape's density, times its own scale (ShapeOverrides::
 	// densityScale; skipped with setShapeDensity = false, for shapes just created
 	// with it) and apply the mass from the shapes; then, for dynamic
 	// bodies, comAtOrigin moves the centre of mass to the body origin (parallel
-	// axis theorem) and inertiaScale scales the inertia. setTypeByHandle
+	// axis theorem) and inertiaScale scales the inertia. setType
 	// recomputes from the shapes, so re-apply after a type change.
 	// `inverseInertia` (null: none; xx yy zz xy xz yz) replaces the computed
 	// inertia of a dynamic body with the inverse of that tensor, about the
@@ -850,35 +850,35 @@ public:
 	// inertiaScale. False if it was given but not applied (not positive
 	// definite, not finite, or a density that is negative or not finite, which
 	// applies nothing); true otherwise.
-	bool applyMassByHandle( BodyHandle h, float density, bool comAtOrigin, float inertiaScale,
-							bool setShapeDensity = true, const float* inverseInertia = nullptr );
+	bool applyMass( BodyHandle h, float density, bool comAtOrigin, float inertiaScale, bool setShapeDensity = true,
+					const float* inverseInertia = nullptr );
 	// inertiaOff (optional): the off-diagonal terms xy, xz, yz.
-	bool getMassDataByHandle( BodyHandle h, float& mass, float center[3], float inertiaDiag[3],
-							  float* inertiaOff = nullptr ) const;
-	// Mass, centre of mass and inertia about it (as getMassDataByHandle gives them), in place of the shapes'.
+	bool getMassData( BodyHandle h, float& mass, float center[3], float inertiaDiag[3],
+					  float* inertiaOff = nullptr ) const;
+	// Mass, centre of mass and inertia about it (as getMassData gives them), in place of the shapes'.
 	// A later applyMassFromShapes or type change computes them from the shapes again.
-	void setMassDataByHandle( BodyHandle h, float mass, const float center[3], const float inertiaDiag[3],
-							  const float inertiaOff[3] );
+	void setMassData( BodyHandle h, float mass, const float center[3], const float inertiaDiag[3],
+					  const float inertiaOff[3] );
 
 	// Box3D's single sleep threshold on |v| + |w| * extent. Negative = Box3D's
 	// default.
-	void setSleepThresholdByHandle( BodyHandle h, float threshold );
-	void setCcdThresholdByHandle( BodyHandle h, float threshold ); // negative / non-finite: Box3D's default
+	void setSleepThreshold( BodyHandle h, float threshold );
+	void setCcdThreshold( BodyHandle h, float threshold ); // negative / non-finite: Box3D's default
 
 	// Kinematic body: reach this pose in timeStep (Box3D sets the velocity, so it
 	// pushes what it touches). The velocity remains afterwards; zero it when the
 	// target stops.
-	void setTargetTransformByHandle( BodyHandle h, const double pos[3], const float rotXYZW[4], float timeStep );
-	// As setTargetTransformByHandle for a body in Box3D's awake set; false, with
+	void setTargetTransform( BodyHandle h, const double pos[3], const float rotXYZW[4], float timeStep );
+	// As setTargetTransform for a body in Box3D's awake set; false, with
 	// nothing done, for any other (asleep or disabled: the target would wake it,
 	// which moves the body between Box3D's solver sets). Without the wake the
 	// call only reads the body and writes its velocity, so calls for distinct
 	// bodies may run on several threads while nothing else changes the world.
-	bool setAwakeTargetTransformByHandle( BodyHandle h, const double pos[3], const float rotXYZW[4], float timeStep );
+	bool setAwakeTargetTransform( BodyHandle h, const double pos[3], const float rotXYZW[4], float timeStep );
 	// Zero a body's velocity. Never wakes it (a body outside the awake set has no
 	// velocity to clear), so, as above, calls for distinct bodies may run on
 	// several threads.
-	void clearVelocityByHandle( BodyHandle h );
+	void clearVelocity( BodyHandle h );
 
 	// Report the contact points that carry impulse after every step
 	// (getContactImpulseEvents), for the contacts in the awake set. Off by
@@ -893,7 +893,7 @@ public:
 	void endBulkCreate();
 
 	// Every such point of the last step, one record each (what
-	// getContactsByHandle gives for all awake bodies at once, seen once per
+	// getContacts gives for all awake bodies at once, seen once per
 	// contact). `out` is cleared first. Valid until the next step.
 	int getContactImpulseEvents( std::vector<ContactImpulse>& out ) const;
 
@@ -907,7 +907,7 @@ public:
 	// for a compound or a body with several shapes), in Box3D's order. `out` is
 	// cleared first. Touching is Box3D's own: the contact has a manifold point,
 	// speculative ones included.
-	int touchingByHandle( BodyHandle h, std::vector<TouchingBody>& out ) const;
+	int touching( BodyHandle h, std::vector<TouchingBody>& out ) const;
 
 	// The same events as one record per body pair: the points of one contact
 	// follow each other, so runs of the same two bodies are added up. Fewer
@@ -921,24 +921,24 @@ public:
 	// how many were added. `dt`: the gravity each awake dynamic body gains
 	// before it moves (Bullet's, whose glue estimate reads the bodies after
 	// gravity). A sleeping or static body does not move.
-	int closingPointsByHandle( BodyHandle h, float dt, std::vector<ClosingPoint>& out ) const;
+	int closingPoints( BodyHandle h, float dt, std::vector<ClosingPoint>& out ) const;
 
 	// A body's bounds (its shapes' boxes together). False for no shapes.
-	bool boundsByHandle( BodyHandle h, double lo[3], double hi[3] ) const;
+	bool bounds( BodyHandle h, double lo[3], double hi[3] ) const;
 
 	// Every manifold point of the body's contacts in the last step, speculative
 	// ones included, appended to `out` (not cleared); returns how many were
 	// added. A contact is listed by both of its bodies: `contact` tells them
 	// apart.
-	int manifoldPointsByHandle( BodyHandle h, std::vector<ManifoldPointInfo>& out ) const;
+	int manifoldPoints( BodyHandle h, std::vector<ManifoldPointInfo>& out ) const;
 
 	// The total normal impulse (N*s) of the body's contacts in the last step,
 	// leaving out those with the `skipCount` bodies at `skip` (a body's glued
-	// neighbours): what getContactsByHandle's records add up to, without
+	// neighbours): what getContacts's records add up to, without
 	// building them. `ignore` (optional) is asked about the other body of each
 	// contact that is not skipped: true leaves that contact out too.
-	float contactImpulseByHandle( BodyHandle h, const BodyHandle* skip, size_t skipCount,
-								  const std::function<bool( BodyHandle )>* ignore = nullptr ) const;
+	float contactImpulse( BodyHandle h, const BodyHandle* skip, size_t skipCount,
+						  const std::function<bool( BodyHandle )>* ignore = nullptr ) const;
 
 	// The total normal impulse (N*s) of the last step's contacts on each shape of
 	// the body, in the order the shapes were created (a compound's pieces). `out`
@@ -958,7 +958,7 @@ public:
 	// The body's shapes in the order they were created (the order of
 	// contactImpulsesByShape), each as the key a ContactImpulse names it by.
 	// `out` is resized to the shape count; returns it.
-	int shapeKeysByHandle( BodyHandle h, std::vector<uint64_t>& out ) const;
+	int shapeKeys( BodyHandle h, std::vector<uint64_t>& out ) const;
 
 	// Hit events of the last step (pairs that approached faster than
 	// impactMinSpeed).
@@ -1028,7 +1028,7 @@ public:
 	// ---- collision filtering
 	// Set every shape of the body to `f`, but in a field its ShapeOverrides sets
 	// (Box3D re-filters the shape's contacts).
-	void setFilterByHandle( BodyHandle h, const CollisionFilter& f );
+	void setFilter( BodyHandle h, const CollisionFilter& f );
 
 	// Bodies that do not collide with each other: two bodies with the same number
 	// (above 0) never do, whatever their filters allow; a filter can still keep
@@ -1036,8 +1036,8 @@ public:
 	// Only the pairs this changes lose their contacts or are looked for again. Not
 	// during a step.
 	void setNoCollideGroups( const std::vector<std::pair<BodyHandle, int>>& bodies );
-	int noCollideGroupByHandle( BodyHandle h ) const; // 0: none
-	size_t noCollideBodyCount() const;				  // bodies with a number
+	int noCollideGroup( BodyHandle h ) const; // 0: none
+	size_t noCollideBodyCount() const;		  // bodies with a number
 
 	// Push changed settings into the live world. workerCount is kept (it needs a
 	// new world).
@@ -1075,33 +1075,33 @@ public:
 	StepProfile stepProfile() const;
 
 	int recycledContactCount() const; // contacts recycled in the most recent step (0 if no world)
-	bool isAwakeByHandle( BodyHandle h ) const;
+	bool isAwake( BodyHandle h ) const;
 	bool anyAwake() const; // any dynamic or kinematic body awake
 
 	// ---- test-only inspection ---------------------------------------------
 	// Only the tests call these; the plugin does not.
 	// Touching contact points that carried impulse in the last step. `out` is
 	// cleared first.
-	int getContactsByHandle( BodyHandle h, std::vector<ContactPoint>& out ) const;
+	int getContacts( BodyHandle h, std::vector<ContactPoint>& out ) const;
 	// Replaces the user data createBody stored (returned in BodyMove /
 	// ContactPoint).
 	void setBodyUserData( BodyHandle h, void* userData );
 	// Read back what was set. Material is the body's: each field from the first
 	// shape whose ShapeOverrides leaves it to the body (the first shape's when
 	// all set it); 0 / false if unknown.
-	bool getMaterialByHandle( BodyHandle h, float& friction, float& restitution ) const;
-	bool getSurfaceByHandle( BodyHandle h, float& rollingResistance, float tangentVelocity[3] ) const;
-	bool getDampingByHandle( BodyHandle h, float& linear, float& angular ) const;
-	float gravityScaleByHandle( BodyHandle h ) const;
-	bool contactRecyclingByHandle( BodyHandle h ) const;
-	bool isSleepEnabledByHandle( BodyHandle h ) const;
-	bool isEnabledByHandle( BodyHandle h ) const;
-	bool fastRotationByHandle( BodyHandle h ) const;
-	bool fixedRotationByHandle( BodyHandle h ) const;
-	float sleepThresholdByHandle( BodyHandle h ) const;
-	float ccdThresholdByHandle( BodyHandle h ) const;
-	float massByHandle( BodyHandle h ) const;
-	int shapeCountByHandle( BodyHandle h ) const;
+	bool getMaterial( BodyHandle h, float& friction, float& restitution ) const;
+	bool getSurface( BodyHandle h, float& rollingResistance, float tangentVelocity[3] ) const;
+	bool getDamping( BodyHandle h, float& linear, float& angular ) const;
+	float gravityScale( BodyHandle h ) const;
+	bool contactRecycling( BodyHandle h ) const;
+	bool isSleepEnabled( BodyHandle h ) const;
+	bool isEnabled( BodyHandle h ) const;
+	bool fastRotation( BodyHandle h ) const;
+	bool fixedRotation( BodyHandle h ) const;
+	float sleepThreshold( BodyHandle h ) const;
+	float ccdThreshold( BodyHandle h ) const;
+	float mass( BodyHandle h ) const;
+	int shapeCount( BodyHandle h ) const;
 	// Hulls this world holds, hull builds / attempts (b3CreateHull calls) and the
 	// shared cache's bytes.
 	int hullCacheSize() const;
@@ -1208,10 +1208,10 @@ public:
 	static int hullBuildCount();
 
 	// ---- pose and velocity (never pass a stale handle) -----------------------
-	bool getTransformByHandle( BodyHandle h, double outPos[3], float outRotXYZW[4] ) const;
-	bool getVelocityByHandle( BodyHandle h, float outLinear[3], float outAngular[3] ) const;
-	bool setVelocityByHandle( BodyHandle h, const float linear[3], const float angular[3] );
-	bool setTransformByHandle( BodyHandle h, const double pos[3], const float rotXYZW[4] );
+	bool getTransform( BodyHandle h, double outPos[3], float outRotXYZW[4] ) const;
+	bool getVelocity( BodyHandle h, float outLinear[3], float outAngular[3] ) const;
+	bool setVelocity( BodyHandle h, const float linear[3], const float angular[3] );
+	bool setTransform( BodyHandle h, const double pos[3], const float rotXYZW[4] );
 
 	// ---- bodies whose transform follows another body -------------------------
 	// A body parked in a compound (a disabled copy of a piece) is placed by its
@@ -1220,7 +1220,7 @@ public:
 	// brought up to date when something reads it through this API (poses,
 	// states, joint frames, making a joint, enabling it): `refresh(h)` is then
 	// called, once per invalidateLazyPoses(), and should set the body's
-	// transform (setTransformByHandle). Reads may come from several threads:
+	// transform (setTransform). Reads may come from several threads:
 	// refreshes are serialized. A body is made lazy at its current pose.
 	void setLazyPose( BodyHandle h, bool lazy );
 	// Every lazy body's transform may have changed (O(1)).
@@ -1231,7 +1231,7 @@ public:
 	// ---- move events (valid until the next step or a body is removed) --------
 	int getMoveEvents( std::vector<BodyMove>& out ) const; // resizes `out`; returns the count
 	// What createBody stored (null for a body made without any).
-	void* bodyUserDataByHandle( BodyHandle h ) const;
+	void* bodyUserData( BodyHandle h ) const;
 
 	// ---- misc --------------------------------------------------------------
 	static void version( int& major, int& minor, int& revision );

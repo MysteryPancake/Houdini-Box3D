@@ -8,6 +8,7 @@
 #include "core/Box3DDebug.h"
 #include "solver/Box3DAffectors.h"
 #include "solver/Box3DContactExport.h"
+#include "solver/Box3DDiagnostics.h"
 #include "solver/Box3DForces.h"
 #include "solver/Box3DGuide.h"
 #include "solver/Box3DImpacts.h"
@@ -337,10 +338,10 @@ void SIM_SolverBox3D::message( SIM_ObjectArray& objects, const std::string& text
 		addError( objects( 0 ), SIM_MESSAGE, text.c_str(), severity );
 }
 
-void SIM_SolverBox3D::warnCount( SIM_ObjectArray& objects, int n, const std::string& text )
+void SIM_SolverBox3D::report( SIM_ObjectArray& objects, const Diagnostics& diagnostics )
 {
-	if ( n > 0 )
-		message( objects, std::to_string( n ) + " " + text );
+	for ( const std::string& text : diagnostics.messages() )
+		message( objects, text );
 }
 
 int SIM_SolverBox3D::getRequestedCacheSubclass() const
@@ -457,10 +458,9 @@ SIM_Solver::SIM_Result SIM_SolverBox3D::solveStep( SIM_ObjectArray& allObjects, 
 		int before;
 		~AssertReport()
 		{
-			solver.warnCount( objects, b3dop::Box3DWorld::assertCount() - before,
-							  "internal Box3D assertion(s) failed this step and were "
-							  "ignored (details in Houdini's "
-							  "console). Results may be wrong." );
+			Diagnostics asserts;
+			asserts.add( Warning::Box3DAssertion, b3dop::Box3DWorld::assertCount() - before );
+			solver.report( objects, asserts );
 		}
 	} assertReport{ *this, objects, assertsBefore };
 
@@ -539,6 +539,19 @@ SIM_Solver::SIM_Result SIM_SolverBox3D::solveStep( SIM_ObjectArray& allObjects, 
 	}
 
 	std::lock_guard<std::mutex> lock( st->mutex );
+
+	// The step's warnings, shown when it ends however it ends (still under the lock).
+	st->diagnostics.clear();
+	struct WarningReport
+	{
+		SIM_SolverBox3D& solver;
+		SIM_ObjectArray& objects;
+		const Diagnostics& diagnostics;
+		~WarningReport()
+		{
+			solver.report( objects, diagnostics );
+		}
+	} warningReport{ *this, objects, st->diagnostics };
 
 	st->writtenObjects.clear(); // before the step's first write (followSourceSops)
 	{
@@ -645,7 +658,6 @@ SIM_Solver::SIM_Result SIM_SolverBox3D::solveStep( SIM_ObjectArray& allObjects, 
 	st->moveSlots.clear();
 	// One step's move events: the frame's own when there is only one.
 	std::vector<b3dop::BodyMove>& events = substepped ? st->stepEvents : st->moves;
-	ForceStats forceStats;
 	PointForceCarry carry;
 	const bool collectImpactHits = substepped && wantsImpacts( *st );
 	{
@@ -663,7 +675,7 @@ SIM_Solver::SIM_Result SIM_SolverBox3D::solveStep( SIM_ObjectArray& allObjects, 
 			carry.replay = i > 0;
 			const ForceStats fs =
 				applyExternalForces( *st, objects, getForcesWake(), subDt, this, substepped ? &carry : nullptr );
-			forceStats.nonFinite = std::max( forceStats.nonFinite, fs.nonFinite );
+			st->diagnostics.atLeast( Warning::NonFiniteForce, fs.nonFinite );
 		}
 		stepWorld( this, st->world, subDt );
 		// Before the glue reads them; appended across the frame's steps.
@@ -698,8 +710,6 @@ SIM_Solver::SIM_Result SIM_SolverBox3D::solveStep( SIM_ObjectArray& allObjects, 
 		UT_PerfMonAutoSolveEvent e( this, "Stepping Simulation}/{Merging Moves" );
 		mergeMoveEvents( *st, events, st->moveSlots );
 	}
-	warnCount( objects, forceStats.nonFinite,
-			   "body(ies) got a non-finite force or torque from a Force DOP; it was ignored" );
 	B3D_DEBUG_LOG_VERBOSE( "  step: %d contact(s) recycled", st->world.recycledContactCount() );
 	{
 		UT_PerfMonAutoSolveEvent category( this, "Post-Solve" );
@@ -751,19 +761,12 @@ SIM_Solver::SIM_Result SIM_SolverBox3D::solveStep( SIM_ObjectArray& allObjects, 
 		{
 			UT_PerfMonAutoSolveEvent e( this, "Post-Solve}/{Updating Constraint States}/{Writing Sticky Collisions" );
 			// The frame's Glue lines, made into joints by the next step's sync.
-			const StickyStats stats = writeSticky( *st, objects );
-			warnCount( objects, stats.noName,
-					   "sticky collision(s) not made: a piece has no point `name` (or shares one)" );
-			warnCount( objects, stats.noNetwork, "sticky collision(s) not made: no constraint network with Glue data" );
+			writeSticky( *st, objects );
 		}
 		{
 			UT_PerfMonAutoSolveEvent e( this, "Post-Solve}/{Updating Constraint States}/{Updating Pins" );
 			// After the step, as Bullet's pin solver: the lines are made into joints by the next step's sync.
-			const PinStats stats = updatePins( *st, objects );
-			warnCount( objects, stats.noName, "pin(s) not made: a pinned piece has no point `name` (or shares one)" );
-			warnCount( objects, stats.noNetwork,
-					   "pin(s) not made: no constraint network with the Glue, Hard or Soft data a `__pin` of 1, 2 or 3 "
-					   "uses" );
+			updatePins( *st, objects );
 		}
 	}
 	// Contacts are read before the queued point writes, aging and deletions.
@@ -913,9 +916,6 @@ bool SIM_SolverBox3D::syncFromGeometry( SIM_Box3DWorld& worldData, SIM_ObjectArr
 		UT_PerfMonAutoSolveEvent perf( this, "Pre-Solve}/{Updating Colliders" );
 		syncAffectorBodies( *st, objects, affectorCounts, this );
 	}
-	warnCount( objects, affectorCounts.failed + affectorCounts.noGeo,
-			   "affector object(s) have no usable collision geometry (they need "
-			   "polygons, a height field or points) and are ignored" );
 	if ( affectorCounts.added || affectorCounts.removed || affectorCounts.moved )
 		B3D_DEBUG_LOG( "  affectors: %d, +%d built (%d height field, %d plane), %d moved, "
 					   "-%d removed, %d baked, +%d particle spheres (%d refused)",
@@ -992,78 +992,15 @@ bool SIM_SolverBox3D::syncFromGeometry( SIM_Box3DWorld& worldData, SIM_ObjectArr
 		UT_PerfMonAutoSolveEvent e( this, "Pre-Solve}/{Updating Constraints}/{Filtering Glue Contacts" );
 		applyGlueNoCollide( *st );
 	}
-	{
-		warnCount( objects, jointCounts.unknown,
-				   "constraint primitive(s) have a constraint_name that names no "
-				   "Box3D, Glue, Hard, Spring, Soft or Cone Twist constraint "
-				   "relationship and are ignored" );
-		warnCount( objects, jointCounts.typeIgnored,
-				   "constraint primitive(s) on a Box3D joint node have a "
-				   "constraint_type of position or rotation, which is only read for "
-				   "Glue, Hard, Spring, Soft and Cone Twist constraints (the joint "
-				   "type decides what is constrained)" );
-		warnCount( objects, jointCounts.unresolved,
-				   "constraint primitive(s) name a piece or object that does not "
-				   "exist and are ignored" );
-		warnCount( objects, jointCounts.badAnchorId,
-				   "constraint anchor(s) have an anchor_id that is not a point or "
-				   "vertex of the named object and are ignored" );
-		warnCount( objects, jointCounts.anchorNoGeometry,
-				   "constraint anchor(s) have an anchor_id on a body whose "
-				   "geometry could not be read and are ignored" );
-		warnCount( objects, jointCounts.agentAnchors,
-				   "constraint anchor(s) name a crowd agent transform with no "
-				   "ragdoll body on or above it and are ignored" );
-		warnCount( objects, jointCounts.notLines, "constraint primitive(s) are not two-point lines and are ignored" );
-		warnCount( objects, jointCounts.failed,
-				   "constraint primitive(s) could not be made (both ends on the "
-				   "world, or the same body twice)" );
-		if ( jointCounts.created || jointCounts.removed || jointCounts.updated )
-			B3D_DEBUG_LOG( "  joints: %d network(s), +%d made, %d updated, -%d removed "
-						   "(joints now %d)",
-						   jointCounts.networks, jointCounts.created, jointCounts.updated, jointCounts.removed,
-						   st->world.jointCount() );
-	}
+	if ( jointCounts.created || jointCounts.removed || jointCounts.updated )
+		B3D_DEBUG_LOG( "  joints: %d network(s), +%d made, %d updated, -%d removed (joints now %d)",
+					   jointCounts.networks, jointCounts.created, jointCounts.updated, jointCounts.removed,
+					   st->world.jointCount() );
 
 	// The shapes are made: let go of the hulls this sync held (the shared cache
 	// keeps them).
 	st->world.pruneHulls();
 
-	// Node warnings, one per kind with a count. Fallbacks only on the step a
-	// shape is built.
-	for ( const auto& [reason, times] : counts.fallbacks )
-		warnCount( objects, times, "point(s): " + reason );
-	for ( const auto& [reason, times] : counts.objectFallbacks )
-		warnCount( objects, times, "object(s): " + reason );
-	if ( counts.overriddenObjects > 0 )
-	{
-		std::string names;
-		for ( const auto& [dataName, times] : counts.overriddenData )
-			names += ( names.empty() ? "" : ", " ) + dataName;
-		message( objects, "point attribute(s) " + names + " override Box3D Data on " +
-							  std::to_string( counts.overriddenObjects ) +
-							  " object(s): the points' values are used. RBD Packed "
-							  "Object writes these from its own parameters: set "
-							  "them there, or on a Box3D Packed Object" );
-	}
-	for ( const std::string& name : counts.unsupportedObjects )
-		message( objects, name + ": Geometry does not contain any primitive types supported "
-								 "by the solver. Pack the pieces (Pack or Assemble SOP), or "
-								 "use the Box3D Solver SOP, which packs its inputs. The "
-								 "object is not simulated" );
-	warnCount( objects, counts.unpackedPrimPoints,
-			   "point(s) belong to primitives that are not packed and are not "
-			   "simulated (only packed primitives and loose points are)" );
-	warnCount( objects, counts.failed, "point(s) could not be turned into a body and are not simulated" );
-	warnCount( objects, counts.failedObjects, "object(s) could not be turned into a body and are not simulated" );
-	warnCount( objects, counts.duplicates,
-			   "point(s) share an `id` with another point; only the first of each "
-			   "is simulated" );
-	warnCount( objects, counts.badP, "point(s) have a non-finite P and are skipped" );
-	warnCount( objects, counts.badVelocity, "point(s) have a non-finite v or w; it was treated as zero" );
-	warnCount( objects, st->sourceTypeMismatches,
-			   "deforming piece(s) not updated: the source SOP packs them as another primitive type" );
-	warnCount( objects, st->sourceSharedNames, "deforming piece(s) not updated: their `name` is not unique" );
 	if ( counts.dead && !st->deletions.empty() )
 		B3D_DEBUG_LOG( "  sync: %d dead point(s) removed", counts.dead );
 
@@ -1072,8 +1009,11 @@ bool SIM_SolverBox3D::syncFromGeometry( SIM_Box3DWorld& worldData, SIM_ObjectArr
 							   static_cast<int>( objects.entries() ) );
 	// Adds, removals and rebuilds are logged; the rest can repeat every step
 	// (BOX3DDOP_VERBOSE=1).
-	if ( counts.added || counts.edited || counts.retyped || counts.failed || counts.duplicates || counts.badP ||
-		 counts.rebuilt || counts.updated || removed )
+	const int failed = st->diagnostics.count( Warning::PointNoBody );
+	const int duplicates = st->diagnostics.count( Warning::DuplicateId );
+	const int badP = st->diagnostics.count( Warning::NonFiniteP );
+	if ( counts.added || counts.edited || counts.retyped || failed || duplicates || badP || counts.rebuilt ||
+		 counts.updated || removed )
 	{
 		const bool event = counts.added || removed || counts.rebuilt;
 		B3D_DEBUG_LOG_IF( event,
@@ -1081,8 +1021,8 @@ bool SIM_SolverBox3D::syncFromGeometry( SIM_Box3DWorld& worldData, SIM_ObjectArr
 						  "changes, "
 						  "%d shapes rebuilt, %d settings changed, "
 						  "%d failed, %d duplicate ids, %d non-finite P  (bodies now %d)",
-						  counts.added, removed, counts.edited, counts.retyped, counts.rebuilt, counts.updated,
-						  counts.failed, counts.duplicates, counts.badP, st->world.bodyCount() );
+						  counts.added, removed, counts.edited, counts.retyped, counts.rebuilt, counts.updated, failed,
+						  duplicates, badP, st->world.bodyCount() );
 	}
 	return true;
 }
