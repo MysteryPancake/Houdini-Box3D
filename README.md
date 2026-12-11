@@ -57,7 +57,7 @@ Box3D is a completely different solver to Bullet, but I made it feel like Bullet
 
 I recommend using Box3D nodes where possible. Bullet nodes work too, but they get approximated by Box3D equivalents.
 
-Here's some differences you might encounter:
+Here's some differences you'll probably notice:
 
 - Box3D constraints are completely different. If you use Bullet constraints, they get converted to Box3D equivalents.
 - For compound shapes, Box3D allows prim level attributes like friction, bounce and collision shape.
@@ -68,7 +68,7 @@ Here's some differences you might encounter:
 
 ## Documentation
 
-All the nodes also come with a help page. You can view it by pressing the `?` icon in the Parameter Editor.
+All the nodes come with a help page. You can view it by pressing the `?` icon in the Parameter Editor.
 
 - [Packed objects and constraints](docs/nodes.md)
 - [Point attributes](docs/attributes.md)
@@ -89,7 +89,7 @@ All the nodes also come with a help page. You can view it by pressing the `?` ic
 
 ### DOP level
 
-| Node | Use |
+| Node | Description |
 |---|---|
 | Box3D Solver | Equivalent to the Bullet Solver, used to run a Box3D simulation |
 | Box3D Packed Object | Equivalent to RBD Packed Object, used to import packed points to use with the solver |
@@ -160,17 +160,15 @@ cd build
 cpack -G ZIP -C Release
 ```
 
-This makes `Box3D-Houdini-<version>-<system>.zip`. `-C Release` is only needed on Windows.
+This makes `Box3D-Houdini-<version>-<system>.zip`. Extract this into `houdiniX.Y/packages`.
 
-Extract it into `houdiniX.Y/packages` so `Box3D.json` is inside it. It only loads in the Houdini version it was built for.
-
-The zip includes the Box3D Packed Object, Box3D Configure, Box3D Constraint Properties and Box3D Solver SOP nodes if hython was found during the build.
+The zip includes the Box3D Packed Object, Box3D Configure, Box3D Constraint Properties and Box3D Solver SOP nodes (if hython was found during the build).
 
 To test the package, remove the copies the build put in `houdiniX.Y/dso` and `otls` folders.
 
 ## Testing
 
-For testing, build with debug logging (`build.bat debug` or `./build.sh debug`). It's still a Release build.
+For testing, build with debug logging (`build.bat debug` or `./build.sh debug`).
 
 Debug logging prints lots of stuff to the console, which can lag Houdini.
 
@@ -204,8 +202,8 @@ Use `bench.bat --list` to get a list of benchmarks. By default it runs everythin
 bench.bat bench1 bench2 bench3
 ```
 
-Each benchmark keeps its own results, so you can run one again without the others. The chart is saved to `tests/bench/out/latest.svg` and `docs/images/benchmark.svg`.
+Running any benchmark saves a chart to `tests/bench/out/latest.svg` and `docs/images/benchmark.svg`.
 
-Add `--hip-only` to save the benchmarks as .hip files in `examples/bench` instead, with the Box3D DOP and SOP solvers and Bullet side by side.
+Add `--hip-only` to save the benchmarks as .hip files in `examples/bench` instead.
 
 <img src="./docs/images/benchmark.svg">
