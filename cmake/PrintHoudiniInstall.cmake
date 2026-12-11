@@ -1,5 +1,5 @@
-# Prints the install cmake/HoudiniInstall.cmake finds, for the test launchers (tools/dev/b3d.py,
-# tools/find_houdini.bat) when there is no build folder to read it from. Run as
+# Prints the install cmake/HoudiniInstall.cmake finds, for the test launcher (tools/dev/b3d.py)
+# when there is no build folder to read it from. Run as
 #   cmake -P cmake/PrintHoudiniInstall.cmake
 # It prints one line, "-- HFS=<folder>", with an empty folder when there is none.
 

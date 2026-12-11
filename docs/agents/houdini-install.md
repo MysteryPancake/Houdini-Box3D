@@ -39,17 +39,16 @@ that does not parse.
 
 ## The test scripts
 
-* They have no search of their own: `cmake/HoudiniInstall.cmake` is the only one.
+* `tools/dev/b3d.py` does the lookup for them (the `.bat` files only call it).
+* It has no search of its own: `cmake/HoudiniInstall.cmake` is the only one.
 * Order: `Houdini_DIR` (`<HFS>/toolkit/cmake`) in `build/CMakeCache.txt` when the user passed it (it is not
   `B3DOP_AUTO_HOUDINI_DIR`; a cache with no `B3DOP_AUTO_HOUDINI_DIR` line counts as the search's, as in
   `cmake/HoudiniFind.cmake`) or the build was given a `Houdini_ROOT` (cached, holding `HoudiniConfig.cmake`: the configure
   ranks it above `$Houdini_ROOT` and `$HFS`), else the install `$Houdini_ROOT` (`<HFS>/toolkit/cmake`) names, else
   `$HFS`, if it has `toolkit/cmake`, else that cached `Houdini_DIR`, else (no such cache, e.g. a build in another
   folder) the install `cmake -P cmake/PrintHoudiniInstall.cmake` prints, which is that same search (and needs `cmake`
-  on `PATH`: without it, or when that `cmake` fails, they say so and print its error).
-* When `$Houdini_ROOT` or `$HFS` wins over a cached `Houdini_DIR` of another install they warn: hython would load a
+  on `PATH`: without it, or when that `cmake` fails, it says so and prints its error).
+* When `$Houdini_ROOT` or `$HFS` wins over a cached `Houdini_DIR` of another install it warns: hython would load a
   plugin built for another Houdini, or none.
-* `test.bat`, `bench.bat` and `make_examples.bat` call `tools\find_houdini.bat`; `python tools/dev/b3d.py` is the
-  cross-platform launcher with the same lookup. Those two lookups repeat each other: change both together.
 * `cmake_houdini_install` (`tests/cmake/test_houdini_install.cmake`) covers the search's version sorting in CTest
   ([build.md](build.md), "Tests").

@@ -113,7 +113,7 @@ examples/             Not in git: made by make_examples.py, holding only the exa
                       scenes, Box3D and Bullet side by side
 package/              Box3D.json.in: the Houdini package file the build configures; box3d.svg: the node icon, which
                       the build copies to config/Icons as DOP_<node name>.svg for every node
-tools/                A folder per job, and beside them find_houdini.bat (the .bat and .sh helpers):
+tools/                A folder per job:
   assets/             make_assets.py (the four asset builders in one hython, as the build does),
                       make_packed_object.py, make_configure_sop.py, make_constraint_properties_sop.py and
                       make_solver_sop.py (the assets; its inner builders are b3d_solver_*.py, the SOPs' viewer

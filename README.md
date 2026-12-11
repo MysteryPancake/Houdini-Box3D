@@ -37,6 +37,8 @@ There's a bunch of example scenes you can build, also included in the [Releases]
 
 ### Windows
 
+This needs Python on your PATH.
+
 ```shellsession
 make_examples.bat
 ```
@@ -173,6 +175,8 @@ For testing, build with debug logging (`build.bat debug` or `./build.sh debug`).
 Debug logging prints lots of stuff to the console, which can lag Houdini.
 
 ### Houdini tests
+
+The test and benchmark scripts need Python on your PATH.
 
 Use `test.bat --list` to get a list of tests. By default it runs everything, which is slow.
 

@@ -2,16 +2,15 @@
 """Cross-platform launcher: finds Houdini, then runs the Houdini checks, the example scenes or the core tests.
 
     python tools/dev/b3d.py hfs                    print the Houdini install used
-    python tools/dev/b3d.py test [args]            hython tests/houdini/run_tests.py [args]   (test.bat on Windows)
+    python tools/dev/b3d.py test [args]            hython tests/houdini/run_tests.py [args]   (test.bat)
     python tools/dev/b3d.py examples [args]        hython tools/examples/make_examples.py [args] (make_examples.bat)
-    python tools/dev/b3d.py bench [args]           hython tests/houdini/bench.py [args]       (timings, Box3D vs Bullet)
+    python tools/dev/b3d.py bench [args]           hython tests/houdini/bench.py [args]       (bench.bat)
     python tools/dev/b3d.py ctest [args]           ctest --test-dir build [args] (-C <the configuration built last> on Visual Studio)
 
-Houdini is the install the plugin was built with when the user passed it (-DHoudini_DIR in build/CMakeCache.txt, as
-find_houdini.bat reads it, or -DHoudini_ROOT), else the install $Houdini_ROOT (<HFS>/toolkit/cmake) names, else $HFS, if it has the HDK
-(toolkit/cmake), else the cached Houdini_DIR, else the one
-cmake/HoudiniInstall.cmake finds (the build's own search, run with cmake -P). The checks and scenes load the plugin
-from the dso folder: build it first (build.sh / build.bat).
+Houdini is the install the plugin was built with when the user passed it (-DHoudini_DIR in build/CMakeCache.txt, or
+-DHoudini_ROOT), else the install $Houdini_ROOT (<HFS>/toolkit/cmake) names, else $HFS, if it has the HDK
+(toolkit/cmake), else the cached Houdini_DIR, else the one cmake/HoudiniInstall.cmake finds (the build's own search,
+run with cmake -P). The checks and scenes load the plugin from the dso folder: build it first (build.sh / build.bat).
 """
 
 import os
@@ -115,10 +114,13 @@ def run(cmd):
     print(" ".join(cmd), flush=True)
     env = dict(os.environ)
     # Houdini uses %HOME% as its preferences folder when it is set (Git Bash sets it), which would look for
-    # the plugin in C:\Users\<you>\houdiniX.Y instead of Documents\houdiniX.Y. The .bat launchers clear it too.
+    # the plugin in C:\Users\<you>\houdiniX.Y instead of Documents\houdiniX.Y.
     if sys.platform == "win32" and "HOUDINI_USER_PREF_DIR" not in env:
         env.pop("HOME", None)
-    return subprocess.call(cmd, cwd=ROOT, env=env)
+    try:
+        return subprocess.call(cmd, cwd=ROOT, env=env)
+    except KeyboardInterrupt:
+        return 130
 
 
 def main(argv):
@@ -136,6 +138,7 @@ def main(argv):
               "Run from Houdini's command line tools (or `source houdini_setup`), or set HFS.", file=sys.stderr)
         return 1
     print("Using Houdini:", hfs)
+    os.environ["HFS"] = hfs  # the checks and benchmarks read it
     if cmd == "hfs":
         return 0
     exe = hython(hfs)

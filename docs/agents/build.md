@@ -63,9 +63,9 @@ How the project is built, tested and packaged. The digital assets' own notes are
   on every run so a plain build clears a stale ON), `relwithdebinfo` for that configuration (also `BUILD_TYPE` on
   `build.sh`), `--parallel`, and a wipe of `build/` if the repository moved (`build/.configured_from`, rewritten every
   build; CMake refuses a cache from another folder). Any other argument is an error. They do not look for Houdini.
-* `test.bat`, `bench.bat` and `make_examples.bat` find Houdini with `tools\find_houdini.bat`, and
-  `python tools/dev/b3d.py test|examples|bench|ctest|hfs` is the cross-platform launcher (the same lookup, then hython
-  on `tests/houdini/run_tests.py` or `tools/examples/make_examples.py`, or `ctest`). The lookup:
+* `python tools/dev/b3d.py test|examples|bench|ctest|hfs` is the cross-platform launcher: it finds Houdini, then runs
+  hython on `tests/houdini/run_tests.py`, `tools/examples/make_examples.py` or `tests/houdini/bench.py`, or runs
+  `ctest`. `test.bat`, `make_examples.bat` and `bench.bat` call it, so they need `python` on `PATH`. The lookup:
   [houdini-install.md](houdini-install.md).
 
 

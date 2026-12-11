@@ -6,7 +6,7 @@
 # Windows: the registry's active version, else the newest of the installs in the registry and in
 # Program Files\Side Effects Software.
 # Linux: the newest /opt/hfs*. macOS: the newest Houdini in /Applications/Houdini.
-# This is the only search: the test scripts (tools/find_houdini.bat, tools/dev/b3d.py) read the install it chose from
+# This is the only search: the test scripts (tools/dev/b3d.py) read the install it chose from
 # Houdini_DIR in build/CMakeCache.txt.
 
 # The newest of the candidate folders that has toolkit/cmake, or "" when none does. Compares the version in each path
@@ -77,7 +77,7 @@ function(b3dop_find_houdini_install out_var)
     set(found "")
 
     if(WIN32)
-        # The active version first, as tools/find_houdini.bat does: ActiveVersion under HKLM\SOFTWARE\Side Effects
+        # The active version first: ActiveVersion under HKLM\SOFTWARE\Side Effects
         # Software, and that version's folder as InstallPath under ...\Houdini <version>.
         execute_process(
             COMMAND reg query "HKLM\\SOFTWARE\\Side Effects Software" /v ActiveVersion

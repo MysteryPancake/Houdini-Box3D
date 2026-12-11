@@ -101,7 +101,7 @@ The full file-by-file map is [docs/agents/layout.md](docs/agents/layout.md) (the
 * `src/sop/` holds the hidden SOP the Solver SOP asset moves its Geometry output with.
 * `src/sync/` moves Houdini data into the world each step: point and object sync, shapes, joints, compounds, forces,
   affectors, write-back. `Box3DState.h` is the shared state; `Box3DSolverInternal.h` what the solver's parts share.
-* `tools/` holds a folder per job, with the `.bat` / `.sh` helpers beside them: `assets/` (`make_*.py` build the four
+* `tools/` holds a folder per job: `assets/` (`make_*.py` build the four
   digital assets), `examples/` (`make_examples.py`, with `scene_kit.py` and `box3d_samples/`, builds the example scenes
   into `examples/`, a git-ignored folder holding only its output, the tests' saved scenes in `examples/tests/` and the benchmarks'
   in `examples/bench/`) and `dev/` (`check_docs.py` checks the docs against
