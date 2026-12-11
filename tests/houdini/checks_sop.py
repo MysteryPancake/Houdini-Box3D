@@ -205,9 +205,9 @@ def test_solver_sop_initial_bake():
     """As RBD Bullet Solver (RBD Packed Object on the creation frame): a packed piece's orient, pscale
     and scale are baked into its packed transform, with the rest taken before the bake. A 2 x 1 x 1
     box with orient 90 degrees about y and pscale 0.5: the simulated piece is 0.5 wide in x and 1
-    deep in z; its simulation point's orient is that 90 degree turn (the rotation since rest), so the
-    Geometry output, Transform Pieces of the unchanged input, is 1 wide and 2 deep (turned, not
-    scaled, as in Bullet)."""
+    deep in z; its simulation point's orient is that 90 degree turn (the rotation since rest) and its
+    `scale` holds the pscale, so the Geometry output, Transform Pieces of the unchanged input, is 0.5
+    wide and 1 deep too (turned and scaled, as in Bullet)."""
     pieces, names = packed_boxes("sop_bake_pieces", [{"size": (2, 1, 1), "center": (0, 3, 0)}])
     geo = new_geo("sop_bake_in")
     src = create(geo, "object_merge", "pieces")
@@ -235,11 +235,11 @@ def test_solver_sop_initial_bake():
     out, q, sim = play(sop, 2, sample)[2]
     turned = q is not None and close(abs(q[1]), 0.7071, 1e-3) and close(abs(q[3]), 0.7071, 1e-3)
     ok = (sim is not None and close(sim[0], 0.5, 1e-3) and close(sim[1], 1.0, 1e-3) and turned
-          and out is not None and close(out[0], 1.0, 1e-3) and close(out[1], 2.0, 1e-3))
+          and out is not None and close(out[0], 0.5, 1e-3) and close(out[1], 1.0, 1e-3))
     return [Result("solver_sop_initial_bake", Result.PASS if ok else Result.FAIL,
                    f"simulated piece (x, z) extent {sim} (expected (0.5, 1): turned and scaled); simulation point "
                    f"orient {tuple(round(v, 4) for v in q) if q else None} (expected 90 degrees about y); Geometry "
-                   f"output {out} (expected (1, 2): turned only)")]
+                   f"output {out} (expected (0.5, 1): turned and scaled)")]
 
 
 def test_solver_sop_removed_pieces():

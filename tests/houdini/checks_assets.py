@@ -58,12 +58,13 @@ def test_constraint_properties_scaling():
 
     def stiffness(scaling, mode):
         set_parm(cp, ["revolute_stiffnessscaling"], scaling)
-        set_parm(cp, ["transfermode"], mode)
+        set_menu_token(cp, ["transfermode"], mode)
         g = cp.geometry(1)
         return round(g.prims()[0].attribValue("stiffness"), 3) if g and g.findPrimAttrib("stiffness") else None
 
-    got = {"none": stiffness(0, 0), "closest": stiffness(1, 0), "min": stiffness(1, 1), "average": stiffness(1, 2),
-           "max": stiffness(1, 3), "value": stiffness(2, 0), "both": stiffness(3, 0)}
+    # The Transfer Mode tokens are RBD Constraint Properties': Average "2" is listed after Max "3".
+    got = {"none": stiffness(0, "0"), "closest": stiffness(1, "0"), "min": stiffness(1, "1"),
+           "average": stiffness(1, "2"), "max": stiffness(1, "3"), "value": stiffness(2, "0"), "both": stiffness(3, "0")}
     want = {"none": 10.0, "closest": 40.0, "min": 30.0, "average": 45.0, "max": 65.0, "value": 20.0, "both": 80.0}
     ok = got == want
     results = [Result("constraint_properties_scaling", Result.PASS if ok else Result.FAIL,
@@ -140,8 +141,8 @@ def test_constraint_properties_proxy_transfer():
                         ("revolute_stiffnessscaling", 1)):
         set_parm(cp, [name], value)
     got = {}
-    for mode, label in ((0, "closest"), (1, "min"), (3, "max"), (2, "average")):
-        set_parm(cp, ["transfermode"], mode)
+    for mode, label in (("0", "closest"), ("1", "min"), ("3", "max"), ("2", "average")):
+        set_menu_token(cp, ["transfermode"], mode)
         g = cp.geometry(1)
         got[label] = ([round(p.attribValue("stiffness"), 3) for p in g.prims()]
                       if g and g.findPrimAttrib("stiffness") else None)

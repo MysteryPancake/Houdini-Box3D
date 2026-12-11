@@ -681,7 +681,7 @@ def test_bullet_glue_corner():
 
 
 def test_bullet_force_sampling():
-    """A Force DOP's Sample Mode in both solvers. A Drag Force DOP on a 2 x 2 x 2 box going 10 m/s along x, once per
+    """A Force DOP's Sample Mode in both solvers. A Drag Force DOP (Scale Force 100) on a 2 x 2 x 2 box going 10 m/s along x, once per
     mode: RBD Bullet Solver samples every force at a point, so it slows the box the same with Point, Circle and Sphere;
     the Box3D Solver uses the mode, so Circle and Sphere (the force over the body's size) slow it more than Point, and
     its Point matches Bullet's. Passes when Bullet's three agree within 1 percent, the two Points within 5 percent, and
@@ -698,6 +698,8 @@ def test_bullet_force_sampling():
             drag = create(dop, "drag", "drag_force")
             drag.setInput(0, solver)
             set_parm(drag, ["samplemode"], mode)
+            # At the default scale a step's change to v is a few float steps at 10 m/s: rounding hides the match.
+            set_parm(drag, ["forcescale"], 100.0)
             finish(dop, drag)
             vx = step(dop, 7, lambda sim, f: point_attributes(sim, "piece", names[0], ["v"]))[7]["v"][0]
             lost[kind, label] = 10.0 - vx

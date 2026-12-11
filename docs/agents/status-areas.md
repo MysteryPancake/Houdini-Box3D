@@ -98,7 +98,8 @@ What is still to do: [todo.md](todo.md). Index and rules: [CLAUDE.md](../../CLAU
   matching Bullet (measured 2026-12-10):
   * A box dropped on a glued pair or row holds from 0.93 to 1.0 of Bullet's Strength. A pair at 2.4e4, just under
     Box3D's holding Strength, breaks a frame late at Substeps 2 and not at 4 (`glue_row_scene`, no test).
-  * `glue_fracture_vs_bullet`: 0.51 to 1.11 of Bullet's Strength.
+  * `glue_fracture_vs_bullet` (2026-12-11): 0.50 to 1.49 of Bullet's Strength on welds, 0.54 to 0.99 as one body. On
+    welds at Bullet's 1000, Box3D breaks more easily.
   * `bullet_glue_corner`: 54 / 42 / 12 / 0 bonds broken against Bullet's 54 / 47 / 12 / 0.
   * `bullet_glue_materials`: bounce 0.63 against 0.69.
   * A toppled glued column as one body (`glue_compound_kinematic`, INFO) breaks all three bonds by frame 14, Bullet
