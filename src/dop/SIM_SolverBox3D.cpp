@@ -626,110 +626,80 @@ SIM_Solver::SIM_Result SIM_SolverBox3D::solveStep( SIM_ObjectArray& allObjects, 
 
 	// From here the step runs to the end (the write-back is quick), so the cached
 	// result is always a whole step.
-	st->brokenCollected = false;
-	st->hitsCollected = false;
-	st->impactsCollected = false;
-	st->touchEvents.clear();
-	st->impactKeys = n > 1;
-	const char* const kNonFiniteForce = "body(ies) got a non-finite force or torque from a Force DOP; it was "
-										"ignored";
+
+	// Box3D clears its move, joint and hit events and its forces at the start of
+	// every step, so a frame of several carries them across its steps. A frame of
+	// one has nothing to merge: its moves are read straight into st->moves, and
+	// its joints and impacts are read after the step.
+	const bool substepped = n > 1;
 	// Hit events: only the Impact Min Speed filter reads them.
 	const bool wantHits = st->world.settings().impactMinSpeed > 0.0f;
+	st->brokenCollected = substepped;
+	st->brokenThisFrame.clear();
+	st->hitsCollected = wantHits;
+	st->impactsCollected = false;
+	st->impactKeys = substepped;
+	st->touchEvents.clear();
+	if ( substepped )
+		st->moves.clear();
+	st->moveSlots.clear();
+	// One step's move events: the frame's own when there is only one.
+	std::vector<b3dop::BodyMove>& events = substepped ? st->stepEvents : st->moves;
+	ForceStats forceStats;
+	PointForceCarry carry;
+	const bool collectImpactHits = substepped && wantsImpacts( *st );
 	{
 		UT_PerfMonAutoSolveEvent category( this, "Stepping Simulation" );
 	}
-	if ( n == 1 )
-	{ // one step, nothing to merge
+	for ( int i = 0; i < n; ++i )
+	{
+		// Force DOPs go into the bodies for one Box3D step only, so every step
+		// applies them again, the point forces (read and cleared by the first) from
+		// `carry`.
 		beginAccelLimits( *st );
 		if ( getUseForces() )
 		{
 			UT_PerfMonAutoSolveEvent perf( this, "Stepping Simulation}/{Applying Forces" );
-			const ForceStats fs = applyExternalForces( *st, objects, getForcesWake(), subDt, this );
-			warnCount( objects, fs.nonFinite, kNonFiniteForce );
+			carry.replay = i > 0;
+			const ForceStats fs =
+				applyExternalForces( *st, objects, getForcesWake(), subDt, this, substepped ? &carry : nullptr );
+			forceStats.nonFinite = std::max( forceStats.nonFinite, fs.nonFinite );
 		}
 		stepWorld( this, st->world, subDt );
+		// Before the glue reads them; appended across the frame's steps.
+		if ( wantHits )
+			st->world.updateHitEvents( i > 0 );
 		{
 			UT_PerfMonAutoSolveEvent e( this, "Stepping Simulation}/{Glue Hits" );
 			collectGlueHits( *st, this );
 		}
-		if ( wantHits )
-		{
-			st->world.updateHitEvents();
-			st->hitsCollected = true;
-		}
-		collectTouches( *st );
-		collectSticky( *st, objects, false, this ); // the frame's only step: the next sync makes the joints
+		collectTouches( *st ); // every step's events: Box3D clears them
+		// Every step's contacts (one step's impulse is what counts), welded at once before the last step.
+		collectSticky( *st, objects, i + 1 < n, this );
 		{
 			UT_PerfMonAutoSolveEvent e( this, "Stepping Simulation}/{Reading Moves" );
-			st->world.getMoveEvents( st->moves ); // read once: write-back and impacts
-			applyAccelLimits( *st, st->moves, subDt );
-			applySpeedLimits( *st, st->moves );
+			st->world.getMoveEvents( events );
+			applyAccelLimits( *st, events, subDt );
+			applySpeedLimits( *st, events );
 		}
-	}
-	else
-	{
-		st->moves.clear();
-		st->brokenThisFrame.clear();
-		st->brokenCollected = true;
-		// Hit events are cleared every step too; only the speed filter reads them.
-		const bool collectHits = wantHits;
-		st->hitsCollected = collectHits;
-		std::unordered_map<b3dop::BodyHandle, size_t>& slot = st->moveSlots;
-		std::vector<b3dop::BodyMove>& events = st->stepEvents;
-		slot.clear();
-		ForceStats forceStats;
-		PointForceCarry carry;
-		const bool collectImpactHits = wantsImpacts( *st );
-		for ( int i = 0; i < n; ++i )
+		if ( !substepped )
+			break;
+		// A joint over its threshold must not hold through the frame's later steps:
+		// it is destroyed now and kept for jointsAfterStep (once each).
+		breakJointsInStep( *st );
+		// This step's contacts are impacts too (their impulses add up over the
+		// frame).
+		if ( collectImpactHits )
 		{
-			// Force DOPs go into the bodies for one Box3D step only (it clears them
-			// afterwards), so every step applies them again, the point forces (read
-			// and cleared by the first) from `carry`.
-			beginAccelLimits( *st );
-			if ( getUseForces() )
-			{
-				UT_PerfMonAutoSolveEvent perf( this, "Stepping Simulation}/{Applying Forces" );
-				carry.replay = i > 0;
-				const ForceStats fs = applyExternalForces( *st, objects, getForcesWake(), subDt, this, &carry );
-				forceStats.nonFinite = std::max( forceStats.nonFinite, fs.nonFinite );
-			}
-			{
-				stepWorld( this, st->world, subDt );
-				// Before the glue reads them; appended across the frame's steps.
-				if ( collectHits )
-					st->world.updateHitEvents( i > 0 );
-				{
-					UT_PerfMonAutoSolveEvent e( this, "Stepping Simulation}/{Glue Hits" );
-					collectGlueHits( *st, this );
-				}
-				collectTouches( *st ); // every step's events: Box3D clears them
-				// Every step's contacts (one step's impulse is what counts), welded at once before the last step.
-				collectSticky( *st, objects, i + 1 < n, this );
-				{
-					UT_PerfMonAutoSolveEvent e( this, "Stepping Simulation}/{Reading Moves" );
-					st->world.getMoveEvents( events );
-					applyAccelLimits( *st, events, subDt );
-					applySpeedLimits( *st, events );
-				}
-				// Joint events are cleared by the next step too, and a joint over its
-				// threshold must not hold through the frame's later steps: it is
-				// destroyed now and kept for jointsAfterStep (once each).
-				breakJointsInStep( *st );
-				// This step's contacts are impacts too (their impulses add up over
-				// the frame).
-				if ( collectImpactHits )
-				{
-					UT_PerfMonAutoSolveEvent e( this, "Stepping Simulation}/{Collecting Contacts" );
-					collectImpacts( *st, i > 0 );
-				}
-			}
-			// Box3D clears its move events every step, so merge them: the last
-			// event of a body is its final pose (and its fell-asleep flag).
-			UT_PerfMonAutoSolveEvent e( this, "Stepping Simulation}/{Merging Moves" );
-			mergeMoveEvents( *st, events, slot );
+			UT_PerfMonAutoSolveEvent e( this, "Stepping Simulation}/{Collecting Contacts" );
+			collectImpacts( *st, i > 0 );
 		}
-		warnCount( objects, forceStats.nonFinite, kNonFiniteForce );
+		// The last event of a body is its final pose (and its fell-asleep flag).
+		UT_PerfMonAutoSolveEvent e( this, "Stepping Simulation}/{Merging Moves" );
+		mergeMoveEvents( *st, events, st->moveSlots );
 	}
+	warnCount( objects, forceStats.nonFinite,
+			   "body(ies) got a non-finite force or torque from a Force DOP; it was ignored" );
 	B3D_DEBUG_LOG_VERBOSE( "  step: %d contact(s) recycled", st->world.recycledContactCount() );
 	{
 		UT_PerfMonAutoSolveEvent category( this, "Post-Solve" );

@@ -128,18 +128,6 @@ const Box3DJointNetwork* pickPinNetwork( const Box3DSharedState& st, int objectI
 	return best;
 }
 
-const SIM_Geometry* readableNetwork( const Box3DSharedState& st, SIM_ObjectArray& objects,
-									 const Box3DJointNetwork& net )
-{
-	const SIM_Object* obj = box3dObjectById( objects, net.objectId );
-	if ( !obj )
-		return nullptr;
-	NetworkSource src;
-	src.inGroup = net.inGroup;
-	src.relName = net.relName;
-	return networkGeometry( *obj, src );
-}
-
 // What a plan depends on: the bodies and their names, the pinned points, and each network's pin lines, `broken`
 // group, names and primitive count (a network read again from its SOP every step loses the lines the solver added).
 // Summed, so the order the maps keep does not matter.
@@ -149,28 +137,18 @@ uint64_t pinStateKey( const Box3DSharedState& st, SIM_ObjectArray& objects )
 	for ( const auto& [id, os] : st.objectSync )
 		if ( os.visited == st.syncStamp && !os.pins.empty() )
 			h += b3dop::mixHash( static_cast<uint64_t>( id ), os.pinSig );
-	for ( const auto& [key, net] : st.jointNetworks )
-	{
-		if ( net.visited != st.syncStamp )
-			continue;
-		const SIM_Geometry* geo = readableNetwork( st, objects, net );
-		if ( !geo )
-			continue;
-		SIM_GeometryAutoReadLock lock( geo );
-		const GU_Detail* gdp = lock.getGdp();
-		if ( !gdp )
-			continue;
-		const GA_PrimitiveGroup* grp = gdp->findPrimitiveGroup( kPinGroup );
-		const GA_PrimitiveGroup* broken = gdp->findPrimitiveGroup( kBrokenGroup );
-		const GA_Attribute* name = gdp->findPointAttribute( "name" );
+	forEachNetworkGeometry( st, objects, [&h]( uint64_t key, const Box3DJointNetwork& net, const GU_Detail& gdp ) {
+		const GA_PrimitiveGroup* grp = gdp.findPrimitiveGroup( kPinGroup );
+		const GA_PrimitiveGroup* broken = gdp.findPrimitiveGroup( kBrokenGroup );
+		const GA_Attribute* name = gdp.findPointAttribute( "name" );
 		uint64_t n = b3dop::mixHash( b3dop::kHashSeed, key );
 		n = b3dop::mixHash( n, grp ? static_cast<uint64_t>( grp->getDataId() ) + 1 : 0 );
 		n = b3dop::mixHash( n, broken ? static_cast<uint64_t>( broken->getDataId() ) + 1 : 0 );
 		n = b3dop::mixHash( n, name ? static_cast<uint64_t>( name->getDataId() ) + 1 : 0 );
-		n = b3dop::mixHash( n, static_cast<uint64_t>( gdp->getNumPrimitives() ) );
+		n = b3dop::mixHash( n, static_cast<uint64_t>( gdp.getNumPrimitives() ) );
 		n = b3dop::mixHash( n, static_cast<uint64_t>( net.kinds.size() ) );
 		h += n;
-	}
+	} );
 	return h;
 }
 
@@ -200,22 +178,12 @@ struct NetworkWrites
 
 void readPinLines( const Box3DSharedState& st, SIM_ObjectArray& objects, std::vector<PinLine>& out )
 {
-	for ( const auto& [key, net] : st.jointNetworks )
-	{
-		if ( net.visited != st.syncStamp )
-			continue;
-		const SIM_Geometry* geo = readableNetwork( st, objects, net );
-		if ( !geo )
-			continue;
-		SIM_GeometryAutoReadLock lock( geo );
-		const GU_Detail* gdp = lock.getGdp();
-		if ( !gdp )
-			continue;
-		const GA_PrimitiveGroup* grp = gdp->findPrimitiveGroup( kPinGroup );
+	forEachNetworkGeometry( st, objects, [&out]( uint64_t key, const Box3DJointNetwork&, const GU_Detail& gdp ) {
+		const GA_PrimitiveGroup* grp = gdp.findPrimitiveGroup( kPinGroup );
 		if ( !grp || grp->isEmpty() )
-			continue;
-		const GA_ROHandleS nameH( gdp, GA_ATTRIB_POINT, "name" );
-		const GA_PrimitiveGroup* broken = gdp->findPrimitiveGroup( kBrokenGroup );
+			return;
+		const GA_ROHandleS nameH( &gdp, GA_ATTRIB_POINT, "name" );
+		const GA_PrimitiveGroup* broken = gdp.findPrimitiveGroup( kBrokenGroup );
 		const GA_Range lineRange( *grp );
 		for ( GA_Iterator it( lineRange ); !it.atEnd(); ++it )
 		{
@@ -225,15 +193,15 @@ void readPinLines( const Box3DSharedState& st, SIM_ObjectArray& objects, std::ve
 			line.prim = prim;
 			line.live = !( broken && broken->containsOffset( prim ) );
 			if ( nameH.isValid() )
-				for ( GA_Size k = 0; k < gdp->getPrimitiveVertexCount( prim ) && line.piece.empty(); ++k )
+				for ( GA_Size k = 0; k < gdp.getPrimitiveVertexCount( prim ) && line.piece.empty(); ++k )
 				{
-					const char* name = nameH.get( gdp->vertexPoint( gdp->getPrimitiveVertexOffset( prim, k ) ) );
+					const char* name = nameH.get( gdp.vertexPoint( gdp.getPrimitiveVertexOffset( prim, k ) ) );
 					if ( name && *name )
 						line.piece = name;
 				}
 			out.push_back( std::move( line ) );
 		}
-	}
+	} );
 }
 
 // Appends the pins' lines to `gdp`, in kPinGroup: point 0 on the piece, point 1 the world (Bullet's order), both at the
@@ -250,26 +218,14 @@ void writePinLines( GU_Detail* gdp, const std::vector<PinAdd>& adds, const b3dop
 		soft = soft || a.type == b3dop::SideFXType::Soft;
 		positioned = positioned || a.type != b3dop::SideFXType::Glue;
 	}
-	const auto ensureFloatPrim = [&]( const char* name ) {
-		if ( !gdp->findPrimitiveAttribute( name ) )
-			gdp->addFloatTuple( GA_ATTRIB_PRIMITIVE, name, 1,
-								GA_Defaults( static_cast<double>( b3dop::kUnsetFloat ) ) );
+	const auto ensureFloatPrim = [gdp]( const char* name ) {
+		ensureFloatPrimAttribute( gdp, name, 1, static_cast<double>( b3dop::kUnsetFloat ) );
 	};
-	if ( !gdp->findPointAttribute( "name" ) )
-		gdp->addStringTuple( GA_ATTRIB_POINT, "name", 1 );
-	if ( !gdp->findPrimitiveAttribute( kConstraintName ) )
-		gdp->addStringTuple( GA_ATTRIB_PRIMITIVE, kConstraintName, 1 );
+	ensureLineAttributes( gdp );
 	if ( glue )
 	{
 		ensureFloatPrim( "strength" );
-		if ( !gdp->findPointAttribute( kCurrentP ) )
-			gdp->addFloatTuple( GA_ATTRIB_POINT, kCurrentP, 3, GA_Defaults( 0.0 ) );
-		if ( !gdp->findPointAttribute( kCurrentOrient ) )
-		{
-			gdp->addFloatTuple( GA_ATTRIB_POINT, kCurrentOrient, 4, GA_Defaults( 0.0 ) );
-			if ( GA_Attribute* a = gdp->findPointAttribute( kCurrentOrient ) )
-				a->setTypeInfo( GA_TYPE_QUATERNION );
-		}
+		ensureCurrentFrameAttributes( gdp );
 	}
 	if ( positioned )
 	{
@@ -351,15 +307,9 @@ void writePinLines( GU_Detail* gdp, const std::vector<PinAdd>& adds, const b3dop
 			primIdH.set( prim, -1 );
 		grp->addOffset( prim );
 	}
-	for ( GA_Attribute* attr :
-		  { gdp->getP(), gdp->findPointAttribute( "name" ), gdp->findPointAttribute( "orient" ),
-			gdp->findPointAttribute( kCurrentP ), gdp->findPointAttribute( kCurrentOrient ),
-			gdp->findPrimitiveAttribute( kConstraintName ), gdp->findPrimitiveAttribute( jointsync::kConstraintType ),
-			gdp->findPrimitiveAttribute( "strength" ), gdp->findPrimitiveAttribute( "restlength" ),
-			gdp->findPrimitiveAttribute( "stiffness" ), gdp->findPrimitiveAttribute( "dampingratio" ),
-			gdp->findPrimitiveAttribute( kPrimId ) } )
-		if ( attr )
-			attr->bumpDataId();
+	bumpLineDataIds( gdp, { "name", "orient", kCurrentP, kCurrentOrient },
+					 { kConstraintName, jointsync::kConstraintType, "strength", "restlength", "stiffness",
+					   "dampingratio", kPrimId } );
 	grp->bumpDataId();
 }
 
@@ -466,11 +416,7 @@ PinStats planPins( Box3DSharedState& st, SIM_ObjectArray& objects )
 		if ( netIt == st.jointNetworks.end() )
 			continue;
 		Box3DJointNetwork& net = netIt->second;
-		SIM_Object* obj = box3dObjectById( objects, net.objectId );
-		NetworkSource src;
-		src.inGroup = net.inGroup;
-		src.relName = net.relName;
-		SIM_GeometryCopy* geo = obj ? writableNetworkGeometry( *obj, src ) : nullptr;
+		SIM_GeometryCopy* geo = writableNetworkGeometry( objects, net );
 		if ( !geo )
 		{
 			stats.noNetwork += static_cast<int>( write.adds.size() );
@@ -488,10 +434,7 @@ PinStats planPins( Box3DSharedState& st, SIM_ObjectArray& objects )
 		// Held once their lines are written: a piece whose line could not be is left alone.
 		for ( const PinAdd& a : write.adds )
 			st.pinHeld.push_back( a.entry );
-		// The whole network to read next step: the fingerprint is not ours to keep.
-		net.fingerprint = 0;
-		net.valueKnown = false;
-		net.appended.clear();
+		rereadNetwork( net );
 	}
 	st.pinLines = lines.size() - released + added > 0;
 	return stats;

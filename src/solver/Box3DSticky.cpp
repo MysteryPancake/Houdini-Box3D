@@ -110,30 +110,16 @@ uint64_t partyOfAnchor( const jointsync::AnchorBody& b )
 uint64_t stickyStateKey( Box3DSharedState& st, SIM_ObjectArray& objects )
 {
 	uint64_t h = b3dop::mixHash( b3dop::kHashSeed, st.bodyVersion );
-	for ( const auto& [key, net] : st.jointNetworks )
-	{
-		if ( net.visited != st.syncStamp )
-			continue;
-		const SIM_Object* obj = box3dObjectById( objects, net.objectId );
-		NetworkSource src;
-		src.inGroup = net.inGroup;
-		src.relName = net.relName;
-		const SIM_Geometry* geo = obj ? networkGeometry( *obj, src ) : nullptr;
-		if ( !geo )
-			continue;
-		SIM_GeometryAutoReadLock lock( geo );
-		const GU_Detail* gdp = lock.getGdp();
-		if ( !gdp )
-			continue;
-		const GA_PrimitiveGroup* grp = gdp->findPrimitiveGroup( kStickyGroup );
-		const GA_PrimitiveGroup* broken = gdp->findPrimitiveGroup( kBrokenGroup );
-		const GA_Attribute* name = gdp->findPointAttribute( "name" );
+	forEachNetworkGeometry( st, objects, [&h]( uint64_t key, const Box3DJointNetwork&, const GU_Detail& gdp ) {
+		const GA_PrimitiveGroup* grp = gdp.findPrimitiveGroup( kStickyGroup );
+		const GA_PrimitiveGroup* broken = gdp.findPrimitiveGroup( kBrokenGroup );
+		const GA_Attribute* name = gdp.findPointAttribute( "name" );
 		h = b3dop::mixHash( h, key );
 		h = b3dop::mixHash( h, grp ? static_cast<uint64_t>( grp->getDataId() ) + 1 : 0 );
 		h = b3dop::mixHash( h, broken ? static_cast<uint64_t>( broken->getDataId() ) + 1 : 0 );
 		h = b3dop::mixHash( h, name ? static_cast<uint64_t>( name->getDataId() ) + 1 : 0 );
-		h = b3dop::mixHash( h, static_cast<uint64_t>( gdp->getNumPrimitives() ) );
-	}
+		h = b3dop::mixHash( h, static_cast<uint64_t>( gdp.getNumPrimitives() ) );
+	} );
 	return h;
 }
 
@@ -142,39 +128,23 @@ uint64_t stickyStateKey( Box3DSharedState& st, SIM_ObjectArray& objects )
 void countExistingLines( Box3DSharedState& st, SIM_ObjectArray& objects, StickyCounts& counts )
 {
 	jointsync::Anchors anchors( st, objects );
-	for ( const auto& [key, net] : st.jointNetworks )
-	{
-		if ( net.visited != st.syncStamp )
-			continue;
-		const SIM_Object* obj = box3dObjectById( objects, net.objectId );
-		if ( !obj )
-			continue;
-		NetworkSource src;
-		src.inGroup = net.inGroup;
-		src.relName = net.relName;
-		const SIM_Geometry* geo = networkGeometry( *obj, src );
-		if ( !geo )
-			continue;
-		SIM_GeometryAutoReadLock lock( geo );
-		const GU_Detail* gdp = lock.getGdp();
-		if ( !gdp )
-			continue;
-		const GA_PrimitiveGroup* grp = gdp->findPrimitiveGroup( kStickyGroup );
-		const GA_ROHandleS nameH( gdp, GA_ATTRIB_POINT, "name" );
+	forEachNetworkGeometry( st, objects, [&]( uint64_t, const Box3DJointNetwork&, const GU_Detail& gdp ) {
+		const GA_PrimitiveGroup* grp = gdp.findPrimitiveGroup( kStickyGroup );
+		const GA_ROHandleS nameH( &gdp, GA_ATTRIB_POINT, "name" );
 		if ( !grp || !nameH.isValid() )
-			continue;
-		const GA_PrimitiveGroup* broken = gdp->findPrimitiveGroup( kBrokenGroup );
+			return;
+		const GA_PrimitiveGroup* broken = gdp.findPrimitiveGroup( kBrokenGroup );
 		const GA_Range lineRange( *grp );
 		for ( GA_Iterator it( lineRange ); !it.atEnd(); ++it )
 		{
 			const GA_Offset prim = *it;
-			if ( ( broken && broken->contains( prim ) ) || gdp->getPrimitiveVertexCount( prim ) != 2 )
+			if ( ( broken && broken->contains( prim ) ) || gdp.getPrimitiveVertexCount( prim ) != 2 )
 				continue;
 			uint64_t party[2];
 			bool ok = true;
 			for ( int k = 0; k < 2 && ok; ++k )
 			{
-				const GA_Offset pt = gdp->vertexPoint( gdp->getPrimitiveVertexOffset( prim, k ) );
+				const GA_Offset pt = gdp.vertexPoint( gdp.getPrimitiveVertexOffset( prim, k ) );
 				const char* name = nameH.get( pt );
 				jointsync::AnchorBody body;
 				ok = anchors.resolve( name ? name : "", body );
@@ -184,7 +154,7 @@ void countExistingLines( Box3DSharedState& st, SIM_ObjectArray& objects, StickyC
 			if ( ok )
 				counts.add( party[0], party[1] );
 		}
-	}
+	} );
 }
 
 // Where a pair's lines go. The pair's own object's internal network when both are in one object (Use Internal
@@ -266,42 +236,17 @@ UT_Vector3D restAnchor( const b3dop::Box3DWorld& world, const Box3DBodyMirror* p
 bool writeLines( GU_Detail* gdp, const std::vector<const Box3DStickyLine*>& lines, const b3dop::Box3DWorld& world,
 				 std::vector<GA_Offset>& made )
 {
-	bool added = false;
-	const auto ensureStringPoint = [&]( const char* name ) {
-		if ( gdp->findPointAttribute( name ) )
-			return;
-		gdp->addStringTuple( GA_ATTRIB_POINT, name, 1 );
-		added = true;
-	};
-	const auto ensureFloatPoint = [&]( const char* name, int size, bool quat ) {
-		if ( gdp->findPointAttribute( name ) )
-			return;
-		added = true;
-		gdp->addFloatTuple( GA_ATTRIB_POINT, name, size, GA_Defaults( 0.0 ) );
-		if ( quat )
-			if ( GA_Attribute* a = gdp->findPointAttribute( name ) )
-				a->setTypeInfo( GA_TYPE_QUATERNION );
-	};
-	const auto ensureFloatPrim = [&]( const char* name, int size, double def ) {
-		if ( gdp->findPrimitiveAttribute( name ) )
-			return;
-		gdp->addFloatTuple( GA_ATTRIB_PRIMITIVE, name, size, GA_Defaults( def ) );
-		added = true;
-	};
-	ensureStringPoint( "name" );
-	ensureFloatPoint( kCurrentP, 3, false );
-	ensureFloatPoint( kCurrentOrient, 4, true );
-	if ( !gdp->findPrimitiveAttribute( kConstraintName ) )
-	{
-		gdp->addStringTuple( GA_ATTRIB_PRIMITIVE, kConstraintName, 1 );
-		added = true;
-	}
+	bool added = ensureLineAttributes( gdp );
+	added = ensureCurrentFrameAttributes( gdp ) || added;
 	// A line without `strength` keeps its node's (Glue's rule for an unset attribute).
-	ensureFloatPrim( "strength", 1, static_cast<double>( b3dop::kUnsetFloat ) );
-	ensureFloatPrim( "collision_depth", 1, 0.0 );
-	ensureFloatPrim( "collision_impulse", 1, 0.0 );
-	ensureFloatPrim( "collision_pos", 3, 0.0 );
-	ensureFloatPrim( "collision_normal", 3, 0.0 );
+	const auto ensure = [gdp, &added]( const char* name, int size, double def ) {
+		added = ensureFloatPrimAttribute( gdp, name, size, def ) || added;
+	};
+	ensure( "strength", 1, static_cast<double>( b3dop::kUnsetFloat ) );
+	ensure( "collision_depth", 1, 0.0 );
+	ensure( "collision_impulse", 1, 0.0 );
+	ensure( "collision_pos", 3, 0.0 );
+	ensure( "collision_normal", 3, 0.0 );
 
 	GA_RWHandleV3D pH( gdp->getP() );
 	GA_RWHandleV3D currentPH( gdp, GA_ATTRIB_POINT, kCurrentP );
@@ -360,14 +305,9 @@ bool writeLines( GU_Detail* gdp, const std::vector<const Box3DStickyLine*>& line
 		fresh->addOffset( prim );
 		made.push_back( prim );
 	}
-	for ( GA_Attribute* a :
-		  { gdp->getP(), gdp->findPointAttribute( kCurrentP ), gdp->findPointAttribute( kCurrentOrient ),
-			gdp->findPointAttribute( "orient" ), gdp->findPointAttribute( "name" ),
-			gdp->findPrimitiveAttribute( kConstraintName ), gdp->findPrimitiveAttribute( "strength" ),
-			gdp->findPrimitiveAttribute( "collision_depth" ), gdp->findPrimitiveAttribute( "collision_impulse" ),
-			gdp->findPrimitiveAttribute( "collision_pos" ), gdp->findPrimitiveAttribute( "collision_normal" ) } )
-		if ( a )
-			a->bumpDataId();
+	bumpLineDataIds(
+		gdp, { kCurrentP, kCurrentOrient, "orient", "name" },
+		{ kConstraintName, "strength", "collision_depth", "collision_impulse", "collision_pos", "collision_normal" } );
 	all->bumpDataId();
 	fresh->bumpDataId();
 	return added;
@@ -540,11 +480,7 @@ void decideHits( Box3DSharedState& st, SIM_ObjectArray& objects, bool weld, cons
 		// The frame's first ask copies the network's geometry for writing (the simulation cache keeps last frame's).
 		UT_PerfMonAutoSolveEvent copy(
 			solver, "Stepping Simulation}/{Sticky Collisions}/{Deciding}/{Making Lines}/{Copying Geometry" );
-		SIM_Object* obj = box3dObjectById( objects, net->objectId );
-		NetworkSource src;
-		src.inGroup = net->inGroup;
-		src.relName = net->relName;
-		const bool ok = obj && writableNetworkGeometry( *obj, src );
+		const bool ok = writableNetworkGeometry( objects, *net ) != nullptr;
 		writable.emplace_back( net, ok );
 		return ok;
 	};
@@ -925,11 +861,7 @@ StickyStats writeSticky( Box3DSharedState& st, SIM_ObjectArray& objects )
 			return;
 		}
 		Box3DJointNetwork& net = netIt->second;
-		SIM_Object* obj = box3dObjectById( objects, net.objectId );
-		NetworkSource src;
-		src.inGroup = net.inGroup;
-		src.relName = net.relName;
-		SIM_GeometryCopy* geo = obj ? writableNetworkGeometry( *obj, src ) : nullptr;
+		SIM_GeometryCopy* geo = writableNetworkGeometry( objects, net );
 		if ( !geo )
 			return;
 		// With nothing else changed since the network's fingerprint was taken (a full read still to come zeroes it)
@@ -941,47 +873,24 @@ StickyStats writeSticky( Box3DSharedState& st, SIM_ObjectArray& objects )
 			GU_Detail* gdp = &lock.getGdp();
 			if ( lines )
 			{
-				const bool unchanged = net.fingerprint != 0 && networkFingerprint( gdp ) == net.fingerprint;
+				const bool unchanged = networkAsRead( net, gdp );
 				appendOnly = !writeLines( gdp, *lines, st.world, made ) && unchanged;
 			}
 			else if ( GA_PrimitiveGroup* old = gdp->findPrimitiveGroup( kNewStickyGroup ) )
 				gdp->destroyPrimitiveGroup( old );
 		}
+		if ( lines )
+			st.stickyNewNets.insert( key );
+		else
+			st.stickyNewNets.erase( key );
 		if ( lines && !appendOnly )
 		{
-			// The whole network to read next step: the fingerprint is not ours to keep.
-			net.fingerprint = 0;
-			net.valueKnown = false;
-			net.appended.clear();
-			st.stickyNewNets.insert( key );
+			rereadNetwork( net );
+			return;
 		}
-		else
-		{
-			// Dropping the marker group adds no joint, and the new lines are read on their own: neither is an edit,
-			// so record the geometry as it is now.
-			if ( lines )
-			{
-				st.stickyNewNets.insert( key );
-				net.appended.insert( net.appended.end(), made.begin(), made.end() );
-			}
-			else
-				st.stickyNewNets.erase( key );
-			// (a full read still to come stays to come)
-			const SIM_Geometry* rgeo = net.fingerprint != 0 ? networkGeometry( *obj, src ) : nullptr;
-			if ( rgeo )
-			{
-				SIM_GeometryAutoReadLock rlock( rgeo );
-				if ( const GU_Detail* rgdp = rlock.getGdp() )
-				{
-					net.fingerprint = networkFingerprint( rgdp );
-					if ( net.trackValues )
-					{
-						net.valueHash = networkValueHash( rgdp );
-						net.valueKnown = true;
-					}
-				}
-			}
-		}
+		// Dropping the marker group adds no joint, and the new lines are read on their own: neither is an edit.
+		net.appended.insert( net.appended.end(), made.begin(), made.end() );
+		keepNetworkRead( objects, net );
 	};
 	for ( const uint64_t key : networkOrder )
 		writeNetwork( key, &byNetwork[key] );

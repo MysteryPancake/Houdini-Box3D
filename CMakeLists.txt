@@ -211,6 +211,7 @@ add_library(Box3DDOP SHARED
     src/solver/joints/Box3DJointAnchors.cpp
     src/solver/joints/Box3DJointRead.cpp
     src/solver/joints/Box3DJointNetwork.h
+    src/solver/joints/Box3DJointNetwork.cpp
     src/solver/joints/Box3DJointBreak.cpp
     src/solver/joints/Box3DJointThresholds.cpp
     src/solver/Box3DGlueEstimate.cpp

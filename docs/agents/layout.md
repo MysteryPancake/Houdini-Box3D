@@ -99,13 +99,15 @@ src/                  The include root: includes are written "core/Box3DWorld.h"
                              and networks
       Box3DJointSync.*       Constraint networks -> Box3D joints: the pass that makes, updates and removes joints,
                              `syncJoints`, the Glue lists
-      Box3DJointRead.cpp     Reading a network: its geometry and fingerprint, settings and SideFX attributes, the
+      Box3DJointRead.cpp     Reading a network: its fingerprint, settings and SideFX attributes, the
                              table of constraint kinds
       Box3DJointAnchors.cpp  Where a joint's anchors are (point / vertex / fragment anchors, rest frames)
-      Box3DJointSyncInternal.h  What those three share (namespace `jointsync`); only they include it
+      Box3DJointSyncInternal.h  What those three share (namespace `jointsync`); the network access, sticky and pins
+                             use it too
       Box3DJointBreak.cpp    After the step: Glue, breaking, feedback and live frames written onto the networks
       Box3DJointThresholds.cpp  Break Thresholds: a network's entries from its SOP, the primitives they take
-      Box3DJointNetwork.h    What those two share: attribute names, network geometry and fingerprint helpers
+      Box3DJointNetwork.*    What every reader and writer of networks shares (sticky and pins too): attribute names,
+                             network geometry, what the next sync makes of our writes, the lines the solver appends
     compound/           Glued groups run as one body (`gluecompound`)
       Box3DCompoundState.h   Compound members and the compound (glued groups run as one body)
       Box3DCompoundSync.*    Glued groups as one compound body (`gluecompound`): merge, dissolve, shrink,

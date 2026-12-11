@@ -33,6 +33,9 @@ The core joint API: [joints.md](joints.md). Index and rules: [CLAUDE.md](../../C
   some anchor did not resolve (`Box3DJointNetwork::needsBodies`, also set for an anchor that resolves by an object's
   name), a piece was renamed (`nameVersion`), or an affector came or went. Otherwise its joints keep the network's
   `liveStamp`, like skipped objects' bodies.
+* The solver's own writes are not edits. Every writer (`jointsAfterStep`, sticky, pins) reaches a network through
+  `Box3DJointNetwork.h` and, once its write lock is released, calls `keepNetworkRead` (the fingerprint, and the values
+  if tracked, are taken again; one already zeroed stays so) or `rereadNetwork` (the next sync reads all of it).
 * Lines the solver appends itself are read on their own when nothing else changed (`Box3DJointNetwork::appended`,
   `NetworkPass::runAppended`): [sticky.md](sticky.md).
 * Values behind the fingerprint (`networkValueHash`: the same set by value, plus the point and primitive offsets the

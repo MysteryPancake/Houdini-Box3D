@@ -64,34 +64,6 @@ const SIM_ConstraintNetworkRelationship* networkData( const SIM_Relationship* re
 namespace
 {
 
-const SIM_Relationship* findRelationship( const SIM_Object& obj, const NetworkSource& src )
-{
-	return src.relName.empty() ? nullptr : obj.getRelationship( src.inGroup, src.relName.c_str() );
-}
-
-} // namespace
-
-const SIM_Geometry* networkGeometry( const SIM_Object& obj, const NetworkSource& src )
-{
-	if ( src.relName.empty() )
-		return SIM_DATA_GETCONST( obj, kInternalGeometry, SIM_Geometry );
-	const SIM_ConstraintNetworkRelationship* cn = networkData( findRelationship( obj, src ) );
-	return cn ? cn->getGeometry() : nullptr;
-}
-
-SIM_GeometryCopy* writableNetworkGeometry( SIM_Object& obj, const NetworkSource& src )
-{
-	if ( src.relName.empty() )
-		return box3dWritableGeometry( obj, kInternalGeometry );
-	SIM_Relationship* rel = obj.getRelationships( src.inGroup ).findRelationshipByName( src.relName.c_str() );
-	SIM_Data* type = rel ? rel->getRelationshipTypeData() : nullptr;
-	SIM_ConstraintNetworkRelationship* cn = type ? SIM_DATA_CAST( type, SIM_ConstraintNetworkRelationship ) : nullptr;
-	return cn ? cn->getGeometry() : nullptr;
-}
-
-namespace
-{
-
 // A SideFX constraint data's options (b3dop::sideFXParams), over Houdini's
 // defaults. Their classes are not in the HDK: read by name (box3dDataOption).
 b3dop::SideFXSettings readSideFXSettings( const SIM_Data& data, b3dop::SideFXType type )
@@ -153,7 +125,7 @@ std::unordered_map<std::string, Box3DJointKind> networkKinds( const SIM_Object& 
 		roots.push_back( obj.getConstNamedSubData( kInternalGeometry ) );
 		roots.push_back( &obj );
 	}
-	else if ( const SIM_Relationship* rel = findRelationship( obj, src ) )
+	else if ( const SIM_Relationship* rel = networkRelationship( obj, src ) )
 	{
 		roots.push_back( rel );
 		const SIM_ConstraintNetworkRelationship* cn = networkData( rel );

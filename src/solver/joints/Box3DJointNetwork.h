@@ -1,14 +1,16 @@
 // Box3DJointNetwork.h
 //
-// What Box3DJointSync.cpp (reads the networks, makes the joints) and
-// Box3DJointBreak.cpp (after the step) share: the network's attribute names and
-// the helpers that find and fingerprint a network's geometry.
+// What the parts that read or write constraint networks share (the joint sync,
+// the joints after the step, sticky collisions, pins): the network's attribute
+// names and the helpers that find, fingerprint and write a network's geometry.
 #pragma once
 
 #include "core/Box3DJoints.h"
 
 #include <GA/GA_Types.h>
 #include <cstdint>
+#include <functional>
+#include <initializer_list>
 #include <string>
 #include <vector>
 
@@ -21,6 +23,9 @@ class GU_Detail;
 class SIM_Geometry;
 class SIM_GeometryCopy;
 class SIM_Object;
+class SIM_ObjectArray;
+class SIM_Relationship;
+class SIM_Solver;
 
 // The Constraint Network DOP's attribute and group names.
 inline constexpr const char* kConstraintName = "constraint_name";
@@ -79,8 +84,43 @@ void refreshNetworkBreaks( const Box3DBreakClock& clock, Box3DJointNetwork& net 
 void findThresholdBreaks( const Box3DNetworkBreaks& breaks, const Box3DBreakClock& clock, const GU_Detail* gdp,
 						  const std::vector<Box3DJointEntry*>* entries, std::vector<ThresholdHit>& hits );
 
+// Where a network's geometry is, before there is a Box3DJointNetwork
+// (Box3DJointNetwork.cpp, as the helpers below it up to the fingerprint).
+const SIM_Relationship* networkRelationship( const SIM_Object& obj, const NetworkSource& src );
 const SIM_Geometry* networkGeometry( const SIM_Object& obj, const NetworkSource& src );
-SIM_GeometryCopy* writableNetworkGeometry( SIM_Object& obj, const NetworkSource& src );
+
+// A network the sync found (Box3DSharedState::jointNetworks): its geometry, and
+// the geometry to write to (the first ask of a frame copies it). Null: its
+// object or its data is gone.
+const SIM_Geometry* networkGeometry( const SIM_ObjectArray& objects, const Box3DJointNetwork& net );
+SIM_GeometryCopy* writableNetworkGeometry( const SIM_ObjectArray& objects, const Box3DJointNetwork& net );
+// Each network this sync found that has geometry, locked for reading.
+void forEachNetworkGeometry(
+	const Box3DSharedState& st, const SIM_ObjectArray& objects,
+	const std::function<void( uint64_t key, const Box3DJointNetwork& net, const GU_Detail& gdp )>& f );
+
+// The solver's own writes to a network are not edits to it: every writer calls
+// one of these two once its write lock is released. keepNetworkRead when the
+// joints already stand for the new geometry (lines to be read on their own go
+// in Box3DJointNetwork::appended): the fingerprint is taken again, unless a full
+// read is still to come (`solver`: times the hashing in jointsAfterStep's
+// stage). rereadNetwork when the next sync must read the whole network.
+void keepNetworkRead( const SIM_ObjectArray& objects, Box3DJointNetwork& net, const SIM_Solver* solver = nullptr );
+void rereadNetwork( Box3DJointNetwork& net );
+// Nothing changed since the network's fingerprint was last taken (before a
+// write, whether keepNetworkRead can follow it).
+bool networkAsRead( const Box3DJointNetwork& net, const GU_Detail* gdp );
+
+// For the lines the solver appends (sticky collisions, pins). Each makes what
+// the geometry is missing and says whether it added an attribute: point `name`
+// and constraint_name; current_P / current_orient; a float primitive attribute.
+bool ensureLineAttributes( GU_Detail* gdp );
+bool ensureCurrentFrameAttributes( GU_Detail* gdp );
+bool ensureFloatPrimAttribute( GU_Detail* gdp, const char* name, int size, double def );
+// New data ids for P and for each of these attributes that is there.
+void bumpLineDataIds( GU_Detail* gdp, std::initializer_list<const char*> points,
+					  std::initializer_list<const char*> prims );
+
 // Everything the joints are read from: equal fingerprints mean nothing to
 // re-read.
 uint64_t networkFingerprint( const GU_Detail* gdp );

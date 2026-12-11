@@ -1401,10 +1401,6 @@ int jointsAfterStep( Box3DSharedState& st, SIM_ObjectArray& objects, const SIM_S
 		const bool needWrite = anyBroken || st.constraintAgeDt > 0.0f || todo.active > 0;
 		if ( !needWrite && !testAll )
 			continue;
-		SIM_Object* obj = box3dObjectById( objects, net.objectId );
-		NetworkSource src;
-		src.inGroup = net.inGroup;
-		src.relName = net.relName;
 		// Nothing else to write: the thresholds are tested on the geometry as it is
 		// first, so a network they take nothing from is not copied for writing.
 		if ( !needWrite )
@@ -1412,7 +1408,7 @@ int jointsAfterStep( Box3DSharedState& st, SIM_ObjectArray& objects, const SIM_S
 			UT_PerfMonAutoSolveEvent perf(
 				solver, "Post-Solve}/{Updating Constraint States}/{Writing Joints}/{Break Thresholds" );
 			hits.clear();
-			if ( const SIM_Geometry* rgeo = obj ? networkGeometry( *obj, src ) : nullptr )
+			if ( const SIM_Geometry* rgeo = networkGeometry( objects, net ) )
 			{
 				SIM_GeometryAutoReadLock rlock( rgeo );
 				if ( const GU_Detail* rgdp = rlock.getGdp() )
@@ -1422,11 +1418,10 @@ int jointsAfterStep( Box3DSharedState& st, SIM_ObjectArray& objects, const SIM_S
 				continue;
 		}
 		SIM_GeometryCopy* geo = nullptr;
-		if ( obj )
 		{
 			UT_PerfMonAutoSolveEvent perf(
 				solver, "Post-Solve}/{Updating Constraint States}/{Writing Joints}/{Copying Geometry" );
-			geo = writableNetworkGeometry( *obj, src );
+			geo = writableNetworkGeometry( objects, net );
 		}
 		net.writable = geo != nullptr;
 		if ( !geo )
@@ -1449,29 +1444,12 @@ int jointsAfterStep( Box3DSharedState& st, SIM_ObjectArray& objects, const SIM_S
 					broke += applyThresholdBreaks( st, gdp, entries, hits, switched, net.pointWritten );
 			}
 		}
-		// Our own write is not an edit: re-record the fingerprint (the lock is
-		// released). A switched constraint_name is ours too, but must be read:
-		// force a re-read.
-		if ( const SIM_Geometry* rgeo = networkGeometry( *obj, src ) )
-		{
-			SIM_GeometryAutoReadLock rlock( rgeo );
-			if ( const GU_Detail* rgdp = rlock.getGdp() )
-			{
-				net.fingerprint = networkFingerprint( rgdp );
-				if ( net.trackValues )
-				{
-					UT_PerfMonAutoSolveEvent perf(
-						solver, "Post-Solve}/{Updating Constraint States}/{Writing Joints}/{Hashing Values" );
-					net.valueHash = networkValueHash( rgdp );
-					net.valueKnown = true;
-				}
-			}
-		}
+		// A switched constraint_name is our write too, but one to read: the next
+		// sync makes its joint.
 		if ( switched )
-		{
-			net.fingerprint = 0;
-			net.valueKnown = false;
-		}
+			rereadNetwork( net );
+		else
+			keepNetworkRead( objects, net, solver );
 	}
 	return broke;
 }
