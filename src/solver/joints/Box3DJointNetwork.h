@@ -89,7 +89,7 @@ void findThresholdBreaks( const Box3DNetworkBreaks& breaks, const Box3DBreakCloc
 const SIM_Relationship* networkRelationship( const SIM_Object& obj, const NetworkSource& src );
 const SIM_Geometry* networkGeometry( const SIM_Object& obj, const NetworkSource& src );
 
-// A network the sync found (Box3DSharedState::jointNetworks): its geometry, and
+// A network the sync found (Box3DJointState::networks): its geometry, and
 // the geometry to write to (the first ask of a frame copies it). Null: its
 // object or its data is gone.
 const SIM_Geometry* networkGeometry( const SIM_ObjectArray& objects, const Box3DJointNetwork& net );

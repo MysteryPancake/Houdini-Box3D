@@ -2,7 +2,7 @@
 //
 // The solver's joint state: one entry per joint made from a constraint network
 // primitive, the Glue nodes and kinds, and the networks. Box3DSharedState holds
-// them (Box3DState.h).
+// them as `joints` (Box3DJointState; the Glue nodes are in Box3DGlueState).
 #pragma once
 
 #include "core/Box3DBreakRules.h"
@@ -12,6 +12,7 @@
 #include "core/Box3DSideFX.h"
 #include "core/Box3DWorld.h"
 #include "solver/Box3DAttribNames.h"
+#include "solver/Box3DMemory.h"
 
 #include <GA/GA_Types.h>
 #include <GU/GU_DetailHandle.h>
@@ -178,7 +179,7 @@ struct alignas( 64 ) Box3DJointEntry
 	// SideFXJoint::reaim: adjA's position is aimed again every frame
 	// (reaimJoints) along the anchors' current line, `reaimRest` long.
 	bool reaim = false;
-	bool reaimListed = false; // in Box3DSharedState::reaimEntries
+	bool reaimListed = false; // in Box3DJointState::reaimEntries
 	float reaimRest = 0.0f;
 
 	// SideFX Spring: its Hz and damping ratio come from the bodies' masses
@@ -199,7 +200,7 @@ struct alignas( 64 ) Box3DJointEntry
 	}
 };
 
-// The joint entries (Box3DSharedState::joints), found by key. They live in
+// The joint entries (Box3DJointState::table), found by key. They live in
 // blocks: an entry never moves while it exists (it is its Box3D joint's user
 // data, and the Glue lists, the networks' lists and the motor, re-aim and anchor
 // lists point at it), and a network read makes its joints one after another in
@@ -359,7 +360,7 @@ struct Box3DGlueNode
 	b3dop::BodyHandle body = 0;
 	float hits = 0.0f;
 	float estimate = 0.0f;
-	// The nodes it is glued to are Box3DSharedState::gluePartners [partnerFirst, +partnerCount).
+	// The nodes it is glued to are Box3DGlueState::partners [partnerFirst, +partnerCount).
 	int partnerFirst = 0;
 	int partnerCount = 0;
 };
@@ -451,4 +452,67 @@ struct Box3DJointNetwork
 	// offset) by a joint with Box3DJointEntry::wroteAtPoint, what it compares
 	// its anchors with to tell an edit upstream. Only those joints write it.
 	std::vector<b3dop::JointFrame> pointWritten;
+};
+
+// The joints of the constraint networks, Box3DSharedState::joints (Box3DJointSync.cpp and its neighbours).
+struct Box3DJointState
+{
+	// Entries are joint user data, so they must not move (Box3DJointTable keeps them in place).
+	Box3DJointTable table;									  // key: network key + primitive offset
+	std::unordered_map<uint64_t, Box3DJointNetwork> networks; // key: relationship name (or object id)
+	// The joints re-aimed each frame (Box3DJointEntry::reaim), for reaimJoints;
+	// entries stay in place in `table`, so the pointers hold until an entry is
+	// erased (it leaves the list then).
+	std::vector<Box3DJointEntry*> reaimEntries;
+	// The joints on a moving world anchor's body (Box3DJointEntry::anchorBody),
+	// for driveWorldAnchors.
+	std::vector<Box3DJointEntry*> anchorEntries;
+	// Live SideFX Spring joints last step: syncJoints looks for changed masses
+	// only while there are any.
+	size_t springEntries = 0;
+	// The joints a sync made from a network's appended primitives alone (Box3DJointNetwork::appended): any means
+	// the glue graph is made again.
+	std::vector<Box3DJointEntry*> appended;
+	// The joint entries of each network (key: network key) for jointsAfterStep, in primitive order, rebuilt only
+	// after syncJoints erased joints or read a network whole (networkEntriesDirty). The entries a sync added from
+	// appended primitives alone (entriesAppended, made or not) are merged into them in place instead.
+	std::unordered_map<uint64_t, std::vector<Box3DJointEntry*>> networkEntries;
+	bool networkEntriesDirty = true;
+	std::vector<Box3DJointEntry*> entriesAppended;
+	// Joints that went over their threshold in any of this frame's Box3D steps
+	// (Substeps > 1), each destroyed right after the step it broke in
+	// (breakJointsInStep) and listed once, for jointsAfterStep to mark broken.
+	// Used only when brokenCollected is set.
+	std::vector<void*> brokenThisFrame;
+	bool brokenCollected = false;
+	std::vector<void*> stepBroken; // one step's broken joints
+	// The bodies awake after this frame's steps, a flag per b3dop::bodySlot
+	// (markMovedBodies): the joint write-back's quiet check reads it in place of
+	// asking Box3D per joint.
+	std::vector<uint8_t> movedBodies;
+	// Each body's move event in Box3DSharedState::moves this frame, by b3dop::bodySlot
+	// (markMovedBodies; kNoMove: none): the joint write-back places its joints'
+	// frames with the pose the event holds instead of asking Box3D per joint end.
+	static constexpr uint32_t kNoMove = UINT32_MAX;
+	std::vector<uint32_t> movePose;
+
+	void beginFrame( bool substepped )
+	{
+		brokenCollected = substepped;
+		brokenThisFrame.clear();
+	}
+
+	size_t bytes() const
+	{
+		using box3dsolver::bufferBytes;
+		size_t n = table.bytes() + box3dsolver::hashBytes( networks ) + bufferBytes( reaimEntries ) +
+				   bufferBytes( anchorEntries ) + bufferBytes( appended ) + box3dsolver::hashBytes( networkEntries ) +
+				   bufferBytes( entriesAppended ) + bufferBytes( brokenThisFrame ) + bufferBytes( stepBroken ) +
+				   bufferBytes( movedBodies ) + bufferBytes( movePose );
+		for ( const auto& [key, entries] : networkEntries )
+			n += bufferBytes( entries );
+		for ( const auto& [key, net] : networks )
+			n += bufferBytes( net.appended ) + bufferBytes( net.motorEntries ) + bufferBytes( net.pointWritten );
+		return n;
+	}
 };

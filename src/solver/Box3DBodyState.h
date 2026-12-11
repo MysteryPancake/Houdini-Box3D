@@ -97,7 +97,7 @@ struct Box3DBodyMirror : Box3DBodyPose
 	bool glueEdited = false;
 	// The `compound_id` last queued for the point (-1 shown, -2 never queued).
 	int compoundShown = -2;
-	bool compoundListed = false; // in Box3DSharedState::compoundIdKeys
+	bool compoundListed = false; // in Box3DCompoundState::idKeys
 	bool animated = false;		 // inactive + `animated`: kinematic, follows its point
 	bool driven = false;		 // given a target last step (velocity to clear)
 	// `animated` only as a source-moved `deforming` piece (kSourceDeformMoved): its point is not marked

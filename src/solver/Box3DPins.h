@@ -14,7 +14,7 @@ namespace box3dsolver
 // Pins (Box3DPins.cpp), as RBD Bullet Solver's pin solver: a piece whose point `__pin` is 1 (Glue), 2 (Hard) or 3
 // (Soft) gets a constraint line from the world in the `pinconstraints` group, and while it holds its velocity is
 // zeroed; at 0 the line goes into `broken` and leaves the group. readPinsOf reads the attribute (when its data id
-// changed), refreshPins sets `anyPins`, updatePins, after the step, adds and releases the lines and zeroes the held
+// changed), refreshPins sets `pins.any`, updatePins, after the step, adds and releases the lines and zeroes the held
 // pieces' velocities.
 inline constexpr const char* kPinAttribName = "__pin";
 inline constexpr const char* kPinGroup = "pinconstraints";

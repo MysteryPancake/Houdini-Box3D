@@ -91,12 +91,12 @@ public:
 	};
 	const Compound* compound( b3dop::BodyHandle body )
 	{
-		if ( myState.compounds.empty() || !body )
+		if ( myState.compound.list.empty() || !body )
 			return nullptr;
 		if ( !myBuilt )
 		{
 			myBuilt = true;
-			for ( const auto& c : myState.compounds )
+			for ( const auto& c : myState.compound.list )
 				myCompounds[c->body].compound = c.get();
 		}
 		const auto it = myCompounds.find( body );
@@ -202,26 +202,26 @@ void removeTouchData( Box3DSharedState& st, SIM_ObjectArray& objects, int object
 // the bodies or the asking objects changed.
 void refreshTouchStates( Box3DSharedState& st, const Ids& tracked )
 {
-	if ( st.touchBodyVersion == st.bodyVersion && st.touchTracked == tracked )
+	if ( st.touch.bodyVersion == st.bodyVersion && st.touch.tracked == tracked )
 		return;
-	for ( auto it = st.touchStates.begin(); it != st.touchStates.end(); )
+	for ( auto it = st.touch.states.begin(); it != st.touch.states.end(); )
 	{
 		const Box3DBodyMirror* m = st.mirror.find( it->first );
 		if ( m && st.isLive( *m ) && std::binary_search( tracked.begin(), tracked.end(), m->objectId ) )
 			++it;
 		else
-			it = st.touchStates.erase( it );
+			it = st.touch.states.erase( it );
 	}
 	for ( const int objectId : tracked )
 		for ( Box3DBodyMirror* m : st.objectSync[objectId].bodies )
 		{
 			if ( !m || m->pointOff < 0 || m->agentBody || !st.isLive( *m ) )
 				continue;
-			if ( st.touchStates.try_emplace( pieceKey( *m ) ).second )
-				st.touchFresh.push_back( pieceKey( *m ) );
+			if ( st.touch.states.try_emplace( pieceKey( *m ) ).second )
+				st.touch.fresh.push_back( pieceKey( *m ) );
 		}
-	st.touchBodyVersion = st.bodyVersion;
-	st.touchTracked = tracked;
+	st.touch.bodyVersion = st.bodyVersion;
+	st.touch.tracked = tracked;
 }
 
 } // namespace
@@ -245,7 +245,7 @@ bool wantsTouches( const Box3DSharedState& st )
 void collectTouches( Box3DSharedState& st )
 {
 	if ( wantsTouches( st ) )
-		st.world.getTouchEvents( st.touchEvents, true );
+		st.world.getTouchEvents( st.touch.events, true );
 }
 
 void recordTouches( Box3DSharedState& st, SIM_ObjectArray& objects )
@@ -257,31 +257,31 @@ void recordTouches( Box3DSharedState& st, SIM_ObjectArray& objects )
 	std::sort( tracked.begin(), tracked.end() );
 
 	// Objects that had the attributes and no longer ask.
-	for ( const int id : st.touchTracked )
+	for ( const int id : st.touch.tracked )
 		if ( !std::binary_search( tracked.begin(), tracked.end(), id ) )
 			removeTouchData( st, objects, id );
 	if ( tracked.empty() )
 	{
-		st.touchStates.clear();
-		st.touchFresh.clear();
-		st.touchTransient.clear();
-		st.touchTracked.clear();
-		st.touchEvents.clear();
-		st.touchBodyVersion = ~static_cast<uint64_t>( 0 );
+		st.touch.states.clear();
+		st.touch.fresh.clear();
+		st.touch.transient.clear();
+		st.touch.tracked.clear();
+		st.touch.events.clear();
+		st.touch.bodyVersion = ~static_cast<uint64_t>( 0 );
 		return;
 	}
 	refreshTouchStates( st, tracked );
 
 	PieceResolver res( st );
-	const auto stateOf = [&]( const Box3DBodyMirror& m ) -> Box3DTouchState* {
-		const auto it = st.touchStates.find( pieceKey( m ) );
-		return it == st.touchStates.end() ? nullptr : &it->second;
+	const auto stateOf = [&]( const Box3DBodyMirror& m ) -> Box3DPieceTouches* {
+		const auto it = st.touch.states.find( pieceKey( m ) );
+		return it == st.touch.states.end() ? nullptr : &it->second;
 	};
 
 	// What the events said, per piece that asks.
 	std::unordered_map<uint64_t, TouchEventIds> eventIds;
 	std::unordered_set<b3dop::BodyHandle> dirty;
-	for ( const b3dop::TouchEvent& ev : st.touchEvents )
+	for ( const b3dop::TouchEvent& ev : st.touch.events )
 	{
 		const Box3DBodyMirror* a = res.piece( ev.a, ev.shapeA, ev.userDataA );
 		const Box3DBodyMirror* b = res.piece( ev.b, ev.shapeB, ev.userDataB );
@@ -306,14 +306,14 @@ void recordTouches( Box3DSharedState& st, SIM_ObjectArray& objects )
 			( ev.begin ? e.began : e.ended ).push_back( idA );
 		}
 	}
-	st.touchEvents.clear();
+	st.touch.events.clear();
 
 	// The bodies to read: those of the events, and those of pieces not written yet. A glued piece is read through
 	// its compound's body.
 	std::vector<TouchItem> work;
 	std::unordered_set<uint64_t> inWork;
-	const std::unordered_set<uint64_t> freshKeys( st.touchFresh.begin(), st.touchFresh.end() );
-	for ( const uint64_t key : st.touchFresh )
+	const std::unordered_set<uint64_t> freshKeys( st.touch.fresh.begin(), st.touch.fresh.end() );
+	for ( const uint64_t key : st.touch.fresh )
 	{
 		Box3DBodyMirror* m = st.mirror.find( key );
 		if ( !m || !st.isLive( *m ) )
@@ -321,8 +321,8 @@ void recordTouches( Box3DSharedState& st, SIM_ObjectArray& objects )
 		b3dop::BodyHandle body = m->handle;
 		if ( m->inCompound )
 		{
-			const auto c = st.compoundOf.find( m->handle );
-			if ( c != st.compoundOf.end() )
+			const auto c = st.compound.placeOf.find( m->handle );
+			if ( c != st.compound.placeOf.end() )
 				body = c->second.compound->body;
 		}
 		if ( body )
@@ -376,10 +376,10 @@ void recordTouches( Box3DSharedState& st, SIM_ObjectArray& objects )
 		}
 	}
 	// The pieces whose began / ended lists are cleared now.
-	for ( const uint64_t key : st.touchTransient )
+	for ( const uint64_t key : st.touch.transient )
 	{
 		Box3DBodyMirror* m = st.mirror.find( key );
-		Box3DTouchState* state = m && st.isLive( *m ) ? stateOf( *m ) : nullptr;
+		Box3DPieceTouches* state = m && st.isLive( *m ) ? stateOf( *m ) : nullptr;
 		if ( state && inWork.insert( key ).second )
 			work.push_back( { m->objectId, m, GA_INVALID_OFFSET, state->now, false } );
 	}
@@ -414,7 +414,7 @@ void recordTouches( Box3DSharedState& st, SIM_ObjectArray& objects )
 				TouchItem& item = work[k];
 				if ( item.off == GA_INVALID_OFFSET )
 					continue;
-				Box3DTouchState* state = stateOf( *item.entry );
+				Box3DPieceTouches* state = stateOf( *item.entry );
 				if ( !state )
 					continue;
 				if ( state->fresh )
@@ -463,7 +463,7 @@ void recordTouches( Box3DSharedState& st, SIM_ObjectArray& objects )
 	std::vector<uint64_t> fresh, transient;
 	for ( const TouchItem& item : work )
 	{
-		const Box3DTouchState* state = stateOf( *item.entry );
+		const Box3DPieceTouches* state = stateOf( *item.entry );
 		if ( !state )
 			continue;
 		if ( state->fresh )
@@ -473,12 +473,12 @@ void recordTouches( Box3DSharedState& st, SIM_ObjectArray& objects )
 	}
 	for ( const uint64_t key : freshKeys )
 	{
-		const auto it = st.touchStates.find( key );
-		if ( !inWork.count( key ) && it != st.touchStates.end() && it->second.fresh )
+		const auto it = st.touch.states.find( key );
+		if ( !inWork.count( key ) && it != st.touch.states.end() && it->second.fresh )
 			fresh.push_back( key );
 	}
-	st.touchFresh.swap( fresh );
-	st.touchTransient.swap( transient );
+	st.touch.fresh.swap( fresh );
+	st.touch.transient.swap( transient );
 }
 
 } // namespace box3dsolver

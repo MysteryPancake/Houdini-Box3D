@@ -6,7 +6,7 @@ tests below). Index and rules: [CLAUDE.md](../../CLAUDE.md).
 
 * **Reading.** `refreshMotion` calls `readPinsOf` under its geometry lock: every point with `__pin` above 0 (an int
   attribute, or a float one rounded) into `Box3DObjectSync::pins` (`Box3DPinEntry`, a `Box3DSparsePoints`), again only when
-  the attribute's data id or the point count change (`pointAttribSignature`). `refreshPins` sets `anyPins`. A whole
+  the attribute's data id or the point count change (`pointAttribSignature`). `refreshPins` sets `pins.any`. A whole
   object has no points and is never pinned.
 * **When.** `updatePins` runs after the step, after `writeSticky` (Updating Pins), as Bullet's pin solver runs after
   its step: a piece pinned on a frame moves through that frame and holds from the next, and when released it starts

@@ -759,10 +759,10 @@ void exportCollisionShapes( Box3DSharedState& st, SIM_ObjectArray& objects )
 {
 	// Nothing moved, no body was scanned or came or went (a sleeping scene): the
 	// geometry the object carries over from the last step is still right.
-	if ( st.shapesFresh && st.moves.empty() && st.fullScans == 0 && st.bodyVersion == st.shapesVersion )
+	if ( st.shapeExport.fresh && st.moves.empty() && st.fullScans == 0 && st.bodyVersion == st.shapeExport.bodyVersion )
 		return;
-	st.shapesFresh = true;
-	st.shapesVersion = st.bodyVersion;
+	st.shapeExport.fresh = true;
+	st.shapeExport.bodyVersion = st.bodyVersion;
 	const UT_Vector3 white( 1.0f, 1.0f, 1.0f ); // the SOP tints it (Shape Color)
 	std::vector<Placed> placed;
 	for ( int i = 0; i < objects.entries(); ++i )
@@ -777,7 +777,7 @@ void exportCollisionShapes( Box3DSharedState& st, SIM_ObjectArray& objects )
 			continue;
 		SIM_GeometryAutoWriteLock lock( data );
 		GU_Detail& gdp = lock.getGdp();
-		Box3DShapeExport& cache = st.shapeExports[obj->getObjectId()];
+		Box3DShapeExport& cache = st.shapeExport.objects[obj->getObjectId()];
 		if ( !updateShapes( gdp, st, placed, sig, cache, white ) )
 			rebuildShapes( gdp, st, placed, sig, cache, white );
 	}

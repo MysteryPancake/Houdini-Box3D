@@ -61,8 +61,12 @@ src/                  The include root: includes are written "core/Box3DWorld.h"
   sop/                SOPs only the assets use
     SOP_Box3DMovePieces.*  box3d_move_pieces: the Solver SOP's Geometry output
   solver/             Houdini data -> the Box3D world, the step and its write-back, used by the solver
-    Box3DState.h           Box3DSharedState: the world, mirrors, scratch and flags; includes the body,
-                           joint and compound state headers
+    Box3DState.h           Box3DSharedState: the world, mirrors, sync and write-back scratch, and each feature's
+                           state (solver-state.md)
+    Box3DStepOptions.h     The solver's parameters and the step's times, filled once per step
+    Box3D<Feature>State.h  A feature's part of the state: Glue, Impact, Motion, Pin, ShapeExport, Source, Sticky,
+                           Touch (joints' and compounds' are in their folders)
+    Box3DMemory.h          What the memory estimate is added up with
     Box3DBodyState.h       The body mirror and its map, per-object sync records, point slots and writes,
                            affector bodies
     Box3DAttribNames.h     The point attributes the solver reads, by name (PointAttrs and the prop markers come

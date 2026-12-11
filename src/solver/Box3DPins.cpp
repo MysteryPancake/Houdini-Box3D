@@ -89,7 +89,7 @@ const Box3DJointNetwork* pickPinNetwork( const Box3DSharedState& st, int objectI
 {
 	const Box3DJointNetwork* best = nullptr;
 	bool bestInternal = false;
-	for ( const auto& [key, net] : st.jointNetworks )
+	for ( const auto& [key, net] : st.joints.networks )
 	{
 		if ( net.visited != st.syncStamp )
 			continue;
@@ -316,10 +316,10 @@ void releasePinLines( GU_Detail* gdp, const std::vector<GA_Offset>& prims )
 		grp->bumpDataId();
 }
 
-// Works out which pins to add and release and which pieces the lines hold (st.pinHeld), and writes the lines.
+// Works out which pins to add and release and which pieces the lines hold (st.pins.held), and writes the lines.
 void planPins( Box3DSharedState& st, SIM_ObjectArray& objects )
 {
-	st.pinNoName = st.pinNoNetwork = 0;
+	st.pins.noName = st.pins.noNetwork = 0;
 	std::vector<PinLine> lines;
 	readPinLines( st, objects, lines );
 	// Each piece's lines, by network and name (another object's piece may share the name): whether one holds.
@@ -331,8 +331,8 @@ void planPins( Box3DSharedState& st, SIM_ObjectArray& objects )
 		holds = holds || l.live;
 	}
 
-	st.pinHeld.clear();
-	st.pinIdle.clear();
+	st.pins.held.clear();
+	st.pins.idle.clear();
 	std::map<uint64_t, NetworkWrites> writes; // by network key: written in the same order every time
 	std::set<PieceKey> pinned;
 	bool namesUnknown = false;
@@ -350,21 +350,21 @@ void planPins( Box3DSharedState& st, SIM_ObjectArray& objects )
 				continue;
 			if ( !m->dynamic() )
 			{ // a static or animated piece is not pinned (its line, if any, is released)
-				st.pinIdle.push_back( m );
+				st.pins.idle.push_back( m );
 				continue;
 			}
 			uint64_t key = 0;
 			const std::string* kind = nullptr;
 			if ( !pickPinNetwork( st, m->objectId, type, key, kind ) )
 			{
-				++st.pinNoNetwork;
+				++st.pins.noNetwork;
 				continue;
 			}
 			const std::string* name = pieceName( noObjectNames, *m );
 			if ( !name )
 			{
 				namesUnknown = namesUnknown || !os.namesKnown;
-				++st.pinNoName;
+				++st.pins.noName;
 				continue;
 			}
 			PieceKey piece{ key, *name };
@@ -374,7 +374,7 @@ void planPins( Box3DSharedState& st, SIM_ObjectArray& objects )
 			{
 				// Its line holds, or Break Thresholds broke it: pinned again only after `__pin` was 0.
 				if ( has->second )
-					st.pinHeld.push_back( m );
+					st.pins.held.push_back( m );
 				continue;
 			}
 			writes[key].adds.push_back( { m, type, kind, name } );
@@ -394,14 +394,14 @@ void planPins( Box3DSharedState& st, SIM_ObjectArray& objects )
 	size_t added = 0;
 	for ( auto& [key, write] : writes )
 	{
-		const auto netIt = st.jointNetworks.find( key );
-		if ( netIt == st.jointNetworks.end() )
+		const auto netIt = st.joints.networks.find( key );
+		if ( netIt == st.joints.networks.end() )
 			continue;
 		Box3DJointNetwork& net = netIt->second;
 		SIM_GeometryCopy* geo = writableNetworkGeometry( objects, net );
 		if ( !geo )
 		{
-			st.pinNoNetwork += static_cast<int>( write.adds.size() );
+			st.pins.noNetwork += static_cast<int>( write.adds.size() );
 			continue;
 		}
 		{
@@ -415,10 +415,10 @@ void planPins( Box3DSharedState& st, SIM_ObjectArray& objects )
 		added += write.adds.size();
 		// Held once their lines are written: a piece whose line could not be is left alone.
 		for ( const PinAdd& a : write.adds )
-			st.pinHeld.push_back( a.entry );
+			st.pins.held.push_back( a.entry );
 		rereadNetwork( net );
 	}
-	st.pinLines = lines.size() - released + added > 0;
+	st.pins.lines = lines.size() - released + added > 0;
 }
 
 // The pieces the pins hold stop, as Bullet's pin solver zeroes `v` and `w` after its step: in Box3D, the mirror and
@@ -426,7 +426,7 @@ void planPins( Box3DSharedState& st, SIM_ObjectArray& objects )
 void zeroHeldPieces( Box3DSharedState& st, SIM_ObjectArray& objects )
 {
 	std::vector<Box3DBodyMirror*> moving;
-	for ( Box3DBodyMirror* m : st.pinHeld )
+	for ( Box3DBodyMirror* m : st.pins.held )
 	{
 		if ( m->inCompound || !m->dynamic() )
 			continue;
@@ -508,35 +508,35 @@ void refreshPins( Box3DSharedState& st )
 	bool any = false;
 	for ( const auto& [id, os] : st.objectSync )
 		any = any || ( os.visited == st.syncStamp && !os.pins.empty() );
-	st.anyPins = any;
+	st.pins.any = any;
 }
 
 void updatePins( Box3DSharedState& st, SIM_ObjectArray& objects )
 {
-	if ( !st.anyPins && !st.pinLines )
+	if ( !st.pins.any && !st.pins.lines )
 	{
-		st.pinHeld.clear();
-		st.pinIdle.clear();
-		st.pinKnown = false;
+		st.pins.held.clear();
+		st.pins.idle.clear();
+		st.pins.known = false;
 		return;
 	}
 	// The held pieces stand while the bodies do (bodyVersion is in the key); a piece that stopped or started being
 	// dynamic plans again.
-	bool plan = !st.pinKnown || pinStateKey( st, objects ) != st.pinKey;
-	for ( size_t i = 0; !plan && i < st.pinHeld.size(); ++i )
-		plan = !st.pinHeld[i]->dynamic();
-	for ( size_t i = 0; !plan && i < st.pinIdle.size(); ++i )
-		plan = st.pinIdle[i]->dynamic();
+	bool plan = !st.pins.known || pinStateKey( st, objects ) != st.pins.key;
+	for ( size_t i = 0; !plan && i < st.pins.held.size(); ++i )
+		plan = !st.pins.held[i]->dynamic();
+	for ( size_t i = 0; !plan && i < st.pins.idle.size(); ++i )
+		plan = st.pins.idle[i]->dynamic();
 	if ( plan )
 	{
 		planPins( st, objects );
 		// After the writes (every lock released): they are not a change.
-		st.pinKey = pinStateKey( st, objects );
-		st.pinKnown = true;
+		st.pins.key = pinStateKey( st, objects );
+		st.pins.known = true;
 	}
 	// The plan's, every frame it stands.
-	st.diagnostics.add( Warning::PinNoName, st.pinNoName );
-	st.diagnostics.add( Warning::PinNoNetwork, st.pinNoNetwork );
+	st.diagnostics.add( Warning::PinNoName, st.pins.noName );
+	st.diagnostics.add( Warning::PinNoNetwork, st.pins.noNetwork );
 	zeroHeldPieces( st, objects );
 }
 

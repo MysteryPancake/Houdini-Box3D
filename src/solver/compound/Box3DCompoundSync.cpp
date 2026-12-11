@@ -30,9 +30,9 @@ bool glueSameGroup( const Box3DSharedState& st, b3dop::BodyHandle body, int grou
 {
 	const int n = glueNodeIndex( st, body );
 	if ( n >= 0 )
-		return static_cast<size_t>( n ) < st.glueGroup.size() && st.glueGroup[static_cast<size_t>( n )] == group;
-	const auto g = st.compoundGroup.find( body );
-	return g != st.compoundGroup.end() && g->second == group;
+		return static_cast<size_t>( n ) < st.glue.group.size() && st.glue.group[static_cast<size_t>( n )] == group;
+	const auto g = st.compound.glueGroup.find( body );
+	return g != st.compound.glueGroup.end() && g->second == group;
 }
 
 bool glueIgnoresContact( const Box3DSharedState& st, b3dop::BodyHandle other, int group )
@@ -56,8 +56,8 @@ int compoundGlueGroup( const Box3DSharedState& st, const Box3DCompound& c )
 	for ( const Box3DCompoundMember& m : c.members )
 	{
 		const int n = glueNodeIndex( st, m.body );
-		if ( n >= 0 && static_cast<size_t>( n ) < st.glueGroup.size() )
-			return st.glueGroup[static_cast<size_t>( n )];
+		if ( n >= 0 && static_cast<size_t>( n ) < st.glue.group.size() )
+			return st.glue.group[static_cast<size_t>( n )];
 	}
 	return -1;
 }
@@ -148,8 +148,8 @@ void installPoseRefresher( Box3DSharedState& st )
 		return;
 	Box3DSharedState* const sp = &st;
 	st.world.setPoseRefresher( [sp]( BodyHandle h ) {
-		const auto it = sp->compoundOf.find( h );
-		if ( it == sp->compoundOf.end() )
+		const auto it = sp->compound.placeOf.find( h );
+		if ( it == sp->compound.placeOf.end() )
 			return;
 		const Box3DCompound& c = *it->second.compound;
 		Pose cp;
@@ -326,10 +326,10 @@ void dissolve( Box3DSharedState& st, Box3DCompound& c )
 	const bool have = bodyPose( w, c.body, cp ) && bodyMotion( w, c.body, mb, awake );
 	// Held pieces simulate from here, though a static body is never awake.
 	awake = awake || c.holder;
-	++st.compoundsVersion;
+	++st.compound.version;
 	for ( Box3DCompoundMember& m : c.members )
 	{
-		st.compoundOf.erase( m.body );
+		st.compound.placeOf.erase( m.body );
 		if ( m.entry )
 			releasePiece( w, m, have ? &cp : nullptr, awake, mb );
 	}
@@ -366,8 +366,8 @@ bool resolveMembers( Box3DSharedState& st, Box3DCompound& c )
 void markCompoundBonds( Box3DSharedState& st )
 {
 	// Each glue node's compound (indexGlueNodes has the members' nodes).
-	std::vector<const Box3DCompound*> of( st.glueNodes.size(), nullptr );
-	for ( const auto& c : st.compounds )
+	std::vector<const Box3DCompound*> of( st.glue.nodes.size(), nullptr );
+	for ( const auto& c : st.compound.list )
 		for ( const Box3DCompoundMember& m : c->members )
 			if ( m.glueNode >= 0 )
 				of[static_cast<size_t>( m.glueNode )] = c.get();
@@ -375,25 +375,25 @@ void markCompoundBonds( Box3DSharedState& st )
 	const auto held = [&st]( const Box3DCompound* in, b3dop::BodyHandle other ) {
 		return in && in->holder && other && st.world.type( other ) != b3dop::BodySettings::Type::Dynamic;
 	};
-	for ( size_t i = 0; i < st.glueBonds.size(); ++i )
+	for ( size_t i = 0; i < st.glue.bonds.size(); ++i )
 	{
-		Box3DJointEntry* e = st.glueBonds[i];
-		const Box3DCompound* a = of[static_cast<size_t>( st.glueBondNodes[i].first )];
-		const Box3DCompound* b = of[static_cast<size_t>( st.glueBondNodes[i].second )];
+		Box3DJointEntry* e = st.glue.bonds[i];
+		const Box3DCompound* a = of[static_cast<size_t>( st.glue.bondNodes[i].first )];
+		const Box3DCompound* b = of[static_cast<size_t>( st.glue.bondNodes[i].second )];
 		e->inCompound = ( a && a == b ) || held( a, e->bodyB ) || held( b, e->bodyA );
 	}
 }
 
 void dissolveAll( Box3DSharedState& st )
 {
-	for ( auto& c : st.compounds )
+	for ( auto& c : st.compound.list )
 	{
 		resolveMembers( st, *c );
 		dissolve( st, *c );
 	}
-	st.compounds.clear();
-	st.compoundOf.clear();
-	++st.compoundsVersion;
+	st.compound.list.clear();
+	st.compound.placeOf.clear();
+	++st.compound.version;
 }
 
 } // namespace
@@ -416,7 +416,7 @@ bool shrink( Box3DSharedState& st, Box3DCompound& c, const std::vector<int>& cid
 		return false;
 	awake = awake || c.holder; // as dissolve
 
-	++st.compoundsVersion;
+	++st.compound.version;
 	std::vector<std::pair<int, int>> doomed;
 	size_t kept = 0;
 	int first = 0;
@@ -426,7 +426,7 @@ bool shrink( Box3DSharedState& st, Box3DCompound& c, const std::vector<int>& cid
 		if ( cid[k] != mainId )
 		{
 			doomed.emplace_back( m.shapeFirst, m.shapeCount );
-			st.compoundOf.erase( m.body );
+			st.compound.placeOf.erase( m.body );
 			releasePiece( w, m, &cp, awake, was );
 			continue;
 		}
@@ -434,7 +434,7 @@ bool shrink( Box3DSharedState& st, Box3DCompound& c, const std::vector<int>& cid
 		first += m.shapeCount;
 		if ( kept != k ) // the members move up over the ones that left
 		{
-			st.compoundOf[m.body] = { &c, static_cast<int>( kept ) };
+			st.compound.placeOf[m.body] = { &c, static_cast<int>( kept ) };
 			c.members[kept] = m;
 		}
 		++kept;
@@ -547,7 +547,7 @@ std::unique_ptr<Box3DCompound> buildCompound( Box3DSharedState& st, const std::v
 
 	auto c = std::make_unique<Box3DCompound>();
 	c->body = body;
-	c->serial = ++st.compoundSerial;
+	c->serial = ++st.compound.serial;
 	c->bodyProps = bs.props;
 	if ( holder )
 	{
@@ -609,7 +609,7 @@ void parkPieces( Box3DSharedState& st, std::unique_ptr<Box3DCompound> c )
 	b3dop::Box3DWorld& w = st.world;
 	Box3DCompound* raw = c.get();
 	installPoseRefresher( st );
-	++st.compoundsVersion;
+	++st.compound.version;
 	for ( size_t i = 0; i < raw->members.size(); ++i )
 	{
 		Box3DCompoundMember& m = raw->members[i];
@@ -618,21 +618,21 @@ void parkPieces( Box3DSharedState& st, std::unique_ptr<Box3DCompound> c )
 		w.setLazyPose( m.body, true );
 		m.entry->inCompound = true;
 		m.entry->glueEdited = false;
-		if ( st.compoundIds && !m.entry->compoundListed )
+		if ( st.options.compoundIds && !m.entry->compoundListed )
 		{
 			m.entry->compoundListed = true;
-			st.compoundIdKeys.push_back( m.key );
+			st.compound.idKeys.push_back( m.key );
 		}
-		st.compoundOf[m.body] = { raw, static_cast<int>( i ) };
+		st.compound.placeOf[m.body] = { raw, static_cast<int>( i ) };
 	}
-	st.compounds.push_back( std::move( c ) );
+	st.compound.list.push_back( std::move( c ) );
 }
 
 } // namespace
 
 void queueCompoundIds( Box3DSharedState& st )
 {
-	if ( !st.compoundIds || ( st.compounds.empty() && st.compoundIdKeys.empty() ) )
+	if ( !st.options.compoundIds || ( st.compound.list.empty() && st.compound.idKeys.empty() ) )
 		return;
 	const auto queue = [&st]( Box3DBodyMirror& entry, int id ) {
 		Box3DPointWrite w;
@@ -643,7 +643,7 @@ void queueCompoundIds( Box3DSharedState& st )
 		st.pointWrites.push_back( w );
 		entry.compoundShown = id;
 	};
-	for ( const std::unique_ptr<Box3DCompound>& c : st.compounds )
+	for ( const std::unique_ptr<Box3DCompound>& c : st.compound.list )
 	{
 		int64_t lowest = std::numeric_limits<int64_t>::max();
 		for ( const Box3DCompoundMember& m : c->members )
@@ -657,28 +657,28 @@ void queueCompoundIds( Box3DSharedState& st )
 			if ( !m.entry->compoundListed )
 			{
 				m.entry->compoundListed = true;
-				st.compoundIdKeys.push_back( m.key );
+				st.compound.idKeys.push_back( m.key );
 			}
 			queue( *m.entry, id );
 		}
 	}
 	// Pieces that left their compound show -1 again.
 	size_t kept = 0;
-	for ( const uint64_t key : st.compoundIdKeys )
+	for ( const uint64_t key : st.compound.idKeys )
 	{
 		Box3DBodyMirror* entry = st.mirror.find( key );
 		if ( !entry )
 			continue;
 		if ( entry->inCompound )
 		{
-			st.compoundIdKeys[kept++] = key;
+			st.compound.idKeys[kept++] = key;
 			continue;
 		}
 		if ( entry->compoundShown != -1 )
 			queue( *entry, -1 );
 		entry->compoundListed = false;
 	}
-	st.compoundIdKeys.resize( kept );
+	st.compound.idKeys.resize( kept );
 }
 
 namespace
@@ -722,13 +722,13 @@ void setHolding( Box3DCompound& c, const std::vector<Box3DBodyMirror*>& holders 
 bool dissolveChangedCompounds( Box3DSharedState& st )
 {
 	bool dissolved = false;
-	for ( size_t i = 0; i < st.compounds.size(); )
+	for ( size_t i = 0; i < st.compound.list.size(); )
 	{
-		Box3DCompound& c = *st.compounds[i];
+		Box3DCompound& c = *st.compound.list[i];
 		if ( resolveMembers( st, c ) )
 		{
 			dissolve( st, c );
-			st.compounds.erase( st.compounds.begin() + static_cast<std::ptrdiff_t>( i ) );
+			st.compound.list.erase( st.compound.list.begin() + static_cast<std::ptrdiff_t>( i ) );
 			dissolved = true;
 		}
 		else
@@ -743,7 +743,7 @@ bool dissolveChangedCompounds( Box3DSharedState& st )
 void planGroups( Box3DSharedState& st, GroupPlan& plan )
 {
 	b3dop::Box3DWorld& w = st.world;
-	plan.comp = b3dop::glueComponents( st.glueNodes.size(), glueBondList( st, false, false ) );
+	plan.comp = b3dop::glueComponents( st.glue.nodes.size(), glueBondList( st, false, false ) );
 
 	// Another joint on a piece moves onto its compound (carryCompoundJoints), but one that cannot (carriable) would go
 	// dormant with the piece's body, and one that stops its bodies colliding (filtersBodies) would do so for the whole
@@ -753,7 +753,7 @@ void planGroups( Box3DSharedState& st, GroupPlan& plan )
 		return n < 0 ? -1 : plan.comp.of[static_cast<size_t>( n )];
 	};
 	std::unordered_set<BodyHandle> tied;
-	st.joints.forEach( [&]( const Box3DJointEntry& j ) {
+	st.joints.table.forEach( [&]( const Box3DJointEntry& j ) {
 		if ( twoBodyBond( j ) || !w.isJointValid( j.handle ) )
 			return;
 		if ( carriable( j ) && !( filtersBodies( j ) && groupOf( j.bodyA ) != groupOf( j.bodyB ) ) )
@@ -769,10 +769,10 @@ void planGroups( Box3DSharedState& st, GroupPlan& plan )
 	plan.holders.assign( groupCount, {} );
 	plan.ok.assign( groupCount, 1 );
 	plan.covered.assign( groupCount, 0 );
-	for ( size_t i = 0; i < st.glueNodes.size(); ++i )
+	for ( size_t i = 0; i < st.glue.nodes.size(); ++i )
 	{
 		const size_t g = static_cast<size_t>( plan.comp.of[i] );
-		const BodyHandle h = st.glueNodes[i].body;
+		const BodyHandle h = st.glue.nodes[i].body;
 		Box3DBodyMirror* e = static_cast<Box3DBodyMirror*>( w.bodyUserData( h ) );
 		const bool live = e && e->handle == h && st.isLive( *e );
 		if ( live && eligible( *e ) && !tied.count( h ) )
@@ -790,9 +790,9 @@ void planGroups( Box3DSharedState& st, GroupPlan& plan )
 // new compound afterwards.
 void keepShrinkOrDissolve( Box3DSharedState& st, GroupPlan& plan )
 {
-	for ( size_t i = 0; i < st.compounds.size(); )
+	for ( size_t i = 0; i < st.compound.list.size(); )
 	{
-		Box3DCompound& c = *st.compounds[i];
+		Box3DCompound& c = *st.compound.list[i];
 		std::vector<int> cid( c.members.size(), -1 ); // component of each piece
 		std::unordered_map<int, size_t> count;		  // pieces per component here
 		int runId = -1;								  // neighbours are mostly of one component
@@ -828,7 +828,7 @@ void keepShrinkOrDissolve( Box3DSharedState& st, GroupPlan& plan )
 		else
 		{
 			dissolve( st, c );
-			st.compounds.erase( st.compounds.begin() + static_cast<std::ptrdiff_t>( i ) );
+			st.compound.list.erase( st.compound.list.begin() + static_cast<std::ptrdiff_t>( i ) );
 		}
 	}
 }
@@ -875,7 +875,7 @@ void mergeNewGroups( Box3DSharedState& st, GroupPlan& plan )
 void driveHeldCompounds( Box3DSharedState& st )
 {
 	b3dop::Box3DWorld& w = st.world;
-	for ( const std::unique_ptr<Box3DCompound>& c : st.compounds )
+	for ( const std::unique_ptr<Box3DCompound>& c : st.compound.list )
 	{
 		if ( !c->holder )
 			continue;
@@ -887,7 +887,7 @@ void driveHeldCompounds( Box3DSharedState& st )
 			// A holder with fixed rotation does not turn with its point: no more does what is glued to it.
 			Pose held;
 			const bool fixed = w.fixedRotation( c->holder ) && bodyPose( w, c->holder, held );
-			w.setTargetTransform( c->body, h->pos, fixed ? held.q : h->rot, st.stepDt );
+			w.setTargetTransform( c->body, h->pos, fixed ? held.q : h->rot, st.options.stepDt );
 			continue;
 		}
 		Pose at, to;
@@ -906,19 +906,21 @@ void driveHeldCompounds( Box3DSharedState& st )
 // The compounds again, if the glue graph, the bodies or the switch changed since they were made.
 void groupCompounds( Box3DSharedState& st, const SIM_Solver* solver )
 {
-	bool changed = st.groupedVersion != st.glueTopologyVersion || st.groupedBodyVersion != st.bodyVersion ||
-				   st.groupedAsCompounds != st.glueCompounds;
+	bool changed = st.compound.groupedVersion != st.glue.topologyVersion ||
+				   st.compound.groupedBodyVersion != st.bodyVersion ||
+				   st.compound.groupedAsCompounds != st.options.glueCompounds;
 	// A piece's entry, settings or shapes change only with a full scan, a body added or removed, or a retype.
-	const bool piecesMayDiffer = st.fullScans > 0 || st.groupsRecheck || st.groupedBodyVersion != st.bodyVersion;
-	st.groupsRecheck = false;
-	if ( st.glueCompounds && piecesMayDiffer )
+	const bool piecesMayDiffer =
+		st.fullScans > 0 || st.compound.groupsRecheck || st.compound.groupedBodyVersion != st.bodyVersion;
+	st.compound.groupsRecheck = false;
+	if ( st.options.glueCompounds && piecesMayDiffer )
 		changed = dissolveChangedCompounds( st ) || changed;
 	if ( !changed )
 		return;
-	st.groupedVersion = st.glueTopologyVersion;
-	st.groupedBodyVersion = st.bodyVersion;
-	st.groupedAsCompounds = st.glueCompounds;
-	if ( st.glueCompounds )
+	st.compound.groupedVersion = st.glue.topologyVersion;
+	st.compound.groupedBodyVersion = st.bodyVersion;
+	st.compound.groupedAsCompounds = st.options.glueCompounds;
+	if ( st.options.glueCompounds )
 	{
 		GroupPlan plan;
 		{
@@ -932,7 +934,7 @@ void groupCompounds( Box3DSharedState& st, const SIM_Solver* solver )
 		markCompoundBonds( st );
 		return;
 	}
-	const bool had = !st.compounds.empty();
+	const bool had = !st.compound.list.empty();
 	if ( had )
 		dissolveAll( st );
 	indexGlueNodes( st );
@@ -948,7 +950,7 @@ void syncCompounds( Box3DSharedState& st, const SIM_Solver* solver )
 	// A joint that cannot be carried, made on a piece already parked: its group is worked out again, without it.
 	if ( carryCompoundJoints( st ) )
 	{
-		++st.glueTopologyVersion;
+		++st.glue.topologyVersion;
 		groupCompounds( st, solver );
 		carryCompoundJoints( st );
 	}
@@ -958,7 +960,7 @@ void syncCompounds( Box3DSharedState& st, const SIM_Solver* solver )
 void restartHeldCompounds( Box3DSharedState& st )
 {
 	b3dop::Box3DWorld& w = st.world;
-	for ( const std::unique_ptr<Box3DCompound>& c : st.compounds )
+	for ( const std::unique_ptr<Box3DCompound>& c : st.compound.list )
 	{
 		Pose at;
 		if ( c->holder && c->holderType == b3dop::BodySettings::Type::Kinematic && bodyPose( w, c->holder, at ) )

@@ -50,12 +50,12 @@ public:
 	explicit Estimator( Box3DSharedState& st )
 		: myState( st )
 	{
-		st.compoundGroup.clear();
+		st.compound.glueGroup.clear();
 		const float* const g = st.world.settings().gravity;
-		const float fall = std::sqrt( g[0] * g[0] + g[1] * g[1] + g[2] * g[2] ) * st.stepDt;
-		for ( const auto& c : st.compounds )
+		const float fall = std::sqrt( g[0] * g[0] + g[1] * g[1] + g[2] * g[2] ) * st.options.stepDt;
+		for ( const auto& c : st.compound.list )
 		{
-			st.compoundGroup[c->body] = compoundGlueGroup( st, *c );
+			st.compound.glueGroup[c->body] = compoundGlueGroup( st, *c );
 			myCompounds[c->body] = c.get();
 			if ( c->holder )
 				myHeldFall = std::max( myHeldFall, fall * std::fabs( c->bodyProps.gravityScale ) );
@@ -139,7 +139,7 @@ Side Estimator::resolve( BodyHandle body, void* userData, uint64_t shape )
 	{
 		s.node = node;
 		s.entry = static_cast<Box3DBodyMirror*>(
-			myState.world.bodyUserData( myState.glueNodes[static_cast<size_t>( s.node )].body ) );
+			myState.world.bodyUserData( myState.glue.nodes[static_cast<size_t>( s.node )].body ) );
 	}
 	return s;
 }
@@ -149,7 +149,7 @@ const b3dop::GlueBody* Estimator::weldedBodyOf( int group )
 	auto known = myGroupBodies.find( group );
 	if ( known == myGroupBodies.end() )
 	{
-		const std::vector<int>& of = myState.glueGroup;
+		const std::vector<int>& of = myState.glue.group;
 		if ( myGroupFirst.empty() )
 		{
 			int count = 0;
@@ -171,7 +171,7 @@ const b3dop::GlueBody* Estimator::weldedBodyOf( int group )
 			  ++i )
 		{
 			const int node = myGroupNodes[static_cast<size_t>( i )];
-			const BodyHandle h = myState.glueNodes[static_cast<size_t>( node )].body;
+			const BodyHandle h = myState.glue.nodes[static_cast<size_t>( node )].body;
 			if ( myState.world.type( h ) == b3dop::BodySettings::Type::Dynamic && myState.world.isEnabled( h ) )
 				pieces.push_back( h );
 		}
@@ -198,7 +198,7 @@ const b3dop::GlueBody* Estimator::bodyOf( const Side& s )
 	if ( s.node >= 0 && !myCompounds.count( s.body ) &&
 		 myState.world.type( s.body ) == b3dop::BodySettings::Type::Dynamic )
 	{
-		if ( const b3dop::GlueBody* group = weldedBodyOf( myState.glueGroup[static_cast<size_t>( s.node )] ) )
+		if ( const b3dop::GlueBody* group = weldedBodyOf( myState.glue.group[static_cast<size_t>( s.node )] ) )
 			return group;
 	}
 	const auto known = myBodies.find( s.body );
@@ -214,7 +214,7 @@ const b3dop::GlueBody* Estimator::bodyOf( const Side& s )
 		compoundsync::Pose pose;
 		if ( compoundsync::bodyPose( myState.world, s.body, pose ) )
 			body = b3dop::glueBodyAt( c->second->memberMass, pose.p, pose.q );
-		const float scale = c->second->bodyProps.gravityScale * myState.stepDt;
+		const float scale = c->second->bodyProps.gravityScale * myState.options.stepDt;
 		for ( int i = 0; i < 3 && body.moves; ++i )
 			body.fall[i] = myState.world.settings().gravity[i] * scale;
 	}
@@ -252,11 +252,11 @@ void Estimator::markCarriers()
 {
 	Box3DSharedState& st = myState;
 	myCarriers.clear();
-	for ( const Box3DGlueNode& node : st.glueNodes )
+	for ( const Box3DGlueNode& node : st.glue.nodes )
 	{
 		// A compound's piece is carried by the compound's body.
-		const auto c = st.compoundOf.find( node.body );
-		myCarriers.push_back( c != st.compoundOf.end() ? c->second.compound->body : node.body );
+		const auto c = st.compound.placeOf.find( node.body );
+		myCarriers.push_back( c != st.compound.placeOf.end() ? c->second.compound->body : node.body );
 	}
 	std::sort( myCarriers.begin(), myCarriers.end() );
 	myCarriers.erase( std::unique( myCarriers.begin(), myCarriers.end() ), myCarriers.end() );
@@ -266,7 +266,7 @@ void Estimator::markCarriers()
 void Estimator::run( const SIM_Solver* solver )
 {
 	Box3DSharedState& st = myState;
-	const float dt = st.stepDt;
+	const float dt = st.options.stepDt;
 	if ( !( dt > 0.0f ) )
 		return;
 	{
@@ -324,12 +324,12 @@ void Estimator::run( const SIM_Solver* solver )
 			if ( a.node < 0 )
 				continue;
 			// A static or animated piece takes no estimate, as Bullet's affectors: only the step's real impulses.
-			if ( st.world.type( st.glueNodes[static_cast<size_t>( a.node )].body ) !=
+			if ( st.world.type( st.glue.nodes[static_cast<size_t>( a.node )].body ) !=
 				 b3dop::BodySettings::Type::Dynamic )
 				continue;
-			const int group = st.glueGroup[static_cast<size_t>( a.node )];
+			const int group = st.glue.group[static_cast<size_t>( a.node )];
 			const Side b = resolve( p.other, p.otherUserData, p.otherShape );
-			const int groupB = b.node >= 0 ? st.glueGroup[static_cast<size_t>( b.node )] : -1;
+			const int groupB = b.node >= 0 ? st.glue.group[static_cast<size_t>( b.node )] : -1;
 			// A body of the group's own (a compound's body against a held piece of
 			// it), or a moving kinematic one, is no contact for the glue.
 			if ( groupB == group || glueIgnoresContact( st, p.other, group ) )
@@ -346,7 +346,7 @@ void Estimator::run( const SIM_Solver* solver )
 			const float impulse = b3dop::glueContactEstimate( *bodyA, *bodyB, p.pos, p.otherPos, p.normal, approach,
 															  restitutionOf( a ) * restitutionOf( b ) );
 			if ( impulse > 0.0f )
-				st.glueNodes[static_cast<size_t>( a.node )].estimate += impulse;
+				st.glue.nodes[static_cast<size_t>( a.node )].estimate += impulse;
 		}
 }
 
@@ -354,7 +354,7 @@ void Estimator::run( const SIM_Solver* solver )
 
 void setGlueMarks( Box3DSharedState& st, const std::vector<b3dop::BodyHandle>& bodies )
 {
-	std::vector<b3dop::BodyHandle>& marked = st.glueMarked;
+	std::vector<b3dop::BodyHandle>& marked = st.glue.marked;
 	if ( marked == bodies )
 		return;
 	// Both sorted: off for those that left, on for those that came.
@@ -377,7 +377,7 @@ void setGlueMarks( Box3DSharedState& st, const std::vector<b3dop::BodyHandle>& b
 void estimateGlueBreaks( Box3DSharedState& st, const SIM_Solver* solver )
 {
 	static const std::vector<b3dop::BodyHandle> kNone;
-	if ( st.glueNodes.empty() )
+	if ( st.glue.nodes.empty() )
 	{
 		setGlueMarks( st, kNone );
 		return;
@@ -389,20 +389,20 @@ void estimateGlueBreaks( Box3DSharedState& st, const SIM_Solver* solver )
 		UT_PerfMonAutoSolveEvent perf( solver, "Pre-Solve}/{Estimating Glue Breaks}/{Preparing" );
 		refreshGlueGroups( st );
 	}
-	if ( st.glueGroup.size() != st.glueNodes.size() )
+	if ( st.glue.group.size() != st.glue.nodes.size() )
 		return;
 	// No bond that can still break (all broken, or none with a finite Strength):
 	// the hits would be read by nothing. Worked out again when the bonds
-	// changed (glueEpoch), not every frame.
-	if ( st.glueCanBreakEpoch != st.glueEpoch )
+	// changed (glue.epoch), not every frame.
+	if ( st.glue.canBreakEpoch != st.glue.epoch )
 	{
-		st.glueCanBreakEpoch = st.glueEpoch;
-		st.glueCanBreak = std::any_of( st.glueBonds.begin(), st.glueBonds.end(), []( const Box3DJointEntry* e ) {
+		st.glue.canBreakEpoch = st.glue.epoch;
+		st.glue.canBreak = std::any_of( st.glue.bonds.begin(), st.glue.bonds.end(), []( const Box3DJointEntry* e ) {
 			const float s = e->extra->glueParams.strength;
 			return !e->broken && s >= 0.0f && std::isfinite( s );
 		} );
 	}
-	if ( !st.glueCanBreak )
+	if ( !st.glue.canBreak )
 	{
 		setGlueMarks( st, kNone );
 		return;

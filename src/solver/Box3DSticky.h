@@ -26,7 +26,7 @@ inline constexpr const char* kStickyGroup = "stickycollisions";
 inline constexpr const char* kNewStickyGroup = "newstickycollisions";
 inline constexpr const char* kStickyKindName = "Glue"; // the constraint_name of the lines
 // Reads one object's attributes (called by refreshMotion with the geometry it has locked); refreshSticky then sets
-// `anySticky`, which beginSticky reads.
+// `sticky.any`, which beginSticky reads.
 void readStickyOf( Box3DObjectSync& os, const GU_Detail* gdp );
 void refreshSticky( Box3DSharedState& st );
 void collectSticky( Box3DSharedState& st, SIM_ObjectArray& objects, bool weld, const SIM_Solver* solver );

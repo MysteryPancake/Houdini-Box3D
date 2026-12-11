@@ -22,39 +22,39 @@ void applyGlueNoCollide( Box3DSharedState& st )
 	b3dop::Box3DWorld& w = st.world;
 	// The same graph, but a compound was made or its body replaced since: its
 	// new body has no number yet.
-	const bool bodiesKnown = w.noCollideBodyCount() == st.glueNoCollideBodies &&
-							 std::all_of( st.compounds.begin(), st.compounds.end(), [&w]( const auto& c ) {
+	const bool bodiesKnown = w.noCollideBodyCount() == st.glue.noCollideBodies &&
+							 std::all_of( st.compound.list.begin(), st.compound.list.end(), [&w]( const auto& c ) {
 								 return c->holder || w.noCollideGroup( c->body ) != 0;
 							 } );
-	if ( bodiesKnown && st.glueNoCollideVersion == st.glueTopologyVersion )
+	if ( bodiesKnown && st.glue.noCollideVersion == st.glue.topologyVersion )
 		return;
-	st.glueNoCollideVersion = st.glueTopologyVersion;
-	if ( st.glueNodes.empty() && w.noCollideBodyCount() == 0 )
+	st.glue.noCollideVersion = st.glue.topologyVersion;
+	if ( st.glue.nodes.empty() && w.noCollideBodyCount() == 0 )
 	{
-		st.glueNoCollideBodies = 0;
+		st.glue.noCollideBodies = 0;
 		return;
 	}
 
-	std::vector<char> dynamic( st.glueNodes.size(), 0 );
+	std::vector<char> dynamic( st.glue.nodes.size(), 0 );
 	for ( size_t i = 0; i < dynamic.size(); ++i )
-		dynamic[i] = w.type( st.glueNodes[i].body ) == b3dop::BodySettings::Type::Dynamic;
+		dynamic[i] = w.type( st.glue.nodes[i].body ) == b3dop::BodySettings::Type::Dynamic;
 	std::vector<b3dop::GlueBond> bonds = glueBondList( st, false, true );
 	for ( b3dop::GlueBond& g : bonds )
 		if ( g.a >= 0 && g.b >= 0 && !( dynamic[static_cast<size_t>( g.a )] && dynamic[static_cast<size_t>( g.b )] ) )
 			g.a = g.b = -1;
-	const std::vector<int> groups = b3dop::glueComponents( st.glueNodes.size(), bonds ).of;
+	const std::vector<int> groups = b3dop::glueComponents( st.glue.nodes.size(), bonds ).of;
 
-	std::vector<int> previous( st.glueNodes.size(), 0 );
+	std::vector<int> previous( st.glue.nodes.size(), 0 );
 	for ( size_t i = 0; i < previous.size(); ++i )
-		previous[i] = w.noCollideGroup( st.glueNodes[i].body );
-	const std::vector<int> numbers = b3dop::stableGroupNumbers( groups, previous, st.glueNoCollideLast );
+		previous[i] = w.noCollideGroup( st.glue.nodes[i].body );
+	const std::vector<int> numbers = b3dop::stableGroupNumbers( groups, previous, st.glue.noCollideLast );
 	std::vector<std::pair<b3dop::BodyHandle, int>> bodies;
-	bodies.reserve( numbers.size() + st.compounds.size() );
+	bodies.reserve( numbers.size() + st.compound.list.size() );
 	for ( size_t i = 0; i < numbers.size(); ++i )
 		if ( numbers[i] > 0 )
-			bodies.emplace_back( st.glueNodes[i].body, numbers[i] );
+			bodies.emplace_back( st.glue.nodes[i].body, numbers[i] );
 	// A compound's pieces are all of one group. A held one has no number: it never moves of its own.
-	for ( const auto& c : st.compounds )
+	for ( const auto& c : st.compound.list )
 		for ( const Box3DCompoundMember& m : c->members )
 		{
 			const int n = glueNodeIndex( st, m.body );
@@ -64,5 +64,5 @@ void applyGlueNoCollide( Box3DSharedState& st )
 			break;
 		}
 	w.setNoCollideGroups( bodies );
-	st.glueNoCollideBodies = w.noCollideBodyCount();
+	st.glue.noCollideBodies = w.noCollideBodyCount();
 }

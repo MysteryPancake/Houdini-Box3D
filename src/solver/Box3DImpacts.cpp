@@ -75,7 +75,7 @@ void attributeCompoundEvents( Box3DSharedState& st, std::vector<b3dop::ContactIm
 		std::unordered_map<uint64_t, Box3DBodyMirror*> pieceOfShape;
 	};
 	std::unordered_map<b3dop::BodyHandle, Lookup> compounds;
-	for ( const auto& c : st.compounds )
+	for ( const auto& c : st.compound.list )
 		if ( std::any_of( c->members.begin(), c->members.end(), [&]( const Box3DCompoundMember& m ) {
 				 return m.entry && m.entry->sync && m.entry->sync->addImpact;
 			 } ) )
@@ -127,15 +127,15 @@ struct ImpactPlan
 // are reused, not freed, so the hit vectors keep their capacity.
 size_t impactGroupFor( Box3DSharedState& st, int objectId )
 {
-	for ( size_t i = 0; i < st.impactGroupCount; ++i )
-		if ( st.impactGroups[i].objectId == objectId )
+	for ( size_t i = 0; i < st.impacts.groupCount; ++i )
+		if ( st.impacts.groups[i].objectId == objectId )
 			return i;
-	if ( st.impactGroupCount == st.impactGroups.size() )
-		st.impactGroups.emplace_back();
-	Box3DImpactGroup& g = st.impactGroups[st.impactGroupCount];
+	if ( st.impacts.groupCount == st.impacts.groups.size() )
+		st.impacts.groups.emplace_back();
+	Box3DImpactGroup& g = st.impacts.groups[st.impacts.groupCount];
 	g.objectId = objectId;
 	g.hits.clear();
-	return st.impactGroupCount++;
+	return st.impacts.groupCount++;
 }
 
 // Substeps: a contact an earlier step of the frame already recorded (the same
@@ -147,17 +147,17 @@ size_t impactGroupFor( Box3DSharedState& st, int objectId )
 void indexEarlierImpactHits( Box3DSharedState& st )
 {
 	using Hit = Box3DImpactHit;
-	std::vector<Box3DImpactSlot>& table = st.impactSlots;
+	std::vector<Box3DImpactSlot>& table = st.impacts.slots;
 	size_t total = 0;
-	for ( size_t g = 0; g < st.impactGroupCount; ++g )
-		total += st.impactGroups[g].hits.size();
+	for ( size_t g = 0; g < st.impacts.groupCount; ++g )
+		total += st.impacts.groups[g].hits.size();
 	size_t size = 16;
 	while ( size < 2 * total )
 		size *= 2;
 	table.assign( size, Box3DImpactSlot() );
-	for ( size_t g = 0; g < st.impactGroupCount; ++g )
+	for ( size_t g = 0; g < st.impacts.groupCount; ++g )
 	{
-		const std::vector<Hit>& hits = st.impactGroups[g].hits;
+		const std::vector<Hit>& hits = st.impacts.groups[g].hits;
 		for ( size_t k = 0; k < hits.size(); ++k )
 		{
 			const uint64_t key = hits[k].key;
@@ -176,15 +176,15 @@ void impactPlanRecords( Box3DSharedState& st, const std::vector<b3dop::ContactIm
 {
 	b3dop::Box3DWorld& world = st.world;
 	const bool speedFilter = world.settings().impactMinSpeed > 0.0f;
-	const bool keys = st.impactKeys;
-	const std::vector<Box3DImpactSlot>& table = st.impactSlots;
+	const bool keys = st.impacts.keys;
+	const std::vector<Box3DImpactSlot>& table = st.impacts.slots;
 	const size_t n = events.size();
 	// The groups that exist before this step adds its hits: where an earlier
 	// step's hits are (read-only while this pass runs).
-	const size_t oldGroups = st.impactGroupCount;
+	const size_t oldGroups = st.impacts.groupCount;
 	const auto oldGroupOf = [&]( int objectId ) -> size_t {
 		for ( size_t g = 0; g < oldGroups; ++g )
-			if ( st.impactGroups[g].objectId == objectId )
+			if ( st.impacts.groups[g].objectId == objectId )
 				return g;
 		return oldGroups;
 	};
@@ -271,13 +271,13 @@ void impactAddHits( Box3DSharedState& st, const std::vector<b3dop::ContactImpuls
 			const size_t group = impactGroupFor( st, plan.objectId[r] );
 			if ( plan.same[r] != kNewHit )
 			{
-				st.impactGroups[group].hits[plan.same[r]].cp.impulse += cp.impulse;
+				st.impacts.groups[group].hits[plan.same[r]].cp.impulse += cp.impulse;
 				continue;
 			}
 			if ( !( r & 1 ) )
-				st.impactGroups[group].hits.push_back( { e, o, cp, false, plan.key[r] } );
+				st.impacts.groups[group].hits.push_back( { e, o, cp, false, plan.key[r] } );
 			else
-				st.impactGroups[group].hits.push_back( { o, e, cp, true, plan.key[r] } );
+				st.impacts.groups[group].hits.push_back( { o, e, cp, true, plan.key[r] } );
 		}
 	}
 }
@@ -361,37 +361,37 @@ void writeImpactRecords( SIM_Impacts& imp, const std::vector<Box3DImpactHit>& hi
 
 void collectImpacts( Box3DSharedState& st, bool append )
 {
-	st.impactsCollected = true;
+	st.impacts.collected = true;
 	if ( !append )
-		st.impactGroupCount = 0;
-	const bool merge = append && st.impactGroupCount > 0;
+		st.impacts.groupCount = 0;
+	const bool merge = append && st.impacts.groupCount > 0;
 	if ( merge )
 		indexEarlierImpactHits( st );
 
 	if ( !wantsImpacts( st ) )
 		return;
 	b3dop::Box3DWorld& world = st.world;
-	if ( world.settings().impactMinSpeed > 0.0f && !st.hitsCollected )
+	if ( world.settings().impactMinSpeed > 0.0f && !st.impacts.hitsCollected )
 		world.updateHitEvents();
-	world.getContactImpulseEvents( st.impulseEvents );
-	attributeCompoundEvents( st, st.impulseEvents );
+	world.getContactImpulseEvents( st.impacts.impulseEvents );
+	attributeCompoundEvents( st, st.impacts.impulseEvents );
 	thread_local std::vector<ImpactPlan> planStore; // kept between steps
-	impactPlanRecords( st, st.impulseEvents, planStore, merge );
-	impactAddHits( st, st.impulseEvents, planStore );
+	impactPlanRecords( st, st.impacts.impulseEvents, planStore, merge );
+	impactAddHits( st, st.impacts.impulseEvents, planStore );
 }
 
 void recordImpacts( Box3DSharedState& st, SIM_ObjectArray& objects, const SIM_Time& now, const SIM_Solver* solver )
 {
 	// One step: the contacts of this step's move events. Substeps: the loop
 	// collected them after every step.
-	if ( !st.impactsCollected )
+	if ( !st.impacts.collected )
 		collectImpacts( st, false );
 
 	UT_PerfMonAutoSolveEvent perf( solver, "Post-Solve}/{Recording Impacts}/{Writing Records" );
 	std::vector<int> wrote;
-	for ( size_t gi = 0; gi < st.impactGroupCount; ++gi )
+	for ( size_t gi = 0; gi < st.impacts.groupCount; ++gi )
 	{
-		const Box3DImpactGroup& grp = st.impactGroups[gi];
+		const Box3DImpactGroup& grp = st.impacts.groups[gi];
 		SIM_Object* obj = box3dObjectById( objects, grp.objectId );
 		if ( !obj )
 			continue;
@@ -403,11 +403,11 @@ void recordImpacts( Box3DSharedState& st, SIM_ObjectArray& objects, const SIM_Ti
 	}
 	// Had Impacts last step, none now (or the option is off).
 	std::sort( wrote.begin(), wrote.end() );
-	for ( const int id : st.impactObjects )
+	for ( const int id : st.impacts.objects )
 		if ( !std::binary_search( wrote.begin(), wrote.end(), id ) )
 			if ( SIM_Object* obj = box3dObjectById( objects, id ) )
 				obj->removeNamedSubData( SIM_IMPACTS_DATANAME );
-	st.impactObjects.swap( wrote );
+	st.impacts.objects.swap( wrote );
 }
 
 } // namespace box3dsolver

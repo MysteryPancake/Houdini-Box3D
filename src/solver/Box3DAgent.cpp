@@ -741,7 +741,8 @@ void syncAgentBodies( Box3DSharedState& st, Box3DObjectSync& os, int objectId, c
 					 rest.hasPivot[ti] )
 				{
 					ensureNow();
-					followAnimation( world, rest.pivots[ti].data(), now[ti].data(), st.stepDt, retyped, *entry );
+					followAnimation( world, rest.pivots[ti].data(), now[ti].data(), st.options.stepDt, retyped,
+									 *entry );
 				}
 			}
 			entry->pointOff = -1;

@@ -406,6 +406,39 @@ b3dop::WorldSettings SIM_SolverBox3D::currentWorldSettings() const
 // The step
 // ---------------------------------------------------------------------------
 
+Box3DStepOptions SIM_SolverBox3D::currentStepOptions( SIM_Engine& engine, double now, double dt ) const
+{
+	Box3DStepOptions o;
+	// The physics advances by dt * Time Scale.
+	const double timeScale = std::max( 0.0, static_cast<double>( getTimeScale() ) );
+	o.stepDt = static_cast<float>( dt * timeScale );
+	o.constraintAgeDt = getEnableAging() ? static_cast<float>( dt ) : 0.0f;
+	{
+		// Break Thresholds, as the SOP Solver Bullet breaks in: the frame at the
+		// end of the step, and At Frame's window half a time step.
+		const CH_Manager* ch = CHgetManager();
+		Box3DBreakClock& clock = o.breakClock;
+		clock.time = engine.getGlobalTime( SIM_Time( now ) );
+		clock.frame = ch->getSampleRaw( clock.time );
+		clock.stepFrames = dt * ch->getSamplesPerSec();
+		clock.window = 0.5 * clock.stepFrames;
+	}
+	const UT_Vector3 wind = getAmbientWind();
+	const float v[3] = { wind.x(), wind.y(), wind.z() };
+	for ( int k = 0; k < 3; ++k )
+		o.ambientWind[k] = std::isfinite( v[k] ) ? v[k] : 0.0f;
+	const double scale = getWorldScale();
+	o.worldScale = std::isfinite( scale ) && scale > 0.0 ? static_cast<float>( scale ) : 1.0f;
+	o.reapDead = getReapDead();
+	o.reapAtFrameEnd = getReapAtFrameEnd();
+	o.shapeBoundsInertia = getBoundsInertia();
+	o.glueCompounds = getGlueCompound();
+	o.compoundIds = getCompoundIds();
+	o.stickyNetwork = getStickyNetwork().toStdString();
+	o.stickyInternal = getStickyInternal();
+	return o;
+}
+
 SIM_Solver::SIM_Result SIM_SolverBox3D::solveObjectsSubclass( SIM_Engine& engine, SIM_ObjectArray& allObjects,
 															  SIM_ObjectArray& newobjects,
 															  SIM_ObjectArray& /*feedbacktoobjects*/,
@@ -553,15 +586,13 @@ SIM_Solver::SIM_Result SIM_SolverBox3D::solveStep( SIM_ObjectArray& allObjects, 
 		}
 	} warningReport{ *this, objects, st->diagnostics };
 
+	// The parameters and times every stage below reads.
+	st->options = currentStepOptions( engine, now, dt );
 	st->writtenObjects.clear(); // before the step's first write (followSourceSops)
 	{
 		UT_PerfMonAutoSolveEvent perf( this, "Pre-Solve}/{Updating Animated Objects" );
 		followSourceSops( *st, objects, now, dt, this );
 	}
-
-	// The physics advances by dt * Time Scale.
-	const double timeScale = std::max( 0.0, static_cast<double>( getTimeScale() ) );
-	st->stepDt = static_cast<float>( dt * timeScale );
 	if ( !b3dop::finite3( tuning.gravity ) )
 		message( objects, "Gravity is not a finite number; the previous gravity is kept" );
 	st->world.applyTuning( tuning ); // ignores non-finite gravity
@@ -581,14 +612,14 @@ SIM_Solver::SIM_Result SIM_SolverBox3D::solveStep( SIM_ObjectArray& allObjects, 
 		return cancel();
 	// Impacts and Glue's hits read Box3D's impulse events, made only while
 	// something wants them.
-	st->world.enableContactImpulseEvents( wantsImpacts( *st ) || !st->glueNodes.empty() );
+	st->world.enableContactImpulseEvents( wantsImpacts( *st ) || !st->glue.nodes.empty() );
 
 	// Substeps: the frame is split into n whole Box3D steps of subDt, each with
-	// its own collision detection and Constraint Iterations. st->stepDt stays the
+	// its own collision detection and Constraint Iterations. st->options.stepDt stays the
 	// whole frame's time: a kinematic target and a Glue's break force are per
 	// frame.
-	const int n = st->stepDt > 0.0f ? std::max( static_cast<int>( getSubsteps() ), 1 ) : 1;
-	const float subDt = st->stepDt / static_cast<float>( n );
+	const int n = st->options.stepDt > 0.0f ? std::max( static_cast<int>( getSubsteps() ), 1 ) : 1;
+	const float subDt = st->options.stepDt / static_cast<float>( n );
 	{
 		UT_PerfMonAutoSolveEvent perf( this, "Pre-Solve}/{Updating Animated Objects" );
 		startSourceVelocities( *st ); // after the sync made their bodies
@@ -610,17 +641,9 @@ SIM_Solver::SIM_Result SIM_SolverBox3D::solveStep( SIM_ObjectArray& allObjects, 
 		}
 		{
 			UT_PerfMonAutoSolveEvent perf( this, "Pre-Solve}/{Advancing Glue" );
-			advanceGlue( *st, st->stepDt, true );
+			advanceGlue( *st, st->options.stepDt, true );
 		}
 		breakGlueBeforeStep( *st, this );
-	}
-	{
-		const UT_Vector3 wind = getAmbientWind();
-		const float v[3] = { wind.x(), wind.y(), wind.z() };
-		for ( int k = 0; k < 3; ++k )
-			st->ambientWind[k] = std::isfinite( v[k] ) ? v[k] : 0.0f;
-		const double scale = getWorldScale();
-		st->worldScale = std::isfinite( scale ) && scale > 0.0 ? static_cast<float>( scale ) : 1.0f;
 	}
 	{
 		UT_PerfMonAutoSolveEvent perf( this, "Pre-Solve}/{Updating Motion Limits" );
@@ -633,8 +656,6 @@ SIM_Solver::SIM_Result SIM_SolverBox3D::solveStep( SIM_ObjectArray& allObjects, 
 		refreshSticky( *st ); // the points that ask for sticky collisions
 		refreshPins( *st );	  // ... and those with a `__pin`
 		beginSticky( *st, objects );
-		st->stickyInternal = getStickyInternal();
-		st->stickyNetwork = getStickyNetwork().toStdString();
 	}
 
 	// From here the step runs to the end (the write-back is quick), so the cached
@@ -647,12 +668,9 @@ SIM_Solver::SIM_Result SIM_SolverBox3D::solveStep( SIM_ObjectArray& allObjects, 
 	const bool substepped = n > 1;
 	// Hit events: only the Impact Min Speed filter reads them.
 	const bool wantHits = st->world.settings().impactMinSpeed > 0.0f;
-	st->brokenCollected = substepped;
-	st->brokenThisFrame.clear();
-	st->hitsCollected = wantHits;
-	st->impactsCollected = false;
-	st->impactKeys = substepped;
-	st->touchEvents.clear();
+	st->joints.beginFrame( substepped );
+	st->impacts.beginFrame( wantHits, substepped );
+	st->touch.beginFrame();
 	if ( substepped )
 		st->moves.clear();
 	st->moveSlots.clear();
@@ -739,23 +757,12 @@ SIM_Solver::SIM_Result SIM_SolverBox3D::solveStep( SIM_ObjectArray& allObjects, 
 			UT_PerfMonAutoSolveEvent e( this, "Post-Solve}/{Updating Constraint States}/{Advancing Glue" );
 			advanceGlue( *st, 0.0f, false );
 		}
-		st->constraintAgeDt = getEnableAging() ? static_cast<float>( dt ) : 0.0f;
-		{
-			// Break Thresholds, as the SOP Solver Bullet breaks in: the frame at the
-			// end of the step, and At Frame's window half a time step.
-			const CH_Manager* ch = CHgetManager();
-			Box3DBreakClock& clock = st->breakClock;
-			clock.time = engine.getGlobalTime( SIM_Time( now ) );
-			clock.frame = ch->getSampleRaw( clock.time );
-			clock.stepFrames = dt * ch->getSamplesPerSec();
-			clock.window = 0.5 * clock.stepFrames;
-		}
 		{
 			UT_PerfMonAutoSolveEvent e( this, "Post-Solve}/{Updating Constraint States}/{Writing Joints" );
 			if ( const int broke = jointsAfterStep( *st, objects, this ) )
 			{
 				B3D_DEBUG_LOG( "  joints: %d broke", broke );
-				st->stickyCountsKnown = false; // a sticky line that broke no longer counts
+				st->sticky.countsKnown = false; // a sticky line that broke no longer counts
 			}
 		}
 		{
@@ -813,7 +820,7 @@ SIM_Solver::SIM_Result SIM_SolverBox3D::solveStep( SIM_ObjectArray& allObjects, 
 	}
 	else
 	{
-		st->shapesFresh = false; // the geometry is left as it was: out of date
+		st->shapeExport.fresh = false; // the geometry is left as it was: out of date
 	}
 	// Every write lock is released: our own writes are not external edits.
 	recordFingerprintsAfterWrites( *st, objects );
@@ -887,11 +894,6 @@ bool SIM_SolverBox3D::syncFromGeometry( SIM_Box3DWorld& worldData, SIM_ObjectArr
 	st->stampedCount = 0;
 	st->fullScans = 0;
 	st->wantNames = anyJointNetwork( objects );
-	st->reapDead = getReapDead();
-	st->shapeBoundsInertia = getBoundsInertia();
-	st->reapAtFrameEnd = getReapAtFrameEnd();
-	st->glueCompounds = getGlueCompound();
-	st->compoundIds = getCompoundIds();
 	st->removedBodies.clear();
 	st->bodiesAdded = false;
 	st->allNetworksDirty = false;
@@ -958,7 +960,7 @@ bool SIM_SolverBox3D::syncFromGeometry( SIM_Box3DWorld& worldData, SIM_ObjectArr
 		{
 			// Their per-point and source records go with them.
 			st->slots.erase( it->first );
-			st->sourceCaches.erase( it->first );
+			st->sources.caches.erase( it->first );
 			it = st->objectSync.erase( it );
 		}
 
@@ -976,7 +978,7 @@ bool SIM_SolverBox3D::syncFromGeometry( SIM_Box3DWorld& worldData, SIM_ObjectArr
 	{
 		UT_PerfMonAutoSolveEvent perf( this, "Pre-Solve}/{Updating Constraints" );
 		syncJoints( *st, objects, jointCounts, this );
-		if ( !st->stickyWelds.empty() ) // the sticky lines' joints now hold what last frame's welds did
+		if ( !st->sticky.welds.empty() ) // the sticky lines' joints now hold what last frame's welds did
 		{
 			UT_PerfMonAutoSolveEvent e( this, "Pre-Solve}/{Updating Constraints}/{Dropping Sticky Welds" );
 			dropStickyWelds( *st );
@@ -984,9 +986,9 @@ bool SIM_SolverBox3D::syncFromGeometry( SIM_Box3DWorld& worldData, SIM_ObjectArr
 		// A retype can change what holds a glued group, which neither the glue graph nor bodyVersion shows.
 		if ( counts.retyped > 0 )
 		{
-			++st->glueTopologyVersion;
-			st->groupsRecheck = true;
-			st->carryCompounds = ~static_cast<uint64_t>( 0 ); // a joint's end may move now, and need its copy
+			++st->glue.topologyVersion;
+			st->compound.groupsRecheck = true;
+			st->compound.carryCompounds = ~static_cast<uint64_t>( 0 ); // a joint's end may move now, and need its copy
 		}
 		syncCompounds( *st, this ); // glued groups as one body
 		UT_PerfMonAutoSolveEvent e( this, "Pre-Solve}/{Updating Constraints}/{Filtering Glue Contacts" );

@@ -407,7 +407,7 @@ public:
 		myNet.motorEntries.clear();
 		// A network made all at once (a first frame, a rebuilt world) would
 		// otherwise rehash the entry index every time it doubles.
-		mySt.joints.reserve( mySt.joints.size() + static_cast<size_t>( myGdp->getNumPrimitives() ) );
+		mySt.joints.table.reserve( mySt.joints.table.size() + static_cast<size_t>( myGdp->getNumPrimitives() ) );
 		readLines( static_cast<size_t>( myGdp->getNumPrimitives() ), [&]( const auto& add ) {
 			for ( GA_Iterator it( myGdp->getPrimitiveRange() ); !it.atEnd(); ++it )
 				add( *it );
@@ -419,7 +419,7 @@ public:
 	void runAppended( const std::vector<GA_Offset>& offsets, std::vector<Box3DJointEntry*>& made,
 					  std::vector<Box3DJointEntry*>& added )
 	{
-		mySt.joints.reserve( mySt.joints.size() + offsets.size() );
+		mySt.joints.table.reserve( mySt.joints.table.size() + offsets.size() );
 		myMade = &made;
 		myAdded = &added;
 		const GA_IndexMap& map = myGdp->getPrimitiveMap();
@@ -439,7 +439,7 @@ private:
 	template <typename Each> void readLines( size_t count, Each&& each )
 	{
 		myAnchors.prepare();
-		const size_t minParallel = mySt.compounds.empty() ? kMinParallelLines : std::numeric_limits<size_t>::max();
+		const size_t minParallel = mySt.compound.list.empty() ? kMinParallelLines : std::numeric_limits<size_t>::max();
 		std::vector<GA_Offset> lines;
 		std::vector<LineRead> read( std::min( kLineBlock, count ) );
 		const auto flush = [&]() {
@@ -475,7 +475,7 @@ private:
 		for ( const GA_Offset pt : { p0, p1 } )
 			if ( myRd.anchorKind( pt ) == AnchorKind::Agent || myRd.anchorId( pt ) >= 0 )
 				return;
-		const Box3DJointEntry* e = static_cast<const Box3DJointTable&>( mySt.joints ).find( entryKey( off ) );
+		const Box3DJointEntry* e = static_cast<const Box3DJointTable&>( mySt.joints.table ).find( entryKey( off ) );
 		if ( ( e && e->broken ) || ( myRd.broken && myRd.broken->containsOffset( off ) ) )
 			return;
 		if ( !myAnchors.resolve( myRd.anchorName( p0 ), out.ab ) ||
@@ -616,8 +616,8 @@ private:
 			e.writeLocal = true;
 			e.anchorBody = h;
 			e.anchorOnA = onA;
-			mySt.anchorEntries.push_back( &e );
-			++mySt.otherJointsMade; // a world end is never a bond: its piece's end may be parked
+			mySt.joints.anchorEntries.push_back( &e );
+			++mySt.compound.otherJointsMade; // a world end is never a bond: its piece's end may be parked
 		}
 		x.anchorTarget = now;
 		return true;
@@ -626,7 +626,7 @@ private:
 	// The joint entry of a primitive (made on first sight).
 	Box3DJointEntry& entryFor( GA_Offset off )
 	{
-		const auto [entry, made] = mySt.joints.emplace( entryKey( off ) );
+		const auto [entry, made] = mySt.joints.table.emplace( entryKey( off ) );
 		Box3DJointEntry& e = *entry;
 		if ( made )
 		{
@@ -785,7 +785,7 @@ private:
 		e.writeLocal = !m.useLocal;
 		// A joint on a piece parked in a compound sleeps with it: carryCompoundJoints looks again.
 		if ( e.handle && !( j.glue && a && b ) )
-			++mySt.otherJointsMade;
+			++mySt.compound.otherJointsMade;
 		if ( e.handle )
 			++myCounts.created;
 		else
@@ -978,7 +978,7 @@ private:
 		if ( j.reaim && !e.reaimListed )
 		{
 			e.reaimListed = true;
-			mySt.reaimEntries.push_back( &e );
+			mySt.joints.reaimEntries.push_back( &e );
 		}
 		if ( j.glue || j.massDependent )
 		{
@@ -997,7 +997,7 @@ private:
 				const float kept = myRd.impact.get( off );
 				e.glueImpact = std::isfinite( kept ) && kept > 0.0f ? kept : 0.0f;
 			}
-			mySt.touchGlueBonds();
+			mySt.glue.touchBonds();
 		}
 	}
 
@@ -1027,7 +1027,7 @@ private:
 		if ( e.broken || ( myRd.broken && myRd.broken->containsOffset( off ) ) )
 		{
 			e.broken = true;
-			mySt.touchGlueBonds();
+			mySt.glue.touchBonds();
 			dropJoint( e );
 			e.stamp = myNet.liveStamp;
 			return;
@@ -1087,7 +1087,7 @@ private:
 					myWorld.updateJoint( e.carried, j.type, j.s );
 				// carryCompoundJoints decides by it.
 				if ( j.s.collideConnected != e.settings.collideConnected )
-					++mySt.otherJointsMade;
+					++mySt.compound.otherJointsMade;
 				e.settings = j.s;
 				++myCounts.updated;
 			}
@@ -1168,7 +1168,7 @@ void readJointMotors( Box3DJointNetwork& net, const GU_Detail* gdp )
 bool processNetwork( Box3DSharedState& st, const NetworkRef& ref, const Anchors& anchors, bool massChanged,
 					 bool bodyRemoved, Box3DJointCounts& counts )
 {
-	Box3DJointNetwork& net = st.jointNetworks[ref.key];
+	Box3DJointNetwork& net = st.joints.networks[ref.key];
 	net.visited = st.syncStamp;
 	net.objectId = ref.object->getObjectId();
 	net.relName = ref.source.relName;
@@ -1260,7 +1260,7 @@ bool processNetwork( Box3DSharedState& st, const NetworkRef& ref, const Anchors&
 		// the others are. Break Thresholds test them as after any change.
 		net.breaks.edited = true;
 		NetworkPass( st, ref, net, anchors, gdp, counts )
-			.runAppended( net.appended, st.jointsAppended, st.entriesAppended );
+			.runAppended( net.appended, st.joints.appended, st.joints.entriesAppended );
 	}
 	net.appended.clear();
 	readJointMotors( net, gdp );
@@ -1271,58 +1271,58 @@ bool processNetwork( Box3DSharedState& st, const NetworkRef& ref, const Anchors&
 
 void buildGlueGraph( Box3DSharedState& st, std::vector<Box3DJointEntry*> bonds )
 {
-	st.glueNodes.clear();
-	st.glueBonds = std::move( bonds );
-	st.glueBondNodes.clear();
-	st.glueBondNodes.reserve( st.glueBonds.size() );
+	st.glue.nodes.clear();
+	st.glue.bonds = std::move( bonds );
+	st.glue.bondNodes.clear();
+	st.glue.bondNodes.reserve( st.glue.bonds.size() );
 	const auto nodeOf = [&st]( b3dop::BodyHandle h ) {
 		int node = glueNodeIndex( st, h );
 		if ( node >= 0 )
 			return node;
 		const size_t slot = static_cast<size_t>( b3dop::bodySlot( h ) );
-		if ( slot >= st.glueNodeBySlot.size() )
-			st.glueNodeBySlot.resize( slot + 1, -1 );
-		node = static_cast<int>( st.glueNodes.size() );
-		st.glueNodeBySlot[slot] = node;
-		st.glueNodes.emplace_back();
-		st.glueNodes.back().body = h;
+		if ( slot >= st.glue.nodeBySlot.size() )
+			st.glue.nodeBySlot.resize( slot + 1, -1 );
+		node = static_cast<int>( st.glue.nodes.size() );
+		st.glue.nodeBySlot[slot] = node;
+		st.glue.nodes.emplace_back();
+		st.glue.nodes.back().body = h;
 		return node;
 	};
-	for ( const Box3DJointEntry* e : st.glueBonds )
+	for ( const Box3DJointEntry* e : st.glue.bonds )
 	{
 		const int a = nodeOf( e->bodyA ), b = nodeOf( e->bodyB );
-		++st.glueNodes[static_cast<size_t>( a )].partnerCount;
-		++st.glueNodes[static_cast<size_t>( b )].partnerCount;
-		st.glueBondNodes.emplace_back( a, b );
+		++st.glue.nodes[static_cast<size_t>( a )].partnerCount;
+		++st.glue.nodes[static_cast<size_t>( b )].partnerCount;
+		st.glue.bondNodes.emplace_back( a, b );
 	}
 	// Each node's partners together in one array.
 	int first = 0;
-	for ( Box3DGlueNode& n : st.glueNodes )
+	for ( Box3DGlueNode& n : st.glue.nodes )
 	{
 		n.partnerFirst = first;
 		first += n.partnerCount;
 		n.partnerCount = 0;
 	}
-	st.gluePartners.resize( static_cast<size_t>( first ) );
+	st.glue.partners.resize( static_cast<size_t>( first ) );
 	const auto addPartner = [&st]( int node, int partner ) {
-		Box3DGlueNode& n = st.glueNodes[static_cast<size_t>( node )];
-		st.gluePartners[static_cast<size_t>( n.partnerFirst + n.partnerCount++ )] = partner;
+		Box3DGlueNode& n = st.glue.nodes[static_cast<size_t>( node )];
+		st.glue.partners[static_cast<size_t>( n.partnerFirst + n.partnerCount++ )] = partner;
 	};
-	for ( const auto& [a, b] : st.glueBondNodes )
+	for ( const auto& [a, b] : st.glue.bondNodes )
 	{
 		addPartner( a, b );
 		addPartner( b, a );
 	}
-	++st.glueTopologyVersion;
-	st.touchGlueBonds();
+	++st.glue.topologyVersion;
+	st.glue.touchBonds();
 }
 
 void dropBrokenGlueBonds( Box3DSharedState& st )
 {
 	std::vector<Box3DJointEntry*> left;
-	left.reserve( st.glueBonds.size() );
+	left.reserve( st.glue.bonds.size() );
 	// A valid joint's bodies are live (Box3D destroys a body's joints with it), so no two bodies share a slot.
-	std::copy_if( st.glueBonds.begin(), st.glueBonds.end(), std::back_inserter( left ),
+	std::copy_if( st.glue.bonds.begin(), st.glue.bonds.end(), std::back_inserter( left ),
 				  [&st]( const Box3DJointEntry* e ) { return !e->broken && st.world.isJointValid( e->handle ); } );
 	buildGlueGraph( st, std::move( left ) );
 }
@@ -1330,18 +1330,18 @@ void dropBrokenGlueBonds( Box3DSharedState& st )
 namespace
 {
 
-// Puts the entries appended reads added (st.entriesAppended) into the network lists in place, which stay in
+// Puts the entries appended reads added (st.joints.entriesAppended) into the network lists in place, which stay in
 // primitive order: a network's new lines mostly come after its others, else the new ones are sorted and merged in.
-// Lists that are to be made again anyway (networkEntriesDirty) are left to that.
+// Lists that are to be made again anyway (joints.networkEntriesDirty) are left to that.
 void addNetworkEntries( Box3DSharedState& st )
 {
-	if ( !st.networkEntriesDirty && !st.entriesAppended.empty() )
+	if ( !st.joints.networkEntriesDirty && !st.joints.entriesAppended.empty() )
 	{
 		const auto byPrim = []( const Box3DJointEntry* a, const Box3DJointEntry* b ) { return a->prim < b->prim; };
 		std::vector<std::pair<std::vector<Box3DJointEntry*>*, size_t>> grown; // a list and its size before
-		for ( Box3DJointEntry* e : st.entriesAppended )
+		for ( Box3DJointEntry* e : st.joints.entriesAppended )
 		{
-			std::vector<Box3DJointEntry*>& list = st.networkEntries[e->network];
+			std::vector<Box3DJointEntry*>& list = st.joints.networkEntries[e->network];
 			const auto seen =
 				std::find_if( grown.begin(), grown.end(), [&list]( const auto& g ) { return g.first == &list; } );
 			if ( seen == grown.end() )
@@ -1358,7 +1358,7 @@ void addNetworkEntries( Box3DSharedState& st )
 				std::inplace_merge( list.begin(), mid, list.end(), byPrim );
 		}
 	}
-	st.entriesAppended.clear();
+	st.joints.entriesAppended.clear();
 }
 
 } // namespace
@@ -1414,11 +1414,11 @@ void syncJoints( Box3DSharedState& st, SIM_ObjectArray& objects, Box3DJointCount
 	}
 	counts.networks = static_cast<int>( refs.size() );
 
-	st.glueBroken.clear();
+	st.glue.broken.clear();
 
 	// Whether any joint may have come or gone since the last sync: a network read
 	// again, or one that went away. Without that (and without a joint that broke
-	// last step: glueDirty) the removal loop and the Glue graph are left as they
+	// last step: glue.dirty) the removal loop and the Glue graph are left as they
 	// are.
 	bool changed = false;
 	if ( !refs.empty() )
@@ -1428,8 +1428,8 @@ void syncJoints( Box3DSharedState& st, SIM_ObjectArray& objects, Box3DJointCount
 		// (its Hz and damping ratio follow the masses): the networks to read again.
 		// Only while there are Springs (counted by the removal loop last step).
 		std::unordered_set<uint64_t> massChanged;
-		if ( st.springEntries > 0 )
-			st.joints.forEach( [&]( const Box3DJointEntry& e ) {
+		if ( st.joints.springEntries > 0 )
+			st.joints.table.forEach( [&]( const Box3DJointEntry& e ) {
 				if ( e.massDependent && e.extra && !e.broken && st.world.isJointValid( e.handle ) &&
 					 ( !sameSideFXBody( e.extra->massA, sideFXBody( st.world, e.bodyA ) ) ||
 					   !sameSideFXBody( e.extra->massB, sideFXBody( st.world, e.bodyB ) ) ) )
@@ -1440,7 +1440,7 @@ void syncJoints( Box3DSharedState& st, SIM_ObjectArray& objects, Box3DJointCount
 		if ( !st.removedBodies.empty() )
 		{
 			const std::unordered_set<b3dop::BodyHandle> gone( st.removedBodies.begin(), st.removedBodies.end() );
-			st.joints.forEach( [&]( const Box3DJointEntry& e ) {
+			st.joints.table.forEach( [&]( const Box3DJointEntry& e ) {
 				if ( gone.count( e.bodyA ) || gone.count( e.bodyB ) )
 					removedOn.insert( e.network );
 			} );
@@ -1450,39 +1450,39 @@ void syncJoints( Box3DSharedState& st, SIM_ObjectArray& objects, Box3DJointCount
 			changed |= processNetwork( st, ref, anchors, massChanged.count( ref.key ) != 0,
 									   removedOn.count( ref.key ) != 0, counts );
 	}
-	for ( const auto& [key, net] : st.jointNetworks )
+	for ( const auto& [key, net] : st.joints.networks )
 		changed = changed || net.visited != st.syncStamp;
 
 	// ---- remove: joints whose primitive or network went away; make the Glue
 	// graph and count the Springs of the rest ----
-	if ( !changed && st.jointsAppended.empty() && st.glueDirty )
+	if ( !changed && st.joints.appended.empty() && st.glue.dirty )
 	{
 		// Only joints broke: the table is as it was, and the graph loses the broken bonds.
 		UT_PerfMonAutoSolveEvent perf( solver, "Pre-Solve}/{Updating Constraints}/{Updating Glue Graph" );
-		st.glueDirty = false;
+		st.glue.dirty = false;
 		dropBrokenGlueBonds( st );
 		// A Spring may be among them.
-		if ( st.springEntries > 0 )
+		if ( st.joints.springEntries > 0 )
 		{
 			size_t springs = 0;
-			st.joints.forEach( [&springs]( const Box3DJointEntry& e ) {
+			st.joints.table.forEach( [&springs]( const Box3DJointEntry& e ) {
 				if ( e.massDependent && !e.broken )
 					++springs;
 			} );
-			st.springEntries = springs;
+			st.joints.springEntries = springs;
 		}
 	}
-	else if ( changed || !st.jointsAppended.empty() )
+	else if ( changed || !st.joints.appended.empty() )
 	{
 		UT_PerfMonAutoSolveEvent perf( solver, "Pre-Solve}/{Updating Constraints}/{Updating Glue Graph" );
-		st.glueDirty = false;
-		st.networkEntriesDirty = st.networkEntriesDirty || changed; // joints may have come or gone
+		st.glue.dirty = false;
+		st.joints.networkEntriesDirty = st.joints.networkEntriesDirty || changed; // joints may have come or gone
 		std::vector<Box3DJointEntry*> bonds;
-		bonds.reserve( st.glueBonds.size() + st.jointsAppended.size() );
+		bonds.reserve( st.glue.bonds.size() + st.joints.appended.size() );
 		size_t springs = 0;
-		st.joints.forEach( [&]( Box3DJointEntry& e ) {
-			const auto net = st.jointNetworks.find( e.network );
-			const bool live = net != st.jointNetworks.end() && net->second.visited == st.syncStamp &&
+		st.joints.table.forEach( [&]( Box3DJointEntry& e ) {
+			const auto net = st.joints.networks.find( e.network );
+			const bool live = net != st.joints.networks.end() && net->second.visited == st.syncStamp &&
 							  e.stamp == net->second.liveStamp;
 			if ( live )
 			{
@@ -1502,17 +1502,18 @@ void syncJoints( Box3DSharedState& st, SIM_ObjectArray& objects, Box3DJointCount
 			}
 			releaseWorldAnchor( st, e );
 			if ( e.reaimListed )
-				st.reaimEntries.erase( std::remove( st.reaimEntries.begin(), st.reaimEntries.end(), &e ),
-									   st.reaimEntries.end() );
-			st.joints.erase( e );
+				st.joints.reaimEntries.erase(
+					std::remove( st.joints.reaimEntries.begin(), st.joints.reaimEntries.end(), &e ),
+					st.joints.reaimEntries.end() );
+			st.joints.table.erase( e );
 		} );
-		st.springEntries = springs;
+		st.joints.springEntries = springs;
 		buildGlueGraph( st, std::move( bonds ) );
 	}
-	st.jointsAppended.clear();
+	st.joints.appended.clear();
 	addNetworkEntries( st );
-	for ( auto it = st.jointNetworks.begin(); it != st.jointNetworks.end(); )
-		it = ( it->second.visited == st.syncStamp ) ? std::next( it ) : st.jointNetworks.erase( it );
+	for ( auto it = st.joints.networks.begin(); it != st.joints.networks.end(); )
+		it = ( it->second.visited == st.syncStamp ) ? std::next( it ) : st.joints.networks.erase( it );
 }
 
 void releaseWorldAnchor( Box3DSharedState& st, Box3DJointEntry& e )
@@ -1521,21 +1522,21 @@ void releaseWorldAnchor( Box3DSharedState& st, Box3DJointEntry& e )
 		return;
 	st.world.destroyBody( e.anchorBody );
 	e.anchorBody = 0;
-	st.anchorEntries.erase( std::remove( st.anchorEntries.begin(), st.anchorEntries.end(), &e ),
-							st.anchorEntries.end() );
+	st.joints.anchorEntries.erase( std::remove( st.joints.anchorEntries.begin(), st.joints.anchorEntries.end(), &e ),
+								   st.joints.anchorEntries.end() );
 }
 
 void driveWorldAnchors( Box3DSharedState& st )
 {
 	b3dop::Box3DWorld& w = st.world;
 	// A joint that broke (or went with a body) leaves its anchor body behind.
-	for ( size_t i = st.anchorEntries.size(); i-- > 0; )
+	for ( size_t i = st.joints.anchorEntries.size(); i-- > 0; )
 	{
-		Box3DJointEntry& e = *st.anchorEntries[i];
+		Box3DJointEntry& e = *st.joints.anchorEntries[i];
 		if ( e.broken || !w.isJointValid( e.handle ) )
 			releaseWorldAnchor( st, e );
 	}
-	for ( Box3DJointEntry* e : st.anchorEntries )
+	for ( Box3DJointEntry* e : st.joints.anchorEntries )
 	{
 		const Box3DJointExtra& x = *e->extra;
 		b3dop::JointFrame now;
@@ -1545,14 +1546,14 @@ void driveWorldAnchors( Box3DSharedState& st )
 		b3dop::sanitizeQuat( q );
 		// An anchor that stays put is stopped without waking its body (a target
 		// wakes it, which would keep it and its piece awake for good).
-		if ( !frameEdited( x.anchorTarget, now ) || !( st.stepDt > 0.0f ) )
+		if ( !frameEdited( x.anchorTarget, now ) || !( st.options.stepDt > 0.0f ) )
 		{
 			const float zero[3] = { 0.0f, 0.0f, 0.0f };
 			w.setVelocity( e->anchorBody, zero, zero );
 			continue;
 		}
 		// Reached by the end of the frame.
-		w.setTargetTransform( e->anchorBody, x.anchorTarget.pos, q, st.stepDt );
+		w.setTargetTransform( e->anchorBody, x.anchorTarget.pos, q, st.options.stepDt );
 		const b3dop::BodyHandle other = e->anchorOnA ? e->bodyB : e->bodyA;
 		if ( other )
 			w.wake( other );
@@ -1584,13 +1585,13 @@ void driveJointMotors( Box3DSharedState& st )
 	std::vector<Box3DJointEntry*>& entries = entryStore;
 	std::vector<char>& wakes = wakeStore;
 	entries.clear();
-	for ( auto& [key, net] : st.jointNetworks )
+	for ( auto& [key, net] : st.joints.networks )
 		entries.insert( entries.end(), net.motorEntries.begin(), net.motorEntries.end() );
 	if ( entries.empty() )
 		return;
 	wakes.assign( entries.size(), 0 );
 	b3dop::Box3DWorld& w = st.world;
-	const float dt = st.stepDt;
+	const float dt = st.options.stepDt;
 	Box3DJointEntry* const* const list = entries.data();
 	char* const wake = wakes.data();
 	const auto drive = [&w, dt, list, wake]( size_t i ) {
@@ -1648,17 +1649,15 @@ void driveJointMotors( Box3DSharedState& st )
 
 void reaimJoints( Box3DSharedState& st )
 {
-	// An entry whose joint is gone or no longer re-aimed leaves the list.
-	st.reaimEntries.erase( std::remove_if( st.reaimEntries.begin(), st.reaimEntries.end(),
-										   [&]( Box3DJointEntry* e ) {
-											   const bool keep =
-												   e->reaim && !e->broken && st.world.isJointValid( e->handle );
-											   if ( !keep && !e->reaim )
-												   e->reaimListed = false;
-											   return !e->reaim;
-										   } ),
-						   st.reaimEntries.end() );
-	for ( Box3DJointEntry* e : st.reaimEntries )
+	// An entry no longer re-aimed leaves the list. One whose joint is broken or gone is passed over below.
+	st.joints.reaimEntries.erase( std::remove_if( st.joints.reaimEntries.begin(), st.joints.reaimEntries.end(),
+												  []( Box3DJointEntry* e ) {
+													  if ( !e->reaim )
+														  e->reaimListed = false;
+													  return !e->reaim;
+												  } ),
+								  st.joints.reaimEntries.end() );
+	for ( Box3DJointEntry* e : st.joints.reaimEntries )
 	{
 		if ( e->broken || !st.world.isJointValid( e->handle ) )
 			continue;

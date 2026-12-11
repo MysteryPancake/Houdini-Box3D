@@ -124,7 +124,7 @@ uint64_t wholeObjectMarks( const Box3DSharedState& st, const SIM_Object& obj, co
 	uint64_t h = mixHash( geometryIdentity( gdp ), dataMark( &geo ) );
 	for ( int i = 0; i < 16; ++i )
 		h = b3dop::mixDouble( h, m[i] );
-	h = mixHash( h, st.shapeBoundsInertia ? 1u : 2u );
+	h = mixHash( h, st.options.shapeBoundsInertia ? 1u : 2u );
 	if ( dataNode )
 		return mixHash( mixHash( h, 3u ), dataMark( dataNode ) );
 	h = mixHash( mixHash( h, 4u ), dataMark( obj.getConstNamedSubData( "SolverParms" ) ) );
@@ -713,7 +713,7 @@ void syncWholeObject( Box3DSharedState& st, const SIM_Object& obj, const SIM_Geo
 	p.computeCom = false;
 	// The solver's Bounding Box Inertia (Bullet's inertia for hulls and
 	// compounds); RBD State's own Use Bounding Box inertia, set below, wins.
-	p.shapeBoundsInertia = st.shapeBoundsInertia;
+	p.shapeBoundsInertia = st.options.shapeBoundsInertia;
 	// The bounding box only changes with the geometry or its transform.
 	uint64_t boundsKey = 0;
 	if ( setup.boundsInertia )
@@ -729,8 +729,8 @@ void syncWholeObject( Box3DSharedState& st, const SIM_Object& obj, const SIM_Geo
 			objectBoundsExtents( gdp, m, p.boundsExtents );
 	}
 	const WholeObjectScan scan{
-		st.world, gdp,		 m,		   pivot, setup,		 p, wholeObjectShapeSig( gdp, m, pivot, setup ),
-		cur,	  st.stepDt, poseOurs, c,	  st.diagnostics };
+		st.world,		   gdp,		 m, pivot,		   setup, p, wholeObjectShapeSig( gdp, m, pivot, setup ), cur,
+		st.options.stepDt, poseOurs, c, st.diagnostics };
 
 	if ( entry )
 		updateWholeObjectBody( *entry, scan );

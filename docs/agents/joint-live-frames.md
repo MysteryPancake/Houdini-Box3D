@@ -45,10 +45,10 @@ after-step write-back: [joint-networks.md](joint-networks.md). Index and rules: 
     the write and an unchanged network still skips. Writing happens every step except for a network whose joints are all
     quiet (`markQuietJoints`: bodies at rest and already written, or broken joints with their last values written); with
     nothing broken and no Enable Aging it is left alone (no write lock, new data ids or fingerprint).
-  * Whether a body moved is a flag per `b3dop::bodySlot` in `Box3DSharedState::movedBodies`, set once a frame by
+  * Whether a body moved is a flag per `b3dop::bodySlot` in `Box3DJointState::movedBodies`, set once a frame by
     `markMovedBodies` from the move events (`st.moves`, not fallen asleep) and, for each compound whose body moved, on
     its parked pieces (a compound at rest is passed over whole). So the per-joint check asks Box3D nothing and a bond
-    inside a compound needs no `compoundOf` lookup. A body woken after the steps (a joint breaking) has no flag; it
+    inside a compound needs no `compound.placeOf` lookup. A body woken after the steps (a joint breaking) has no flag; it
     has not moved, so its joints' values hold.
   * A bond inside a compound joins two parked bodies, which are not kept where their pieces are. Its anchors do not
     move in the compound body's space while the compound and the joint last (members keep `lp` / `lq`, `shrink` keeps
@@ -57,7 +57,7 @@ after-step write-back: [joint-networks.md](joint-networks.md). Index and rules: 
     `livePose` once per anchor point, by the bond that writes the point (a fracture's point anchors about 15 bonds),
     and the bonds keep no copy: what the point holds is `Box3DJointNetwork::pointWritten`, by point offset (a point
     that no longer holds it, renumbered upstream, is compared with the bond's own anchor, `compoundAnchorNow`). The
-    bond's compound comes from `compoundOfPiece` (`Box3DSharedState::compoundOf`; see
+    bond's compound comes from `compoundOfPiece` (`Box3DCompoundState::placeOf`; see
     [glue-compound.md](glue-compound.md)), never a pointer kept on the bond: the kept anchors
     hold while the compound's `Box3DCompound::serial` and the joint handle match what they were read for (`keptSerial`,
     `keptJoint`), so a
@@ -67,10 +67,10 @@ after-step write-back: [joint-networks.md](joint-networks.md). Index and rules: 
     frame in `keptA` / `keptB` (`keptSerial` 0; a still world end's frame in world space, Box3D's anchor body never
     moving), read from Box3D once per joint handle, or every frame for a re-aimed joint, whose frame A moves. Each
     frame it places them (`b3dop::placedFrame`) with the pose from the body's move event, which `markMovedBodies`
-    indexes by slot (`Box3DSharedState::movePose`; a body with none, at rest or static, is asked once per joint end),
+    indexes by slot (`Box3DJointState::movePose`; a body with none, at rest or static, is asked once per joint end),
     and asks Box3D only for the readings (`Box3DWorld::jointForces`). A remade joint (next constraint, a moving world
     anchor's body) has a new handle, so its frames are read again.
-  * Both passes are bound by memory, not by Box3D. `Box3DSharedState::joints` is a `Box3DJointTable`: entries in
+  * Both passes are bound by memory, not by Box3D. `Box3DJointState::table` is a `Box3DJointTable`: entries in
     blocks, never moved (pointers to them are joint user data and fill the Glue and network lists), a network's made
     one after another in primitive order. `Box3DJointEntry` is aligned to a cache line and holds everything the quiet
     check reads in its first line (`glueImpact` and `anchorBody` too, not in `Box3DJointExtra`), then what

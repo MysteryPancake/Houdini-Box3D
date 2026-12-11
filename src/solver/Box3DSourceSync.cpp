@@ -893,8 +893,8 @@ bool isAllKinematic( const SIM_Object& obj )
 
 void recordFollowersKeyAfterWrites( Box3DSharedState& st, const SIM_Object& obj, const GU_Detail* gdp )
 {
-	const auto it = st.sourceCaches.find( obj.getObjectId() );
-	if ( it == st.sourceCaches.end() || !it->second.followersKnown )
+	const auto it = st.sources.caches.find( obj.getObjectId() );
+	if ( it == st.sources.caches.end() || !it->second.followersKnown )
 		return;
 	const GA_ROHandleS names( gdp, GA_ATTRIB_POINT, "name" );
 	const GA_ROHandleI active( gdp, GA_ATTRIB_POINT, "active" );
@@ -911,15 +911,15 @@ void recordFollowersKeyAfterWrites( Box3DSharedState& st, const SIM_Object& obj,
 
 void forgetFollowers( Box3DSharedState& st, int objectId )
 {
-	const auto it = st.sourceCaches.find( objectId );
-	if ( it != st.sourceCaches.end() )
+	const auto it = st.sources.caches.find( objectId );
+	if ( it != st.sources.caches.end() )
 		it->second.followersKnown = false;
 }
 
 void followSourceSops( Box3DSharedState& st, SIM_ObjectArray& objects, double now, double dt, const SIM_Solver* solver )
 {
 	FoundSops found;
-	st.sourceStarts.clear();
+	st.sources.starts.clear();
 	for ( int i = 0; i < objects.entries(); ++i )
 	{
 		SIM_Object& obj = *objects( i );
@@ -956,7 +956,7 @@ void followSourceSops( Box3DSharedState& st, SIM_ObjectArray& objects, double no
 			if ( !allKinematic && ( !animated.isValid() || !active.isValid() ) && !deforming.isValid() &&
 				 !gdp->findPointAttribute( kSourceStateName ) )
 				continue;
-			cacheOf = &st.sourceCaches[obj.getObjectId()];
+			cacheOf = &st.sources.caches[obj.getObjectId()];
 			Box3DSourceCache& cache = *cacheOf;
 			const uint64_t key = followersKeyOf( gdp, names, active, animated, deforming, restxform, allKinematic );
 			if ( !cache.followersKnown || cache.followersKey != key )
@@ -1032,7 +1032,7 @@ void followSourceSops( Box3DSharedState& st, SIM_ObjectArray& objects, double no
 				 ( piece.read && ( ( firstStep && piece.fresh ) || ( walked && f.joined ) ) ) )
 				moves.push_back( { &f, &piece } );
 			if ( piece.moved && piece.fresh )
-				st.sourceStarts.push_back( { obj.getObjectId(), f.off, piece.before, !firstStep } );
+				st.sources.starts.push_back( { obj.getObjectId(), f.off, piece.before, !firstStep } );
 		}
 		// A `deforming` piece is written only when its source changes, so other edits (a SOP Solver) stand. One read
 		// for the first time after the object's first step may have changed before it was: its rest says.
@@ -1081,7 +1081,7 @@ void followSourceSops( Box3DSharedState& st, SIM_ObjectArray& objects, double no
 			// A kinematic one (kSourceDeformMoved) starts its first step where it was, as a follower does.
 			for ( const Deformed& d : done )
 				if ( d.started )
-					st.sourceStarts.push_back( { obj.getObjectId(), d.off, d.before, !firstStep } );
+					st.sources.starts.push_back( { obj.getObjectId(), d.off, d.before, !firstStep } );
 			sharedPieces.insert( sharedPieces.end(), shared.begin(), shared.end() );
 			mismatchedPieces.insert( mismatchedPieces.end(), mismatched.begin(), mismatched.end() );
 			// Not taken: read as changed again next step, so it is retried and reported.
@@ -1121,11 +1121,12 @@ void followSourceSops( Box3DSharedState& st, SIM_ObjectArray& objects, double no
 namespace
 {
 
-// Calls f( the object's sync record, the body, its start ) for each of `st.sourceStarts` whose body can be moved back.
+// Calls f( the object's sync record, the body, its start ) for each of `st.sources.starts` whose body can be moved
+// back.
 template <class F> void forSourceStarts( Box3DSharedState& st, const F& f )
 {
 	std::unordered_map<GA_Offset, const Box3DSourceStart*> starts;
-	const std::vector<Box3DSourceStart>& all = st.sourceStarts;
+	const std::vector<Box3DSourceStart>& all = st.sources.starts;
 	for ( size_t begin = 0, end = 0; begin < all.size(); begin = end )
 	{
 		starts.clear();
@@ -1156,7 +1157,7 @@ void placeSourceStarts( Box3DSharedState& st )
 {
 	// Only a world made this step: its joints are still to be made, from anchors written where the bodies were before
 	// the step. Pieces added to a running world have their anchors where they are now.
-	if ( !( st.stepDt > 0.0f ) || st.syncStamp != 1 )
+	if ( !( st.options.stepDt > 0.0f ) || st.syncStamp != 1 )
 		return;
 	forSourceStarts( st, [&]( auto&, Box3DBodyMirror& e, const Box3DSourceStart& start ) {
 		if ( start.resumed )
@@ -1167,16 +1168,16 @@ void placeSourceStarts( Box3DSharedState& st )
 void startSourceVelocities( Box3DSharedState& st )
 {
 	bool moved = false;
-	if ( st.stepDt > 0.0f )
+	if ( st.options.stepDt > 0.0f )
 		forSourceStarts( st, [&]( auto& os, Box3DBodyMirror& e, const Box3DSourceStart& start ) {
 			st.world.setTransform( e.handle, start.before.pos, start.before.rot );
-			st.world.setTargetTransform( e.handle, e.pos, e.rot, st.stepDt );
+			st.world.setTargetTransform( e.handle, e.pos, e.rot, st.options.stepDt );
 			e.driven = true;
 			os.anyDriven = true;
 			os.canSkip = false; // the next scan clears the velocity
 			moved = true;
 		} );
-	st.sourceStarts.clear();
+	st.sources.starts.clear();
 	if ( moved )
 		restartHeldCompounds( st );
 }

@@ -100,7 +100,7 @@ void syncPointSpheres( Box3DSharedState& st, Box3DAffectorBody& ab, const GU_Det
 						   std::fabs( s.pos[2] - pos[2] ) > 1e-9;
 		if ( moved )
 		{
-			if ( st.stepDt > 0.0f )
+			if ( st.options.stepDt > 0.0f )
 			{
 				if ( !s.kinematic )
 				{
@@ -109,14 +109,14 @@ void syncPointSpheres( Box3DSharedState& st, Box3DAffectorBody& ab, const GU_Det
 					s.kinematic = st.world.type( s.handle ) == b3dop::BodySettings::Type::Kinematic;
 				}
 				if ( s.kinematic )
-					st.world.setTargetTransform( s.handle, pos, rot, st.stepDt );
+					st.world.setTargetTransform( s.handle, pos, rot, st.options.stepDt );
 				else
 					st.world.setTransform( s.handle, pos, rot );
 			}
 			else
 				st.world.setTransform( s.handle, pos, rot );
 			b3dop::copy3( s.pos, pos );
-			s.driven = s.kinematic && st.stepDt > 0.0f;
+			s.driven = s.kinematic && st.options.stepDt > 0.0f;
 			++counts.moved;
 		}
 		else if ( s.driven )

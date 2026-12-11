@@ -137,8 +137,8 @@ void recordFingerprintsAfterWrites( Box3DSharedState& st, SIM_ObjectArray& objec
 	{
 		const auto f = st.objectSync.find( objectId );
 		const bool synced = f != st.objectSync.end() && f->second.visited == st.syncStamp;
-		const auto followers = st.sourceCaches.find( objectId );
-		const bool follows = followers != st.sourceCaches.end() && followers->second.followersKnown;
+		const auto followers = st.sources.caches.find( objectId );
+		const bool follows = followers != st.sources.caches.end() && followers->second.followersKnown;
 		if ( !synced && !follows )
 			continue;
 		const SIM_Object* obj = box3dObjectById( objects, objectId );
@@ -430,7 +430,7 @@ void ageObjects( Box3DSharedState& st, SIM_ObjectArray& objects, float dt )
 					{
 						dead.set( off, 1 );
 						anyDead.store( true, std::memory_order_relaxed );
-						if ( !st.reapDead || !st.reapAtFrameEnd )
+						if ( !st.options.reapDead || !st.options.reapAtFrameEnd )
 							return;
 						Box3DDeletion d;
 						d.objectId = obj->getObjectId();

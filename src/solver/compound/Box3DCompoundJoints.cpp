@@ -37,8 +37,8 @@ CarriedEnd carriedEnd( const Box3DSharedState& st, BodyHandle h )
 	end.body = h;
 	if ( !h )
 		return end;
-	const auto it = st.compoundOf.find( h );
-	if ( it == st.compoundOf.end() )
+	const auto it = st.compound.placeOf.find( h );
+	if ( it == st.compound.placeOf.end() )
 		return end;
 	end.compound = it->second.compound;
 	end.member = it->second.member;
@@ -153,32 +153,32 @@ namespace compoundsync
 
 bool carryCompoundJoints( Box3DSharedState& st )
 {
-	const bool listStale = st.carryListMade != st.otherJointsMade;
-	if ( !listStale && st.carryCompounds == st.compoundsVersion )
+	const bool listStale = st.compound.carryListMade != st.compound.otherJointsMade;
+	if ( !listStale && st.compound.carryCompounds == st.compound.version )
 		return false;
 	// Nothing parked, and no entry left to bring back from a compound: the list waits until a compound is made.
-	if ( st.compounds.empty() && st.carriedCount == 0 )
+	if ( st.compound.list.empty() && st.compound.carriedCount == 0 )
 	{
-		st.carryCompounds = st.compoundsVersion;
+		st.compound.carryCompounds = st.compound.version;
 		return false;
 	}
 	if ( listStale )
 	{
-		st.carryList.clear();
-		st.joints.forEach( [&st]( const Box3DJointEntry& e ) {
+		st.compound.carryList.clear();
+		st.joints.table.forEach( [&st]( const Box3DJointEntry& e ) {
 			if ( ( e.handle && !twoBodyBond( e ) ) || e.carried || e.carriesNothing )
-				st.carryList.push_back( e.key );
+				st.compound.carryList.push_back( e.key );
 		} );
-		st.carryListMade = st.otherJointsMade;
+		st.compound.carryListMade = st.compound.otherJointsMade;
 	}
-	st.carryCompounds = st.compoundsVersion;
+	st.compound.carryCompounds = st.compound.version;
 	bool tied = false;
-	st.carriedCount = 0;
-	for ( const uint64_t key : st.carryList )
-		if ( Box3DJointEntry* e = st.joints.find( key ) )
+	st.compound.carriedCount = 0;
+	for ( const uint64_t key : st.compound.carryList )
+		if ( Box3DJointEntry* e = st.joints.table.find( key ) )
 		{
 			tied = carryOne( st, *e ) || tied;
-			st.carriedCount += e->carried || e->carriesNothing ? 1 : 0;
+			st.compound.carriedCount += e->carried || e->carriesNothing ? 1 : 0;
 		}
 	return tied;
 }

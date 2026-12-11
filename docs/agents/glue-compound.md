@@ -33,7 +33,7 @@ holds the group (`holds`: a static or animated piece, below). Otherwise the whol
 
 ## Keeping up with the bonds
 
-* `syncCompounds` does nothing while `glueTopologyVersion` ([glue-impulse.md](glue-impulse.md)), `bodyVersion` and the
+* `syncCompounds` does nothing while `glue.topologyVersion` ([glue-impulse.md](glue-impulse.md)), `bodyVersion` and the
   switch hold and no scan changed a piece (checked, by `resolveMembers`, only after a full scan, a body added or
   removed, or a retype: bonds breaking changes no piece). Else it unions the bonds into components (`planGroups`) and makes the
   compounds match (`keepShrinkOrDissolve`, `mergeNewGroups`), then lists each member's glue node and the nodes in no
@@ -61,8 +61,8 @@ glued-to-ground: it does not bend, and one piece is enough for it.
   static one when its piece moved. When `startSourceVelocities` puts animated pieces back a step,
   `restartHeldCompounds` takes the kinematic ones with them. A holder with `fixedrotation` does not turn with its point,
   so the compound is aimed at the holder body's rotation.
-* A retype changes neither the glue graph nor the body set, so a step with one bumps `glueTopologyVersion` and sets
-  `groupsRecheck`: a group left on welds by its anchors is looked at again.
+* A retype changes neither the glue graph nor the body set, so a step with one bumps `glue.topologyVersion` and sets
+  `compound.groupsRecheck`: a group left on welds by its anchors is looked at again.
 * It has no mass of its own (`applyMassFromShapes` still gives it its extents, without which a turning kinematic body
   looks still to Box3D and sleeps), takes no `fixedrotation`, drag or speed limit, and releases its pieces awake and at
   rest.
@@ -75,7 +75,7 @@ glued-to-ground: it does not bend, and one piece is enough for it.
 
 ## Other joints on a piece
 
-`carryCompoundJoints` (in `syncCompounds`, when `compoundsVersion` or `otherJointsMade` moved, and after a retype)
+`carryCompoundJoints` (in `syncCompounds`, when `compound.version` or `compound.otherJointsMade` moved, and after a retype)
 copies a joint that is not a bond onto the compound's body, its local frames moved by the member's `lp` / `lq`
 (`Box3DJointEntry::carried`, user data the entry, so it breaks it).
 
@@ -115,5 +115,5 @@ copies a joint that is not a bond onto the compound's body, its local frames mov
   `glue_compound_guide`).
 * `compound_id` (`queueCompoundIds`, with the solver's Write Compound IDs on): each member's point shows the lowest
   point id in its compound, queued as a point write before `writePointAttrs` (`Box3DPointWrite::kCompound`; the
-  attribute defaults to -1) and set back to -1 when the piece leaves (`compoundShown` on the entry, `compoundIdKeys`
+  attribute defaults to -1) and set back to -1 when the piece leaves (`compoundShown` on the entry, `compound.idKeys`
   the pieces showing one).

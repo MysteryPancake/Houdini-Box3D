@@ -6,7 +6,7 @@ unverified: [status.md](status.md), [status-areas.md](status-areas.md). Index an
 * Glue's frame cost on a 3200 brick wall (`bench.py wall:w=80,h=40`, Glue as One Body on; 4.5 ms on 2026-12-04):
   Advancing Glue is 0.11 to 0.13 ms (below) and Updating Constraint States 0.6 to 0.7; Writing Joints is
   [joint-live-frames.md](joint-live-frames.md)'s "Cost".
-  Advancing Glue on that wall (6280 bonds; the bond list is kept between frames, `glueMirror`, and the
+  Advancing Glue on that wall (6280 bonds; the bond list is kept between frames, `glue.mirror`, and the
   spread goes from the nodes with hits, `GlueGraph`) is 0.11 to 0.13 ms a frame awake, of which the
   spread is a few microseconds. What is left passes over every bond: the decay and break test, and the
   copy back (0.03).
@@ -167,7 +167,7 @@ Workarounds in the wrapper that the engine could own, roughly by value:
   body-level override (centre at origin, inertia scale, explicit inertia) that survives
   `b3Body_ApplyMassFromShapes`.
 * **Events across steps.** Box3D clears move, joint, hit and impulse events at the start of each `b3World_Step`, so
-  with Substeps the solver merges them after every step (`brokenThisFrame`, `st.moves`, `hitPairs`, `collectImpacts`
+  with Substeps the solver merges them after every step (`joints.brokenThisFrame`, `st.moves`, `hitPairs`, `collectImpacts`
   appending). Impacts come from the fork's contact impulse events (`getContactImpulseEvents`). A `b3ContactHitEvent`
   has the approach speed but no impulse, so with Impact Min Speed on a record is kept only when its body pair also had
   a hit event (`updateHitEvents`, `hadHitEvent`). Wanted: events that accumulate until cleared, so the per-step

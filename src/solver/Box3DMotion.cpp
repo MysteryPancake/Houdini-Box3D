@@ -101,7 +101,7 @@ bool hasAnyMotionAttrib( const GU_Detail* gdp )
 
 // `inputs`: some point has a non-zero one-step input (see
 // Box3DObjectSync::motionInputs); `accel`: some point has an accel limit.
-// `worldScale` is the solver's (Box3DSharedState::worldScale): the attributes are in the scene's units and the
+// `worldScale` is the solver's (Box3DStepOptions::worldScale): the attributes are in the scene's units and the
 // simulation `worldScale` times larger, so lengths and speeds are read times it, the air density by its cube
 // (kg per cubic unit) and the drag by its power 1 - dragexp, so the drag slows the larger body as it slows the
 // real one (its deceleration is airresist x speed^dragexp). `windDefault` is scaled already (windDefaults). The
@@ -257,19 +257,20 @@ void refreshMotion( Box3DSharedState& st, SIM_ObjectArray& objects )
 			continue;
 		readStickyOf( os, gdp ); // sticky collisions' attributes, under the same lock
 		readPinsOf( os, gdp );	 // and `__pin`
-		const WindDefaults wind = windDefaults( *obj, st.worldScale );
-		os.motion.refresh( motionSignature( gdp, wind, st.worldScale ), [&]( std::vector<Box3DMotionEntry>& entries ) {
-			readMotion( gdp, wind, st.worldScale, entries, os.motionInputs, os.motionAccel );
-			os.motionLimits = hasLimits( entries );
-		} );
+		const WindDefaults wind = windDefaults( *obj, st.options.worldScale );
+		os.motion.refresh( motionSignature( gdp, wind, st.options.worldScale ),
+						   [&]( std::vector<Box3DMotionEntry>& entries ) {
+							   readMotion( gdp, wind, st.options.worldScale, entries, os.motionInputs, os.motionAccel );
+							   os.motionLimits = hasLimits( entries );
+						   } );
 		any = any || !os.motion.empty();
 	}
-	st.anyMotion = any;
+	st.motion.any = any;
 }
 
 void refreshCompoundMotion( Box3DSharedState& st )
 {
-	for ( const auto& cp : st.compounds )
+	for ( const auto& cp : st.compound.list )
 	{
 		Box3DCompound& c = *cp;
 		if ( c.holder )
@@ -290,7 +291,7 @@ void refreshCompoundMotion( Box3DSharedState& st )
 			if ( v >= 0.0f )
 				into = std::max( into, v );
 		};
-		if ( st.anyMotion )
+		if ( st.motion.any )
 			for ( const Box3DCompoundMember& m : c.members )
 			{
 				const Box3DBodyMirror* e = m.entry;
@@ -355,7 +356,7 @@ void refreshCompoundMotion( Box3DSharedState& st )
 
 void applySpeedLimits( Box3DSharedState& st, std::vector<b3dop::BodyMove>& events )
 {
-	if ( !st.anyMotion )
+	if ( !st.motion.any )
 		return;
 	for ( b3dop::BodyMove& mv : events )
 	{
@@ -373,7 +374,7 @@ void applySpeedLimits( Box3DSharedState& st, std::vector<b3dop::BodyMove>& event
 	// velocities are worked out from them afterwards, expandCompoundMoves).
 	thread_local std::unordered_map<b3dop::BodyHandle, const Box3DCompound*> limited;
 	limited.clear();
-	for ( const auto& c : st.compounds )
+	for ( const auto& c : st.compound.list )
 		if ( c->hasMotion && c->motion.hasLimits() )
 			limited.emplace( c->body, c.get() );
 	if ( limited.empty() )
@@ -390,9 +391,9 @@ void applySpeedLimits( Box3DSharedState& st, std::vector<b3dop::BodyMove>& event
 
 void refreshAccelLimits( Box3DSharedState& st )
 {
-	st.accelSlots.clear();
-	st.accelSlotOf.clear();
-	if ( !st.anyMotion )
+	st.motion.accelSlots.clear();
+	st.motion.accelSlotOf.clear();
+	if ( !st.motion.any )
 		return;
 	const auto add = [&st]( b3dop::BodyHandle h, const b3dop::MotionParams& p, const b3dop::BodyProps& props ) {
 		Box3DAccelSlot s;
@@ -402,8 +403,8 @@ void refreshAccelLimits( Box3DSharedState& st )
 		s.gravityScale = props.gravityScale;
 		s.linearDamping = props.linearDamping;
 		s.angularDamping = props.angularDamping;
-		st.accelSlotOf.emplace( h, st.accelSlots.size() );
-		st.accelSlots.push_back( s );
+		st.motion.accelSlotOf.emplace( h, st.motion.accelSlots.size() );
+		st.motion.accelSlots.push_back( s );
 	};
 	for ( const auto& [objectId, os] : st.objectSync )
 	{
@@ -418,14 +419,14 @@ void refreshAccelLimits( Box3DSharedState& st )
 				add( e->handle, m->params, e->props );
 		}
 	}
-	for ( const auto& c : st.compounds )
+	for ( const auto& c : st.compound.list )
 		if ( c->hasMotion && c->motion.hasAccelLimits() && !c->members.empty() )
 			add( c->body, c->motion, c->bodyProps );
 }
 
 void beginAccelLimits( Box3DSharedState& st )
 {
-	for ( Box3DAccelSlot& s : st.accelSlots )
+	for ( Box3DAccelSlot& s : st.motion.accelSlots )
 	{
 		if ( !st.world.getVelocity( s.body, s.lin0, s.ang0 ) )
 		{
@@ -439,12 +440,12 @@ void beginAccelLimits( Box3DSharedState& st )
 
 void noteAccelForce( Box3DSharedState& st, b3dop::BodyHandle body, const float force[3], const float torque[3] )
 {
-	if ( st.accelSlots.empty() )
+	if ( st.motion.accelSlots.empty() )
 		return;
-	const auto it = st.accelSlotOf.find( body );
-	if ( it == st.accelSlotOf.end() )
+	const auto it = st.motion.accelSlotOf.find( body );
+	if ( it == st.motion.accelSlotOf.end() )
 		return;
-	Box3DAccelSlot& s = st.accelSlots[it->second];
+	Box3DAccelSlot& s = st.motion.accelSlots[it->second];
 	for ( int k = 0; k < 3; ++k )
 	{
 		s.force[k] += force[k];
@@ -454,7 +455,7 @@ void noteAccelForce( Box3DSharedState& st, b3dop::BodyHandle body, const float f
 
 void applyAccelLimits( Box3DSharedState& st, std::vector<b3dop::BodyMove>& events, float dt )
 {
-	if ( st.accelSlots.empty() || !( dt > 0.0f ) )
+	if ( st.motion.accelSlots.empty() || !( dt > 0.0f ) )
 		return;
 	b3dop::Box3DWorld& w = st.world;
 	const float* g = w.settings().gravity;
@@ -463,10 +464,10 @@ void applyAccelLimits( Box3DSharedState& st, std::vector<b3dop::BodyMove>& event
 	{
 		if ( mv.fellAsleep )
 			continue;
-		const auto it = st.accelSlotOf.find( mv.handle );
-		if ( it == st.accelSlotOf.end() )
+		const auto it = st.motion.accelSlotOf.find( mv.handle );
+		if ( it == st.motion.accelSlotOf.end() )
 			continue;
-		const Box3DAccelSlot& s = st.accelSlots[it->second];
+		const Box3DAccelSlot& s = st.motion.accelSlots[it->second];
 		bool changed = false;
 		if ( s.maxAccel >= 0.0f )
 		{

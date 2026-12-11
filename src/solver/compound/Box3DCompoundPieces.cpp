@@ -26,12 +26,12 @@ using namespace compoundsync;
 
 void expandCompoundMoves( Box3DSharedState& st )
 {
-	if ( st.compounds.empty() )
+	if ( st.compound.list.empty() )
 		return;
 	b3dop::Box3DWorld& w = st.world;
 	std::unordered_map<BodyHandle, Box3DCompound*> byBody;
-	byBody.reserve( st.compounds.size() );
-	for ( auto& c : st.compounds )
+	byBody.reserve( st.compound.list.size() );
+	for ( auto& c : st.compound.list )
 		byBody[c->body] = c.get();
 	const size_t original = st.moves.size();
 	bool moved = false;
@@ -63,7 +63,7 @@ void expandCompoundMoves( Box3DSharedState& st )
 	}
 	// A static compound does not move: its pieces are written once, when it is made or moved, as asleep (no later
 	// event would say so). The compound's own event has the anchors of its bonds written again (markMovedBodies).
-	for ( auto& c : st.compounds )
+	for ( auto& c : st.compound.list )
 	{
 		Pose cp;
 		if ( !c->writePieces || !bodyPose( w, c->body, cp ) )
@@ -92,42 +92,42 @@ void expandCompoundMoves( Box3DSharedState& st )
 
 void refreshLivePoses( Box3DSharedState& st )
 {
-	for ( auto& c : st.compounds )
+	for ( auto& c : st.compound.list )
 		c->livePoseOk = bodyPose( st.world, c->body, c->livePose );
 }
 
 void indexGlueNodes( Box3DSharedState& st )
 {
-	std::vector<char> parked( st.glueNodes.size(), 0 );
-	for ( const auto& c : st.compounds )
+	std::vector<char> parked( st.glue.nodes.size(), 0 );
+	for ( const auto& c : st.compound.list )
 		for ( Box3DCompoundMember& m : c->members )
 		{
 			m.glueNode = glueNodeIndex( st, m.body );
 			if ( m.glueNode >= 0 )
 				parked[static_cast<size_t>( m.glueNode )] = 1;
 		}
-	st.looseGlueNodes.clear();
-	for ( size_t i = 0; i < st.glueNodes.size(); ++i )
+	st.glue.looseNodes.clear();
+	for ( size_t i = 0; i < st.glue.nodes.size(); ++i )
 		if ( !parked[i] )
-			st.looseGlueNodes.push_back( static_cast<int>( i ) );
+			st.glue.looseNodes.push_back( static_cast<int>( i ) );
 }
 
 int glueNodeIndex( const Box3DSharedState& st, BodyHandle h )
 {
 	// An entry left from an earlier graph does not name the body's node in this one.
 	const size_t slot = static_cast<size_t>( b3dop::bodySlot( h ) ); // 0: past the end
-	const int node = slot < st.glueNodeBySlot.size() ? st.glueNodeBySlot[slot] : -1;
-	return node >= 0 && static_cast<size_t>( node ) < st.glueNodes.size() &&
-				   st.glueNodes[static_cast<size_t>( node )].body == h
+	const int node = slot < st.glue.nodeBySlot.size() ? st.glue.nodeBySlot[slot] : -1;
+	return node >= 0 && static_cast<size_t>( node ) < st.glue.nodes.size() &&
+				   st.glue.nodes[static_cast<size_t>( node )].body == h
 			   ? node
 			   : -1;
 }
 
 Box3DCompound* compoundOfPiece( const Box3DSharedState& st, BodyHandle h, int& member )
 {
-	const auto it = st.compoundOf.find( h );
-	member = it == st.compoundOf.end() ? -1 : it->second.member;
-	return it == st.compoundOf.end() ? nullptr : it->second.compound;
+	const auto it = st.compound.placeOf.find( h );
+	member = it == st.compound.placeOf.end() ? -1 : it->second.member;
+	return it == st.compound.placeOf.end() ? nullptr : it->second.compound;
 }
 
 namespace
@@ -198,14 +198,14 @@ void addCompoundGlueHits( Box3DSharedState& st, Box3DCompound& c, int group )
 			continue;
 		const int node = c.members[static_cast<size_t>( k )].glueNode;
 		if ( node >= 0 )
-			st.glueNodes[static_cast<size_t>( node )].hits += s.impulse;
+			st.glue.nodes[static_cast<size_t>( node )].hits += s.impulse;
 	}
 }
 
 bool compoundPieceState( Box3DSharedState& st, const Box3DBodyMirror& piece, b3dop::BodyState& out )
 {
-	const auto it = st.compoundOf.find( piece.handle );
-	if ( it == st.compoundOf.end() )
+	const auto it = st.compound.placeOf.find( piece.handle );
+	if ( it == st.compound.placeOf.end() )
 		return false;
 	const Box3DCompound& c = *it->second.compound;
 	const Box3DCompoundMember& m = c.members[static_cast<size_t>( it->second.member )];
@@ -226,15 +226,15 @@ bool compoundPieceState( Box3DSharedState& st, const Box3DBodyMirror& piece, b3d
 
 bool compoundPieceAwake( Box3DSharedState& st, const Box3DBodyMirror& piece )
 {
-	const auto it = st.compoundOf.find( piece.handle );
-	return it != st.compoundOf.end() && st.world.isAwake( it->second.compound->body );
+	const auto it = st.compound.placeOf.find( piece.handle );
+	return it != st.compound.placeOf.end() && st.world.isAwake( it->second.compound->body );
 }
 
 bool compoundPieceForce( Box3DSharedState& st, const Box3DBodyMirror& piece, float force[3], float torque[3],
 						 BodyHandle& target )
 {
-	const auto it = st.compoundOf.find( piece.handle );
-	if ( it == st.compoundOf.end() )
+	const auto it = st.compound.placeOf.find( piece.handle );
+	if ( it == st.compound.placeOf.end() )
 		return false;
 	const Box3DCompound& c = *it->second.compound;
 	const Box3DCompoundMember& m = c.members[static_cast<size_t>( it->second.member )];

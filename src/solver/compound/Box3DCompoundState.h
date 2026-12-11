@@ -11,9 +11,13 @@
 #include "core/Box3DWorld.h"
 #include "solver/Box3DAttribNames.h"
 #include "solver/Box3DBodyState.h"
+#include "solver/Box3DMemory.h"
 
 #include <GA/GA_Types.h>
+#include <cstddef>
 #include <cstdint>
+#include <memory>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -39,7 +43,7 @@ struct Box3DCompoundMember
 	int shapeCount = 0;			   // the compound's, in creation order
 	b3dop::BodyProps props;		   // as merged
 	uint64_t shapeSig = 0;		   // as merged
-	// Its glue node (Box3DSharedState::glueNodes), -1: none. Set by
+	// Its glue node (Box3DGlueState::nodes), -1: none. Set by
 	// indexGlueNodes.
 	int glueNode = -1;
 };
@@ -49,7 +53,7 @@ struct Box3DCompound
 {
 	b3dop::BodyHandle body = 0;
 	// Unique among the compounds the solver ever made (Box3DSharedState::
-	// compoundSerial): what a bond's kept anchors were read for
+	// compound.serial): what a bond's kept anchors were read for
 	// (Box3DJointEntry::keptSerial). A member's lp / lq and the body's origin
 	// never change while the compound lasts (shrink only drops members).
 	uint64_t serial = 0;
@@ -93,4 +97,54 @@ struct Box3DCompoundPlace
 {
 	Box3DCompound* compound = nullptr;
 	int member = -1;
+};
+
+// The compounds of Glue as One Body and the joints carried onto them, Box3DSharedState::compound.
+struct Box3DCompoundState
+{
+	// The live compounds and each piece's own body -> its compound and index.
+	std::vector<std::unique_ptr<Box3DCompound>> list;
+	std::unordered_map<b3dop::BodyHandle, Box3DCompoundPlace> placeOf;
+	// The last Box3DCompound::serial given out.
+	uint64_t serial = 0;
+	// The pieces in a compound or showing its `compound_id` (keys into Box3DSharedState::mirror), so one that leaves
+	// it shows -1 even if it never showed its id.
+	std::vector<uint64_t> idKeys;
+	// Bumped whenever placeOf changes (dissolve, shrink, parkPieces), for
+	// carryCompoundJoints.
+	uint64_t version = 0;
+	// What the compounds were last made to match: the glue's topologyVersion, the
+	// bodyVersion and the switch. An unchanged scene skips the work.
+	uint64_t groupedVersion = ~static_cast<uint64_t>( 0 );
+	uint64_t groupedBodyVersion = ~static_cast<uint64_t>( 0 );
+	bool groupedAsCompounds = false;
+	// A retype may have changed what a compound's pieces were merged with: they are checked again.
+	bool groupsRecheck = false;
+	// Each compound's body -> the glue group its pieces are in, for contacts
+	// with a compound of the same group (estimateGlueBreaks and collectGlueHits
+	// make it).
+	std::unordered_map<b3dop::BodyHandle, int> glueGroup;
+	// Joints on parked pieces (carryCompoundJoints): bumped whenever a joint that is not a two-body bond is made;
+	// the keys of those joints as of carryListMade; the `version` the copies were last made for; how many
+	// entries have one or carry nothing.
+	uint64_t otherJointsMade = 0;
+	uint64_t carryListMade = ~static_cast<uint64_t>( 0 );
+	std::vector<uint64_t> carryList;
+	uint64_t carryCompounds = ~static_cast<uint64_t>( 0 );
+	size_t carriedCount = 0;
+
+	size_t bytes() const
+	{
+		using box3dsolver::bufferBytes;
+		using box3dsolver::hashBytes;
+		size_t n = bufferBytes( list ) + hashBytes( placeOf ) + bufferBytes( idKeys ) + hashBytes( glueGroup ) +
+				   bufferBytes( carryList );
+		for ( const std::unique_ptr<Box3DCompound>& c : list )
+		{
+			if ( c )
+				n += sizeof( Box3DCompound ) + bufferBytes( c->members ) + bufferBytes( c->holding ) +
+					 bufferBytes( c->shapeHits ) + bufferBytes( c->shapeMembers );
+		}
+		return n;
+	}
 };

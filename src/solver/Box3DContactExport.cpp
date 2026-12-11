@@ -32,7 +32,7 @@ public:
 	explicit PieceLookup( const Box3DSharedState& st )
 		: myState( st )
 	{
-		for ( const auto& c : st.compounds )
+		for ( const auto& c : st.compound.list )
 			myCompounds[c->body].compound = c.get();
 	}
 
@@ -152,7 +152,7 @@ void exportContactPoints( Box3DSharedState& st, SIM_ObjectArray& objects )
 	PieceLookup pieces( st );
 	// Compound bodies by the object they are written to.
 	std::unordered_map<int, std::vector<b3dop::BodyHandle>> compoundsOf;
-	for ( const auto& c : st.compounds )
+	for ( const auto& c : st.compound.list )
 		if ( c->body )
 			compoundsOf[pieces.objectOf( *c )].push_back( c->body );
 

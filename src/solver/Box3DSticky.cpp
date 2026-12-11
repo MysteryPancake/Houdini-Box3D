@@ -147,9 +147,9 @@ const Box3DJointNetwork* pickNetwork( const Box3DSharedState& st, const Box3DSti
 	const auto live = [&]( const Box3DJointNetwork& net ) {
 		return net.visited == st.syncStamp && net.kinds.count( kStickyKindName );
 	};
-	if ( st.stickyInternal && h.b && h.b->objectId == h.a->objectId )
+	if ( st.options.stickyInternal && h.b && h.b->objectId == h.a->objectId )
 	{
-		for ( auto& [key, net] : st.jointNetworks )
+		for ( auto& [key, net] : st.joints.networks )
 			if ( net.relName.empty() && net.objectId == h.a->objectId && live( net ) )
 				consider( key, net );
 		if ( best )
@@ -158,15 +158,15 @@ const Box3DJointNetwork* pickNetwork( const Box3DSharedState& st, const Box3DSti
 			return best;
 		}
 	}
-	for ( const auto& [key, net] : st.jointNetworks )
+	for ( const auto& [key, net] : st.joints.networks )
 	{
 		if ( net.relName.empty() || !live( net ) )
 			continue;
-		if ( st.stickyNetwork.empty() || net.relName == st.stickyNetwork )
+		if ( st.options.stickyNetwork.empty() || net.relName == st.options.stickyNetwork )
 			consider( key, net );
 	}
 	if ( !best )
-		for ( auto& [key, net] : st.jointNetworks )
+		for ( auto& [key, net] : st.joints.networks )
 			if ( net.relName.empty() && net.objectId == h.a->objectId && live( net ) )
 				consider( key, net );
 	keyOut = bestKey;
@@ -296,7 +296,7 @@ struct StickyOrder
 {
 	uint64_t pair = 0;
 	float impulse = 0.0f;
-	uint32_t hit = 0; // in st.stickyHits
+	uint32_t hit = 0; // in st.sticky.hits
 };
 
 // One pair's hits as decideHits reads them on many threads: all that the counts it adds to as it goes do not change.
@@ -315,23 +315,23 @@ struct StickyPair
 	bool named = false;					// both anchors have names
 };
 
-// Decides which of one step's hits (st.stickyHits) make lines, under the asking pieces' rules and the lines the
-// networks and the frame's earlier steps hold, and appends them to st.stickyLines; with `weld`, each is welded now.
+// Decides which of one step's hits (st.sticky.hits) make lines, under the asking pieces' rules and the lines the
+// networks and the frame's earlier steps hold, and appends them to st.sticky.lines; with `weld`, each is welded now.
 // The hits are sorted and their pairs read on many threads; the counts the rules test, which each pair's lines add
 // to, are taken in pair order on this thread, so the lines are the same on any number of threads.
 void decideHits( Box3DSharedState& st, SIM_ObjectArray& objects, bool weld, const SIM_Solver* solver )
 {
-	const std::vector<Box3DStickyHit>& hits = st.stickyHits;
-	StickyCounts& counts = st.stickyCounts;
-	if ( !st.stickyCountsKnown )
+	const std::vector<Box3DStickyHit>& hits = st.sticky.hits;
+	StickyCounts& counts = st.sticky.counts;
+	if ( !st.sticky.countsKnown )
 	{
 		UT_PerfMonAutoSolveEvent perf( solver, "Stepping Simulation}/{Sticky Collisions}/{Deciding}/{Counting Lines" );
 		counts = StickyCounts();
 		countExistingLines( st, objects, counts );
-		st.stickyCountsKnown = true;
+		st.sticky.countsKnown = true;
 	}
 	// Made on the frame's first hit and kept for its later steps: no sync runs between them.
-	std::unordered_map<int, std::string>& objectNames = st.stickyObjectNames;
+	std::unordered_map<int, std::string>& objectNames = st.sticky.objectNames;
 	if ( objectNames.empty() )
 		for ( int i = 0; i < objects.entries(); ++i )
 		{
@@ -420,8 +420,8 @@ void decideHits( Box3DSharedState& st, SIM_ObjectArray& objects, bool weld, cons
 					otherName = first.colliderName->c_str();
 				if ( ignored( entry->ignore, otherName ) )
 					return;
-				const auto existing = cst.stickyCounts.lines.find( ord[p.begin].pair );
-				p.have = existing == cst.stickyCounts.lines.end() ? 0 : existing->second;
+				const auto existing = cst.sticky.counts.lines.find( ord[p.begin].pair );
+				p.have = existing == cst.sticky.counts.lines.end() ? 0 : existing->second;
 				if ( std::max( 1, entry->maxPoints ) - p.have <= 0 )
 					return;
 				p.entry = entry;
@@ -508,7 +508,7 @@ void decideHits( Box3DSharedState& st, SIM_ObjectArray& objects, bool weld, cons
 				line.weld = st.world.createJoint( b3dop::JointType::Weld, fromA ? c.body : c.other,
 												  fromA ? c.other : c.body, f, f, kWeld );
 			}
-			st.stickyLines.push_back( std::move( line ) );
+			st.sticky.lines.push_back( std::move( line ) );
 			counts.add( first.keyA, first.keyB );
 		}
 	}
@@ -528,27 +528,24 @@ void refreshSticky( Box3DSharedState& st )
 	bool any = false;
 	for ( const auto& [id, os] : st.objectSync )
 		any = any || ( os.visited == st.syncStamp && !os.sticky.empty() );
-	st.anySticky = any;
+	st.sticky.any = any;
 }
 
 void beginSticky( Box3DSharedState& st, SIM_ObjectArray& objects )
 {
 	// The networks as the counts left them at the end of the last frame, or edited since (upstream, a scrub, bodies
-	// that came or went): only an edit counts again. With no point asking (anySticky, refreshSticky's), the networks
+	// that came or went): only an edit counts again. With no point asking (sticky.any, refreshSticky's), the networks
 	// are not looked at and the counts go.
-	if ( !st.anySticky || ( st.stickyCountsKnown && st.stickyCountsKey != stickyStateKey( st, objects ) ) )
-		st.stickyCountsKnown = false;
-	st.stickyHits.clear();
-	st.stickySlots.clear();
-	st.stickyLines.clear();
-	st.stickyObjectNames.clear();
+	if ( !st.sticky.any || ( st.sticky.countsKnown && st.sticky.countsKey != stickyStateKey( st, objects ) ) )
+		st.sticky.countsKnown = false;
+	st.sticky.beginFrame();
 }
 
 void dropStickyWelds( Box3DSharedState& st )
 {
-	for ( const b3dop::JointHandle h : st.stickyWelds )
+	for ( const b3dop::JointHandle h : st.sticky.welds )
 		st.world.destroyJoint( h, false ); // the line's joint holds the same pose: no need to wake its bodies
-	st.stickyWelds.clear();
+	st.sticky.welds.clear();
 }
 
 namespace
@@ -607,7 +604,7 @@ void addStickyHits( const Box3DSharedState& st, const std::vector<b3dop::Manifol
 			h.keyB = colliderKey( c != colliders.end() ? p.other : 0 );
 		}
 		const uint64_t slotKey = b3dop::mixHash( b3dop::mixHash( manifold, static_cast<uint64_t>( ordinal ) ), h.keyA );
-		if ( st.stickySlots.count( slotKey ) )
+		if ( st.sticky.slots.count( slotKey ) )
 			continue; // decided in an earlier step
 		for ( int i = 0; i < 3; ++i )
 		{
@@ -622,7 +619,7 @@ void addStickyHits( const Box3DSharedState& st, const std::vector<b3dop::Manifol
 }
 
 // One step's contact points that carried enough impulse and were not decided in an earlier step of the frame: into
-// st.stickyHits, with their slot keys in `slotKeys`, in the order of the asking pieces, those in compounds last. Only
+// st.sticky.hits, with their slot keys in `slotKeys`, in the order of the asking pieces, those in compounds last. Only
 // awake bodies: a sleeping one was not solved in the step, so its contacts carried no impulse in it. The loose pieces
 // are read in blocks on many threads (Box3D's contact getters only read), the compounds on this one.
 void findStickyHits( Box3DSharedState& st, std::vector<uint64_t>& slotKeys )
@@ -635,7 +632,7 @@ void findStickyHits( Box3DSharedState& st, std::vector<uint64_t>& slotKeys )
 		bool remade;
 	};
 	std::unordered_map<b3dop::BodyHandle, Compound> compounds;
-	for ( const auto& c : st.compounds )
+	for ( const auto& c : st.compound.list )
 		compounds.emplace( c->body, Compound{ c.get(), false } );
 	std::unordered_map<b3dop::BodyHandle, const std::string*> colliders;
 	for ( const auto& [id, affector] : st.affectors )
@@ -717,7 +714,7 @@ void findStickyHits( Box3DSharedState& st, std::vector<uint64_t>& slotKeys )
 					continue;
 				h.keyB = pieceKeyOf( *h.b );
 			}
-			st.stickyHits.push_back( h );
+			st.sticky.hits.push_back( h );
 			slotKeys.push_back( block.slotKeys[i] );
 		}
 	};
@@ -729,7 +726,7 @@ void findStickyHits( Box3DSharedState& st, std::vector<uint64_t>& slotKeys )
 	StickyBlock glued;
 	std::vector<b3dop::ManifoldPointInfo> points;
 	const auto entryOf = [&]( const Box3DBodyMirror* m ) { return m && st.isLive( *m ) ? stickyOf( *m ) : nullptr; };
-	for ( const auto& c : st.compounds )
+	for ( const auto& c : st.compound.list )
 	{
 		if ( std::none_of( c->members.begin(), c->members.end(),
 						   [&]( const Box3DCompoundMember& m ) { return entryOf( m.entry ) != nullptr; } ) )
@@ -756,30 +753,30 @@ void findStickyHits( Box3DSharedState& st, std::vector<uint64_t>& slotKeys )
 
 void collectSticky( Box3DSharedState& st, SIM_ObjectArray& objects, bool weld, const SIM_Solver* solver )
 {
-	if ( !st.anySticky )
+	if ( !st.sticky.any )
 		return;
 	UT_PerfMonAutoSolveEvent perf( solver, "Stepping Simulation}/{Sticky Collisions" );
-	st.stickyHits.clear();
-	std::vector<uint64_t> slotKeys; // this step's, parallel to stickyHits
+	st.sticky.hits.clear();
+	std::vector<uint64_t> slotKeys; // this step's, parallel to sticky.hits
 	{
 		UT_PerfMonAutoSolveEvent find( solver, "Stepping Simulation}/{Sticky Collisions}/{Finding Contacts" );
 		findStickyHits( st, slotKeys );
 	}
-	if ( st.stickyHits.empty() )
+	if ( st.sticky.hits.empty() )
 		return;
 	UT_PerfMonAutoSolveEvent decide( solver, "Stepping Simulation}/{Sticky Collisions}/{Deciding" );
 	// Only a later step of the frame looks the slots up: the last step's (no `weld`) are not kept.
 	if ( weld )
-		st.stickySlots.insert( slotKeys.begin(), slotKeys.end() );
+		st.sticky.slots.insert( slotKeys.begin(), slotKeys.end() );
 	decideHits( st, objects, weld, solver );
-	st.stickyHits.clear();
+	st.sticky.hits.clear();
 }
 
 void writeSticky( Box3DSharedState& st, SIM_ObjectArray& objects )
 {
 	std::unordered_map<uint64_t, std::vector<const Box3DStickyLine*>> byNetwork;
 	std::vector<uint64_t> networkOrder;
-	for ( const Box3DStickyLine& line : st.stickyLines )
+	for ( const Box3DStickyLine& line : st.sticky.lines )
 	{
 		std::vector<const Box3DStickyLine*>& lines = byNetwork[line.network];
 		if ( lines.empty() )
@@ -789,15 +786,15 @@ void writeSticky( Box3DSharedState& st, SIM_ObjectArray& objects )
 
 	// Last frame's new lines stop being new in the networks nothing is added to this frame.
 	std::vector<uint64_t> toClear;
-	for ( const uint64_t key : st.stickyNewNets )
+	for ( const uint64_t key : st.sticky.newNets )
 		if ( !byNetwork.count( key ) )
 			toClear.push_back( key );
 
 	const auto writeNetwork = [&]( uint64_t key, const std::vector<const Box3DStickyLine*>* lines ) {
-		const auto netIt = st.jointNetworks.find( key );
-		if ( netIt == st.jointNetworks.end() || netIt->second.visited != st.syncStamp )
+		const auto netIt = st.joints.networks.find( key );
+		if ( netIt == st.joints.networks.end() || netIt->second.visited != st.syncStamp )
 		{
-			st.stickyNewNets.erase( key );
+			st.sticky.newNets.erase( key );
 			return;
 		}
 		Box3DJointNetwork& net = netIt->second;
@@ -820,9 +817,9 @@ void writeSticky( Box3DSharedState& st, SIM_ObjectArray& objects )
 				gdp->destroyPrimitiveGroup( old );
 		}
 		if ( lines )
-			st.stickyNewNets.insert( key );
+			st.sticky.newNets.insert( key );
 		else
-			st.stickyNewNets.erase( key );
+			st.sticky.newNets.erase( key );
 		if ( lines && !appendOnly )
 		{
 			rereadNetwork( net );
@@ -838,15 +835,15 @@ void writeSticky( Box3DSharedState& st, SIM_ObjectArray& objects )
 		writeNetwork( key, nullptr );
 
 	// The welds hold until the next joint sync has made the lines' joints.
-	for ( const Box3DStickyLine& line : st.stickyLines )
+	for ( const Box3DStickyLine& line : st.sticky.lines )
 		if ( line.weld )
-			st.stickyWelds.push_back( line.weld );
+			st.sticky.welds.push_back( line.weld );
 	// The counts include what was just written, and the solver's other writes this frame (joints written back, the
 	// geometry copied for writing) add no line: they are not edits.
-	if ( st.stickyCountsKnown )
-		st.stickyCountsKey = stickyStateKey( st, objects );
+	if ( st.sticky.countsKnown )
+		st.sticky.countsKey = stickyStateKey( st, objects );
 
-	st.stickyLines.clear();
+	st.sticky.lines.clear();
 }
 
 } // namespace box3dsolver

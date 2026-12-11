@@ -13,12 +13,12 @@ at the same positions (Box3D runs one solve and one relax per pass). Not to be c
 Kinematic targets (`setTargetTransform`) and the Glue impact decay use the whole frame's `stepDt`, so they
 hold for any Substeps. Box3D clears its move, joint and hit events at the start of every step, so each is merged after
 every Box3D step: moves by body, joints over their force / torque threshold destroyed right after the step they broke
-in (`breakJointsInStep`, so later steps run without them) and listed in `brokenThisFrame` (marked broken once, in
-Updating Constraint States), and hit pairs into `hitPairs` when Impact Min Speed is on (`hitsCollected`). Glue's hits
+in (`breakJointsInStep`, so later steps run without them) and listed in `joints.brokenThisFrame` (marked broken once, in
+Updating Constraint States), and hit pairs into `hitPairs` when Impact Min Speed is on (`impacts.hitsCollected`). Glue's hits
 (`collectGlueHits`) and Impacts read Box3D's contact impulse events after every Box3D step (`collectImpacts`,
-`impactsCollected`, appended; the world makes them only while some object has Add Impact Data or there are glued
+`impacts.collected`, appended; the world makes them only while some object has Add Impact Data or there are glued
 bodies), so a frame's impulses add up over its steps: a contact an earlier step already recorded (same bodies and
-side, position to about 1 cm; looked up in `impactSlots`) takes the impulse instead of a new record, so Substeps do
+side, position to about 1 cm; looked up in `impacts.slots`) takes the impulse instead of a new record, so Substeps do
 not multiply the records (test `impacts_substeps`); with one step they are read after it. Point `force` / `torque` are
 read and cleared by the first step and applied again from `PointForceCarry` in the others.
 
@@ -27,8 +27,9 @@ StepProgress (UTgetInterrupt)                  Escape checks; Houdini's own "Ste
 worldData = findOrCreateWorldData(objects)     first object carrying "Box3DWorld", else created on objects(0)
 rebuild if invalid / thread count changed / stamp mismatch -> createFreshWorld
 lock st->mutex
-stepDt = dt * timescale; world.applyTuning(currentWorldSettings())   (stepDt stays the whole frame's time)
+st->options = currentStepOptions()             the parameters; stepDt = dt * timescale (the whole frame's time)
 followSourceSops   animated pieces take their source SOP's pose (body-features.md)
+world.applyTuning(currentWorldSettings())
 syncFromGeometry   per object syncObject(); syncAffectorBodies (Static Objects); remove gone bodies; placeSourceStarts; syncJoints; syncCompounds; applyGlueNoCollide;
                    pruneHulls; warnings
 startSourceVelocities  bodies just made for moving followers and deforming pieces start a step back, with their pose as the target
@@ -83,10 +84,10 @@ from). With Substeps only the last Box3D step's points are there.
 guide's lines (`drawObjectShapes`) as world-space open polylines in a `SIM_GeometryCopy` named `kShapesDataName`
 (`Box3DShapes`) on every object with bodies, updated each step after the point writes (the solver holds the mutex;
 poses are the mirror's, so no geometry is read; a whole object is read from its Position data). A hull's or mesh's
-lines share its vertices as points. The outlines are kept in body space (`Box3DShapeExport`, `shapeExports`); a step
+lines share its vertices as points. The outlines are kept in body space (`Box3DShapeExport`, `shapeExport.objects`); a step
 only moves the points of bodies whose pose changed and recolours those whose shade did (in parallel past
 `kMinParallelMovers` bodies). A step with no move event, no scanned object and the same `bodyVersion` as the last
-export (`shapesFresh`) writes nothing. The geometry stores the signature of what it was built for (`kShapesSigName`
+export (`shapeExport.fresh`) writes nothing. The geometry stores the signature of what it was built for (`kShapesSigName`
 detail attribute: handle, `shapeSig`, shape count, body type, scale of each); a different signature or a geometry from
 another timeline builds it again. `Cd` is white times the dimming; the SOP tints it. The Box3D Solver SOP's
 `GUIDE_GEO` imports it ([solver-sop.md](solver-sop.md)); turning the toggle off stops writing but leaves the last data

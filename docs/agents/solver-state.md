@@ -9,6 +9,11 @@ The Box3D world is a **rebuildable cache**; the DOP objects' point attributes (a
 authoritative. Snapshotting the world into the DOP cache is too slow, so don't.
 
 * DOPs copy `SIM_Data` (`makeEqual`) every step, so copies share a `std::shared_ptr<Box3DSharedState>`.
+* The state holds the world, the mirror and the sync and write-back scratch itself, and a member per feature (`joints`,
+  `glue`, `compound`, `sticky`, `pins`, `touch`, `impacts`, `motion`, `sources`, `shapeExport`). Each has `bytes()` for
+  the memory estimate, and `beginFrame` where it has flags or lists that last one frame.
+* `options` (`Box3DStepOptions`) is filled once per step by `currentStepOptions`, before any stage; the stages only
+  read it.
 * The stamp (`stampTime`, `stamped`) lives in the shared state, so an older timestep cannot claim the world is current.
   `canContinue(now, dt)`: `(now - stampTime) == dt` within `1e-3 * dt` (a difference, so start vs end of step does not
   matter).

@@ -6,6 +6,7 @@
 #pragma once
 
 #include "core/Box3DWorld.h"
+#include "solver/Box3DStepOptions.h"
 
 #include <SIM/SIM_DataUtils.h>
 #include <SIM/SIM_Names.h>
@@ -127,6 +128,8 @@ private:
 						  SIM_Engine& engine );
 
 	b3dop::WorldSettings currentWorldSettings() const;
+	// The parameters and times a step is run with (Box3DStepOptions): `now` and `dt` are the step's.
+	Box3DStepOptions currentStepOptions( SIM_Engine& engine, double now, double dt ) const;
 	int currentWorkerCount() const;
 
 	// The world data on the first object carrying it, else created on the

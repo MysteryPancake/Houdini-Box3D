@@ -515,7 +515,7 @@ void updateAffector( Box3DSharedState& st, Box3DAffectorBody& ab, const Affector
 	const bool sameScale = ab.scale[0] == in.scale[0] && ab.scale[1] == in.scale[1] && ab.scale[2] == in.scale[2];
 	if ( !samePose )
 	{
-		if ( ab.movable && st.stepDt > 0.0f )
+		if ( ab.movable && st.options.stepDt > 0.0f )
 		{
 			// Reach the new pose within the step, so the body pushes what it touches.
 			if ( !ab.kinematic )
@@ -523,7 +523,7 @@ void updateAffector( Box3DSharedState& st, Box3DAffectorBody& ab, const Affector
 				st.world.setType( ab.handle, b3dop::BodySettings::Type::Kinematic );
 				ab.kinematic = true;
 			}
-			st.world.setTargetTransform( ab.handle, pos, rot, st.stepDt );
+			st.world.setTargetTransform( ab.handle, pos, rot, st.options.stepDt );
 			ab.driven = true;
 		}
 		else

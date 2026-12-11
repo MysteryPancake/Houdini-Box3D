@@ -74,12 +74,12 @@ void setGlueMarks( Box3DSharedState& st, const std::vector<b3dop::BodyHandle>& b
 // frame's steps. jointsAfterStep writes them as broken. `solver` is for
 // Performance Monitor events.
 void breakGlueBeforeStep( Box3DSharedState& st, const SIM_Solver* solver );
-// Box3DJointSync.cpp: makes the glue graph (st.glueNodes, glueBonds, glueBondNodes) of these live two-body bonds
-// and bumps st.glueTopologyVersion.
+// Box3DJointSync.cpp: makes the glue graph (st.glue.nodes, glue.bonds, glue.bondNodes) of these live two-body bonds
+// and bumps st.glue.topologyVersion.
 void buildGlueGraph( Box3DSharedState& st, std::vector<Box3DJointEntry*> bonds );
 // The same graph without the bonds that broke.
 void dropBrokenGlueBonds( Box3DSharedState& st );
-// The glue group of each node (st.glueGroup), worked out again if the bonds
+// The glue group of each node (st.glue.group), worked out again if the bonds
 // changed since: pieces of one group are what contacts inside it (weight) are
 // told from real hits by.
 void refreshGlueGroups( Box3DSharedState& st );
@@ -98,11 +98,11 @@ bool jointLocalFramesOf( const b3dop::Box3DWorld& world, const Box3DJointEntry& 
 // The dynamic pieces of one glue group do not collide with each other, nor with
 // a compound of it, as in Bullet, where the group is one rigid body. Static and
 // kinematic pieces are left out and do not join groups. Once a frame, after
-// syncCompounds; does nothing while st.glueTopologyVersion holds and every compound
+// syncCompounds; does nothing while st.glue.topologyVersion holds and every compound
 // has its number. Box3DGlueFilter.cpp.
 void applyGlueNoCollide( Box3DSharedState& st );
 // The live bonds as glueAdvance / glueComponents take them, in the order of
-// `glueBonds`. `withParams` adds each bond's strength settings and impact;
+// `glue.bonds`. `withParams` adds each bond's strength settings and impact;
 // `blankBroken` turns a broken bond into one that joins nothing.
 std::vector<b3dop::GlueBond> glueBondList( const Box3DSharedState& st, bool withParams, bool blankBroken );
 // `solver` is for the Glue Hits sub-stages' Performance Monitor events.
@@ -123,7 +123,7 @@ void driveJointMotors( Box3DSharedState& st );
 // Substeps > 1, after each Box3D step of the frame: the joints that
 // went over their force / torque threshold in it (Box3D's joint events) are
 // destroyed now, so the frame's later steps run without them, and kept in
-// st.brokenThisFrame for jointsAfterStep to mark broken.
+// st.joints.brokenThisFrame for jointsAfterStep to mark broken.
 void breakJointsInStep( Box3DSharedState& st );
 
 // After the step: joints over their force / torque threshold are destroyed and

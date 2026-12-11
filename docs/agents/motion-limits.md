@@ -26,7 +26,7 @@ Index and rules: [CLAUDE.md](../../CLAUDE.md).
   shortened to the limit times the step; only the velocity carried on changes, as Bullet's. Joints are limited as
   contacts are, and a compound takes its pieces' smallest limit, as Bullet's chunk. Under the Solver SOP's World
   Scale the attributes stay in the scene's units, whoever writes them (a POP each step too), and `readMotion` reads
-  them through the Box3D Solver's World Scale parameter (`Box3DSharedState::worldScale`, set from the asset's by
+  them through the Box3D Solver's World Scale parameter (`Box3DStepOptions::worldScale`, set from the asset's by
   `scale_solver`; part of `motionSignature`): `airresist` times scale^(1 - `dragexp`) (the drag's deceleration is
   `airresist` x speed^`dragexp`, so a speed the scale times larger takes that much less), `targetv`, the speed limits
   and `accelmax` times the scale (a limit off at -1 stays off), and `spinresist`, the spin limits and `targetw` as they
@@ -38,7 +38,7 @@ Index and rules: [CLAUDE.md](../../CLAUDE.md).
   three; the solver's `ambientwind`): Box3D's own wind, not a Bullet feature, through the fork's `b3Shape_ComputeWind`
   (`Box3DWorld::computeWind`, [core.md](core.md)). `refreshMotion` reads it with the drag into `MotionParams`;
   the attributes persist (`clearMotionInputs` leaves them) and Box3D Data's values are part of the signature. The air
-  is `Box3DSharedState::ambientWind` (set each frame) plus `wind`; with no `wind` attribute a point with lift takes
+  is `Box3DStepOptions::ambientWind` (set each frame) plus `wind`; with no `wind` attribute a point with lift takes
   `targetv` (POP Wind's), and one without lift none, so POP Wind's own drag is not counted twice. `addWind` adds it to
   the job's force in `applyToObjectBodies`, after the Force DOPs and before the drag (which sees it as a force), on the
   TBB pool from `kMinParallelForces` bodies (it only reads the world); it is applied as a Force DOP's is, so it needs

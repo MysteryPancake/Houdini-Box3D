@@ -16,7 +16,7 @@ bool wantsImpacts( const Box3DSharedState& st );
 // The contacts of the bodies in `moves` (a Box3D step's move events) as this
 // frame's impact hits; `append` keeps the earlier steps' (Substeps > 1: every
 // step's contacts are impacts, so the frame's impulses add up). Sets
-// st.impactsCollected.
+// st.impacts.collected.
 void collectImpacts( Box3DSharedState& st, bool append );
 
 // `solver` is for Performance Monitor events.

@@ -27,7 +27,7 @@ struct Box3DSharedState;
 
 // Merges the groups that qualify and dissolves the ones that changed (a bond
 // broke, a piece was removed, rebuilt or edited). With the solver's switch
-// (Box3DSharedState::glueCompounds) off, dissolves every compound.
+// (Box3DStepOptions::glueCompounds) off, dissolves every compound.
 // `solver` is for Performance Monitor events.
 void syncCompounds( Box3DSharedState& st, const SIM_Solver* solver );
 
@@ -51,12 +51,12 @@ void expandCompoundMoves( Box3DSharedState& st );
 // are not kept current.
 void refreshLivePoses( Box3DSharedState& st );
 
-// The glue group (st.glueGroup: the pieces joined by bonds) of a compound's
+// The glue group (st.glue.group: the pieces joined by bonds) of a compound's
 // pieces, -1 if none of them is a glue node.
 int compoundGlueGroup( const Box3DSharedState& st, const Box3DCompound& c );
 
 // Whether `body` is a glue node of glue group `group` or the body of a compound
-// of it (st.compoundGroup, made by estimateGlueBreaks and collectGlueHits).
+// of it (st.compound.glueGroup, made by estimateGlueBreaks and collectGlueHits).
 bool glueSameGroup( const Box3DSharedState& st, b3dop::BodyHandle body, int group );
 
 // Whether a glued body's contact with `other` is no hit: `other` is of the glue
@@ -71,11 +71,11 @@ bool glueSameGroup( const Box3DSharedState& st, b3dop::BodyHandle body, int grou
 inline constexpr float kMovingKinematicSpeed2 = 1e-4f;
 bool glueIgnoresContact( const Box3DSharedState& st, b3dop::BodyHandle other, int group );
 
-// Makes st.looseGlueNodes and each member's glueNode again (syncCompounds, once
+// Makes st.glue.looseNodes and each member's glueNode again (syncCompounds, once
 // the glue graph or the compounds changed).
 void indexGlueNodes( Box3DSharedState& st );
 
-// A body's glue node (index into st.glueNodes), -1 if none.
+// A body's glue node (index into st.glue.nodes), -1 if none.
 int glueNodeIndex( const Box3DSharedState& st, b3dop::BodyHandle h );
 
 // A parked piece's compound and its index in the compound's members, null (and

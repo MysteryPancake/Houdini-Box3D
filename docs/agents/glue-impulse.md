@@ -22,7 +22,7 @@ times smaller than the estimate of a landing, as Bullet's `impact` is (`glue_imp
 ## The graph
 
 * `buildGlueGraph` lists the nodes (bodies with a bond) and bonds again after any change, and bumps
-  `glueTopologyVersion`: from every live joint in `syncJoints` (when a network was read again or went away, or lines
+  `glue.topologyVersion`: from every live joint in `syncJoints` (when a network was read again or went away, or lines
   were appended). When joints only broke, the graph is made from the bonds left (`dropBrokenGlueBonds`, in `syncJoints`
   and `breakGlueBeforeStep`) without walking the joint table.
 * A retype and a joint no compound can carry bump the version too. The compounds, the no-collide numbers
@@ -61,7 +61,7 @@ times smaller than the estimate of a landing, as Bullet's `impact` is (`glue_imp
 * `collectGlueHits` adds the normal impulse the glued bodies' contacts carried: the step's impulse events (on while
   there are glued bodies), read in one pass as one record per body pair (`getContactImpulseSums`;
   `contactImpulse` agrees with them for awake bodies in `core_compound`). A compound's pieces take theirs from
-  `addCompoundGlueHits` (`contactImpulsesByShapeKey`), then the nodes in no compound (`looseGlueNodes`) take the rest.
+  `addCompoundGlueHits` (`contactImpulsesByShapeKey`), then the nodes in no compound (`glue.looseNodes`) take the rest.
 * Left out: contacts between glued neighbours or within one group (`glueSameGroup`, which joins through static pieces
   too), and a moving kinematic body's (`glueIgnoresContact`: Bullet's Glue counts nothing of a SOP Solver's pusher at
   any speed, a kinematic body at rest being a ground, `glue_kinematic_hit`).
@@ -75,10 +75,10 @@ times smaller than the estimate of a landing, as Bullet's `impact` is (`glue_imp
   nodes' results passes its Strength (< 0 never).
 * A negative iteration count is the global one: the network's `propagate_iteration` detail attribute
   (`NetworkReader::glueIterations`), one round without it. The most iterations of any bond set the rounds.
-* It works on a copy of the bonds (`glueMirror`) kept between frames and made again only when `glueEpoch` moved, so
+* It works on a copy of the bonds (`glue.mirror`) kept between frames and made again only when `glue.epoch` moved, so
   anything that adds, removes, breaks or remakes a bond, or sets its Glue settings or impact, must call
-  `touchGlueBonds`. With a flag that no bond carries an impact, a frame with no hit does nothing.
-* With the copy goes `glueGraph` (`GlueGraph`: each node's bonds and share total), so a round carries only the bonds
+  `glue.touchBonds`. With a flag that no bond carries an impact, a frame with no hit does nothing.
+* With the copy goes `glue.graph` (`GlueGraph`: each node's bonds and share total), so a round carries only the bonds
   with an end that has an impulse (a wall at rest: its base row), in bond order, giving the full pass's bits. With mixed
   iterations, or many such bonds, a round passes over every bond. Only its bond and node counts are checked, so whoever
   keeps one clears it with the bonds it was built from.

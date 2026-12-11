@@ -549,13 +549,13 @@ void addDrag( const b3dop::Box3DWorld& world, const float gravity[3], float dt, 
 void applyCompoundWind( Box3DSharedState& st, bool wake )
 {
 	b3dop::Box3DWorld& world = st.world;
-	for ( const auto& cp : st.compounds )
+	for ( const auto& cp : st.compound.list )
 	{
 		Box3DCompound& c = *cp;
 		if ( !c.hasMotion || !c.motion.hasWind() || ( !wake && !world.isAwake( c.body ) ) )
 			continue;
 		float f[3], t[3];
-		if ( !world.computeWind( c.body, windParams( c.motion, st.ambientWind ), f, t ) )
+		if ( !world.computeWind( c.body, windParams( c.motion, st.options.ambientWind ), f, t ) )
 			continue;
 		world.applyForce( c.body, f, t, wake );
 		for ( int k = 0; k < 3; ++k )
@@ -574,7 +574,7 @@ void applyCompoundDrag( Box3DSharedState& st, float dt )
 {
 	b3dop::Box3DWorld& world = st.world;
 	const float* g = world.settings().gravity;
-	for ( const auto& cp : st.compounds )
+	for ( const auto& cp : st.compound.list )
 	{
 		Box3DCompound& c = *cp;
 		if ( !c.hasMotion || !c.motion.hasDrag() || c.members.empty() )
@@ -603,8 +603,8 @@ bool applyPointForcesParallel( Box3DSharedState& st, const SIM_Solver* solver, B
 							   const PointForceCarry::ObjectForces& of, const std::vector<PointForce>& pointForces,
 							   bool wake, ForceStats& stats )
 {
-	if ( wake || !of.forces.empty() || !os.motion.empty() || !st.compounds.empty() || !st.accelSlots.empty() ||
-		 os.bodies.size() < minParallelForces() )
+	if ( wake || !of.forces.empty() || !os.motion.empty() || !st.compound.list.empty() ||
+		 !st.motion.accelSlots.empty() || os.bodies.size() < minParallelForces() )
 		return false;
 	UT_PerfMonAutoSolveEvent perf( solver, "Stepping Simulation}/{Applying Forces}/{Applying Point Forces" );
 	b3dop::Box3DWorld& world = st.world;
@@ -777,7 +777,7 @@ void applyToObjectBodies( Box3DSharedState& st, const SIM_Solver* solver, const 
 
 	// Box3D's wind, a force like the others: before the drag.
 	if ( std::any_of( jobs.begin(), jobs.end(), []( const ForceJob& j ) { return j.wind != nullptr; } ) )
-		addWind( world, st.ambientWind, jobs );
+		addWind( world, st.options.ambientWind, jobs );
 
 	// Drag, last: it works on the sum of everything else.
 	if ( std::any_of( jobs.begin(), jobs.end(), []( const ForceJob& j ) { return j.drag != nullptr; } ) )
@@ -833,8 +833,9 @@ void applyToObjectBodies( Box3DSharedState& st, const SIM_Solver* solver, const 
 
 	// With no compound piece (one pushes its compound, which several pieces share)
 	// and no acceleration limit, a body's work touches nothing shared: one pass.
-	const bool simple = st.accelSlots.empty() && std::none_of( jobs.begin(), jobs.end(),
-															   []( const ForceJob& j ) { return j.body->inCompound; } );
+	const bool simple =
+		st.motion.accelSlots.empty() &&
+		std::none_of( jobs.begin(), jobs.end(), []( const ForceJob& j ) { return j.body->inCompound; } );
 	if ( simple )
 	{
 		std::atomic<int> applied( 0 ), nonFinite( 0 );
@@ -884,8 +885,8 @@ void applyToObjectBodies( Box3DSharedState& st, const SIM_Solver* solver, const 
 		// What the pieces put on their compound, for its drag.
 		if ( job.body->inCompound && job.target != job.body->handle )
 		{
-			const auto c = st.compoundOf.find( job.body->handle );
-			if ( c != st.compoundOf.end() )
+			const auto c = st.compound.placeOf.find( job.body->handle );
+			if ( c != st.compound.placeOf.end() )
 				for ( int k = 0; k < 3; ++k )
 				{
 					c->second.compound->pieceForce[k] += job.fv[k];
@@ -893,7 +894,7 @@ void applyToObjectBodies( Box3DSharedState& st, const SIM_Solver* solver, const 
 				}
 		}
 		// accelmax / angaccelmax take the forces out of the step's change.
-		if ( !st.accelSlots.empty() )
+		if ( !st.motion.accelSlots.empty() )
 		{
 			const float f[3] = { job.fv[0] + job.dfv[0], job.fv[1] + job.dfv[1], job.fv[2] + job.dfv[2] };
 			const float t[3] = { job.tv[0] + job.dtv[0], job.tv[1] + job.dtv[1], job.tv[2] + job.dtv[2] };
@@ -978,7 +979,7 @@ ForceStats applyExternalForces( Box3DSharedState& st, SIM_ObjectArray& objects, 
 	const std::vector<PointForce> noForces;
 	std::vector<SIM_Object*> cleared;
 	const bool replay = carry && carry->replay;
-	for ( const auto& c : st.compounds )
+	for ( const auto& c : st.compound.list )
 		for ( int k = 0; k < 3; ++k )
 			c->pieceForce[k] = c->pieceTorque[k] = 0.0f;
 
@@ -1011,7 +1012,7 @@ ForceStats applyExternalForces( Box3DSharedState& st, SIM_ObjectArray& objects, 
 		{
 			{
 				UT_PerfMonAutoSolveEvent perf( solver, "Stepping Simulation}/{Applying Forces}/{Reading Point Forces" );
-				readPointForces( *obj, os, st.worldScale, pointForces );
+				readPointForces( *obj, os, st.options.worldScale, pointForces );
 			}
 			if ( carry && !pointForces.empty() )
 				carry->byObject[obj->getObjectId()] = pointForces;

@@ -707,7 +707,7 @@ void updateExistingBody( ScanContext& ctx, Box3DSharedState& st, Box3DPointSlot&
 		// or it would carry on as a kinematic one.
 		if ( poseDiffers( cur, entry ) )
 		{
-			world.setTargetTransform( entry.handle, cur.pos, cur.rot, st.stepDt );
+			world.setTargetTransform( entry.handle, cur.pos, cur.rot, st.options.stepDt );
 			entry.setPose( cur );
 			entry.driven = true;
 			++c.edited;
@@ -1090,7 +1090,7 @@ bool driveSlot( const ScanContext& ctx, Box3DPointSlot& s, const b3dop::BodyProp
 		return false;
 	if ( poseDiffers( s.cur, e ) )
 	{
-		if ( !ctx.world.setAwakeTargetTransform( e.handle, s.cur.pos, s.cur.rot, ctx.st.stepDt ) )
+		if ( !ctx.world.setAwakeTargetTransform( e.handle, s.cur.pos, s.cur.rot, ctx.st.options.stepDt ) )
 			return false;
 		e.setPose( s.cur );
 		e.driven = true;
@@ -1465,7 +1465,7 @@ private:
 		// Not stamped, so its body goes with the gone points'.
 		if ( s.dead )
 		{
-			if ( mySt.reapDead )
+			if ( mySt.options.reapDead )
 			{
 				Box3DDeletion d;
 				d.objectId = myObjectId;
@@ -1554,7 +1554,7 @@ void syncObject( Box3DSharedState& st, const SIM_Object& obj, SyncCounts& c, Ste
 	const int objectId = obj.getObjectId();
 	const SIM_Box3DData* dataNode = SIM_DATA_GETCONST( obj, kBox3DDataName, SIM_Box3DData );
 	b3dop::BodySettings node = dataNode ? dataNode->toBodySettings() : b3dop::nodeBodyDefaults();
-	node.props.shapeBoundsInertia = st.shapeBoundsInertia;
+	node.props.shapeBoundsInertia = st.options.shapeBoundsInertia;
 	const bool addImpact = dataNode && dataNode->getAddImpact();
 
 	// ---- unchanged since we last finished with it? ---------------------------

@@ -69,7 +69,7 @@ void forEachNetworkGeometry(
 	const Box3DSharedState& st, const SIM_ObjectArray& objects,
 	const std::function<void( uint64_t key, const Box3DJointNetwork& net, const GU_Detail& gdp )>& f )
 {
-	for ( const auto& [key, net] : st.jointNetworks )
+	for ( const auto& [key, net] : st.joints.networks )
 	{
 		if ( net.visited != st.syncStamp )
 			continue;

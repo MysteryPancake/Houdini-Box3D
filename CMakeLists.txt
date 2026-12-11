@@ -161,7 +161,17 @@ add_library(Box3DDOP SHARED
     # solver/: Houdini data -> Box3D world and the step, the solver's parts (each with a header of what it shares).
     # Joints and glued groups (compounds) have folders of their own.
     src/solver/Box3DState.h
+    src/solver/Box3DStepOptions.h
+    src/solver/Box3DMemory.h
     src/solver/Box3DBodyState.h
+    src/solver/Box3DGlueState.h
+    src/solver/Box3DImpactState.h
+    src/solver/Box3DMotionState.h
+    src/solver/Box3DPinState.h
+    src/solver/Box3DShapeExportState.h
+    src/solver/Box3DSourceState.h
+    src/solver/Box3DStickyState.h
+    src/solver/Box3DTouchState.h
     src/solver/joints/Box3DJointState.h
     src/solver/compound/Box3DCompoundState.h
     src/solver/Box3DAttribNames.h
