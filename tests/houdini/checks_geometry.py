@@ -528,7 +528,7 @@ def test_tapered_tube_hull():
     """A packed tapered Tube (radius 1 at one end, 0.5 at the other) is collided as the shape Houdini draws: the
     rings of the Box3D hull, read back from Export Collision Shapes, are as wide at the top and at the bottom as
     the same tube converted to polygons."""
-    from checks_bullet import primitive_sop, set_type_exactly
+    from checks_bullet_common import primitive_sop, set_type_exactly
 
     parms = {("rad1",): 1.0, ("rad2",): 0.5, ("height",): 2.0}
     path = primitive_sop("taper_tube_piece", "tube", "Primitive", parms, True)

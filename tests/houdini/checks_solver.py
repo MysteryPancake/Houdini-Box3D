@@ -35,7 +35,8 @@ from b3dtest import (
     step,
 )
 from checks_output import DROPPED, impact_records
-from checks_sop_common import edit_each_step, plain_scene, PORTED, SopNet
+from checks_sop_common import edit_each_step, plain_scene, PORTED, SopNet, set_solver
+from checks_constraints import hanging_pair
 
 
 
@@ -609,6 +610,42 @@ def test_solver_contact_settings():
     return results
 
 
+# ---------------------------------------------------------------------------
+# Node messages clear once the problem is gone
+# ---------------------------------------------------------------------------
+
+
+def test_messages_clear():
+    """A constraint line naming no joint node until frame 10 (re-imported each step with Overwrite
+    with SOP): the solver warns on early frames and the warning is gone once the line names the weld."""
+    def animate_name(path):
+        def setup(node):
+            set_parm(node, ["class"], 1)  # primitives
+            set_parm(node, ["snippet"], 's@constraint_name = @Frame < 10 ? "nothing" : "Weld";')
+        return append_sop(path, "attribwrangle", setup)
+
+    overwrite = {("reloadfromsops", "overwrite", "overwritewithsop"): 1}
+    # On the Solver SOP the lines keep their own names (no properties node writes them), and Overwrite with SOP is its
+    # own parameter.
+    dop, names = hanging_pair("messages_clear", "Weld", conrels=[("box3d_weldconrel", {})], network_edit=animate_name,
+                              net_parms=None if PORTED == "sop" else overwrite, kind=PORTED, on_solver=True)
+    if isinstance(dop, SopNet):
+        set_solver(dop, "constraint_reloadfromsops", 1)
+    nodes = [("the solver node", dop.node("box3d_solver"))]
+    if isinstance(dop, SopNet):
+        nodes.append(("the Solver SOP", dop.sop))
+    track = step(dop, 20, lambda sim, f: [node_messages(node) for _, node in nodes])
+    results = []
+    for i, (label, _) in enumerate(nodes):
+        early = [m for f in range(2, 9) for m in track[f][i]]
+        late = [m for f in range(15, 21) for m in track[f][i]]
+        ok = bool(early) and not late
+        results.append(Result("messages_clear", Result.PASS if ok else Result.FAIL,
+                              f"on {label}, frames 2-8: {early[:1] or 'no message'}; frames 15-20: "
+                              f"{late[:1] or 'no message'} (expected a message early and none late)"))
+    return results
+
+
 TESTS = {
     "ui": test_ui,
     "solver_contact_settings": test_solver_contact_settings,
@@ -621,4 +658,5 @@ TESTS = {
     "max_linear_speed": test_max_linear_speed,
     "impact_min_speed": test_impact_min_speed,
     "forces_wake": test_forces_wake,
+    "messages_clear": test_messages_clear,
 }

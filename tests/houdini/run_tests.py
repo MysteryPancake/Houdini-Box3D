@@ -39,13 +39,21 @@ sys.path.insert(1, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 
 import hou  # noqa: E402
 
+import checks_affectors  # noqa: E402
 import checks_agent  # noqa: E402
+import checks_aging  # noqa: E402
 import checks_assets  # noqa: E402
-import checks_bullet  # noqa: E402
+import checks_bullet_cone_twist  # noqa: E402
+import checks_bullet_joints  # noqa: E402
+import checks_bullet_motion  # noqa: E402
+import checks_bullet_rbd_object  # noqa: E402
+import checks_bullet_shapes  # noqa: E402
+import checks_caches  # noqa: E402
+import checks_colliders  # noqa: E402
 import checks_constraints  # noqa: E402
+import checks_contact  # noqa: E402
 import checks_core  # noqa: E402
 import checks_defaults  # noqa: E402
-import checks_contact  # noqa: E402
 import checks_determinism  # noqa: E402
 import checks_geometry  # noqa: E402
 import checks_glue  # noqa: E402
@@ -53,17 +61,23 @@ import checks_glue_compound  # noqa: E402
 import checks_heightfield  # noqa: E402
 import checks_joints  # noqa: E402
 import checks_mixing  # noqa: E402
-import checks_robustness  # noqa: E402
-import checks_more  # noqa: E402
 import checks_output  # noqa: E402
 import checks_packed  # noqa: E402
 import checks_pieces  # noqa: E402
 import checks_regress  # noqa: E402
+import checks_robustness  # noqa: E402
 import checks_solver  # noqa: E402
 import checks_sop  # noqa: E402
+import checks_sop_animated  # noqa: E402
 import checks_sop_collision  # noqa: E402
 import checks_sop_constraints  # noqa: E402
+import checks_sop_deforming  # noqa: E402
+import checks_sop_emit  # noqa: E402
+import checks_sop_move_pieces  # noqa: E402
+import checks_sop_output  # noqa: E402
 import checks_sop_pins  # noqa: E402
+import checks_sop_world_scale  # noqa: E402
+import checks_sources  # noqa: E402
 import checks_wind  # noqa: E402
 import review  # noqa: E402
 import b3dtest  # noqa: E402
@@ -74,10 +88,14 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 HIP_DIR = os.path.join(os.path.dirname(os.path.dirname(HERE)), "examples", "tests")
 
 # Every test, in run order: module by module.
-MODULES = [checks_core, checks_solver, checks_output, checks_packed, checks_pieces, checks_geometry, checks_constraints, checks_more,
-           checks_glue, checks_glue_compound, checks_joints, checks_mixing, checks_bullet, checks_determinism, checks_contact,
-           checks_robustness, checks_heightfield, checks_sop, checks_sop_constraints, checks_sop_pins,
-           checks_sop_collision, checks_assets, checks_agent, checks_regress, checks_wind, checks_defaults]
+MODULES = [checks_core, checks_solver, checks_output, checks_packed, checks_pieces, checks_geometry,
+           checks_constraints, checks_sources, checks_caches, checks_colliders, checks_affectors, checks_aging,
+           checks_glue, checks_glue_compound, checks_joints, checks_mixing, checks_bullet_shapes,
+           checks_bullet_rbd_object, checks_bullet_joints, checks_bullet_cone_twist, checks_bullet_motion,
+           checks_determinism, checks_contact, checks_robustness, checks_heightfield, checks_sop,
+           checks_sop_world_scale, checks_sop_deforming, checks_sop_move_pieces, checks_sop_emit,
+           checks_sop_animated, checks_sop_output, checks_sop_constraints, checks_sop_pins, checks_sop_collision,
+           checks_assets, checks_agent, checks_regress, checks_wind, checks_defaults]
 TESTS = {}
 for module in MODULES:
     for name, fn in module.TESTS.items():

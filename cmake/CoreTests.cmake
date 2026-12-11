@@ -36,8 +36,8 @@ b3dop_add_test(smoke)
 b3dop_add_test(physics)
 # The physics cases are in three files; the case list and main are in core_physics.cpp.
 target_sources(b3dop_core_physics PRIVATE
-    tests/physics_shapes.cpp
-    tests/physics_bodies.cpp
+    tests/core_physics_shapes.cpp
+    tests/core_physics_bodies.cpp
     tests/PhysicsCases.h
 )
 b3dop_add_test_cases(physics)

@@ -1,4 +1,5 @@
-"""What the solver writes back: velocity, Impacts, mass, aging, point force / torque, Gravity and Force DOPs."""
+"""What the solver writes back: velocity, Impacts, mass, aging, point force / torque, Gravity and Force DOPs, and DOP Import's
+output."""
 
 import math
 import os
@@ -21,6 +22,10 @@ from b3dtest import (
     point_attributes,
     set_parm,
     step,
+    display,
+    GROUND,
+    new_geo,
+    set_menu_token,
 )
 from checks_sop_common import edit_each_step, plain_scene, solver_net
 
@@ -602,6 +607,36 @@ def test_force_dops_threadsafe():
 test_force_dops_threadsafe.env = {"BOX3DDOP_MIN_PARALLEL_FORCES": "1"}
 
 
+# ---------------------------------------------------------------------------
+# DOP Import output (status: downstream readers)
+# ---------------------------------------------------------------------------
+
+
+def test_dop_import():
+    """A DOP Import SOP (Fetch Geometry) gives the same packed piece positions as the simulation."""
+    path, names = packed_boxes("import_pieces", [GROUND, {"size": (1, 1, 1), "center": (0, 3, 0)},
+                                                 {"size": (1, 1, 1), "center": (2, 4, 0)}])
+    dop = new_dopnet("import_dop")
+    finish(dop, box3d_solver(dop, packed_object(dop, "pieces", path)))
+    geo = new_geo("import_result")
+    imp = create(geo, "dopimport")
+    set_parm(imp, ["doppath"], dop.path())
+    set_parm(imp, ["objpattern"], "pieces")
+    set_menu_token(imp, ["importstyle"], "fetch")
+    display(imp)
+    sim_pos = step(dop, 24, lambda sim, f: packed_positions(sim, "pieces"))[24]
+    imp.cook(force=True)
+    g = imp.geometry()
+    has_name = g.findPointAttrib("name") is not None
+    got = {(pt.attribValue("name") if has_name else str(pt.number())): pt.position() for pt in g.points()}
+    common = [k for k in sim_pos if k in got]
+    if not common:
+        return [Result("dop_import", Result.FAIL, f"DOP Import gave no matching pieces (got {sorted(got)[:5]})")]
+    d = max((got[k] - sim_pos[k]).length() for k in common)
+    return [Result("dop_import", Result.PASS if d < 1e-5 else Result.FAIL,
+                   f"{len(common)} pieces compared on frame 24; largest difference {d:.2e}")]
+
+
 TESTS = {
     "written_velocity": test_written_velocity,
     "velocity_edit": test_velocity_edit,
@@ -618,4 +653,5 @@ TESTS = {
     "force_dops_many_and_sampled": test_force_dops_many_and_sampled,
     "force_dops_threadsafe": test_force_dops_threadsafe,
     "force_dops_sampled_parallel": test_force_dops_sampled_parallel,
+    "dop_import": test_dop_import,
 }

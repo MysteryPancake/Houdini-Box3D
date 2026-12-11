@@ -6,7 +6,7 @@ import math
 
 import hou
 from b3dtest import Result, close, create, packed_positions, point_attributes, step
-from checks_bullet import offset_bar
+from checks_bullet_common import offset_bar
 from checks_contact import SHAPES
 from checks_sop_common import GEOREP_VALUES, plain_scene, shape_import, solver_net
 

@@ -2,7 +2,7 @@
 // filtering, sleep and world settings.
 //
 // This file holds the case list (kTests below), main and the basic body cases.
-// The rest are in physics_shapes.cpp and physics_bodies.cpp, declared in
+// The rest are in core_physics_shapes.cpp and core_physics_bodies.cpp, declared in
 // PhysicsCases.h. Run with no arguments to run all of them; pass case names to
 // run only those, or --list to print the names. CMake registers each case as
 // its own CTest test (b3dop_core_physics.<name>) by reading that list, so a

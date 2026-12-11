@@ -92,12 +92,15 @@ class Registration(unittest.TestCase):
         self.assertEqual(bad, [], "Result names that no test is registered under")
 
     def test_bullet_tests_use_both_solvers(self):
-        """A test in checks_bullet.py compares two solvers, so it has to run each."""
-        with open(os.path.join(HOUDINI_TESTS, "checks_bullet.py"), encoding="utf-8") as f:
+        """A test in checks_bullet_*.py compares two solvers, so it has to run each."""
+        with open(os.path.join(HOUDINI_TESTS, "checks_bullet_common.py"), encoding="utf-8") as f:
             src = f.read()
         self.assertIn('KINDS = ("box3d", "bullet")', src)
-        for name in load("checks_bullet").TESTS:
-            self.assertTrue(name.startswith("bullet_"), name)
+        modules = [m for m in check_modules() if m.startswith("checks_bullet_")]
+        self.assertTrue(modules)
+        for module in modules:
+            for name in load(module).TESTS:
+                self.assertTrue(name.startswith("bullet_"), name)
 
 
 class Lint(unittest.TestCase):
@@ -131,7 +134,7 @@ class Helpers(unittest.TestCase):
         self.assertAlmostEqual(b3dtest.det3([[2, 0, 0], [0, 3, 0], [0, 0, 4]]), 24.0)
 
     def test_rotation_angle(self):
-        bullet = load("checks_bullet")
+        bullet = load("checks_bullet_common")
         identity = [[1, 0, 0], [0, 1, 0], [0, 0, 1]]
         c, s = math.cos(math.radians(40)), math.sin(math.radians(40))
         about_z = [[c, s, 0], [-s, c, 0], [0, 0, 1]]
@@ -140,7 +143,7 @@ class Helpers(unittest.TestCase):
         self.assertAlmostEqual(bullet.rotation_angle(about_z, identity), 40.0, places=6)
 
     def test_quat_angle(self):
-        bullet = load("checks_bullet")
+        bullet = load("checks_bullet_common")
         h = math.sin(math.radians(20))
         turned = (0.0, 0.0, h, math.cos(math.radians(20)))  # 40 degrees about z
         self.assertAlmostEqual(bullet.quat_angle((0, 0, 0, 1), turned), 40.0, places=6)

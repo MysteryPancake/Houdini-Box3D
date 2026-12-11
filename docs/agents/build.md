@@ -109,7 +109,7 @@ single-precision build ends the chain and pile up to about 0.1 m away and fails 
 baseline recorded with that build.
 
 Tests of the Solver SOP: [sop-tests.md](sop-tests.md).
-`checks_bullet.py` runs one scene in Box3D and in RBD Bullet Solver and compares the numbers (`solver_for`).
+The `checks_bullet_*.py` modules run one scene in Box3D and in RBD Bullet Solver and compare the numbers (`solver_for`).
 `python -I tests/python/test_harness.py` needs no Houdini: it loads the Houdini checks against a stand-in `hou` and
 checks that every module is registered and every test named and documented, lint (pyflakes, if installed), the pure
 helpers, that the docs name tests that exist, `baseline.json`, and that no file mixes line endings.
@@ -118,7 +118,7 @@ Core tests (`ctest`; each `tests/core_<name>.cpp` is `b3dop_core_<name>`, see `c
 (handle API, shapes, mass, setters, CCD, filtering, forces, ...), mesh, heightfield, ground, quadrics, joints,
 sidefx, glue, rbdobject, worlds, breakrules, taskrunner and threads (`[workers] ...` arguments; threads fails if 1 vs N workers
 differ by more than 1e-4). The file's header comment says what it covers. The physics cases are in `core_physics.cpp`
-(case list and `main`), `physics_shapes.cpp` and `physics_bodies.cpp`, declared in `PhysicsCases.h`.
+(case list and `main`), `core_physics_shapes.cpp` and `core_physics_bodies.cpp`, declared in `PhysicsCases.h`.
 
 `cmake_houdini_install` (`tests/cmake/test_houdini_install.cmake`, `cmake -P`) runs the install search's version
 sorting and `toolkit/cmake` check (`b3dop_pick_houdini_install`) against fake folders, so CI covers it without a

@@ -17,3 +17,8 @@ def mix(rule, a, b):
 def box3d_messages(node):
     """The messages on a Box3D Solver node (all of them are the solver's), sorted, once each."""
     return sorted({m.strip() for m in node_messages(node)})
+
+
+def first_frame(track, test):
+    """The first frame whose sample passes test(sample), or None."""
+    return next((f for f in sorted(track) if test(track[f])), None)

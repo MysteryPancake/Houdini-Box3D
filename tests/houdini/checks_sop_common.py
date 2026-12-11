@@ -624,3 +624,12 @@ def check_constraints_output(sop, sim, tolerance=1e-3):
             if _differs(a, b, tolerance):
                 raise OutputMismatch(f"{where}: Constraints output line {i} anchor at {tuple(b)}, the simulation's "
                                      f"current_P {a}")
+
+
+def move_path(sop, node="move_pieces_geometry"):
+    """1 if box3d_move_pieces (`node` in the Solver SOP `sop`) moved the pieces itself at its last cook, 0 if it took its
+    fallback input (Transform Pieces), which it says in a node message, None if it never cooked or has errors."""
+    n = sop.node(node)
+    if n.cookCount() == 0 or n.errors():
+        return None
+    return 0 if any("fallback" in m for m in n.messages()) else 1

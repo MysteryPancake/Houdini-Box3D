@@ -2,7 +2,7 @@
 node's values, next_constraint_name, feedback attributes, centroid anchors, Hard / Spring compared
 with Bullet; RBD Object first-frame drift, initial velocity and spin, Use Object Transform, other
 RBD object types, an RBD Object's Create Active Object, inertia type and a Position edit at rest, a Box3D Data change
-mid-simulation, a Static Object's object transform."""
+mid-simulation, a Static Object's object transform, dead pieces in a network and Attach Internal Constraints."""
 
 import math
 
@@ -998,6 +998,48 @@ def test_moving_world_anchor():
                    "; ".join(rows) + " (expected within 0.02 of the anchor, v.x 2 while it moves, 0 at x 2 after and asleep by 72)")]
 
 
+# ---------------------------------------------------------------------------
+# Dead pieces named by a constraint network (status: dead deletion)
+# ---------------------------------------------------------------------------
+
+
+def test_dead_with_network():
+    """With Enable Aging, a welded piece whose life runs out is marked dead (or deleted) while the
+    constraint network still names it: no errors from the solver."""
+    pieces = [{"size": (1, 1, 1), "center": (0, 2, 0), "attrs": {"active": 0, "life": 0.0, "age": 0.0}},
+              {"size": (1, 1, 1), "center": (1, 2, 0), "attrs": {"active": 1, "life": 0.25, "age": 0.0}}]
+    dop, names = hanging_pair("dead_network", "Weld", conrels=[("box3d_weldconrel", {})], pieces=pieces, kind=PORTED)
+    nodes = [dop.node("box3d_solver")] + ([dop.sop] if isinstance(dop, SopNet) else [])
+    set_solver(dop, "enableaging", 1)
+    errors = []
+
+    def sample(sim, f):
+        errors.extend(m for node in nodes for m in node.errors())
+        return point_attributes(sim, "pieces", names[1], ["name", "dead"])
+
+    track = step(dop, 24, sample)
+    last = track[24]
+    state = "deleted" if last is None or last.get("name") != names[1] else f"dead={last.get('dead')}"
+    return [Result("dead_with_network", Result.FAIL if errors else Result.PASS,
+                   f"the welded piece is {state} on frame 24; solver errors: {errors or 'none'}")]
+
+
+# ---------------------------------------------------------------------------
+# Attach Internal Constraints to Object (status: ConstraintGeometry on the object)
+# ---------------------------------------------------------------------------
+
+
+def test_internal_constraints():
+    """A Constraint Network with Attach Internal Constraints to Object on: the weld still holds."""
+    dop, names = hanging_pair(
+        "internal", "Weld", conrels=[("box3d_weldconrel", {})],
+        net_parms={("attachinternal", "internalconstraints", "useinternal", "attachtoobject",
+                    "attachinternalconstraints"): 1})
+    y = step(dop, 48, lambda sim, f: packed_positions(sim, "pieces"))[48][names[1]][1]
+    return [Result("internal_constraints", Result.PASS if close(y, 2.0, 0.05) else Result.FAIL,
+                   f"welded piece at y={y:.3f} (2.0 = held)")]
+
+
 TESTS = {
     "breaking": test_breaking,
     "moving_world_anchor": test_moving_world_anchor,
@@ -1024,4 +1066,6 @@ TESTS = {
     "data_change_midsim": test_data_change_midsim,
     "data_under_geometry_objects": test_data_under_geometry_objects,
     "static_object_transform": test_static_object_transform,
+    "dead_with_network": test_dead_with_network,
+    "internal_constraints": test_internal_constraints,
 }

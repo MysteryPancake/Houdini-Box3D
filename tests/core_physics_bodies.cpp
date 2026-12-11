@@ -1,4 +1,4 @@
-// physics_bodies.cpp
+// core_physics_bodies.cpp
 //
 // Physics cases: body settings, filtering, forces, sleep and world settings.
 // The case list and main are in core_physics.cpp.

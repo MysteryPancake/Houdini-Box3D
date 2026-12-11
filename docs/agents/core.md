@@ -68,7 +68,7 @@ only touched when they exist).
 into a force at the centre of mass and a torque, which the caller passes to `applyForceByHandle`. `WindParams` holds
 Box3D's settings (air velocity, drag, lift, speed cap) and an air density: Box3D assumes `kBox3DAirDensity` per cubic
 metre, so the result is scaled by the ratio. It only reads the world, so the force pass can call it from several
-threads; a sleeping body counts as at rest and is not woken. Test `wind` in `tests/physics_bodies.cpp`.
+threads; a sleeping body counts as at rest and is not woken. Test `wind` in `tests/core_physics_bodies.cpp`.
 
 **World settings.** `WorldSettings` (Box3D's defaults, except standard gravity): gravity, `subSteps`, `workerCount`,
 `enableSleep`, `enableContinuous`, `contactStiffness` (Hz), `contactDampingRatio`, `contactPushSpeed`,

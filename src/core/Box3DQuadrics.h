@@ -5,7 +5,7 @@
 // instead of polygons. The shape builders read points only, so each quadric is
 // turned into points on its surface and the hull / box / sphere fit works on
 // those. Sizes follow what the RBD Bullet Solver does with the same primitives
-// (measured by tests/houdini/checks_bullet.py: bullet_primitive_types).
+// (measured by tests/houdini/checks_bullet_shapes.py: bullet_primitive_types).
 //
 // The matrix is the primitive's local transform as a math matrix A (p' = A * p,
 // row-major), which maps the unit primitive: a sphere of radius 1; a tube along

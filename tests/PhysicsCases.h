@@ -1,7 +1,7 @@
 // PhysicsCases.h
 //
-// The physics test cases, defined in core_physics.cpp, physics_shapes.cpp and
-// physics_bodies.cpp and listed in core_physics.cpp's kTests.
+// The physics test cases, defined in core_physics.cpp, core_physics_shapes.cpp and
+// core_physics_bodies.cpp and listed in core_physics.cpp's kTests.
 #pragma once
 
 // Identity orientation (x, y, z, w) shared by the cases.

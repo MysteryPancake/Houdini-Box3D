@@ -1,4 +1,4 @@
-// physics_shapes.cpp
+// core_physics_shapes.cpp
 //
 // Physics cases: shapes, hulls, primitive overrides and body extent.
 // The case list and main are in core_physics.cpp.
