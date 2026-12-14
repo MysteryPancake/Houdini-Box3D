@@ -63,10 +63,9 @@ The modules and helpers that build the sample ports. The plan, output layout and
     parameters, its heights a point wrangle: Diagonal Roll's crests, Fine Mesh Load's grids), `box_mesh` (a Box SOP through Divide; `inward` reversed, for
     `b3CreateHollowBoxMesh`), `torus_mesh` (a Torus SOP), and the samples' own `drum_mesh` (Tube and PolyFill) and
     `cone_mesh` (a Tube with no top radius, fused at the tip). Each takes the body's `scale`, `turn` (axis and angle,
-    as `b3MakeQuatFromAxisAngle` turns, about x, y or z) and `offset`, and ends in a Name SOP that names it as one body
-    and shows its Box3D call as the node's comment. Faces share their points: a mesh's triangles share vertices and
-    edges as Box3D's do, and a hull's faces are one connected piece (the Box3D Solver SOP re-assembles separate faces
-    into a body of many hulls).
+    as `b3MakeQuatFromAxisAngle` turns, about x, y or z) and `offset`, and ends in a Name SOP that names it as one body.
+    Faces share their points: a mesh's triangles share vertices and edges as Box3D's do, and a hull's faces are one
+    connected piece (the Box3D Solver SOP re-assembles separate faces into a body of many hulls).
     `ground(extent)` is `AddGroundBox`: the Solver SOP's Ground Box (Ground Type, `groundsize`, the sample's friction,
     bounce and rolling resistance on its Physical settings), no body in the bodies. It stays a static body (`ground0`)
     when `named` (Door: the hinges name it, as a joint's two bodies do not collide), when the sample sets filter

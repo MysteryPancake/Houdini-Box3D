@@ -41,8 +41,7 @@ lands on its feet, stands a moment, topples over and lies still.""",
 @sample("Ragdoll", "Mesh", SOURCE, frames=300)
 def mesh(s):
     b = Bodies(s.tag, joint_attribs())
-    b.mesh("grid", [b.grid_mesh("grid", 20, 20, 2.0, note="b3CreateGridMesh( 20, 20, 2 ): a flat 40 x 40 mesh at "
-                                "y = 0, with four walls (box hulls on the same static body).")])
+    b.mesh("grid", [b.grid_mesh("grid", 20, 20, 2.0)])
     b.stream("walls_x", b.box("walls_x", 20.0, 5.0, 0.1), "i@group_static = 1;", [(0, 5, -20), (0, 5, 20)], cd=(0.55, 0.6, 0.65),
              note="b3MakeTransformedBoxHull( 20, 5, 0.1 ) at z = -20 and 20, on the mesh's body in Box3D")
     b.stream("walls_z", b.box("walls_z", 0.1, 5.0, 20.0), "i@group_static = 1;", [(-20, 5, 0), (20, 5, 0)], cd=(0.55, 0.6, 0.65))
@@ -72,9 +71,7 @@ def pile(s):
         offset = rng.vec3((-a, -a, -a), (a, a, a))
         people.append(((offset[0], 2.0, offset[2]), i))
     b = Bodies(s.tag, joint_attribs())
-    b.mesh("grid", [b.grid_mesh("grid", 20, 20, 1.0, offset=(0.0, -1.0, 0.0),
-                                note="b3CreateGridMesh( 20, 20, 1 ) on a static body at (0, -1, 0): a flat 20 x 20 "
-                                     "mesh at y = -1.")])
+    b.mesh("grid", [b.grid_mesh("grid", 20, 20, 1.0, offset=(0.0, -1.0, 0.0))])
     crowd = Humans(b, people, friction_torque=10.0, hertz=0.5, damping_ratio=0.7)
     # Port notes: (see RAGDOLL_PORTED) The spots are random (a fixed seed). The bodies are made bone by bone, not ragdoll by ragdoll as in Box3D, so their contacts are solved
     # in another order: the heap parts from Box3D's once they meet (by frame 60) and its ragdolls come to rest up to
@@ -88,12 +85,8 @@ on a grid mesh. Each ragdoll's spine and thighs are set not to collide with each
 @sample("Ragdoll", "Incline", SOURCE, frames=480)
 def incline(s):
     b = Bodies(s.tag, joint_attribs())
-    b.mesh("slope", [b.grid_mesh("slope", 4, 4, 2.0, turn=((0.0, 0.0, 1.0), -0.2 * math.pi), offset=(-10.0, 2.0, 0.0),
-                                 note="b3CreateGridMesh( 4, 4, 2 ) on a static body at (-10, 2, 0) turned -0.2 pi "
-                                      "about z: an 8 x 8 slope, 36 degrees.")])
-    b.mesh("floor", [b.grid_mesh("floor", 4, 4, 2.0, scale=4.0,
-                                 note="The same mesh at the origin with the shape's scale 4: a flat 32 x 32 floor at "
-                                      "y = 0.")])
+    b.mesh("slope", [b.grid_mesh("slope", 4, 4, 2.0, turn=((0.0, 0.0, 1.0), -0.2 * math.pi), offset=(-10.0, 2.0, 0.0))])
+    b.mesh("floor", [b.grid_mesh("floor", 4, 4, 2.0, scale=4.0)])
     people = Humans(b, [((-12.0, 6.0, 0.0), 1)], friction_torque=10.0, hertz=2.0, damping_ratio=0.7)
     # Step(): once its time passes 2 s (before step 121, the step that makes frame 123), the joint friction torque
     # drops to 0.5 and the springs to 0.5 Hz.

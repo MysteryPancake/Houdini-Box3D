@@ -97,8 +97,7 @@ def hit(s):
         r *= 0.95
         offset = -offset
     b = Bodies(s.tag)
-    b.mesh("grid", [b.grid_mesh("grid", 20, 20, 8.0, note="b3CreateGridMesh( 20, 20, 8 ): a flat 160 x 160 mesh at "
-                                                         "y = 0 (its six user materials only tag the hit events)")])
+    b.mesh("grid", [b.grid_mesh("grid", 20, 20, 8.0)])
     for k, (caps, scale) in enumerate(groups):
         # b3Body_ApplyMassFromShapes: the capsules' centre of mass (a capsule's volume at its middle), the
         # velocity of a body spinning at -scale rad/s about z through the origin.
@@ -172,9 +171,7 @@ crashes down and comes to rest. It is orange while it moves and turns blue once 
 @sample("Events", "Persistent Contact", SOURCE, frames=840)
 def persistent_contact(s):
     b = Bodies(s.tag)
-    b.mesh("grid", [b.grid_mesh("grid", 20, 20, 2.0,
-                                note="b3CreateGridMesh( 20, 20, 2 ): a flat 40 x 40 mesh at y = 0 (its two user "
-                                     "materials unused)")])
+    b.mesh("grid", [b.grid_mesh("grid", 20, 20, 2.0)])
     b.stream("ball", b.sphere("ball", 0.5), """\
 // A ball of radius 0.5 dropped from 0.5 above the grid while moving along x at 4 m/s.
 v@P = {-18, 1, 0.5};

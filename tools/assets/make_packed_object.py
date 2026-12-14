@@ -194,7 +194,6 @@ def build_hires(guide):
     set_parm(end, "method", "merge")
     set_parm(end, "blockpath", "../repeat_begin1")
     set_parm(end, "iterations", expr='len(hou.node("../..").createdObjects())', lang=py)
-    end.setComment("Merge the hi-res geometry for each created DOP object.")
     set_parm(points, "doppath", expr='hou.node("..").simulation().dopNetNode().path()', lang=py)
     set_parm(points, "objpattern", lang=py, expr=(
         'node = hou.node("../..")\n'

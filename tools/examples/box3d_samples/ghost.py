@@ -117,8 +117,6 @@ def cut_profile(b, tag, profile, cell, tolerance=0.005, horizontal=False):
     set_menu_token(joins, "grouptype", "point")
     set_parm(joins, "groupname1", "joins")
     set_parm(joins, "snippet1", "@curveu == 0 && @curvenum > 0")  # the start of every edge but the first
-    joins.setComment("Each edge's first point is the last of the edge before it.")
-    joins.setGenericFlag(hou.nodeFlag.DisplayComment, True)
     once = create(b.geo, "blast", f"{tag}_once")
     once.setInput(0, joins)
     set_parm(once, "group", "joins")
@@ -372,9 +370,7 @@ def diagonal_roll(s):
     mode = b.menu("diagonals", "Diagonals", DIAGONALS, default=1, help_text="Which way each grid cell is split.")
     height = (f"({wave} ? {amplitude} * sin(2.0 * PI * (x + z) / (sqrt(2.0) * {wavelength})) : 0.0)")
     cells = f"2 * max(1, rint(20 / {cell}))"  # a vertex at the origin
-    b.mesh("ground", [b.surface_mesh("ground", 40.0, 40.0, cells, cells, diagonals=mode, height=height,
-                                     note="DiagonalRoll::BuildGround: a 40 x 40 grid (AddGrid) with a vertex at the "
-                                          "origin, raised into gentle crests along x + z = constant.")])
+    b.mesh("ground", [b.surface_mesh("ground", 40.0, 40.0, cells, cells, diagonals=mode, height=height)])
     speed = b.slider("speed", "Speed", 5.0, 0.5, 15.0, "The probe's starting speed (m/s).")
     heading = b.slider("heading", "Heading", 45.0, 0.0, 45.0, "The probe's heading from +x towards +z (degrees).")
     offset = b.slider("offset", "Offset", 0.0, 0.0, 0.5, "How far beside the line through the origin it runs (m).")
@@ -414,9 +410,7 @@ def fine_mesh_load(s):
     b.mesh("ground", [b.surface_mesh(
         "ground", f"if({pile}, 20, 32)", 20.0, f"if({pile}, 80, rint(32 / {cell_m}))",
         f"if({pile}, 80, rint(20 / {cell_m}))", diagonals=2,
-        height=f"({pile} ? 0.3 * sin(2.0 * PI / 4.0 * x) * sin(2.0 * PI / 4.0 * z) : 0.0)",
-        note="FineMeshLoad::Build: Large Bodies, a flat 32 x 20 grid of Cell Size cells; Pile, a 20 x 20 grid of 80 "
-             "cells a side raised by 0.3 sin(kx) sin(kz), k = 2 pi / 4. AddGrid with the diagonals alternating.")])
+        height=f"({pile} ? 0.3 * sin(2.0 * PI / 4.0 * x) * sin(2.0 * PI / 4.0 * z) : 0.0)")])
     large = f"""\
 // LaunchLarge: frictionless, sleep and contact recycling off, moving along x at Speed (Large Bodies only).
 v@P = POSITION;

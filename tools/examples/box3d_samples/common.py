@@ -510,8 +510,6 @@ class Bodies(JointNetworks):
                 set_menu_token(move, "grouptype", "points")
                 set_parm(move, "t", (0.0, dy, 0.0))
                 shape = move
-        _comment(shape, f"A capsule of radius {num(radius)}: the ball's halves pulled apart along y, the poles at "
-                        f"{num(radius + half_length)}.")
         return shape, "capsule", {"bullet_autofit": 0, "bullet_radius": float(radius),
                                     "bullet_length": 2.0 * half_length, "bullet_primT": (0.0, 0.0, 0.0)}
 
@@ -574,10 +572,9 @@ class Bodies(JointNetworks):
         set_parm(tube, "cols", int(sides))
         set_parm(tube, "cap", 1)
         set_parm(tube, "t", (0.0, y_offset + 0.5 * height, 0.0))
-        _comment(tube, f"b3CreateCylinder( {num(height)}, {num(radius)}, {num(y_offset)}, {sides} )")
         return tube, "convexhull"
 
-    def cup(self, tag, radius1, height1, radius2, height2, sides, note=""):
+    def cup(self, tag, radius1, height1, radius2, height2, sides):
         """CreateConvex( radius1, height1, radius2, height2 ): a ring of `sides` points of radius1 at height1 and one
         of radius2 at height2 in the body's frame, collided as their convex hull. A Tube SOP with a different radius
         at each end, its two caps triangle fans from their centres (PolyFill)."""
@@ -591,16 +588,14 @@ class Bodies(JointNetworks):
         caps = create(self.geo, "polyfill", f"{tag}_shape")
         caps.setInput(0, tube)
         set_menu_token(caps, "fillmode", "trifan")
-        if note:
-            _comment(caps, note)
         return caps, "convexhull"
 
     # --- static meshes: src/mesh.c's builders as SOPs, for mesh() -------------------------------
 
-    def _mesh_piece(self, name, sop, note, scale=1.0, turn=None, offset=(0.0, 0.0, 0.0), inward=False):
+    def _mesh_piece(self, name, sop, scale=1.0, turn=None, offset=(0.0, 0.0, 0.0), inward=False):
         """A mesh builder's last nodes: scaled by `scale` (b3CreateMeshShape's scale), turned by `turn` (axis, radians:
         b3MakeQuatFromAxisAngle, its axis x, y or z) and moved by `offset` (the static body's rotation and position),
-        reversed if `inward`, its primitives named `name` (one static body). The note goes on the Name SOP."""
+        reversed if `inward`, its primitives named `name` (one static body)."""
         last = sop
         if inward:
             last = create(self.geo, "reverse", f"{name}_inward")
@@ -619,7 +614,6 @@ class Bodies(JointNetworks):
         named = create(self.geo, "name", f"{name}_named")
         named.setInput(0, last)
         set_parm(named, "name1", name)
-        _comment(named, note)
         return named
 
     def _grid(self, name, x_count, z_count, cell):
@@ -631,12 +625,12 @@ class Bodies(JointNetworks):
         set_parm(grid, "rows", int(z_count) + 1)
         return grid
 
-    def grid_mesh(self, name, x_count, z_count, cell, note="", **place):
+    def grid_mesh(self, name, x_count, z_count, cell, **place):
         """b3CreateGridMesh( xCount, zCount, cellWidth ): a flat triangulated Grid SOP centred on the origin.
         place: _mesh_piece's scale, turn and offset."""
-        return self._mesh_piece(name, self._grid(name, x_count, z_count, cell), note, **place)
+        return self._mesh_piece(name, self._grid(name, x_count, z_count, cell), **place)
 
-    def wave_mesh(self, name, x_count, z_count, cell, amplitude, row_frequency, column_frequency, note="", **place):
+    def wave_mesh(self, name, x_count, z_count, cell, amplitude, row_frequency, column_frequency, **place):
         """b3CreateWaveMesh( xCount, zCount, cellWidth, amplitude, rowFrequency, columnFrequency ): the grid with
         each point raised by Box3D's sines of its row and column."""
         grid = self._grid(name, x_count, z_count, cell)
@@ -650,9 +644,9 @@ float omega_x = 2.0 * PI * {num(column_frequency)} * {num(cell)};
 float omega_z = 2.0 * PI * {num(row_frequency)} * {num(cell)};
 @P.y = {num(amplitude)} * sin(omega_x * ix) * sin(omega_z * iz);
 """)
-        return self._mesh_piece(name, wave, note, **place)
+        return self._mesh_piece(name, wave, **place)
 
-    def surface_mesh(self, name, width, depth, x_count, z_count, diagonals=0, height="", note="", **place):
+    def surface_mesh(self, name, width, depth, x_count, z_count, diagonals=0, height="", **place):
         """A triangulated Grid SOP of width by depth about the origin, `x_count` by `z_count` cells, its points raised
         by the VEX `height` (a float expression of x and z), for a mesh whose size or shape a Sample-tab parameter
         sets. width, depth, x_count, z_count and diagonals take a number or an HScript expression (a slider's
@@ -680,9 +674,9 @@ float omega_z = 2.0 * PI * {num(row_frequency)} * {num(cell)};
             last = create(self.geo, "attribwrangle", f"{name}_height")
             last.setInput(0, grid)
             set_parm(last, "snippet", f"float x = @P.x, z = @P.z;\n@P.y = {height};\n")
-        return self._mesh_piece(name, last, note, **place)
+        return self._mesh_piece(name, last, **place)
 
-    def box_mesh(self, name, centre, extent, inward=False, note="", **place):
+    def box_mesh(self, name, centre, extent, inward=False, **place):
         """b3CreateBoxMesh( center, extent ): a Box SOP of half extents `extent` about `centre`, triangulated;
         inward is b3CreateHollowBoxMesh (the triangles reversed)."""
         box = create(self.geo, "box", f"{name}_box")
@@ -690,9 +684,9 @@ float omega_z = 2.0 * PI * {num(row_frequency)} * {num(cell)};
         set_parm(box, "t", tuple(centre))
         tris = create(self.geo, "divide", f"{name}_triangles")
         tris.setInput(0, box)
-        return self._mesh_piece(name, tris, note, inward=inward, **place)
+        return self._mesh_piece(name, tris, inward=inward, **place)
 
-    def torus_mesh(self, name, radial, tubular, radius, thickness, note="", **place):
+    def torus_mesh(self, name, radial, tubular, radius, thickness, **place):
         """b3CreateTorusMesh( radialResolution, tubularResolution, radius, thickness ): a triangulated Torus SOP
         about the z axis, `radial` rings around its tube and `tubular` around the ring."""
         torus = create(self.geo, "torus", f"{name}_torus")
@@ -702,9 +696,9 @@ float omega_z = 2.0 * PI * {num(row_frequency)} * {num(cell)};
         set_parm(torus, "rad", (radius, thickness))
         set_parm(torus, "rows", int(radial))
         set_parm(torus, "cols", int(tubular))
-        return self._mesh_piece(name, torus, note, **place)
+        return self._mesh_piece(name, torus, **place)
 
-    def drum_mesh(self, name, radius, half_depth, segments, note="", **place):
+    def drum_mesh(self, name, radius, half_depth, segments, **place):
         """A cylinder mesh along z facing inwards, capped at both ends (the Spinner's CreateInwardCylinderMesh): a
         triangulated Tube SOP of `segments` sides, its caps fans from their centres (PolyFill), reversed."""
         tube = create(self.geo, "tube", f"{name}_tube")
@@ -718,9 +712,9 @@ float omega_z = 2.0 * PI * {num(row_frequency)} * {num(cell)};
         caps = create(self.geo, "polyfill", f"{name}_caps")
         caps.setInput(0, tube)
         set_menu_token(caps, "fillmode", "trifan")
-        return self._mesh_piece(name, caps, note, inward=True, **place)
+        return self._mesh_piece(name, caps, inward=True, **place)
 
-    def cone_mesh(self, name, height, radius, slices, note="", **place):
+    def cone_mesh(self, name, height, radius, slices, **place):
         """An open cone mesh, its base a ring of `slices` points of the radius at y = 0 and its tip `height` above
         (the Needle Mesh's CreateNeedle): a Tube SOP with no top radius, its tip points fused into one."""
         tube = create(self.geo, "tube", f"{name}_tube")
@@ -732,7 +726,7 @@ float omega_z = 2.0 * PI * {num(row_frequency)} * {num(cell)};
         set_parm(tube, "t", (0.0, 0.5 * height, 0.0))
         tip = create(self.geo, "fuse", f"{name}_tip")
         tip.setInput(0, tube)
-        return self._mesh_piece(name, tip, note, **place)
+        return self._mesh_piece(name, tip, **place)
 
     # --- streams ---------------------------------------------------------------------------------
 
@@ -946,7 +940,6 @@ v@w = {{0, 0, 0}};
             set_parm(divide, "removesh", 0)
             set_parm(divide, "convex", 1)
             set_parm(divide, "numsides", 3)
-            _comment(divide, "Box3D's OBJ loader (samples/mesh_loader.cpp) triangulates every other face.")
             last = divide
         if pieces:
             split = create(self.geo, "attribwrangle", f"{tag}_pieces")
@@ -972,8 +965,6 @@ v@w = {{0, 0, 0}};
             reflected.setInput(0, last)
             reflected.setInput(1, reverse)
             reflected.parm("input").setExpression("(" + " + ".join(f'ch("../{name}")' for name in mirror) + ") % 2")
-            _comment(reflected, "An odd number of mirrored axes turns the faces inside out: reversed back, as Box3D "
-                                "reverses a mesh shape's triangles when its scale reflects.")
             last = reflected
         if weld > 0.0:
             fuse = create(self.geo, "fuse", f"{tag}_welded")
@@ -1168,13 +1159,6 @@ def _set_type(node, token="poly"):
     p = node.parm("type")
     items = list(p.menuItems())
     p.set(items.index(token) if p.parmTemplate().type() == hou.parmTemplateType.Menu else token)
-
-
-def _comment(node, text):
-    """Shows `text` as the node's comment in the network (a shape's Box3D call, where VEX would have a comment)."""
-    if text:
-        node.setComment(text)
-        node.setGenericFlag(hou.nodeFlag.DisplayComment, True)
 
 
 # ---------------------------------------------------------------------------

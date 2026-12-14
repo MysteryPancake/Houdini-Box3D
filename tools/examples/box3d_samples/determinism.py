@@ -25,12 +25,8 @@ def falling_ragdolls(s):
         for j in range(RAGDOLL_GRID_COUNT):
             n = i * RAGDOLL_GRID_COUNT + j
             at = (-0.5 * span + GRID_SIZE * (i + 0.5), 0.0, -0.5 * span + GRID_SIZE * (j + 0.5))
-            note = f"On the static body at {at}" if n else "b3CreateGridMesh( 8, 8, 1.875 ) on a static body"
-            meshes.append(b.grid_mesh(f"grid{n}", 2 * half_rows, 2 * half_rows, cell, offset=at,
-                                      note=note + ": a flat 15 m square at y = 0."))
-            meshes.append(b.torus_mesh(f"torus{n}", 16, 16, 0.25 * GRID_SIZE, 1.0, offset=at,
-                                       note="b3CreateTorusMesh( 16, 16, 3.75, 1 ) on the same body: a ring standing "
-                                            "in the xy plane, half under the floor."))
+            meshes.append(b.grid_mesh(f"grid{n}", 2 * half_rows, 2 * half_rows, cell, offset=at))
+            meshes.append(b.torus_mesh(f"torus{n}", 16, 16, 0.25 * GRID_SIZE, 1.0, offset=at))
             # CreateGroup( i, j ): the group's two ragdolls 15 m up, 0.75 apart along x, its groupIndex i * 2 + j
             # (0 is no group, so the first group's bones can touch their own).
             x = -0.5 * span + GRID_SIZE * (j + 0.5)

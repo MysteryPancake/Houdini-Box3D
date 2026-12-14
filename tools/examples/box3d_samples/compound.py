@@ -233,9 +233,7 @@ def mesh_tile(s):
         for j in range(grid):
             tiles.append(((2.0 * i - grid) * a, rng.float(-0.5, 0.25) * a, (2.0 * j - grid) * a))
     b = Bodies(s.tag, {"fastobject": 0, "rbdbullet_emit": 0})
-    b.mesh("tiles", [b.box_mesh(f"tile{k}", (0.0, 0.0, 0.0), (4.0, 2.0, 4.0), offset=t,
-                                note=f"b3CreateBoxMesh( 0, (4, 2, 4) ), tile {k} of a 2 x 2 grid, at y = "
-                                     "a random -0.5 to 0.25 a.")
+    b.mesh("tiles", [b.box_mesh(f"tile{k}", (0.0, 0.0, 0.0), (4.0, 2.0, 4.0), offset=t)
                      for k, t in enumerate(tiles)], cd=(0.55, 0.6, 0.65))
     launcher(b, [(t[0], t[1] + 0.5 * a, t[2]) for t in tiles], speed=100.0)
     # Port notes: the four meshes are static mesh bodies (Box3D: one compound of four mesh instances on one static

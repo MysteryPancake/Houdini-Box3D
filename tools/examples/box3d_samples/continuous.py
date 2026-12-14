@@ -111,9 +111,7 @@ def needle_mesh(s):
     b = Bodies(s.tag)
     # Four needles of slightly different heights: one static mesh each.
     needles = [(0.99, (0.2, 0.0, 0.2)), (1.01, (0.2, 0.0, -0.2)), (0.98, (-0.2, 0.0, -0.2)), (1.02, (-0.2, 0.0, 0.2))]
-    b.mesh("needles", [b.cone_mesh(f"needle{i + 1}", height, 0.1, 8, offset=centre,
-                                   note=f"NeedleMesh::CreateNeedle( {num(height)}, 0.1, {vec(centre)}, 8 ): an open "
-                                        "cone of 8 triangles, its tip that high.")
+    b.mesh("needles", [b.cone_mesh(f"needle{i + 1}", height, 0.1, 8, offset=centre)
                        for i, (height, centre) in enumerate(needles)], cd=(0.55, 0.6, 0.65))
     b.stream("plate", b.box("plate", 0.3, 0.01, 0.3), """\
 v@P = {0, 5, 0};
@@ -136,9 +134,8 @@ def _mesh_drop(s, rough):
     count, cell, row_f, column_f, amplitude = MESH_DROP_WAVES[rough]
     extent = 0.5 * count * cell
     b = Bodies(s.tag, {"collision_categorybits": -1, "collision_maskbits": -1})
-    wave = f"{count}, {count}, {num(cell)}, {num(amplitude)}, {num(row_f)}, {num(column_f)}"
-    b.mesh("wave", [b.wave_mesh("wave", count, count, cell, amplitude, row_f, column_f,
-                                note=f"CreateMeshDropMesh: b3CreateWaveMesh( {wave} ).")], collision_categorybits=1)
+    b.mesh("wave", [b.wave_mesh("wave", count, count, cell, amplitude, row_f, column_f)],
+           collision_categorybits=1)
     b.stream("walls_x", b.box("walls_x", extent, 1.0, 0.1), f"""\
 // CreateMeshDropGround's walls (box hulls on the mesh's static body): along x at z = +-{num(extent)}.
 i@group_static = 1;
@@ -192,8 +189,7 @@ def rough_mesh_drop(s):
 def hump_mesh(s):
     b = Bodies(s.tag)
     b.ground(20.0)
-    hump = b.grid_mesh("hump", 1, 2, 8.0, note="HumpMesh::CreateHump( 8 ): four triangles over an 8 x 16 patch, "
-                                               "its middle row raised 0.4.")
+    hump = b.grid_mesh("hump", 1, 2, 8.0)
     ridge = create(b.geo, "xform", "hump_ridge")
     ridge.setInput(0, hump)
     set_parm(ridge, "group", "@P.z==0")
@@ -231,9 +227,7 @@ nothing, so they should simply keep spinning in place.""")
 def stall(s):
     b = Bodies(s.tag, {"fastobject": 0, "rbdbullet_emit": 0})
     b.ground(500.0)
-    b.mesh("torus", [b.torus_mesh("torus", 200, 200, 2.0, 1.0, offset=(0.0, 2.0, 0.0),
-                                  note="b3CreateTorusMesh( 200, 200, 2, 1 ) at y = 2: 80000 triangles, the ring "
-                                       "standing in the xy plane.")], cd=(0.55, 0.6, 0.65))
+    b.mesh("torus", [b.torus_mesh("torus", 200, 200, 2.0, 1.0, offset=(0.0, 2.0, 0.0))], cd=(0.55, 0.6, 0.65))
     b.polygons("rock", """\
 // b3CreateRock( 0.25 ): the hull of 10 points on a Fibonacci lattice, the body at (0, 1, -10).
 int n = 10;

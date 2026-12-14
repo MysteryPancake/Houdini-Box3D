@@ -104,9 +104,7 @@ does at the origin, because double precision positions stay exact.""",
 def far_ragdolls(s):
     count, offset = 20, 1.0e6  # m_offsetKilometers 1000, along x
     b = Bodies(s.tag, joint_attribs())
-    b.mesh("grid", [b.grid_mesh("grid", 20, 20, 1.0, offset=(0.0, -1.0, 0.0),
-                                note="b3CreateGridMesh( 20, 20, 1 ) on a static body at base + (0, -1, 0): a flat "
-                                     "20 x 20 mesh 1 m below the base.")])
+    b.mesh("grid", [b.grid_mesh("grid", 20, 20, 1.0, offset=(0.0, -1.0, 0.0))])
     # Ragdoll i at base + (0.15 (i - 10), 2 + 0.25 i, 0.15 (10 - i)): a rising diagonal line, its groupIndex i.
     people = [((0.15 * (i - 0.5 * count), 2.0 + 0.25 * i, 0.15 * (0.5 * count - i)), i) for i in range(count)]
     crowd = Humans(b, people, friction_torque=10.0, hertz=0.5, damping_ratio=0.7)

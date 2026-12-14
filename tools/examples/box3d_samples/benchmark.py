@@ -159,9 +159,7 @@ in one tumbling pile.""")
 def candy_cups(s):
     b = Bodies(s.tag)
     b.ground(60.0)
-    b.stream("cups", b.cup("cups", 0.6, 0.0, 0.95, 1.0, 8,
-                           note="CreateConvex( 0.6, 0, 0.95, 1 ): a ring of 8 points of radius 0.6 at the body's "
-                                "origin and one of radius 0.95 a metre above"),
+    b.stream("cups", b.cup("cups", 0.6, 0.0, 0.95, 1.0, 8),
              """\
 // 16 layers of 16 x 16 cups 2.5 m apart, one metre a layer.
 int i = @ptnum / 256, j = @ptnum / 16 % 16, k = @ptnum % 16;
@@ -210,9 +208,7 @@ v@Cd = hsvtorgb(set(index / {float(grid * grid)}, 0.55, 0.95));
 def wave_drop_mesh(b, cells):
     """The mesh both mesh drops throw their boxes on: b3CreateWaveMesh( cells, cells, 1, 0.5, 0.1, 0.2 ), collision
     category 1."""
-    b.mesh("wave", [b.wave_mesh("wave", cells, cells, 1.0, 0.5, 0.1, 0.2,
-                                note=f"b3CreateWaveMesh( {cells}, {cells}, 1, 0.5, 0.1, 0.2 ): a {cells} m square "
-                                     "wave mesh centred on the origin.")], collision_categorybits=1)
+    b.mesh("wave", [b.wave_mesh("wave", cells, cells, 1.0, 0.5, 0.1, 0.2)], collision_categorybits=1)
 
 
 MESH_DROP_ATTRIBS = {"collision_categorybits": -1, "collision_maskbits": -1, "rollingresistance": 0.0}
@@ -369,9 +365,7 @@ def falling_trees(s):
     volume = sum(h * rad * rad for h, rad, _ in hulls)
     centre_y = sum(h * rad * rad * (y0 + 0.5 * h) for h, rad, y0 in hulls) / volume
     b = Bodies(s.tag, {"sleepthreshold": 0.05})
-    b.mesh("ground", [b.wave_mesh("ground", 150, 200, 1.0, 0.4, 0.05, 0.1,
-                                  note="b3CreateWaveMesh( 150, 200, 1, 0.4, 0.05, 0.1 ): a 150 x 200 m wave mesh, "
-                                       "0.4 m high")])
+    b.mesh("ground", [b.wave_mesh("ground", 150, 200, 1.0, 0.4, 0.05, 0.1)])
     shape = b.parts("trees", [(f"hull{i}", b.cylinder(f"trees_hull{i}", h, rad, y0, 6))
                               for i, (h, rad, y0) in enumerate(hulls)])
     b.stream("trees", shape, f"""\
@@ -404,10 +398,7 @@ def spinner(s):
     balls_z = int(2.0 * (half_depth - 2.0 * 0.2) / 0.55) + 1
     balls_x = int(2.0 * (math.sqrt(radius * radius - (y_center - 2.0) ** 2) - 2.0 * 0.55) / 0.55) + 1
     b = Bodies(s.tag, {"enablesleep": 1})
-    b.mesh("drum", [b.drum_mesh("drum", radius, half_depth, segments, offset=(0.0, y_center, 0.0),
-                                note=f"CreateInwardCylinderMesh( {num(radius)}, {num(half_depth)}, {num(y_center)}, "
-                                     f"{segments} ), friction 0.1: an inward facing cylinder capped on both ends, axis "
-                                     "along z. Every triangle faces the axis, which holds the contents in.")],
+    b.mesh("drum", [b.drum_mesh("drum", radius, half_depth, segments, offset=(0.0, y_center, 0.0))],
            friction=0.1, alpha=0.5)
     b.stream("paddle", b.box("paddle", 0.3, half_length + 0.1, half_depth + 0.1),
              f"v@P = {{0, {num(y_center - half_length)}, 0}};", cd=(0.9, 0.6, 0.2),
@@ -517,9 +508,7 @@ def chains(s):
     grid, links, extent = 25, 4, 0.25
     b = Bodies(s.tag, {"enablesleep": 0, "airdensity": 0.0, "windlift": 0.0, "windmaxspeed": 10.0,
                        "wind": (0.0, 0.0, 0.0)})
-    b.mesh("wave", [b.wave_mesh("wave", 80, 80, 1.0, 0.5, 0.05, 0.01,
-                                note="b3CreateWaveMesh( 80, 80, 1, 0.5, 0.05, 0.01 ): an 80 m square wave mesh "
-                                     "centred on the origin.")])
+    b.mesh("wave", [b.wave_mesh("wave", 80, 80, 1.0, 0.5, 0.05, 0.01)])
     b.stream("links", b.capsule("links", extent, 0.125), f"""\
 // {grid} x {grid} chains 2 m apart, each {links} capsule links hanging down from y = 3.5: the top link static, the
 // others dynamic. Chain c's links are chain<c>_0 (top) to chain<c>_{links - 1}; the bottom one takes the wind.
@@ -563,8 +552,7 @@ in links_points.""",
 def explosion(s):
     n = 16
     b = Bodies(s.tag)
-    b.mesh("ground", [b.grid_mesh("ground", 40, 40, 1.0, note="b3CreateGridMesh( 40, 40, 1 ): a flat 40 x 40 mesh at "
-                                  "y = 0, walled by four box hulls on the same static body.")])
+    b.mesh("ground", [b.grid_mesh("ground", 40, 40, 1.0)])
     b.stream("walls_x", b.box("walls_x", 20.0, 1.0, 0.1), "i@group_static = 1;", [(0, 1, -20), (0, 1, 20)], cd=(0.55, 0.6, 0.65),
              note="b3MakeTransformedBoxHull( 20, 1, 0.1 ) at z = -20 and 20, on the mesh's body in Box3D")
     b.stream("walls_z", b.box("walls_z", 0.1, 1.0, 20.0), "i@group_static = 1;", [(-20, 1, 0), (20, 1, 0)], cd=(0.55, 0.6, 0.65))
@@ -598,8 +586,7 @@ def destruction(s):
     n, every = DESTRUCTION_GRID, DESTRUCTION_EVERY
     a = DESTRUCTION_EXTENT / n
     b = Bodies(s.tag, {"rbdbullet_emit": 0, "life": 1.0e6})
-    b.mesh("ground", [b.grid_mesh("ground", 40, 40, 1.0, note="b3CreateGridMesh( 40, 40, 1 ): a flat 40 x 40 mesh at "
-                                                             "y = 0")])
+    b.mesh("ground", [b.grid_mesh("ground", 40, 40, 1.0)])
     b.stream("boxes", b.box("boxes", 0.8 * a, 0.8 * a, 0.8 * a), f"""\
 // Spawn(): a {n} x {n} x {n} grid of boxes {num(2 * a)} m apart standing on the mesh, each cell left empty where
 // a random number is under a half, made again every {every} steps with new cells (rand() of the cell's number, which
@@ -770,10 +757,8 @@ def rain(s):
     b = Bodies(s.tag, {"collision_groupindex": 0, "enabled": 1, "born": 0, "dies": NEVER})
     cells = ", ".join(vec((-0.5 * size * n + size * (i + 0.5), 0.0, -0.5 * size * n + size * (j + 0.5)))
                       for i in range(n) for j in range(n))
-    grid = b.grid_mesh("grid", 8 * n, 8 * n, size / 8.0, note=f"{n * n} copies of b3CreateGridMesh( 8, 8, "
-                       f"{num(size / 8.0)} ), side by side as the cells' bodies are: one {8 * n} x {8 * n} grid")
-    torus = b.torus_mesh("torus", 16, 16, 0.25 * size, 1.0, note="b3CreateTorusMesh( 16, 16, 3.75, 1 ): a ring "
-                         "standing in the xy plane, half under the floor")
+    grid = b.grid_mesh("grid", 8 * n, 8 * n, size / 8.0)
+    torus = b.torus_mesh("torus", 16, 16, 0.25 * size, 1.0)
     centres = make_points(b.geo, "cell_centres", [(n * n, f"vector at[] = array({cells});\nv@P = at[@ptnum];")],
                           lambda offset, number: "", "One point at the middle of each cell.")
     copies = create(b.geo, "copytopoints", "tori")
