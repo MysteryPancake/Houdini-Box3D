@@ -67,10 +67,11 @@ The modules and helpers that build the sample ports. The plan, output layout and
     Faces share their points: a mesh's triangles share vertices and edges as Box3D's do, and a hull's faces are one
     connected piece (the Box3D Solver SOP re-assembles separate faces into a body of many hulls).
     `ground(extent)` is `AddGroundBox`: the Solver SOP's Ground Box (Ground Type, `groundsize`, the sample's friction,
-    bounce and rolling resistance on its Physical settings), no body in the bodies. It stays a static body (`ground0`)
+    bounce and rolling resistance on its Physical settings), no body in the bodies. `extent` is one number or (x, z),
+    the box centred on `centre` (x, z). It stays a static body (`ground0`)
     when `named` (Door: the hinges name it, as a joint's two bodies do not collide), when the sample sets filter
     attributes (`GROUND_FILTER_ATTRIBS`: the Ground Box has Box3D Data's own filter), or in a `far` scene (the box
-    stays at the origin); a ground that is not a square slab is its own `stream` (Sleep). Every stream's Configure ticks `BOX3D_MATERIAL` (Box3D's shape material defaults) and the
+    stays at the origin). Every stream's Configure ticks `BOX3D_MATERIAL` (Box3D's shape material defaults) and the
     sample's own attributes with their defaults, so no stream is filled in with 0 by the Merge; a stream's defaults
     must be among them.
   * Samples use Houdini's own VEX (`sin`, `cos`, `quaternion(angle, axis)`, `rand`, `fit01`,

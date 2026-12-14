@@ -313,6 +313,7 @@ class Pieces(JointNetworks):
         self.settings = settings
         self.count = 0
         self.stream_points = {}
+        self.ground_box = None  # ground()'s Ground Box: its size, the height of its top and its material
 
     def shape_box(self, tag, size):
         box = create(self.geo, "box", f"{tag}_shape")
@@ -441,9 +442,17 @@ def cooked_geometry(node):
     raise SetupError(f"{node.path()} did not cook:\n    " + "\n    ".join(problems or ["(no messages)"]))
 
 
+# What a Ground Box takes from a scene's settings (the Solver SOP's Physical settings).
+GROUND_MATERIAL = ("friction", "bounce", "rollingresistance", "tangentvelocity")
+
+
 def ground(pieces, size=40.0, **settings):
-    pieces.boxes("ground", (size, 1, size), 'v@P = {0, -0.5, 0};\nv@Cd = {0.35, 0.36, 0.38};',
-                 note="a static box for the floor (Body Type Static); its top is at y = 0", active=0, **settings)
+    """The scene's floor: the Solver SOP's Ground Box (solver_sop sets Ground Type Ground Box with it), a box
+    `size` across (one number, or (x, z)) and 1 high with its top at y = 0. settings: the material attributes it takes
+    from the scene's and its own (friction, bounce, rollingresistance, tangentvelocity), as a piece's would."""
+    x, z = (size, size) if isinstance(size, (int, float)) else size
+    material = {name: value for name, value in {**pieces.settings, **settings}.items() if name in GROUND_MATERIAL}
+    pieces.ground_box = {"size": (x, 1.0, z), "top": 0.0, "material": material}
 
 
 def network_sop(name, lines, parent=None):
@@ -730,17 +739,27 @@ def solver_sop(pieces, network=None, joints=None, ground_field=None, parms=None)
     """The Box3D Solver SOP in the pieces' geometry object: the pieces (Pieces.finish) in its first input, the joints in
     its second, an Output SOP `OUT` after it (the object's output whatever the display flag). network: the constraint
     lines' wrangle (network_sop) and joints the settings for them (apply_joint_settings); ground_field: a HeightField
-    SOP path, the SOP's Height Field ground (otherwise it has no ground of its own: the scene's static pieces are the
-    floor); parms: solver settings."""
+    SOP path, the SOP's Height Field ground; otherwise a Ground Box if the scene made one (ground), or no ground of
+    its own: the scene's static pieces are the floor; parms: solver settings."""
     geo = pieces.geo
     sop = create(geo, "box3d_solver", "box3d_solver")
     sop.setInput(0, geo.node("OUT_pieces"))
     if network is not None:
         lines, output = apply_joint_settings(sop, hou.node(network), joints or [])
         sop.setInput(1, lines, output)
+    box = pieces.ground_box
     if ground_field:
         set_parm(sop, "useground", 2)
         set_parm(sop, "groundheightfield", ground_field)
+    elif box:
+        set_parm(sop, "useground", 1)
+        set_parm(sop, "groundsize", box["size"])
+        set_parm(sop, "ground_pos", (0.0, box["top"], 0.0))
+        for name in ("friction", "bounce", "rollingresistance"):
+            if name in box["material"]:
+                set_parm(sop, f"ground_{name}", float(box["material"][name]))
+        if "tangentvelocity" in box["material"]:
+            set_parm(sop, "ground_tangentvelocity", tuple(box["material"]["tangentvelocity"]))
     else:
         set_parm(sop, "useground", 0)
     for name, value in (parms or {}).items():

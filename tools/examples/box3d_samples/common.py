@@ -1067,20 +1067,23 @@ v@w = {{0, 0, 0}};
             raise SetupError("shifted: a fitted box / sphere / capsule is fitted along the body's axes; turn the body")
         return move, rep
 
-    def ground(self, extent, note="", named=False, half_height=1.0, top=0.0, **defaults):
-        """Sample::AddGroundBox( extent ): a static box of half extents (extent, half_height, extent) whose top is at
-        `top` (y = 0). It is the Box3D Solver SOP's Ground Box (Size 2 * extent by 2 * half_height by 2 * extent), with
-        the sample's material on the ground's Physical settings, unless `named`: then a static body named `ground<n>`
-        that joints can name (Door's hinges), or when the sample's filter attributes would apply to the ground (the
-        Ground Box has Box3D Data's own filter)."""
+    def ground(self, extent, note="", named=False, half_height=1.0, top=0.0, centre=(0.0, 0.0), **defaults):
+        """Sample::AddGroundBox( extent ): a static box of half extents (x, half_height, z) whose top is at `top`
+        (y = 0), centred on `centre` (x, z); extent is one number for x and z, or (x, z). It is the Box3D Solver
+        SOP's Ground Box (Size 2 * x by 2 * half_height by 2 * z), with the sample's material on the ground's Physical
+        settings, unless `named`: then a static body named `ground<n>` that joints can name (Door's hinges), or when
+        the sample's filter attributes would apply to the ground (the Ground Box has Box3D Data's own filter)."""
         values = {**self.attribs, **defaults}
+        x, z = (extent, extent) if isinstance(extent, (int, float)) else extent
+        cx, cz = centre
         if named or any(name in values for name in GROUND_FILTER_ATTRIBS):
-            return self.stream("ground", self.box("ground", extent, half_height, extent),
-                               f"v@P = {{0, {num(top - half_height)}, 0}};\ni@group_static = 1;", cd=(0.35, 0.36, 0.38),
-                               note=note or f"Sample::AddGroundBox( {num(extent)} ): the static ground, its top at "
+            return self.stream("ground", self.box("ground", x, half_height, z),
+                               f"v@P = {{{num(cx)}, {num(top - half_height)}, {num(cz)}}};\ni@group_static = 1;",
+                               cd=(0.35, 0.36, 0.38),
+                               note=note or f"Sample::AddGroundBox( {num(x)} ): the static ground, its top at "
                                             f"y = {num(top)}", **defaults)
         self.ground_box = {"extent": extent, "half_height": half_height, "note": note,
-                           "size": (2.0 * extent, 2.0 * half_height, 2.0 * extent), "top": top,
+                           "size": (2.0 * x, 2.0 * half_height, 2.0 * z), "top": top, "centre": (cx, cz),
                            **{name: values[name] for name in GROUND_MATERIAL if name in values}}
         return None
 
@@ -1174,7 +1177,7 @@ v@w = {{0, 0, 0}};
         if self.ground_box and self.offset:
             box, self.ground_box = self.ground_box, None
             self.ground(box["extent"], note=box["note"], named=True, half_height=box["half_height"], top=box["top"],
-                        **{k: v for k, v in box.items() if k in GROUND_MATERIAL})
+                        centre=box["centre"], **{k: v for k, v in box.items() if k in GROUND_MATERIAL})
         # A tap, not the object's output: OUT, an Output SOP, follows the solver (one output index per network).
         null = create(self.geo, "null", "OUT_bodies")
         last = self._explosion(self.merge) if self.explosion else self.merge
@@ -1300,7 +1303,7 @@ def finish(s, bodies, about, try_="", joints=None, lines=None, solver=None, grav
     if ground:
         set_parm(sop, "useground", 1)
         set_parm(sop, "groundsize", ground["size"])
-        set_parm(sop, "ground_pos", (0.0, ground["top"], 0.0))
+        set_parm(sop, "ground_pos", (ground["centre"][0], ground["top"], ground["centre"][1]))
     if statics:
         if len(statics) > 1 or ground:
             raise SetupError(f"{s.tag}: the Solver SOP's ground is a Ground Box or one height field")

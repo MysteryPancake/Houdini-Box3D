@@ -329,8 +329,8 @@ leaning a little before falling asleep standing.""",
 @sample("Issues", "Restitution Overshoot", SOURCE, frames=600)
 def restitution_overshoot(s):
     b = Bodies(s.tag, {"ccdthreshold": -1.0})
-    b.stream("floor", b.box("floor", 0.375, 0.25, 0.375), "v@P = {0, -0.25, 0};\ni@group_static = 1;",
-             cd=(0.55, 0.6, 0.65), note="a small static block, its top at y = 0, narrower than the box")
+    # A small static block, its top at y = 0, narrower than the box: the Solver SOP's Ground Box.
+    b.ground(0.375, half_height=0.25, note="a small static block, its top at y = 0, narrower than the box")
     b.stream("cube", b.box("cube", 0.5, 0.5, 0.5), "v@P = {0, 10, 0};", cd=(0.9, 0.6, 0.2),
              note="bounce 1, ccdthreshold 0.1 (Box3D's safetyFactor)", bounce=1.0, ccdthreshold=0.1)
     # Port notes: the sample's height and energy readouts are dropped: watch the cube's height (its point's P.y)

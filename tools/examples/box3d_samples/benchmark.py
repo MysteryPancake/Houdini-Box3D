@@ -712,9 +712,10 @@ def sleep(s):
     pitch = base_width + 4.0
     span = pitch * (SLEEP_PYRAMIDS - 1)
     b = Bodies(s.tag, {"awake": 1, "sleepthreshold": 0.05})
-    b.stream("ground", b.box("ground", 0.5 * span + base_width, 1.0, 4.0), "v@P = {0, -1, 0};\ni@group_static = 1;",
-             cd=(0.35, 0.36, 0.38), note=f"b3MakeBoxHull( {num(0.5 * span + base_width)}, 1, 4 ) at (0, -1, 0): "
-                                         "a long ground under the row of pyramids")
+    # b3MakeBoxHull( 0.5 * span + base_width, 1, 4 ) at (0, -1, 0): a long ground under the row of pyramids, the
+    # Solver SOP's Ground Box.
+    b.ground((0.5 * span + base_width, 4.0),
+             note=f"b3MakeBoxHull( {num(0.5 * span + base_width)}, 1, 4 ) at (0, -1, 0): a long ground")
     b.stream("boxes", b.box("boxes", 0.5, 0.5, 0.5), f"""\
 // CreateSleepPyramid: {SLEEP_PYRAMIDS} pyramids of unit boxes in a row along x, {SLEEP_BASE} on the bottom row
 // ({per_pyramid} bodies each), {num(pitch)} m apart. Each pyramid's first box (bottom left) is its body A.
