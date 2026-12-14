@@ -235,6 +235,7 @@ v@Cd = set(shade, shade * 0.98, shade * 0.93);
     set_parm(glue_lines, "constraintname", "Glue")
     set_parm(glue_lines, "doglue_strength", 1)
     set_parm(glue_lines, "glue_strength", strength)
+    # A tap, not the object's output: OUT, an Output SOP, follows the solver (one output index per network).
     constraints = create(geo, "null", "OUT_constraints")
     constraints.setInput(0, glue_lines, 1)  # output 1 is the constraints
 
@@ -549,7 +550,7 @@ def scene_terrain():
 @height = 3.0 * sin(@P.x * 0.16) * cos(@P.z * 0.13)
         + 1.2 * sin(@P.x * 0.45 + @P.z * 0.3)
         - 0.12 * @P.x;""")
-    out_terrain = create(terrain, "null", "OUT_terrain")
+    out_terrain = create(terrain, "output", "OUT_terrain")
     out_terrain.setInput(0, hills)
     display(out_terrain)
     cooked_geometry(out_terrain)

@@ -79,7 +79,8 @@ The modules and helpers that build the sample ports. The plan, output layout and
     exactly matters when a sample is first ported, not afterwards. Bodies start near where Box3D's do, not on the same
     bits, so a sample that depends on the exact start (Inclined Plane's holding box) can differ.
   * `finish`: the Box3D Solver SOP in the `<tag>_sim` object: the bodies' `OUT_bodies` wired into its first input, the
-    network (`motion_locks` for `Sample::LockMotion`) into its second, `box3d_world`, the notes; it returns the SOP. With `emit=True` Emit RBDs is on, for samples that make bodies during the
+    network (`motion_locks` for `Sample::LockMotion`) into its second, `box3d_world`, the notes, an Output SOP `OUT`
+    after it; it returns the SOP. With `emit=True` Emit RBDs is on, for samples that make bodies during the
     run: bodies whose `rbdbullet_emit` is `Every(n)` (1 on frames 1, 1 + n, ...) are made again then, the rest once.
     `statics`: a `height_field` (a HeightField SOP in the `<tag>_terrain` object, placed as Box3D places a field, its
     corner sample at the body's position).

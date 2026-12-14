@@ -43,7 +43,8 @@ Merge of the asset's effective SOP path (`EFFECTIVE_SOP`, hidden: SOP Path, or `
 Source First to Fourth Context Geometry; Use Object Transform drives its Transform, Into This Object: the DOP
 network's space; SOP Geometry's own stays off, as 22.0's has no OBJ Path to point at an object) -> `setup_defaults` ->
 `create_name` -> `setup_velocities` (+ `switch_velocities`), `set_rest` and `initial_transform` on the creation frame
-only -> `setup_deforming` (+ `switch_deforming`) -> `OUT`. The stage's references to the asset's parameters are set
+only -> `setup_deforming` (+ `switch_deforming`) -> `OUT`, an Output SOP, so the stage is the SOP's output whatever
+the display flag. The stage's references to the asset's parameters are set
 once the asset exists (`wire_stage`).
 * `save_source_geo` (Link to Source Object) and `applydata1` (on the creation frame) attach the SOP Path as the
   object's `SourceObject` data (`objpath`, and `usetransform` from `source_transform`, a Modify Data), as RBD Packed

@@ -391,6 +391,7 @@ class Pieces(JointNetworks):
             wr.setInput(0, out)
             set_parm(wr, "snippet", extra_vex)
             out = wr
+        # A tap, not the object's output: OUT, an Output SOP, follows the solver (one output index per network).
         null = create(self.geo, "null", "OUT_pieces")
         null.setInput(0, out)
         display(null)
@@ -707,9 +708,10 @@ def apply_joint_settings(sop, network, joints, keys=None):
 
 def solver_sop(pieces, network=None, joints=None, ground_field=None, parms=None):
     """The Box3D Solver SOP in the pieces' geometry object: the pieces (Pieces.finish) in its first input, the joints in
-    its second, a null `OUT` after it with the display flag. network: the constraint lines' wrangle (network_sop) and
-    joints the settings for them (apply_joint_settings); ground_field: a HeightField SOP path, the SOP's Height Field
-    ground (otherwise it has no ground of its own: the scene's static pieces are the floor); parms: solver settings."""
+    its second, an Output SOP `OUT` after it (the object's output whatever the display flag). network: the constraint
+    lines' wrangle (network_sop) and joints the settings for them (apply_joint_settings); ground_field: a HeightField
+    SOP path, the SOP's Height Field ground (otherwise it has no ground of its own: the scene's static pieces are the
+    floor); parms: solver settings."""
     geo = pieces.geo
     sop = create(geo, "box3d_solver", "box3d_solver")
     sop.setInput(0, geo.node("OUT_pieces"))
@@ -723,7 +725,7 @@ def solver_sop(pieces, network=None, joints=None, ground_field=None, parms=None)
         set_parm(sop, "useground", 0)
     for name, value in (parms or {}).items():
         set_parm(sop, name, value)
-    out = create(geo, "null", "OUT")
+    out = create(geo, "output", "OUT")
     out.setInput(0, sop)
     display(out)
     return sop

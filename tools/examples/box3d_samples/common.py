@@ -1120,6 +1120,7 @@ v@w = {{0, 0, 0}};
             box, self.ground_box = self.ground_box, None
             self.ground(box["extent"], note=box["note"], named=True, half_height=box["half_height"], top=box["top"],
                         **{k: v for k, v in box.items() if k in GROUND_MATERIAL})
+        # A tap, not the object's output: OUT, an Output SOP, follows the solver (one output index per network).
         null = create(self.geo, "null", "OUT_bodies")
         last = self.merge
         if self.alphas:
@@ -1281,7 +1282,7 @@ def finish(s, bodies, about, try_="", joints=None, lines=None, solver=None, grav
     if transfer:
         set_parm(sop, "transferattributes", f"age w {transfer}")
     box3d_world(sop, gravity=gravity, **(solver or {}))
-    out = create(sim, "null", "OUT")
+    out = create(sim, "output", "OUT")
     out.setInput(0, sop)
     display(out)
     terrain = [hou.node(path).parent() for path in statics]  # the height field's object, shown beside the bodies'
@@ -1439,7 +1440,7 @@ def height_field(tag, columns, rows, scale, origin=(0.0, 0.0, 0.0), heights=""):
         wr.setInput(0, hf)
         set_parm(wr, "snippet", heights.strip() + f"\n@height *= {num(scale[1])};")
         last = wr
-    out = create(geo, "null", "OUT_heightfield")
+    out = create(geo, "output", "OUT_heightfield")
     out.setInput(0, last)
     display(out)
     cooked_geometry(out)

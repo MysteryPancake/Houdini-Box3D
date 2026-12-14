@@ -352,7 +352,7 @@ def build_stage(sub, rows):
     deform_on.setInput(0, first)
     deform_on.setInput(1, deforming)
     deform_on.parm("input").setExpression(f'ch("../../{EFFECTIVE_DEFORM}")', hou.exprLanguage.Hscript)
-    out = net.createNode("null", "OUT")
+    out = net.createNode("output", "OUT")
     out.setInput(0, deform_on)
     out.setDisplayFlag(True)
     out.setRenderFlag(True)
