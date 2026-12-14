@@ -69,5 +69,5 @@ constraint attribute updates: [solver-sop-constraints.md](solver-sop-constraints
   listing them would show that noise. Only the node's own messages show, not its children's, so a subnet is no use.
   A group delete warns when its group is missing; `removeprimgroup` in a wrangle does not.
 * Input / output labels are written into the DialogScript after the last `updateFromNode` (no hou setter). Wire
-  colours come from the subnet's indirect input nodes (`INPUT_COLORS`: the constraints input pink, and its IN /
-  OUT nodes).
+  colours come from the subnet's indirect input nodes and the OUT_* nodes (`INPUT_COLORS`: the constraints input
+  pink); the IN_* nulls take their input's colour too (`NULL_COLORS`: packed geometry white, constraints pink).

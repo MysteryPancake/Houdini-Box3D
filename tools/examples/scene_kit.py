@@ -409,6 +409,7 @@ class Pieces(JointNetworks):
         # A tap, not the object's output: OUT, an Output SOP, follows the solver (one output index per network).
         null = create(self.geo, "null", "OUT_pieces")
         null.setInput(0, out)
+        null.setColor(hou.Color(SOLVER_INPUT_COLORS[0]))
         display(null)
         geo = cooked_geometry(null)
         self.count = len(geo.points())
@@ -733,6 +734,10 @@ def apply_joint_settings(sop, network, joints, keys=None):
                                      own_keys)
         source = (node, 1)
     return source
+
+
+# The Solver SOP's input colours by index, as the asset's IN_* nulls: packed geometry white, constraints pink.
+SOLVER_INPUT_COLORS = {0: (1.0, 1.0, 1.0), 1: (1.0, 0.6, 0.8)}
 
 
 def solver_sop(pieces, network=None, joints=None, ground_field=None, parms=None):

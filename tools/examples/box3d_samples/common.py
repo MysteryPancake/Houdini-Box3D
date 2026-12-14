@@ -16,7 +16,7 @@ import hou
 
 from scene_kit import (Expr, JointNetworks, SetupError, apply_joint_settings, configurable, configure,
                        cooked_geometry, create, display, fit_note, make_points, network_sop, num, place_above,
-                       set_parm, sim_geo, terrain_geo, tidy, vec)
+                       set_parm, sim_geo, terrain_geo, tidy, vec, SOLVER_INPUT_COLORS)
 from b3dtest import set_menu_token  # on the path once scene_kit is imported
 
 # ---------------------------------------------------------------------------
@@ -1182,6 +1182,7 @@ v@w = {{0, 0, 0}};
         null = create(self.geo, "null", "OUT_bodies")
         last = self._explosion(self.merge) if self.explosion else self.merge
         null.setInput(0, far_shift(last, self.offset) if self.offset else last)
+        null.setColor(hou.Color(SOLVER_INPUT_COLORS[0]))
         display(null)
         geo = cooked_geometry(null)
         self.count = len(geo.points())

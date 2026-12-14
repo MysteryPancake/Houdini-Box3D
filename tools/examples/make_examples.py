@@ -52,7 +52,7 @@ import hou  # noqa: E402
 
 from scene_kit import (  # noqa: E402  (the helpers the scenes share with box3d_samples)
     Pieces, SetupError, configure, cooked_geometry, create, display, finish_scene, ground, layout_scene, make_points, network_sop, num,
-    place_above, quat_about, rainbow, set_parm, set_token, solver_sop, terrain_geo, vec)
+    place_above, quat_about, rainbow, set_parm, set_token, solver_sop, terrain_geo, vec, SOLVER_INPUT_COLORS)
 
 # examples/ at the repository root holds only what this builds (the scenes, and cache/), and is git-ignored.
 OUT_DIR = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "examples"))
@@ -234,6 +234,7 @@ v@Cd = set(shade, shade * 0.98, shade * 0.93);
     # A tap, not the object's output: OUT, an Output SOP, follows the solver (one output index per network).
     constraints = create(geo, "null", "OUT_constraints")
     constraints.setInput(0, glue_lines, 1)  # output 1 is the constraints
+    constraints.setColor(hou.Color(SOLVER_INPUT_COLORS[1]))
 
     # --- A heavy ball thrown at the third floor.
     radius, speed, target_y = 1.5, 30.0, 7.5

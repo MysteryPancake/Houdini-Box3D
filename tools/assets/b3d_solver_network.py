@@ -25,6 +25,7 @@ from b3d_solver_common import (
     GEO,
     IMPACTS,
     INPUT_COLORS,
+    NULL_COLORS,
     OVERWRITE_ATTRIBS,
     POINTS_KEEP,
     POINTS_TOGGLES,
@@ -1023,8 +1024,8 @@ def build_network(sub):
     for i, name in enumerate(["IN_geometry", "IN_constraints", "IN_proxy", "IN_collision"]):
         n = create(sub, "null", name)
         n.setInput(0, ins[i])
-        if i in INPUT_COLORS:
-            n.setColor(hou.Color(INPUT_COLORS[i]))
+        if i in NULL_COLORS:
+            n.setColor(hou.Color(NULL_COLORS[i]))
         nulls.append(n)
 
     # World Scale on every input, as RBD Bullet Solver's transform1 / 2 / 4 / 5 (the before-start

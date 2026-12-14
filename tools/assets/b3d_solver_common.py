@@ -14,8 +14,10 @@ LABEL = "Box3D Solver"
 ICON = "DOP_box3d_solver"  # installed by the build for the DOP (config/Icons)
 PACKED_OBJECT = "box3d_packedobject"
 
-# Colours of the subnet inputs, IN_* nulls and OUT_* nodes by index: constraints pink.
+# Colours of the subnet inputs and OUT_* nodes by index: constraints pink.
 INPUT_COLORS = {1: (1.0, 0.6, 0.8)}
+# The IN_* nulls match their input: constraints pink, packed geometry (Geometry and Proxy) white.
+NULL_COLORS = {**INPUT_COLORS, 0: (1.0, 1.0, 1.0), 2: (1.0, 1.0, 1.0)}
 COLLISION_TYPE = "collisiontype"  # menu: 0 Static, 1 Animated, 2 Deforming (RBD Bullet Solver's Collision Type)
 OVERWRITE_FROM_SOP = "overwritefromsop"  # the Box3D Packed Object's toggle: copy attributes from the SOP every step
 OVERWRITE_ATTRIBS = "overwriteattributes"  # ... and its list of them
