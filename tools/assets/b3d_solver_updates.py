@@ -48,7 +48,7 @@ def update_folder():
     b3d_hda.attrib_menu(attributes, 1, "prim", toggle=False)
     group = hou.StringParmTemplate(
         CONSTRAINT_ATTRIB_GROUP, "Group", 1, default_value=("",),
-        help="Only update the constraints in this primitive group. Empty updates every constraint.")
+        help="Every constraint is updated when this is empty.")
     group.setConditional(hou.parmCondType.DisableWhen, f"{{ {ENABLE_CONSTRAINT_UPDATES} == 0 }}")
     b3d_hda.group_menu(group, 1, "prim")
     return hou.FolderParmTemplate("b3dsop_constraint_updates", "Override Attributes", [enable, attributes, group],

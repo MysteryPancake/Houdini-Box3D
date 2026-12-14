@@ -163,11 +163,11 @@ def ground_items(data):
     menu = hou.MenuParmTemplate(
         USE_GROUND, "Ground Type", ("0", "1", "2"),  # numeric tokens: the hide conditions compare numbers
         menu_labels=("None", "Ground Box", "Height Field"), default_value=0,
-        help="A ground for the pieces to land on, besides the Collision input. A ground box is a very wide, deep box with a flat top. Size sets how big.")
+        help="A ground for the pieces to land on, besides the Collision input. A ground box is a very wide, deep box with a flat top. The Size parameter sets how big it is.")
     pos = hou.FloatParmTemplate(GROUND_POS, "Position", 3, default_value=(0.0, 0.0, 0.0),
                                 help="A point on the ground box's top.")
     rot = hou.FloatParmTemplate(GROUND_ROT, "Rotation", 3, default_value=(0.0, 0.0, 0.0),
-                                help="Turns the ground box, in degrees. It faces up before it is turned.")
+                                help="Turns the ground box, in degrees. It faces up before it's turned.")
     for pt in (pos, rot):
         pt.setConditional(hou.parmCondType.HideWhen, f"{{ {USE_GROUND} != 1 }}")
     field = hou.StringParmTemplate(

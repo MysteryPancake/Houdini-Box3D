@@ -35,7 +35,7 @@ Creation Frame:
 
 Solve on Creation Frame:
     #id: solvefirstframe
-    Simulates the pieces on the frame they are created. Off: they start moving one frame later.
+    Simulates the pieces on the frame they're created. Off: they start moving one frame later.
 
 Geometry Source:
     #id: geosource

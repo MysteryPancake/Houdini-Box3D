@@ -57,7 +57,7 @@ def filter_joint(s):
     return finish(s, b, about="""\
 Two cubes tied together by a filter joint, which holds nothing and only stops the pair colliding with each other.
 They fall side by side onto the ground.""",
-                  try_="slide one cube over the other in boxes_positions, and they pass through each other instead "
+                  try_="slide one cube over the other in boxes_positions. They pass through each other instead "
                        "of pushing apart.",
                   joints=[node("filter", "no_collision")], lines=[("boxes0", (2, 4, 0), "boxes1", (-2, 4, 0),
                                                                    "no_collision")])
@@ -470,7 +470,7 @@ v@w = {{1, 0.5, 1.5}};  // a spin, so they move (the sample starts them at rest)
     return finish(s, b, about="""\
 Boxes are held in the air, each by a different kind of joint, and pinned at their centres by a motion lock. It
 stops them moving but lets them turn, so they stay put and turn in place.""",
-                  try_="set Lock Y to 0 in locks_properties, and the boxes drop as far as their joints let them - "
+                  try_="set Lock Y to 0 in locks_properties. The boxes drop as far as their joints let them - "
                        "the motor box to the ground, the wheel box sagging and tilting.",
                   joints=joints, lines=lines)
 

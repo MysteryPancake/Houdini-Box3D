@@ -42,7 +42,7 @@ joint only breaks past a huge force, which the boxes' weight never reaches, so n
 limit.""",
                   try_="""\
 lower Break Force in one of the joints' Box3D Constraint Properties nodes (rope_properties, slider_properties ...)
-below the box's weight, and that joint breaks.""",
+below the box's weight. That joint breaks.""",
                   joints=joints, lines=lines)
 
 

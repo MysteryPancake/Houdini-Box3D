@@ -87,7 +87,7 @@ def head_templates(node, name):
     default_op = node.parm("defaultparmop")
     items = [hou.ToggleParmTemplate(
         enable_name(name), "Enable", default_value=True,
-        help="Off leaves this constraint type out of the simulation.")]
+        help="When this is off, the constraint type is left out of the simulation.")]
     links = []
     if data_name is not None:
         data_name_template = b3d_hda.menu_script(hou.StringParmTemplate(
@@ -104,8 +104,7 @@ def head_templates(node, name):
         default_op_template = hou.MenuParmTemplate(
             default_op_name(name), "Default Operation", ("0", "1", "2"),
             menu_labels=("Set Initial", "Set Always", "Set Never"), default_value=0,
-            help="Set Initial applies the values when a constraint is created. Set Always applies them every step, "
-                 "so animated values act. Set Never ignores them.")
+            help="With Set Initial, the values are applied when a constraint is created. With Set Always, they're applied every step, so animated values work. With Set Never, they're ignored.")
         default_op_template.hideLabel(True)
         items.append(default_op_template)
         links.append(("defaultparmop", default_op_name(name)))

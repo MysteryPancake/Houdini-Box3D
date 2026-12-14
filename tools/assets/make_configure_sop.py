@@ -196,11 +196,9 @@ def visualization_templates():
     visualize = hou.IntParmTemplate("visualize", "Visualize", 1, default_value=(0,), min=0, max=len(VISUALIZE) - 1,
                                     menu_items=tuple(str(i) for i in range(len(VISUALIZE))),
                                     menu_labels=tuple(VISUALIZE), tags=tags,
-                                    help="Colours the pieces in the viewport by this value. Bounce, Density, Friction "
-                                         "and Rotational Stiffness run from blue (lowest) to red. Changes nothing "
-                                         "downstream.")
+                                    help="Colours the pieces in the viewport by this value. The colours run from blue for the lowest value to red for the highest, over Bounce, Density, Friction and Rotational Stiffness. Changes nothing downstream.")
     scale = hou.FloatParmTemplate("scale", "Exploded Scale", 1, default_value=(0.0,), min=0.0, max=2.0, tags=tags,
-                                  help="Moves the pieces apart in the viewport to see inside. 0 is off.")
+                                  help="Moves the pieces apart in the viewport to see inside. Set it to 0 to turn it off.")
     scale.setConditional(hou.parmCondType.DisableWhen, "{ visualize == 0 }")
     b3d_hda.show_in_toolbar(visualize, scale)  # the bar along the top of the viewport, as RBD Configure's two
     return [visualize, scale]
@@ -237,7 +235,7 @@ def pin_templates():
                               max_is_strict=True, help="Pin the pieces.")
     ptype = hou.MenuParmTemplate("pintype#", "Type", tuple(str(i) for i in range(len(PIN_TYPES))),
                                  tuple(label for label, _ in PIN_TYPES), default_value=0,
-                                 help="Weld holds rigidly. Soft holds with a spring.")
+                                 help="A Weld holds rigidly, while a Soft holds with a spring.")
     bounds = hou.ToggleParmTemplate("usepinbounds#", "Use Bounds", default_value=False,
                                     help="Pin the pieces inside the bounds and free the others.")
     for pt in (pin, ptype, bounds):
@@ -316,7 +314,7 @@ def extra_folders():
             (F("w", "Angular Velocity", 3, default_value=zero3, min=-360.0, max=360.0,
                help="Starting spin, in degrees per second. Writes w in radians per second."), "w"),
             (T("enabled", "Enabled", default_value=True,
-               help="Off leaves the pieces out of the simulation."), "i"),
+               help="When this is off, the pieces are left out of the simulation."), "i"),
             (T("deforming", "Deforming", default_value=False,
                help="Rebuild the collision shape every step, for pieces whose geometry changes."), "i"),
         ]),
@@ -324,22 +322,22 @@ def extra_folders():
             (T("fastrotation", "Fast Rotation", default_value=False,
                help="No spin speed limit. For round pieces such as wheels."), "i"),
             (T("fixedrotation", "Fixed Rotation", default_value=False,
-               help="The pieces never turn. They still move and collide, but keep their orientation. Animated pieces with it on don't turn either."), "i"),
+               help="The pieces never turn. They still move and collide, but keep their orientation. Animated pieces don't turn either when it's on."), "i"),
         ]),
         # RBD Configure's Speed Limit folder: the same names, labels, defaults and ranges (-1: no limit).
         ("Speed Limit", [
             (F("speedmin", "Speed Min", 1, default_value=(-1.0,), min=-1.0, max=10.0,
-               help="Pieces never move slower than this, in units per second. Below 0, there's no limit."), "f"),
+               help="Pieces never move slower than this, in units per second. When it's below 0, there's no limit."), "f"),
             (F("speedmax", "Speed Max", 1, default_value=(-1.0,), min=-1.0, max=10.0,
-               help="Pieces never move faster than this, in units per second. Below 0, there's no limit."), "f"),
+               help="Pieces never move faster than this, in units per second. When it's below 0, there's no limit."), "f"),
             (F("spinmin", "Spin Min", 1, default_value=(-1.0,), min=-1.0, max=10.0,
-               help="Pieces never spin slower than this, in radians per second. Below 0, there's no limit."), "f"),
+               help="Pieces never spin slower than this, in radians per second. When it's below 0, there's no limit."), "f"),
             (F("spinmax", "Spin Max", 1, default_value=(-1.0,), min=-1.0, max=10.0,
-               help="Pieces never spin faster than this, in radians per second. Below 0, there's no limit."), "f"),
+               help="Pieces never spin faster than this, in radians per second. When it's below 0, there's no limit."), "f"),
             (F("accelmax", "Acceleration Max", 1, default_value=(-1.0,), min=-1.0, max=10.0,
-               help="How much collisions and constraints may change a piece's velocity each second. Below 0, there's no limit."), "f"),
+               help="How much collisions and constraints may change a piece's velocity each second. When it's below 0, there's no limit."), "f"),
             (F("angaccelmax", "Angular Acceleration Max", 1, default_value=(-1.0,), min=-1.0, max=10.0,
-               help="How much collisions and constraints may change a piece's spin each second. Below 0, there's no limit."), "f"),
+               help="How much collisions and constraints may change a piece's spin each second. When it's below 0, there's no limit."), "f"),
         ]),
         ("Collision Filtering", [
             (b3d_hda.menu_script(
@@ -353,9 +351,9 @@ def extra_folders():
                 "buildCollisionGroupMenu(kwargs, 0, True)"),
              "s"),
             (I("collision_categorybits", "Category", 1, default_value=(-1,),
-               help="Bits saying what the pieces are. -1 is every bit."), "i"),
+               help="Bits saying what the pieces are. Use -1 for every bit."), "i"),
             (I("collision_maskbits", "Mask", 1, default_value=(-1,),
-               help="Bits of the categories the pieces collide with. -1 is every bit."), "i"),
+               help="Bits of the categories the pieces collide with. Use -1 for every bit."), "i"),
             (I("collision_groupindex", "Group", 1, default_value=(0,), min=-10, max=10,
                help="Pieces in the same group always collide if it's positive, never if it's negative."), "i"),
         ]),
@@ -364,8 +362,7 @@ def extra_folders():
         # with Use Bounds, and 1 where missing.
         ("Emission", [
             (T("rbdbullet_emit", "RBD Bullet Emit", default_value=True,
-               help="Off simulates the pieces once instead of adding them again every step. Only used by Emit "
-                    "RBDs on the Box3D Solver SOP."), "i"),
+               help="When this is off, the pieces are simulated once instead of being added again every step. Only used by Emit RBDs on the Box3D Solver SOP."), "i"),
         ]),
         # RBD Configure's Sticky Collisions: a piece sticks to what it hits when a contact pushes with at least the
         # minimum impulse (the solver adds a Glue constraint to a constraint network; Box3DSticky.cpp). Last, so the
@@ -375,7 +372,7 @@ def extra_folders():
                help="The least impulse of a collision that makes the pieces stick to what they hit. Pieces "
                     "without it never stick."), "f"),
             (I("maxstickycollisionobjects", "Max Sticky Collision Objects", 1, default_value=(0,), min=0, max=10,
-               help="The most other pieces each piece can be stuck to. 0 or less is any number."), "i"),
+               help="The most other pieces each piece can be stuck to. Use 0 or less for any number."), "i"),
             (I("maxstickycollisionpoints", "Max Sticky Collision Points", 1, default_value=(1,), min=1, max=10,
                help="The most constraints between a piece and one other piece, at its strongest contact points."),
              "i"),
@@ -564,7 +561,7 @@ def ui(folders):
         hou.ToggleParmTemplate("enable#", "Enable", default_value=True,
                                help="Write this entry's settings."),
         hou.StringParmTemplate(
-            "group#", "Group", 1, help="The pieces to set. A point or primitive group, or a pattern such as piece* or @name=piece0. Empty sets every piece.",
+            "group#", "Group", 1, help="Every piece is set when this is empty.",
             # RBD Configure's selection button: pick pieces (primitives) in the viewport.
             tags={"script_action": "import soputils\nnode = kwargs['node']\n"
                                    "kwargs['geometrytype'] = hou.geometryType.Primitives\n"
@@ -605,10 +602,10 @@ def ui(folders):
                 value.setJoinWithNext(True)
                 use_var = hou.ToggleParmTemplate(
                     f"{var_toggle_name(n)}#", "Var", default_value=False, join_with_next=True,
-                    help="Scatter each piece's value up or down by up to the Var fraction. 0.1 on 1000 gives 900 to 1100.")
+                    help="Scatter each piece's value up or down by up to the Var fraction. For example, 0.1 on 1000 gives 900 to 1100.")
                 amount = hou.FloatParmTemplate(
                     f"{var_name(n)}#", f"{value.label()} Var", 1, default_value=(0.1,), min=0.0, max=1.0,
-                    min_is_strict=True, max_is_strict=True, help="The fraction. 1 scatters from 0 to twice the value.")
+                    min_is_strict=True, max_is_strict=True, help="The fraction. When it's 1, it scatters from 0 to twice the value.")
                 amount.hideLabel(True)
                 use_var.setConditional(hou.parmCondType.DisableWhen,
                                        f"{{ {toggle_name(n)}# == 0 }} {{ enable# == 0 }}")

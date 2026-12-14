@@ -141,7 +141,7 @@ def initial_state_templates():
         hou.FloatParmTemplate(ROT, "Rotation", 3, default_value=(0, 0, 0),
                               help="Turns every piece about its pivot, in degrees, when the object is created."),
         hou.ToggleParmTemplate(INHERIT_PIVOT, "Inherit Pivot from Point Position", default_value=True,
-                               help="Rotation turns each piece about its own position. Off, it turns about Pivot."),
+                               help="The Rotation parameter turns each piece about its own position. When this is off, it turns about Pivot."),
         hou.FloatParmTemplate(PIVOT, "Pivot", 3, default_value=(0, 0, 0), disable_when=f"{{ {INHERIT_PIVOT} == 1 }}",
                               help="The point Rotation turns the pieces about, when not inherited."),
         hou.FloatParmTemplate(VEL, "Velocity", 3, default_value=(0, 0, 0), disable_when=inherit,
@@ -149,7 +149,7 @@ def initial_state_templates():
         hou.FloatParmTemplate(ANGVEL, "Angular Velocity", 3, default_value=(0, 0, 0), disable_when=inherit,
                               help="The pieces' starting spin, in degrees per second about each world axis."),
         hou.ToggleParmTemplate(INHERIT_VEL, "Inherit Velocity from Point Velocity", default_value=False,
-                               help="Keeps the points' own v and w (Box3D Configure's Initial State). Off, Velocity and Angular Velocity replace them."),
+                               help="Keeps the points' own v and w (Box3D Configure's Initial State). When this is off, they're replaced by Velocity and Angular Velocity."),
     ]
 
 
@@ -500,7 +500,7 @@ def build(out_path):
         help="The frame on which the object is created.")
     sim_frame = hou.ToggleParmTemplate(
         "usesimframe", "Creation Frame Specifies Simulation Frame", default_value=False,
-        help="On, Creation Frame counts simulation frames ($SF, from the Start Frame). Off, it's the scene frame.")
+        help="When this is on, Creation Frame counts simulation frames ($SF, from the Start Frame). Otherwise it's the scene frame.")
     obj.parm("activation").setExpression('if(ch("../usesimframe"), $SF, $FF) == ch("../createframe")',
                                          hou.exprLanguage.Hscript)
 
@@ -509,7 +509,7 @@ def build(out_path):
     # the simulation. Wired to the inner SOP Geometry's operations below (wire_overwrite).
     overwrite = hou.ToggleParmTemplate(
         OVERWRITE_FROM_SOP, "Overwrite Attributes from SOP", default_value=False, join_with_next=True,
-        help="Copies the listed attributes from the SOP onto the pieces every step, so changes to them reach the simulation. Off, each is read once when the object is created.")
+        help="Copies the listed attributes from the SOP onto the pieces every step, so changes to them reach the simulation. When this is off, each is read once when the object is created.")
     overwrite.hideLabel(True)
     overwrite_attribs = hou.StringParmTemplate(
         OVERWRITE_ATTRIBS, "Overwrite Attributes from SOP", 1, default_value=(OVERWRITE_DEFAULT,),

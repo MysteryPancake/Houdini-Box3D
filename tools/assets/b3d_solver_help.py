@@ -16,10 +16,10 @@ outputs the pieces, constraints and proxy moved by the simulation, plus one simu
 same attributes and rules as RBD Bullet Solver, so most Bullet setups work with only the node swapped.
 
 Some Bullet settings differ. `bullet_want_deactivate`, `bullet_sleeping`, `bullet_ignore` and `min_activation_impulse`
-are not read: use `enablesleep`, `awake` and `enabled`. Collision padding and Bullet's solver settings (ERP, CFM,
+aren't read: use `enablesleep`, `awake` and `enabled`. Collision padding and Bullet's solver settings (ERP, CFM,
 iterations) are ignored: use Substeps and the contact settings. `collisiongroup` and `collisionignore` work for up to
 30 groups, and two pieces collide unless each ignores the other's group, as in Bullet. Ignoring a single piece by
-name is not supported.
+name isn't supported.
 
 A few things behave differently from Bullet. A Force DOP's Sample Mode is used: Circle and Sphere act over the piece's
 size, where Bullet samples every force at a point. A constraint anchored to the world can be animated, and carries its
@@ -85,8 +85,8 @@ Emit RBDs:
     #id: useemission
     Adds the input pieces again every frame as new pieces, as RBD Bullet Solver's: each copy's name gets
     `_` and the frame times 100 (`piece0` emitted on frame 2 is `piece0_200`), and the constraints between two emitted
-    pieces come with them (a later copy has none to the world or to a piece that is not emitted). A piece whose
-    `rbdbullet_emit` point attribute is 0 is simulated once. Animate the input or `rbdbullet_emit` to choose what is
+    pieces come with them (a later copy has none to the world or to a piece that isn't emitted). A piece whose
+    `rbdbullet_emit` point attribute is 0 is simulated once. Animate the input or `rbdbullet_emit` to choose what's
     emitted when. A new piece starts with its own `v` and `w`. Override Attributes from SOP, Enable Attribute Update
     from SOPs, Overwrite with SOP and the breaks' Update from Input are off while emitting.
 
@@ -139,9 +139,9 @@ Glue folders.
 
 Glue:
     Glue as One Body runs each group of glued pieces as one rigid body, which is stiffer and faster for large chunks.
-    The chunk bounces and slides with its pieces' friction and bounce averaged by mass, as in Bullet. Off, glued pieces
-    are welded instead, which bends and holds at a much lower Strength. Write
-    Compound IDs writes each glued piece's `compound_id`.
+    The chunk bounces and slides with its pieces' friction and bounce averaged by mass, as in Bullet. When it's off,
+    glued pieces are welded instead, which bends and holds at a much lower Strength. Turn on Compound IDs to write
+    each glued piece's `compound_id`.
 
 Wire POP forces into PRESOLVE (dive into the node, then FORCES). With World Scale, force and torque are scaled for you.
 
@@ -199,7 +199,7 @@ Constraints:
     only when the input changes over time. Below it, the settings of each constraint type, a closed folder per joint.
     A float primitive attribute on the constraint lines multiplies the value here, so set the typical value here and
     vary it per constraint with an attribute. Each folder also has Enable (off leaves the type out), Data Name (what
-    `constraint_name` picks it by), Default Operation (Set Always applies the values every step, so animated ones act)
+    `constraint_name` picks it by), Default Operation (Set Always applies the values every step, so animated ones work)
     and Guide Scale (the thickness of its lines in the viewport, times Guide Radius).
 
 == Output ==

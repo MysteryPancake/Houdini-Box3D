@@ -51,7 +51,7 @@ float r = 0.5;
 v@P = set(0.0, 1.5 * r + 3.0 * r * @ptnum, 0.0);
 """, 30, cd=(0.85, 0.45, 0.3), rollingresistance=0.1)
     return finish(s, b, about="Spheres dropped one above the other in a column, lined up exactly, land on each other and balance.",
-                  try_="offset one sphere a little in x in spheres_points, and the column no longer balances.")
+                  try_="offset one sphere a little in x in spheres_points. The column no longer balances.")
 
 
 @sample("Stacking", "Capsule Stack", SOURCE, frames=300)
@@ -72,7 +72,7 @@ p@orient = along_x(p@orient);
 A stack of capsules, one above the other. Each is held in the xy plane by a motion lock that stops it turning, so
 the stack stays level.""",
                   try_="""\
-set fixedrotation to 0 in capsules_points, and the stack still stands, but the capsules settle a little off level.""",
+set fixedrotation to 0 in capsules_points. The stack still stands, but the capsules settle a little off level.""",
                   joints=[("box3d_motionlockconrel", "lock_plane",
                            {"lock_x": 0, "lock_y": 0, "lock_z": 1, "lock_angular_xy": 0}, "motionlock")],
                   lines=lines)
@@ -127,7 +127,7 @@ def box_stack(s):
 float a = 0.5;
 v@P = set(0.0, 1.5 * a + 2.5 * a * @ptnum, 0.0);
 """, 40, cd=(0.9, 0.6, 0.2), rollingresistance=0.1)
-    return finish(s, b, about="A tall column of cubes, each dropped onto the one below, and somehow it stays standing.",
+    return finish(s, b, about="A tall column of cubes, each dropped onto the one below, somehow stays standing.",
                   try_="lower Constraint Iterations on the Box3D Solver to 1 and watch the stack sway.")
 
 

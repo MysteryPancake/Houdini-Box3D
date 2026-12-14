@@ -190,7 +190,7 @@ v@w = 20.0 * axis;
 A long thin capsule stands on its end, spinning fast about its own axis. A thin rod has so little resistance to
 turning about that axis that the spin can't hold it up, so it topples and rolls away.""",
                   try_="""\
-set Near-Sphere Tolerance on the solver (Advanced) to 1, and the capsule is treated like a sphere, so it keeps
+set Near-Sphere Tolerance on the solver (Advanced) to 1. The capsule is then treated like a sphere, so it keeps
 standing and circling.""")
 
 
@@ -221,7 +221,7 @@ v@P = {0, 1.5, 0};
 A weeble is a capsule weighted so its centre of mass sits low, which makes it right itself. It starts nearly upside
 down, lands on its head, rolls upright and keeps rocking.""",
                   try_="""\
-set Start to Upright on the geometry object's Sample tab and restart, and it drops a short way and stays upright.""")
+set Start to Upright on the geometry object's Sample tab and restart. It drops a short way and stays upright.""")
 
 
 @sample("Bodies", "Disable", SOURCE, frames=300)
@@ -296,7 +296,7 @@ v@P = {0.3, 0.5, 0};
     return finish(s, b, about="""\
 A capsule that can't turn starts overlapping a fixed post. It gets pushed out sideways without rotating until it
 just touches the post, then stays there. With no gravity and no sleeping, only the contact does anything.""",
-                  try_="set fixedrotation to 0 in fixed_points and restart, and the capsule then turns as it's pushed "
+                  try_="set fixedrotation to 0 in fixed_points and restart. The capsule then turns as it's pushed "
                        "out.")
 
 

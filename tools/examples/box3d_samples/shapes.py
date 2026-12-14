@@ -241,7 +241,7 @@ A chain of small plates on ball joints is held to the world at one end, in a win
 lifts the plates as well as pushing them, and gravity is halved. The chain sags, then lifts out downwind and
 flutters like a flag.""",
                   try_="""\
-change Shape, Count or Wind on the geometry object's Sample tab. Wind takes effect right away, while Shape and
+change Shape, Count or Wind on the geometry object's Sample tab. You can change Wind right away, but Shape and
 Count need a restart.""",
                   joints=[("box3d_sphericalconrel", "links", {"dataname": "links"}, "links")],
                   network=b.joint_lines("links", joint_points, "links"), step=step)
@@ -261,7 +261,7 @@ def wind_drop(s):
 A thin plate is dropped through still air. The air under it lifts its tilted side, so it glides, flips and
 flutters down instead of falling straight. Gravity is halved to give it time.""",
                   try_="""\
-set windlift to 0 on the plate, and it falls with drag only. Or use the solver's Ambient Wind for a breeze.""")
+set windlift to 0 on the plate. It then falls with drag only. Or use the solver's Ambient Wind for a breeze.""")
 
 
 @sample("Shapes", "Wind Flap", SOURCE, frames=600)

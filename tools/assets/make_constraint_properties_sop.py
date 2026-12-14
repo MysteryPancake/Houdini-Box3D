@@ -309,7 +309,7 @@ def setting_templates(rows, prefix, names, scalable=True, gate=""):
                 rand_box.hideLabel(True)
                 variance = hou.FloatParmTemplate(
                     f"{pname}variance", f"{value.label()} Variance", 1, default_value=(0.8,), min=0.0, max=1.0,
-                    help="How far a randomized setting goes from its value. 0.8 gives 0.2 to 1.8 times it.")
+                    help="How far a randomized setting goes from its value. For example, 0.8 gives 0.2 to 1.8 times it.")
                 rand_box.setConditional(hou.parmCondType.DisableWhen, grey)
                 variance.setConditional(hou.parmCondType.DisableWhen, grey + f" {{ {pname}randomize == 0 }}")
                 items += [rand_box, variance]
@@ -348,7 +348,7 @@ def ui(common, per_type):
     names_menu = [label for _, label in JOINT_TYPES]
     cgroup = hou.StringParmTemplate(
         "constraintgroup", "Constraint Group", 1,
-        help="The constraints to edit. A primitive group or a pattern. Empty edits every constraint.",
+        help="The constraints to edit. A primitive group or a pattern. All constraints are edited when this is left blank.",
         tags=dict(group_tag(1), autoscope="0000000000000000"))
     b3d_hda.group_menu(cgroup, 1, "prim")
     bypieces = hou.ToggleParmTemplate(
@@ -422,7 +422,7 @@ def ui(common, per_type):
     collide_box.setConditional(hou.parmCondType.HideWhen, "{ action == 1 }")
     collisions = hou.MenuParmTemplate(
         "collisions", "Collisions", ("0", "1"), ("Disable", "Enable"), default_value=0,
-        help="Whether the two joined bodies collide with each other. Disable stops them.")
+        help="Whether the two joined bodies collide with each other. They stop colliding when it's set to Disable.")
     collisions.setConditional(hou.parmCondType.DisableWhen, "{ docollisions == 0 action == 0 }")
     props = (string_row("constraintname", "Constraint Name",
                         "The relationship's Data Name the constraints use. Writes constraint_name.", True)
@@ -510,12 +510,11 @@ def ui(common, per_type):
                                     folder_type=hou.folderType.Simple, tags={"group_type": "simple"})
     guide = hou.FloatParmTemplate(
         "guidescale", "Guide Scale", 1, default_value=(0.0,), min=0.0, max=1.0, min_is_strict=True,
-        help="The size of the anchor frames drawn in the viewport while the node is selected. 0 hides them.",
+        help="The size of the anchor frames drawn in the viewport while the node is selected. When it's 0, they're hidden.",
         tags={"autoscope": "0000000000000000"})
     action = hou.MenuParmTemplate(
         "action", "Action", ("0", "1"), ("Edit", "Set"), default_value=1,
-        help="Edit writes the ticked settings. Set writes the settings of the joint type in Constraint Type that "
-             "differ from the defaults.")
+        help="The Edit action writes the ticked settings, while Set writes the settings of the joint type in Constraint Type that differ from the defaults.")
     # The viewport selection (the line number and its group pattern) and the edits, in a folder as RBD Constraint
     # Properties' HandleParms. The selection is not saved with the scene.
     handle = hou.FolderParmTemplate(

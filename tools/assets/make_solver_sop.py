@@ -304,7 +304,7 @@ def build(out_path, packed_hda=None):
     # the first tab's one (a channel reference) until it is set on its own.
     solve_first = hou.ToggleParmTemplate(
         SOLVE_FIRST, "Solve on Creation Frame", default_value=False,
-        help="Simulates the pieces on the frame they appear. Off, they start moving one frame later.")
+        help="Simulates the pieces on the frame they appear. When this is off, they start moving one frame later.")
     collision_solve_first = hou.ToggleParmTemplate(
         COLLISION_SOLVE_FIRST, "Solve on Creation Frame", default_value=False,
         default_expression=f'ch("{SOLVE_FIRST}")', default_expression_language=hou.scriptLanguage.Hscript,
@@ -389,14 +389,14 @@ def build(out_path, packed_hda=None):
     source = hou.MenuParmTemplate(
         COLLISION_SOURCE, "Collide As", ("0", "1"),  # numeric tokens: the conditions compare numbers
         menu_labels=("Packed Pieces", "Static Object"), default_value=0,
-        help="Packed Pieces makes each piece a body, as the Geometry input. Static Object makes the whole input one static mesh, or a height field if it has one. Only for colliders that never move.")
+        help="With Packed Pieces, each piece is a body, as the Geometry input. With Static Object, the whole input is one static mesh, or a height field if it has one. It's only for colliders that never move.")
     use_collisions = hou.ToggleParmTemplate(
         USE_COLLISIONS, "Enable Collision Geometry", default_value=True,
-        help="Collides the pieces with the Collision input. Off, the Collision input is ignored.")
+        help="Collides the pieces with the Collision input. When this is off, the Collision input is ignored.")
     animated = hou.MenuParmTemplate(
         COLLISION_TYPE, "Collision Type", ("static", "animated", "deforming"),
         menu_labels=("Static", "Animated", "Deforming"), default_value=1,
-        help="Static keeps the collision where it starts. Animated follows its animation and pushes what it hits. Deforming is Animated with the shape rebuilt every step (slower). A Static Object only follows Deforming.")
+        help="With Static, the collision stays where it starts. With Animated, it follows its animation and pushes what it hits. With Deforming, it does the same but rebuilds the shape every step (slower). A Static Object only follows Deforming.")
     animated.setConditional(hou.parmCondType.DisableWhen, f"{{ {USE_COLLISIONS} == 0 }}")
     source.setConditional(hou.parmCondType.DisableWhen, f"{{ {USE_COLLISIONS} == 0 }}")
     # One open Collision Geometry folder with Enable Collision Geometry as its header checkbox, laid out as
@@ -489,7 +489,7 @@ def build(out_path, packed_hda=None):
                ("Collision", collision_items)]
     keep_broken = hou.ToggleParmTemplate(
         KEEP_BROKEN, "Export Broken Constraints", default_value=False,
-        help="Keeps broken constraints in the Constraint Geometry output. Off, they're removed.")
+        help="Keeps broken constraints in the Constraint Geometry output. When this is off, they're removed.")
     last = [(label, by_label.pop(label)) for label in ("Advanced",) if label in by_label]
     if "Forces" in by_label:
         forces_items = by_label.pop("Forces")
@@ -503,7 +503,7 @@ def build(out_path, packed_hda=None):
             gravity = collapsible("b3dsop_gravity", "Gravity", [forces_items[at]], header_toggle=ADD_GRAVITY)
             add_gravity = hou.ToggleParmTemplate(
                 ADD_GRAVITY, "Add Gravity", default_value=True,
-                help="Off turns Gravity off. Force DOPs still act.")
+                help="When this is off, gravity is off, but Force DOPs still work.")
             add_gravity.hideLabel(True)  # as RBD Bullet Solver's
             forces_items[at:at + 1] = [add_gravity, gravity]
         ordered.append(("Forces", forces_items))
@@ -556,9 +556,7 @@ def build(out_path, packed_hda=None):
         override = hou.ToggleParmTemplate(
             OVERWRITE_FROM_SOP, "Override Attributes from SOP", default_value=False,
             disable_when=f"{{ {EMIT} == 1 }}",
-            help="Copies the listed attributes from the pieces every step, so ones that change over time (such as "
-                 "active) reach the simulation. Off, each is read once when a piece appears. Costs time every step, "
-                 "and it's off while emitting.")
+            help="Copies the listed attributes from the pieces every step, so ones that change over time (such as active) reach the simulation. When this is off, each is read once when a piece appears. It costs time every step. It's off while emitting.")
         override_attribs = hou.StringParmTemplate(
             OVERWRITE_ATTRIBS, "Attributes", 1, default_value=(OVERWRITE_DEFAULT,),
             disable_when=f"{{ {OVERWRITE_FROM_SOP} == 0 }} {{ {EMIT} == 1 }}",
@@ -691,7 +689,7 @@ def output_tab(impact, speed, aging):
         help="Point attributes copied from the simulation onto Simulation Points, and onto the pieces as ticked below.")
     b3d_hda.attrib_menu(transfer, 0, "point", extra="age v w")
     to = [hou.ToggleParmTemplate(name, label, default_value=True,
-                                 help=f"Copies Transfer Attributes onto the {label[12:]} output. Off: only w.")
+                                 help=f"Copies Transfer Attributes onto the {label[12:]} output. When this is off, only w is copied.")
           for name, label in TRANSFER_TO.values()]
     items.append(collapsible("b3dsop_transfer", "Attribute Transfer", [transfer] + to))
     return items
@@ -709,7 +707,7 @@ def visualization_tab(shapes, contacts):
         return []
     show = shapes[0].clone()
     show.setLabel("Show Collision Shape")
-    show.setHelp("Draws the pieces' collision shapes in the viewport. Costs time every step.")
+    show.setHelp("Draws the pieces' collision shapes in the viewport. It costs time every step.")
     color = hou.FloatParmTemplate(
         SHAPES_COLOR, "Shape Color", 3, default_value=(0.2, 0.8, 1.0), min=0.0, max=1.0,
         naming_scheme=hou.parmNamingScheme.RGBA, look=hou.parmLook.ColorSquare,
@@ -723,7 +721,7 @@ def visualization_tab(shapes, contacts):
     # The collider's own shapes and their colour, as RBD Bullet Solver's Show Collision Shape and Color there.
     cshapes = hou.ToggleParmTemplate(
         SHOW_COLLISION_SHAPES, "Show Collision Shape", default_value=False,
-        help="Draws the external collision geometry's collision shapes in the viewport. Costs time every step.")
+        help="Draws the external collision geometry's collision shapes in the viewport. It costs time every step.")
     cshapes.setConditional(hou.parmCondType.DisableWhen, f"{{ {USE_COLLISIONS} == 0 }}")
     ccolor = hou.FloatParmTemplate(
         COLLISION_COLOR, "Color", 3, default_value=(0.0, 0.0, 1.0), min=0.0, max=1.0,
@@ -735,7 +733,7 @@ def visualization_tab(shapes, contacts):
     # Constraint Geometry and Impact Data > Show Impacts (guides are drawn only while their toggle is on).
     show_constraints = hou.ToggleParmTemplate(
         SHOW_CONSTRAINTS, "Show Constraints", default_value=False,
-        help="Draws the constraint lines in the viewport. Costs time every step with many constraints.")
+        help="Draws the constraint lines in the viewport. It costs time every step with many constraints.")
     mode = hou.MenuParmTemplate(
         FALSE_COLOR_MODE, "False Color Mode", tuple(str(i) for i in range(7)),
         menu_labels=("None", "Angle", "Distance", "Force", "Impact", "Torque", "Custom Attribute"), default_value=0,
@@ -767,12 +765,11 @@ def visualization_tab(shapes, contacts):
     if contacts:
         show_contacts = contacts[0].clone()
         show_contacts.setLabel("Show Contact Points")
-        show_contacts.setHelp("Draws every contact point of the last step: red where it pushed, yellow where it is only "
-                              "speculative. Costs time every step.")
+        show_contacts.setHelp("Draws every contact point of the last step, red where it pushed and yellow where it's "
+                              "only speculative. It costs time every step.")
         normal_length = hou.FloatParmTemplate(
             CONTACT_NORMAL_LENGTH, "Normal Length", 1, default_value=(0.1,), min=0.0, max=1.0,
-            help="Length of the line drawn at each contact point, in the direction it pushes its piece. 0 draws "
-                 "points only.")
+            help="Length of the line drawn at each contact point, in the direction it pushes its piece. When it's 0, only points are drawn.")
         normal_length.setConditional(hou.parmCondType.DisableWhen,
                                      f"{{ {CONTACTS_TOGGLE} == 0 }} {{ {CONTACT_BY_IMPULSE} == 1 }}")
         by_impulse = hou.ToggleParmTemplate(
@@ -800,7 +797,7 @@ def visualization_tab(shapes, contacts):
         folder.setConditional(hou.parmCondType.DisableWhen, f"{own} {{ {VISUALIZE} == 0 }}".strip())
     master = hou.ToggleParmTemplate(
         VISUALIZE, "Visualize Geometries", default_value=True,
-        help="Off hides every guide in the viewport. Each one's own checkbox is kept.")
+        help="When this is off, every guide is hidden in the viewport. Each one's own checkbox is kept.")
     # Show Constraints, the Constraint Geometry folder's header checkbox, sits just before that folder.
     inner.insert(inner.index(constraint_folder), show_constraints)
     visualize = collapsible("b3dsop_visualize_geometries", "Visualize Geometries", inner, header_toggle=VISUALIZE)

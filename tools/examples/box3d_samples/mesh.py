@@ -264,6 +264,6 @@ Two copies of a building mesh sit on a grid mesh, the left one as it is and the 
 cycle through three surfaces (grippy, slippery and very bouncy, then low friction and low bounce). A row of
 ragdolls drops across both buildings, and a sphere, a capsule and a box onto the right one.""",
                   try_="""\
-turn Mirror X / Y / Z on the geometry object's Sample tab on and off and restart, and the right building flips.
+turn Mirror X / Y / Z on the geometry object's Sample tab on and off and restart. The right building flips.
 With Mirror Y on it's upside down under the grid.""",
                   joints=people.nodes(), network=people.network())

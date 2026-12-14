@@ -119,8 +119,7 @@ def break_items():
     b3d_hda.menu_script(names, "buildConstraintNameMenu(kwargs, 1)")
     group = hou.StringParmTemplate(
         "constraint_group#", "Group", 1, default_value=("",),
-        help="Only break constraints in this primitive group (a name, a range or an expression such as "
-             "`@strength>2`), worked out on the live constraints each step. Empty takes every constraint named above.")
+        help="Every constraint named above is taken when this is empty.")
     b3d_hda.group_menu(group, 1, "prim")
     mode = hou.MenuParmTemplate(
         "constraint_mode#", "Mode", ("0", "1"), menu_labels=("Delete Constraints", "Switch to Next Constraint"),
@@ -166,7 +165,7 @@ def break_items():
         # Update from Input on the Attribute's row, as RBD Bullet Solver's
         attrib.setJoinWithNext(True)
         update = when(toggle(f"constraint_{key}attribupdate#", "Update from Input",
-                             help="Read the attribute from the live Constraints input every step, so one that changes over time moves the threshold. Off, it keeps the value it had when the constraint was made."),
+                             help="When this is off, it keeps the value it had when the constraint was made."),
                       off, f"constraint_scale{key}# == 0", kind=hou.parmCondType.HideWhen)
         when(update, f"{EMIT} == 1")  # off while emitting, as RBD Bullet Solver's
         items += [use, threshold, scaling, use_var, variance, attrib, update]
@@ -176,8 +175,7 @@ def break_items():
     folder = collapsible("b3dsop_break_thresholds", "Break Thresholds", [block], header_toggle=BREAKS_TOGGLE)
     folder.setConditional(hou.parmCondType.DisableWhen, on)
     header = hou.ToggleParmTemplate(BREAKS_TOGGLE, "Enable Break Thresholds", default_value=True,
-                                    help="Break constraints that pass a threshold, as RBD Bullet Solver's "
-                                         "Break Thresholds. Off costs nothing.")
+                                    help="When this is off, it costs nothing.")
     return [header, folder]
 
 

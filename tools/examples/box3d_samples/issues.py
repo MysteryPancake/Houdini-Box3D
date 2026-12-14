@@ -291,7 +291,7 @@ over pits, modelled on a map where bodies used to ghost. It's a tall narrow box 
 no friction. Every walkable point is at height 0, so there's nothing to climb. Any upward speed while it walks
 would be a ghost collision, and it should stay at a vertical velocity of 0.""",
                   try_="""\
-watch v.y in the bodies' character_points while it walks, and see it stay 0. Change the walk speeds on the bodies
+watch v.y in the bodies' character_points while it walks. It stays 0. Change the walk speeds on the bodies
 object's Sample tab while it runs.""",
                   step=f"""\
 // Step(): turn at the ends of the walk, set the horizontal velocity and keep the vertical.
@@ -412,8 +412,8 @@ A body starts inside a thin wall, and its velocity is set to zero every step, so
 pushed out the shorter way, through the wall to the outside, instead of back into the room. That's how contact
 separation works, not a bug.""",
                   try_="""\
-set Start X (the geometry object's Sample tab) below 0 and restart, and the mover goes back into the room. Bypass
-step_script, and it keeps the push's speed and slides away.""",
+set Start X (the geometry object's Sample tab) below 0 and restart. The mover goes back into the room. If you
+bypass step_script, it keeps the push's speed and slides away.""",
                   gravity=(0.0, 0.0, 0.0),
                   joints=[("box3d_motionlockconrel", "lock_floor_plane",
                            {"lock_x": 0, "lock_y": 0, "lock_z": 1, "lock_angular_xy": 1}, "motionlock")],
@@ -488,8 +488,8 @@ v@Cd = @ptnum == 0 ? {1, 0.55, 0} : {0.12, 0.56, 1};
 Two boxes on a platform that turns slowly about the vertical. They should stay put, but with contact recycling left
 on, a box spirals outwards.""",
                   try_="""\
-turn Platform Recycling on (the geometry object's Sample tab) and restart, and the orange box drifts outwards
-while the blue one stays.""")
+turn Platform Recycling on (the geometry object's Sample tab) and restart. The orange box drifts outwards while
+the blue one stays.""")
 
 
 @sample("Issues", "Translation Locked Platform", SOURCE, frames=150)

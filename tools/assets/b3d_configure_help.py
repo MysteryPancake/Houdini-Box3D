@@ -64,7 +64,7 @@ Exploded Scale:
 Unit Mass (kg):
     #id: unitmass
     The mass one unit of the scene stands for. Only Density is scaled, by Unit Length / Unit Mass (each in thousandths of
-    a kilogram or metre), as RBD Configure's. Mass, gravity and the other settings are not.
+    a kilogram or metre), as RBD Configure's. Mass, gravity and the other settings aren't.
 
 Unit Length (m):
     #id: unitlength
