@@ -328,9 +328,9 @@ def test_anchor_id():
         wr = create(net_geo, "attribwrangle", "anchor_ids")
         wr.setInput(0, hou.node(network_path))
         set_parm(wr, ["class"], 0)
-        code = 'if (!haspointattrib(0, "anchor_id")) addpointattrib(0, "anchor_id", -1); setpointattrib(0, "anchor_id", 1, 0);'
+        code = 'if (!haspointattrib(0, "anchor_id")) addpointattrib(0, "anchor_id", -1);\nsetpointattrib(0, "anchor_id", 1, 0);'
         if kind_attrs:
-            code += ' addpointattrib(0, "anchor_type", ""); setpointattrib(0, "anchor_type", 1, "vertex");'
+            code += ' addpointattrib(0, "anchor_type", "");\n setpointattrib(0, "anchor_type", 1, "vertex");'
         set_parm(wr, ["snippet"], code)
         display(wr)
         net = create(dop, "constraintnetwork", "constraint_network")

@@ -35,19 +35,19 @@ def test_constraint_properties_scaling():
     geo = new_geo("cp_scaling")
     pieces = create(geo, "attribwrangle", "pieces")
     set_parm(pieces, ["class"], 0)
-    set_parm(pieces, ["snippet"], 'addpointattrib(0, "name", ""); addpointattrib(0, "parentpiece", ""); '
-             'addpointattrib(0, "weight", 0.0); '
-             'string names[] = {"A1", "A2", "A3", "B"}; string parents[] = {"A", "A", "A", ""}; '
-             'float weights[] = {1.0, 3.0, 8.0, 5.0}; float xs[] = {-1.0, 1.0, 3.0, 10.0}; '
-             'for (int i = 0; i < 4; i++) { int pt = addpoint(0, set(xs[i], 0, 0)); '
-             'setpointattrib(0, "name", pt, names[i]); setpointattrib(0, "parentpiece", pt, parents[i]); '
+    set_parm(pieces, ["snippet"], 'addpointattrib(0, "name", "");\naddpointattrib(0, "parentpiece", "");\n'
+             'addpointattrib(0, "weight", 0.0);\n'
+             'string names[] = {"A1", "A2", "A3", "B"};\nstring parents[] = {"A", "A", "A", ""};\n'
+             'float weights[] = {1.0, 3.0, 8.0, 5.0};\nfloat xs[] = {-1.0, 1.0, 3.0, 10.0};\n'
+             'for (int i = 0; i < 4; i++) { int pt = addpoint(0, set(xs[i], 0, 0));\n'
+             'setpointattrib(0, "name", pt, names[i]);\nsetpointattrib(0, "parentpiece", pt, parents[i]);\n'
              'setpointattrib(0, "weight", pt, weights[i]); }')
     lines = create(geo, "attribwrangle", "lines")
     set_parm(lines, ["class"], 0)
-    set_parm(lines, ["snippet"], 'addpointattrib(0, "name", ""); addprimattrib(0, "constraint_name", ""); '
-             'addprimattrib(0, "stiffness", 0.0); int a = addpoint(0, set(0.9, 0, 0)); int b = addpoint(0, set(10, 0, 0)); '
-             'setpointattrib(0, "name", a, "A"); setpointattrib(0, "name", b, "B"); '
-             'int pr = addprim(0, "polyline", a, b); setprimattrib(0, "constraint_name", pr, "Revolute"); '
+    set_parm(lines, ["snippet"], 'addpointattrib(0, "name", "");\naddprimattrib(0, "constraint_name", "");\n'
+             'addprimattrib(0, "stiffness", 0.0);\nint a = addpoint(0, set(0.9, 0, 0));\nint b = addpoint(0, set(10, 0, 0));\n'
+             'setpointattrib(0, "name", a, "A");\nsetpointattrib(0, "name", b, "B");\n'
+             'int pr = addprim(0, "polyline", a, b);\nsetprimattrib(0, "constraint_name", pr, "Revolute");\n'
              'setprimattrib(0, "stiffness", pr, 2.0);')
     cp = create(geo, "box3d_constraint_properties", "props")
     cp.setInput(0, pieces)
@@ -76,10 +76,10 @@ def test_constraint_properties_scaling():
     # Weld's Linear Stiffness: Variance 0 changes nothing, Variance 0.5 gives 5 to 15 (and not exactly 10).
     weld = create(geo, "attribwrangle", "weld_lines")
     set_parm(weld, ["class"], 0)
-    set_parm(weld, ["snippet"], 'addpointattrib(0, "name", ""); addprimattrib(0, "constraint_name", ""); '
-             'int a = addpoint(0, set(0, 0, 0)); int b = addpoint(0, set(1, 0, 0)); '
-             'setpointattrib(0, "name", a, "A"); setpointattrib(0, "name", b, "B"); '
-             'int pr = addprim(0, "polyline", a, b); setprimattrib(0, "constraint_name", pr, "Weld");')
+    set_parm(weld, ["snippet"], 'addpointattrib(0, "name", "");\naddprimattrib(0, "constraint_name", ""); '
+             'int a = addpoint(0, set(0, 0, 0));\nint b = addpoint(0, set(1, 0, 0)); '
+             'setpointattrib(0, "name", a, "A");\nsetpointattrib(0, "name", b, "B"); '
+             'int pr = addprim(0, "polyline", a, b);\nsetprimattrib(0, "constraint_name", pr, "Weld");')
     wp = create(geo, "box3d_constraint_properties", "weld_props")
     wp.setInput(1, weld)
     for name, value in (("action", 0), ("doconstrainttype", 1), ("constrainttype", 0),
@@ -112,10 +112,10 @@ def test_constraint_properties_proxy_transfer():
     def pieces(name, rows):
         node = create(geo, "attribwrangle", name)
         set_parm(node, ["class"], 0)
-        body = ('addpointattrib(0, "name", ""); addpointattrib(0, "parentpiece", ""); addpointattrib(0, "weight", 0.0); '
-                'string names[] = {%s}; string parents[] = {%s}; float weights[] = {%s}; float xs[] = {%s}; '
-                'for (int i = 0; i < len(names); i++) { int pt = addpoint(0, set(xs[i], 0, 0)); '
-                'setpointattrib(0, "name", pt, names[i]); setpointattrib(0, "parentpiece", pt, parents[i]); '
+        body = ('addpointattrib(0, "name", "");\naddpointattrib(0, "parentpiece", "");\naddpointattrib(0, "weight", 0.0);\n'
+                'string names[] = {%s};\nstring parents[] = {%s};\nfloat weights[] = {%s};\nfloat xs[] = {%s};\n'
+                'for (int i = 0; i < len(names); i++) { int pt = addpoint(0, set(xs[i], 0, 0));\n'
+                'setpointattrib(0, "name", pt, names[i]);\nsetpointattrib(0, "parentpiece", pt, parents[i]);\n'
                 'setpointattrib(0, "weight", pt, weights[i]); }')
         quote = lambda items: ", ".join(f'"{i}"' for i in items)
         set_parm(node, ["snippet"], body % (quote([r[0] for r in rows]), quote([r[1] for r in rows]),
@@ -127,11 +127,11 @@ def test_constraint_properties_proxy_transfer():
     proxy = pieces("proxy", [("px1", "P1", 100, 0), ("px2", "P2", 100, 10), ("px3", "", 7, 20)])
     lines = create(geo, "attribwrangle", "lines")
     set_parm(lines, ["class"], 0)
-    set_parm(lines, ["snippet"], 'addpointattrib(0, "name", ""); addprimattrib(0, "constraint_name", ""); '
-             'string ends[] = {"px2", "px3"}; float xs[] = {10.0, 20.0}; '
-             'for (int i = 0; i < 2; i++) { int a = addpoint(0, set(0.9, 0, 0)); int b = addpoint(0, set(xs[i], 0, 0)); '
-             'setpointattrib(0, "name", a, "px1"); setpointattrib(0, "name", b, ends[i]); '
-             'int pr = addprim(0, "polyline", a, b); setprimattrib(0, "constraint_name", pr, "Revolute"); }')
+    set_parm(lines, ["snippet"], 'addpointattrib(0, "name", "");\naddprimattrib(0, "constraint_name", "");\n'
+             'string ends[] = {"px2", "px3"};\nfloat xs[] = {10.0, 20.0};\n'
+             'for (int i = 0; i < 2; i++) { int a = addpoint(0, set(0.9, 0, 0));\nint b = addpoint(0, set(xs[i], 0, 0));\n'
+             'setpointattrib(0, "name", a, "px1");\nsetpointattrib(0, "name", b, ends[i]);\n'
+             'int pr = addprim(0, "polyline", a, b);\nsetprimattrib(0, "constraint_name", pr, "Revolute"); }')
     cp = create(geo, "box3d_constraint_properties", "props")
     cp.setInput(0, geometry)
     cp.setInput(1, lines)
@@ -167,7 +167,10 @@ def test_constraint_properties_closest_surface():
         attribs = create(geo, "attribwrangle", f"attribs_{name}")
         attribs.setInput(0, box)
         set_parm(attribs, ["class"], 2)
-        set_parm(attribs, ["snippet"], f's@name = "{name}"; s@parentpiece = "{parent}"; f@weight = {weight};')
+        set_parm(attribs, ["snippet"],
+                 f's@name = "{name}";\n'
+                 f's@parentpiece = "{parent}";\n'
+                 f'f@weight = {weight};')
         pack = create(geo, "pack", f"pack_{name}")
         pack.setInput(0, attribs)
         set_parm(pack, ["nameattribute"], "name")
@@ -178,10 +181,10 @@ def test_constraint_properties_closest_surface():
         pieces.setInput(i, pack)
     lines = create(geo, "attribwrangle", "lines")
     set_parm(lines, ["class"], 0)
-    set_parm(lines, ["snippet"], 'addpointattrib(0, "name", ""); addprimattrib(0, "constraint_name", ""); '
-             'int a = addpoint(0, set(6, 0, 0)); int b = addpoint(0, set(20, 0, 0)); '
-             'setpointattrib(0, "name", a, "A"); setpointattrib(0, "name", b, "B"); '
-             'int pr = addprim(0, "polyline", a, b); setprimattrib(0, "constraint_name", pr, "Revolute");')
+    set_parm(lines, ["snippet"], 'addpointattrib(0, "name", "");\naddprimattrib(0, "constraint_name", ""); '
+             'int a = addpoint(0, set(6, 0, 0));\nint b = addpoint(0, set(20, 0, 0)); '
+             'setpointattrib(0, "name", a, "A");\nsetpointattrib(0, "name", b, "B"); '
+             'int pr = addprim(0, "polyline", a, b);\nsetprimattrib(0, "constraint_name", pr, "Revolute");')
     cp = create(geo, "box3d_constraint_properties", "props")
     cp.setInput(0, pieces)
     cp.setInput(1, lines)
@@ -202,9 +205,9 @@ def test_constraint_properties_next():
     geo = new_geo("cp_next")
     lines = create(geo, "attribwrangle", "lines")
     set_parm(lines, ["class"], 0)
-    set_parm(lines, ["snippet"], 'addpointattrib(0, "name", ""); addprimattrib(0, "constraint_name", ""); '
-             'int a = addpoint(0, set(0, 0, 0)); int b = addpoint(0, set(1, 0, 0)); '
-             'int pr = addprim(0, "polyline", a, b); setprimattrib(0, "constraint_name", pr, "Revolute");')
+    set_parm(lines, ["snippet"], 'addpointattrib(0, "name", "");\naddprimattrib(0, "constraint_name", ""); '
+             'int a = addpoint(0, set(0, 0, 0));\nint b = addpoint(0, set(1, 0, 0)); '
+             'int pr = addprim(0, "polyline", a, b);\nsetprimattrib(0, "constraint_name", pr, "Revolute");')
     cp = create(geo, "box3d_constraint_properties", "props")
     cp.setInput(1, lines)
     for name, value in (("action", 0), ("donext_constraintname", 1), ("next_constraintname", "Weld"),
@@ -245,9 +248,9 @@ def test_constraint_properties_switches():
     geo = new_geo("cp_switches")
     lines = create(geo, "attribwrangle", "lines")
     set_parm(lines, ["class"], 0)
-    set_parm(lines, ["snippet"], 'addpointattrib(0, "name", ""); addprimattrib(0, "constraint_name", ""); '
-             'for (int i = 0; i < 2; i++) { int a = addpoint(0, set(i, 0, 0)); int b = addpoint(0, set(i, 1, 0)); '
-             'int pr = addprim(0, "polyline", a, b); setprimattrib(0, "constraint_name", pr, "Weld"); }')
+    set_parm(lines, ["snippet"], 'addpointattrib(0, "name", "");\naddprimattrib(0, "constraint_name", ""); '
+             'for (int i = 0; i < 2; i++) { int a = addpoint(0, set(i, 0, 0));\nint b = addpoint(0, set(i, 1, 0)); '
+             'int pr = addprim(0, "polyline", a, b);\nsetprimattrib(0, "constraint_name", pr, "Weld"); }')
     cp = create(geo, "box3d_constraint_properties", "props")
     cp.setInput(1, lines)
     for name, value in (("action", 0), ("constraintgroup", "0"), ("addbreakable", 1), ("breakable", 1)):
@@ -272,18 +275,18 @@ def test_constraint_properties_vexpressions():
     geo = new_geo("cp_vex")
     pieces = create(geo, "attribwrangle", "pieces")
     set_parm(pieces, ["class"], 0)
-    set_parm(pieces, ["snippet"], 'addpointattrib(0, "name", ""); addpointattrib(0, "weight", 0.0); '
-             'int pt = addpoint(0, set(0, 0, 0)); setpointattrib(0, "name", pt, "A"); setpointattrib(0, "weight", pt, 4.0);')
+    set_parm(pieces, ["snippet"], 'addpointattrib(0, "name", "");\naddpointattrib(0, "weight", 0.0); '
+             'int pt = addpoint(0, set(0, 0, 0));\nsetpointattrib(0, "name", pt, "A");\nsetpointattrib(0, "weight", pt, 4.0);')
     lines = create(geo, "attribwrangle", "lines")
     set_parm(lines, ["class"], 0)
-    set_parm(lines, ["snippet"], 'addpointattrib(0, "name", ""); addprimattrib(0, "constraint_name", ""); '
-             'int a = addpoint(0, set(0, 0, 0)); int b = addpoint(0, set(1, 0, 0)); setpointattrib(0, "name", a, "A"); '
-             'int pr = addprim(0, "polyline", a, b); setprimattrib(0, "constraint_name", pr, "Revolute");')
+    set_parm(lines, ["snippet"], 'addpointattrib(0, "name", "");\naddprimattrib(0, "constraint_name", ""); '
+             'int a = addpoint(0, set(0, 0, 0));\nint b = addpoint(0, set(1, 0, 0));\nsetpointattrib(0, "name", a, "A"); '
+             'int pr = addprim(0, "polyline", a, b);\nsetprimattrib(0, "constraint_name", pr, "Revolute");')
     cp = create(geo, "box3d_constraint_properties", "props")
     cp.setInput(0, pieces)
     cp.setInput(1, lines)
     set_parm(cp, ["constrainttype"], 2)
-    set_parm(cp, ["revolute_localexpression"], 'f@custom = 5.5; f@fromgeo = point(1, "weight", 0);')
+    set_parm(cp, ["revolute_localexpression"], 'f@custom = 5.5;\nf@fromgeo = point(1, "weight", 0);')
 
     def attrs():
         g = cp.geometry(1)
@@ -306,9 +309,9 @@ def test_constraint_properties_collisions():
     geo = new_geo("cp_collisions")
     lines = create(geo, "attribwrangle", "lines")
     set_parm(lines, ["class"], 0)
-    set_parm(lines, ["snippet"], 'addpointattrib(0, "name", ""); addprimattrib(0, "constraint_name", ""); '
-             'int a = addpoint(0, set(0, 0, 0)); int b = addpoint(0, set(1, 0, 0)); '
-             'int pr = addprim(0, "polyline", a, b); setprimattrib(0, "constraint_name", pr, "Revolute");')
+    set_parm(lines, ["snippet"], 'addpointattrib(0, "name", "");\naddprimattrib(0, "constraint_name", ""); '
+             'int a = addpoint(0, set(0, 0, 0));\nint b = addpoint(0, set(1, 0, 0)); '
+             'int pr = addprim(0, "polyline", a, b);\nsetprimattrib(0, "constraint_name", pr, "Revolute");')
     cp = create(geo, "box3d_constraint_properties", "props")
     cp.setInput(1, lines)
     set_parm(cp, ["action"], 0)
@@ -589,10 +592,10 @@ def test_constraint_properties():
     lines = create(geo, "attribwrangle", "lines")
     set_parm(lines, ["class"], "detail")
     set_parm(lines, ["snippet"],
-             'for (int i = 0; i < 2; i++) { int a = addpoint(0, set(i, 0, 0)), b = addpoint(0, set(i, 1, 0)); '
-             'int pr = addprim(0, "polyline", a, b); '
-             'if (!hasprimattrib(0, "constraint_name")) addprimattrib(0, "constraint_name", ""); '
-             'setprimattrib(0, "constraint_name", pr, "Revolute"); '
+             'for (int i = 0; i < 2; i++) { int a = addpoint(0, set(i, 0, 0));\nint b = addpoint(0, set(i, 1, 0));\n'
+             'int pr = addprim(0, "polyline", a, b);\n'
+             'if (!hasprimattrib(0, "constraint_name")) addprimattrib(0, "constraint_name", "");\n'
+             'setprimattrib(0, "constraint_name", pr, "Revolute");\n'
              'if (i == 0) setprimgroup(0, "chosen", pr, 1); }')
     cp = create(geo, "box3d_constraint_properties", "props")
     cp.setInput(1, lines)
@@ -622,10 +625,10 @@ def test_constraint_properties_edit():
     lines = create(geo, "attribwrangle", "lines")
     set_parm(lines, ["class"], "detail")
     set_parm(lines, ["snippet"],
-             'for (int i = 0; i < 3; i++) { int a = addpoint(0, set(i, 0, 0)), b = addpoint(0, set(i, 1, 0)); '
-             'int pr = addprim(0, "polyline", a, b); '
-             'if (!hasprimattrib(0, "constraint_name")) addprimattrib(0, "constraint_name", ""); '
-             'setprimattrib(0, "constraint_name", pr, "Revolute"); '
+             'for (int i = 0; i < 3; i++) { int a = addpoint(0, set(i, 0, 0));\nint b = addpoint(0, set(i, 1, 0));\n'
+             'int pr = addprim(0, "polyline", a, b);\n'
+             'if (!hasprimattrib(0, "constraint_name")) addprimattrib(0, "constraint_name", "");\n'
+             'setprimattrib(0, "constraint_name", pr, "Revolute");\n'
              'if (i < 2) setprimgroup(0, "chosen", pr, 1); }')
     cp = create(geo, "box3d_constraint_properties", "props")
     cp.setInput(1, lines)
@@ -1113,18 +1116,18 @@ def test_asset_menus():
     tag = create(src.parent(), "attribwrangle", "tag")
     tag.setInput(0, src)
     set_parm(tag, ["class"], 2)
-    set_parm(tag, ["snippet"], 'f@myattr = 1; setpointgroup(0, "grpA", @ptnum, 1);')
+    set_parm(tag, ["snippet"], 'f@myattr = 1;\nsetpointgroup(0, "grpA", @ptnum, 1);')
     tag2 = create(src.parent(), "attribwrangle", "tag2")
     tag2.setInput(0, tag)
     set_parm(tag2, ["class"], 1)
-    set_parm(tag2, ["snippet"], 'f@pa = 1; setprimgroup(0, "primB", @primnum, 1);')
+    set_parm(tag2, ["snippet"], 'f@pa = 1;\nsetprimgroup(0, "primB", @primnum, 1);')
     display(tag2)
     lines = create(geo, "attribwrangle", "lines")
     set_parm(lines, ["class"], 0)
-    set_parm(lines, ["snippet"], 'addprimattrib(0, "constraint_name", ""); addprimattrib(0, "stiff", 0.0); '
-             'int a = addpoint(0, set(0, 0, 0)); int b = addpoint(0, set(1, 0, 0)); '
-             'int pr = addprim(0, "polyline", a, b); setprimattrib(0, "constraint_name", pr, "Revolute"); '
-             'setprimattrib(0, "stiff", pr, 1.0); setprimgroup(0, "lineGrp", pr, 1);')
+    set_parm(lines, ["snippet"], 'addprimattrib(0, "constraint_name", "");\naddprimattrib(0, "stiff", 0.0); '
+             'int a = addpoint(0, set(0, 0, 0));\nint b = addpoint(0, set(1, 0, 0)); '
+             'int pr = addprim(0, "polyline", a, b);\nsetprimattrib(0, "constraint_name", pr, "Revolute"); '
+             'setprimattrib(0, "stiff", pr, 1.0);\nsetprimgroup(0, "lineGrp", pr, 1);')
     results = []
     problems = []
 

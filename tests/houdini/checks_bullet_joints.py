@@ -23,9 +23,9 @@ def anchor_id_run(kind, k, anchor_type):
         wr = create(net.parent(), "attribwrangle", "anchor_ids")
         wr.setInput(0, net)
         set_parm(wr, ["class"], 0)
-        code = f'addpointattrib(0, "anchor_id", -1); setpointattrib(0, "anchor_id", 1, {k});'
+        code = f'addpointattrib(0, "anchor_id", -1);\nsetpointattrib(0, "anchor_id", 1, {k});'
         if anchor_type:
-            code += f' addpointattrib(0, "anchor_type", ""); setpointattrib(0, "anchor_type", 1, "{anchor_type}");'
+            code += f' addpointattrib(0, "anchor_type", "");\n setpointattrib(0, "anchor_type", 1, "{anchor_type}");'
         set_parm(wr, ["snippet"], code)
         display(wr)
         return wr.path()
@@ -133,9 +133,9 @@ def anchor_gap(kind, k, anchor_type, packing="assemble", rotates=((0, 0, 0), (0,
     ids = create(hou.node(network).parent(), "attribwrangle", "anchor_ids")
     ids.setInput(0, hou.node(network))
     set_parm(ids, ["class"], 0)
-    code = f'addpointattrib(0, "anchor_id", -1); setpointattrib(0, "anchor_id", 1, {k});'
+    code = f'addpointattrib(0, "anchor_id", -1);\nsetpointattrib(0, "anchor_id", 1, {k});'
     if anchor_type:
-        code += f' addpointattrib(0, "anchor_type", ""); setpointattrib(0, "anchor_type", 1, "{anchor_type}");'
+        code += f' addpointattrib(0, "anchor_type", "");\n setpointattrib(0, "anchor_type", 1, "{anchor_type}");'
     set_parm(ids, ["snippet"], code)
     display(ids)
     if kind == "box3d" and PORTED == "sop":
@@ -214,7 +214,7 @@ def late_joint_run(kind, conrel, line_type, start, spin=(0.0, 0.0, 0.0), parms=N
         ids = create(hou.node(network).parent(), "attribwrangle", "anchor_ids")
         ids.setInput(0, hou.node(network))
         set_parm(ids, ["class"], 0)
-        set_parm(ids, ["snippet"], f'addpointattrib(0, "anchor_id", -1); setpointattrib(0, "anchor_id", 1, {anchor_id});')
+        set_parm(ids, ["snippet"], f'addpointattrib(0, "anchor_id", -1);\nsetpointattrib(0, "anchor_id", 1, {anchor_id});')
         display(ids)
         network = ids.path()
     net = create(dop, "constraintnetwork", "constraint_network")

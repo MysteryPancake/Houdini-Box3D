@@ -60,7 +60,8 @@ def wave_pile(s):
     # sin(2 pi 0.08 row) times sin(2 pi 0.06 column), at b3ComputeCosSin, times 0.6; rows run along z, columns along x.
     field = height_field(s.tag, count, count, (1.0, 0.6, 1.0), origin=(-0.5 * extent, 0.0, -0.5 * extent),
                          heights=VEX_FUNCTIONS + f"""\
-int column = int(rint(@P.x + {num(0.5 * extent)})), row = int(rint(@P.z + {num(0.5 * extent)}));
+int column = int(rint(@P.x + {num(0.5 * extent)}));
+int row = int(rint(@P.z + {num(0.5 * extent)}));
 @height = sin(2.0 * PI * 0.08 * row) * sin(2.0 * PI * 0.06 * column);
 """)
     body_count = WAVE_PILE_LAYERS * WAVE_PILE_GRID * WAVE_PILE_GRID
@@ -71,13 +72,15 @@ int column = int(rint(@P.x + {num(0.5 * extent)})), row = int(rint(@P.z + {num(0
               ("boxes", b.box("boxes", 0.45, 0.3, 0.55), "b3MakeBoxHull( 0.45, 0.3, 0.55 )", (0.9, 0.6, 0.2)),
               ("rocks", b.hull("rocks", rock_points(0.55)), "b3CreateRock( 0.55 )", (0.6, 0.55, 0.5))]
     for k, (tag, shape, note, cd) in enumerate(shapes):
+        body = "4 * @ptnum" if k == 0 else f"4 * @ptnum + {k}"
         b.stream(tag, shape, f"""\
 // Bodies {k}, {k + 4}, {k + 8}, ... of the pile (the sample's index % 4 picks the shape): {WAVE_PILE_LAYERS} layers
 // of a {WAVE_PILE_GRID} x {WAVE_PILE_GRID} grid {num(spacing)} apart, each body jittered by up to 0.3 m and turned by a
 // random rotation (rand() of its index, so the pile is the same every run).
-int index = 4 * @ptnum + {k};  // the pile's body number: layer, then i, then j
+int index = {body};  // the pile's body number: layer, then i, then j
 int layer = index / {WAVE_PILE_GRID * WAVE_PILE_GRID};
-int i = index / {WAVE_PILE_GRID} % {WAVE_PILE_GRID}, j = index % {WAVE_PILE_GRID};
+int i = index / {WAVE_PILE_GRID} % {WAVE_PILE_GRID};
+int j = index % {WAVE_PILE_GRID};
 vector r = rand(index);  // three random numbers
 vector jitter = 0.6 * r - 0.3;
 v@P = set({num(spacing)} * (i - 0.5 * {WAVE_PILE_GRID - 1}) + jitter.x,

@@ -202,7 +202,9 @@ def sbox_mover(s):
     b.mesh("platform", """\
 // b3CreatePlatformMesh( (0, 0.5, 0), 1, 2, 5 ) on a static body at the origin: a frustum 1 m high, 2 m across its
 // top and 5 m across its base, sitting on the height field.
-float ht = 1.0, hb = 2.5, hy = 0.5;
+float ht = 1.0;
+float hb = 2.5;
+float hy = 0.5;
 vector c = {0, 0.5, 0};
 int p[] = points(array(set(ht, hy, ht) + c, set(-ht, hy, ht) + c, set(-hb, -hy, hb) + c, set(hb, -hy, hb) + c,
                        set(ht, hy, -ht) + c, set(-ht, hy, -ht) + c, set(-hb, -hy, -hb) + c, set(hb, -hy, -hb) + c));
@@ -294,8 +296,10 @@ object's Sample tab while it runs.""",
                   step=f"""\
 // Step(): turn at the ends of the walk, set the horizontal velocity and keep the vertical.
 if (s@name == "character0") {{
-    if (@P.x > 3.5) f@walkdirx = -1.0; else if (@P.x < -3.5) f@walkdirx = 1.0;
-    if (@P.z > 0.5) f@walkdirz = -1.0; else if (@P.z < -0.5) f@walkdirz = 1.0;
+    if (@P.x > 3.5) f@walkdirx = -1.0;
+    else if (@P.x < -3.5) f@walkdirx = 1.0;
+    if (@P.z > 0.5) f@walkdirz = -1.0;
+    else if (@P.z < -0.5) f@walkdirz = 1.0;
     float speed_x = chf("/obj/{s.tag}_sim/walk_speed_x") * 0.0254;
     float speed_z = chf("/obj/{s.tag}_sim/walk_speed_z") * 0.0254;
     v@v = set(f@walkdirx * speed_x, @v.y, f@walkdirz * speed_z);
@@ -425,7 +429,9 @@ def rolling_deck(s):
     b.stream("deck", b.box("deck", 2.0, 0.25, 10.0), """\
 // A kinematic deck (active 0, animated 1) at the origin, still for 1 s, then rolling 8 degrees each way about x
 // every 6 s, eased in over the first quarter roll: the sample's RollAngle at the step's end time.
-float t = @Time - 1.0, period = 6.0, angle = 0.0;
+float t = @Time - 1.0;
+float period = 6.0;
+float angle = 0.0;
 if (t > 0.0) {
     float ease = 1.0;
     if (t < 0.25 * period) {

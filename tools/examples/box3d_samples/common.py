@@ -173,9 +173,14 @@ void face(string nm; int pts[]) {
 void prism(string nm; vector p[]) {
     int q[] = points(p);
     int n = len(p) / 2;
-    int bottom[], top[];
-    for (int i = 0; i < n; i++) { push(bottom, q[n - 1 - i]); push(top, q[n + i]); }
-    face(nm, bottom); face(nm, top);
+    int bottom[];
+    int top[];
+    for (int i = 0; i < n; i++) {
+        push(bottom, q[n - 1 - i]);
+        push(top, q[n + i]);
+    }
+    face(nm, bottom);
+    face(nm, top);
     for (int i = 0; i < n; i++) {
         int j = (i + 1) % n;
         face(nm, array(q[i], q[j], q[n + j], q[n + i]));
@@ -187,12 +192,14 @@ void prism(string nm; vector p[]) {
 void capsule(string nm; vector a; vector c; float r) {
     vector d = normalize(c - a);
     vector side = abs(d.x) < 0.9 ? set(1.0, 0.0, 0.0) : set(0.0, 1.0, 0.0);
-    vector u = normalize(cross(d, side)), w = cross(d, u);
+    vector u = normalize(cross(d, side));
+    vector w = cross(d, u);
     float lat[] = array(60.0, 30.0, 0.0, 0.0, 30.0, 60.0);
     vector p[];
     for (int k = 0; k < 6; ++k) {
         vector o = k < 3 ? a : c;
-        float sgn = k < 3 ? -1.0 : 1.0, la = radians(lat[k]);
+        float sgn = k < 3 ? -1.0 : 1.0;
+        float la = radians(lat[k]);
         for (int j = 0; j < 16; ++j) {
             float t = 2.0 * PI * j / 16.0;
             push(p, o + sgn * r * sin(la) * d + r * cos(la) * (cos(t) * u + sin(t) * w));
@@ -222,12 +229,17 @@ void tri(string nm; int a; int b; int c) { face(nm, array(a, c, b)); }
 // per position, those within the tolerance of an earlier one sharing its point. The point number of each corner.
 function int[] welded(vector p[]; float tol) {
     vector seen[];
-    int ids[], corner[];
+    int ids[];
+    int corner[];
     foreach (vector q; p) {
         int found = -1;
         for (int i = 0; i < len(seen) && found < 0; ++i)
             if (distance(seen[i], q) <= tol) found = ids[i];
-        if (found < 0) { found = addpoint(0, q); push(seen, q); push(ids, found); }
+        if (found < 0) {
+            found = addpoint(0, q);
+            push(seen, q);
+            push(ids, found);
+        }
         push(corner, found);
     }
     return corner;
@@ -240,25 +252,35 @@ void hull_points(string nm; vector p[]) {
     int v[];
     resize(v, n);
     foreach (int i; int x; v) v[i] = -1;
-    for (int i = 0; i < n; ++i) for (int j = i + 1; j < n; ++j) for (int k = j + 1; k < n; ++k) {
-        vector nrm = cross(p[j] - p[i], p[k] - p[i]);
-        if (length(nrm) < 1e-12) continue;
-        nrm = normalize(nrm);
-        int above = 0, below = 0, keep = 1;
-        // The side of the edge j-k that point i is on, within the face's plane: a boundary edge has every point of
-        // the face on that side.
-        float side_i = dot(cross(p[k] - p[j], p[i] - p[j]), nrm);
-        for (int m = 0; m < n && keep; ++m) {
-            if (m == i || m == j || m == k) continue;
-            float d = dot(nrm, p[m] - p[i]);
-            if (d > 1e-5) above++;
-            else if (d < -1e-5) below++;
-            else if (m < i || dot(cross(p[k] - p[j], p[m] - p[j]), nrm) * side_i < 0.0) keep = 0;
+    for (int i = 0; i < n; ++i) {
+        for (int j = i + 1; j < n; ++j) {
+            for (int k = j + 1; k < n; ++k) {
+                vector nrm = cross(p[j] - p[i], p[k] - p[i]);
+                if (length(nrm) < 1e-12) continue;
+                nrm = normalize(nrm);
+                int above = 0;
+                int below = 0;
+                int keep = 1;
+                // The side of the edge j-k that point i is on, within the face's plane: a boundary edge has every
+                // point of the face on that side.
+                float side_i = dot(cross(p[k] - p[j], p[i] - p[j]), nrm);
+                for (int m = 0; m < n && keep; ++m) {
+                    if (m == i || m == j || m == k) continue;
+                    float d = dot(nrm, p[m] - p[i]);
+                    if (d > 1e-5) above++;
+                    else if (d < -1e-5) below++;
+                    else if (m < i || dot(cross(p[k] - p[j], p[m] - p[j]), nrm) * side_i < 0.0) keep = 0;
+                }
+                if (!keep || (above && below)) continue;
+                int corners[] = array(i, j, k);
+                foreach (int c; corners) {
+                    if (v[c] < 0) v[c] = addpoint(0, p[c]);
+                }
+                // Facing away from the others.
+                if (above) tri(nm, v[i], v[k], v[j]);
+                else tri(nm, v[i], v[j], v[k]);
+            }
         }
-        if (!keep || (above && below)) continue;
-        int corners[] = array(i, j, k);
-        foreach (int c; corners) if (v[c] < 0) v[c] = addpoint(0, p[c]);
-        if (above) tri(nm, v[i], v[k], v[j]); else tri(nm, v[i], v[j], v[k]);  // facing away from the others
     }
 }
 """
@@ -274,19 +296,24 @@ EXPLODE_VEX = """\
 
 // The body's attributes, read with point(), not @ bindings: a binding would add the ones a body lacks (mass,
 // computemass ...) to every body, at 0. point() reads 0 for a missing one; those whose default is not 0 are checked.
-int active = 1, autofit = 1, computemass = 1;
+int active = 1;
+int autofit = 1;
+int computemass = 1;
 float density = 1000.0;
 if (haspointattrib(0, "active")) active = point(0, "active", @ptnum);
 if (haspointattrib(0, "bullet_autofit")) autofit = point(0, "bullet_autofit", @ptnum);
 if (haspointattrib(0, "computemass")) computemass = point(0, "computemass", @ptnum);
 if (haspointattrib(0, "density")) density = point(0, "density", @ptnum);
-float mass = point(0, "mass", @ptnum), prim_radius = point(0, "bullet_radius", @ptnum);
+float mass = point(0, "mass", @ptnum);
+float prim_radius = point(0, "bullet_radius", @ptnum);
 float prim_length = point(0, "bullet_length", @ptnum);
-vector prim_s = point(0, "bullet_primS", @ptnum), prim_t = point(0, "bullet_primT", @ptnum);
+vector prim_s = point(0, "bullet_primS", @ptnum);
+vector prim_t = point(0, "bullet_primT", @ptnum);
 string rep = point(0, "bullet_georep", @ptnum);
 if (!chi("../explode") || active == 0) return;
 vector centre = chv("../explode_centre");
-float radius = ch("../explode_radius"), falloff = ch("../explode_falloff");
+float radius = ch("../explode_radius");
+float falloff = ch("../explode_falloff");
 float per_area = ch("../explode_impulse") * ch("../explode_scale");
 
 if (rep == "convexhull") {
@@ -302,7 +329,12 @@ if (rep == "convexhull") {
     // ss'), s = a + b + c, relative to o.
     vector o = 0;
     int count = 0;
-    foreach (int f; faces) foreach (int pt; primpoints(1, f)) { o += point(1, "P", pt); count++; }
+    foreach (int f; faces) {
+        foreach (int pt; primpoints(1, f)) {
+            o += point(1, "P", pt);
+            count++;
+        }
+    }
     o /= count;
     float volume = 0.0;
     vector first = 0;
@@ -311,14 +343,20 @@ if (rep == "convexhull") {
         int pts[] = primpoints(1, f);
         vector a = point(1, "P", pts[0]) - o;
         for (int k = 1; k + 1 < len(pts); ++k) {
-            vector b = point(1, "P", pts[k]) - o, c = point(1, "P", pts[k + 1]) - o, s = a + b + c;
+            vector b = point(1, "P", pts[k]) - o;
+            vector c = point(1, "P", pts[k + 1]) - o;
+            vector s = a + b + c;
             float det = dot(a, cross(b, c));
             volume += det / 6.0;
             first += det / 24.0 * s;
             second += det / 120.0 * (outerproduct(a, a) + outerproduct(b, b) + outerproduct(c, c) + outerproduct(s, s));
         }
     }
-    if (volume < 0.0) { volume = -volume; first = -first; second = -second; }  // the faces wound the other way
+    if (volume < 0.0) {  // the faces wound the other way
+        volume = -volume;
+        first = -first;
+        second = -second;
+    }
     vector offset = first / volume;
     vector com = o + offset;
     float m = density * volume;
@@ -339,7 +377,10 @@ if (rep == "convexhull") {
     foreach (int f; faces) {
         int pts[] = primpoints(1, f);
         vector p[];
-        foreach (int pt; pts) { vector q = point(1, "P", pt); push(p, q); }
+        foreach (int pt; pts) {
+            vector q = point(1, "P", pt);
+            push(p, q);
+        }
         int n = len(p);
         vector nrm = normalize(cross(p[1] - p[0], p[2] - p[0]));
         if (dot(nrm, centre - p[0]) * dot(nrm, com - p[0]) < 0.0) inside = 0;
@@ -348,12 +389,18 @@ if (rep == "convexhull") {
         for (int k = 0; k < n; ++k)
             if (dot(cross(p[(k + 1) % n] - p[k], foot - p[k]), nrm) < 0.0) within = 0;
         if (within) {
-            if (distance(centre, foot) < best) { best = distance(centre, foot); closest = foot; }
+            if (distance(centre, foot) < best) {
+                best = distance(centre, foot);
+                closest = foot;
+            }
         } else {
             for (int k = 0; k < n; ++k) {
                 vector e = p[(k + 1) % n] - p[k];
                 vector q = p[k] + clamp(dot(centre - p[k], e) / dot(e, e), 0.0, 1.0) * e;
-                if (distance(centre, q) < best) { best = distance(centre, q); closest = q; }
+                if (distance(centre, q) < best) {
+                    best = distance(centre, q);
+                    closest = q;
+                }
             }
         }
     }
@@ -368,7 +415,8 @@ if (rep == "convexhull") {
     float area = 0.0;
     foreach (int f; faces) {
         int pts[] = primpoints(1, f);
-        vector a = point(1, "P", pts[0]), fan = 0;
+        vector a = point(1, "P", pts[0]);
+        vector fan = 0;
         for (int k = 1; k + 1 < len(pts); ++k)
             fan += 0.5 * cross(point(1, "P", pts[k]) - a, point(1, "P", pts[k + 1]) - a);
         area += 0.5 * abs(dot(fan, dir));
@@ -385,12 +433,16 @@ matrix xform = primintrinsic(0, "packedfulltransform", pr);
 matrix3 rot = (matrix3)xform;  // the body's axes (rows)
 vector c = (centre - @P) * transpose(rot);  // the explosion in the body's frame
 float b[] = primintrinsic(0, "packedbounds", pr);
-vector lo = set(b[0], b[2], b[4]), hi = set(b[1], b[3], b[5]);
+vector lo = set(b[0], b[2], b[4]);
+vector hi = set(b[1], b[3], b[5]);
 int fit = autofit != 0;
 
 // The shape: its centre of mass, the point of its core nearest the explosion, its rounding radius (sphere, capsule).
-vector com = fit ? 0.5 * (lo + hi) : prim_t, half = 0.5 * (hi - lo), near;
-float rounding = 0.0, h = 0.0;
+vector com = fit ? 0.5 * (lo + hi) : prim_t;
+vector half = 0.5 * (hi - lo);
+vector near;
+float rounding = 0.0;
+float h = 0.0;
 if (rep == "box") {
     if (!fit) half = prim_s;
     near = clamp(c, com - half, com + half);
@@ -437,8 +489,10 @@ if (rep == "box") {
     m = density * 4.0 / 3.0 * PI * pow(rounding, 3);
     inertia = 0.4 * m * rounding * rounding * {1, 1, 1};
 } else {
-    float height = 2.0 * h, r2 = rounding * rounding;
-    float cylinder = density * PI * r2 * height, ball = density * 4.0 / 3.0 * PI * r2 * rounding;
+    float height = 2.0 * h;
+    float r2 = rounding * rounding;
+    float cylinder = density * PI * r2 * height;
+    float ball = density * 4.0 / 3.0 * PI * r2 * rounding;
     float across = cylinder * (3.0 * r2 + height * height) / 12.0 + 0.4 * ball * r2
                    + 0.125 * ball * (3.0 * rounding + 2.0 * height) * height;
     m = cylinder + ball;
@@ -639,7 +693,8 @@ class Bodies(JointNetworks):
         set_parm(wave, "snippet", VEX_FUNCTIONS + f"""\
 // The heights of b3CreateWaveMesh( {x_count}, {z_count}, {num(cell)}, {num(amplitude)}, {num(row_frequency)}, \
 {num(column_frequency)} ): the Grid's points run along x, then z.
-int ix = @ptnum % {int(x_count) + 1}, iz = @ptnum / {int(x_count) + 1};
+int ix = @ptnum % {int(x_count) + 1};
+int iz = @ptnum / {int(x_count) + 1};
 float omega_x = 2.0 * PI * {num(column_frequency)} * {num(cell)};
 float omega_z = 2.0 * PI * {num(row_frequency)} * {num(cell)};
 @P.y = {num(amplitude)} * sin(omega_x * ix) * sin(omega_z * iz);
@@ -673,7 +728,7 @@ float omega_z = 2.0 * PI * {num(row_frequency)} * {num(cell)};
         if height:
             last = create(self.geo, "attribwrangle", f"{name}_height")
             last.setInput(0, grid)
-            set_parm(last, "snippet", f"float x = @P.x, z = @P.z;\n@P.y = {height};\n")
+            set_parm(last, "snippet", f"float x = @P.x;\nfloat z = @P.z;\n@P.y = {height};\n")
         return self._mesh_piece(name, last, **place)
 
     def box_mesh(self, name, centre, extent, inward=False, **place):
@@ -765,11 +820,12 @@ float omega_z = 2.0 * PI * {num(row_frequency)} * {num(cell)};
                            if not configurable(name) for t, lit in [vex_literal(value)])
 
         def header(offset, number):
+            index = "@ptnum" if offset == 0 else f"@ptnum + {offset}"
             return f"""\
 // One Box3D body for each point: its position, turn, colour and velocities. Its shape and settings are the Box3D
 // Configure's, picked by the point group `static` or `kinematic` a body is in.
 {VEX_FUNCTIONS}
-s@name = sprintf("{tag}%d", @ptnum + {offset});
+s@name = sprintf("{tag}%d", {index});
 p@orient = {{0, 0, 0, 1}};
 v@Cd = {vec(cd)};
 v@v = {{0, 0, 0}};

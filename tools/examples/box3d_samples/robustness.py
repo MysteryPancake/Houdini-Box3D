@@ -16,7 +16,8 @@ def high_mass_ratio_1(s):
 // Three pyramids of ten light boxes (density 1), each topped by a heavy box: density 100, 200, 300.
 float extent = 1.0;
 // Each pyramid is 55 boxes in rows of 10 down to 1: take the rows off the pyramid's own number until it falls inside one.
-int j = @ptnum / 55, i = @ptnum % 55;
+int j = @ptnum / 55;
+int i = @ptnum % 55;
 int count = 10;
 float offset = -20.0 * extent + 2.0 * (count + 1.0) * extent * j;
 float y = extent;
@@ -47,7 +48,8 @@ def tiny_pyramid(s):
 float e = 0.025;
 int baseCount = 30;
 // Row i has baseCount - i boxes: take the rows off ptnum until it falls inside one.
-int i = 0, k = @ptnum;
+int i = 0;
+int k = @ptnum;
 while (k >= baseCount - i) {
     k -= baseCount - i;
     i++;
@@ -65,10 +67,12 @@ def overlap_recovery(s):
     b.stream("boxes", b.box("boxes", 0.5, 0.5, 0.5), """\
 // A pyramid four wide whose boxes overlap by a quarter of their size: the solver pushes them apart.
 int baseCount = 4;
-float overlap = 0.25, extent = 0.5;
+float overlap = 0.25;
+float extent = 0.5;
 float fraction = 1.0 - overlap;
 // Row i has baseCount - i boxes: take the rows off ptnum until it falls inside one.
-int i = 0, k = @ptnum;
+int i = 0;
+int k = @ptnum;
 while (k >= baseCount - i) {
     k -= baseCount - i;
     i++;
@@ -91,7 +95,8 @@ def overflow_color_pile(s):
 // Five rings of five small boxes around the hub, each just touching it, alternate rings turned half a slot.
 float half = 0.2;
 float ringRadius = 0.5 + half - 0.03;
-int ring = @ptnum / 5, slot = @ptnum % 5;
+int ring = @ptnum / 5;
+int slot = @ptnum % 5;
 float thetaOffset = (ring & 1) ? PI / 5.0 : 0.0;
 float theta = thetaOffset + 2.0 * PI * slot / 5.0;
 v@P = set(ringRadius * cos(theta), half + 0.05 + 0.5 * ring, ringRadius * sin(theta));
@@ -155,8 +160,10 @@ def bricard_linkage(s):
     b.ground(20.0)
     b.stream("bars", b.box("bars", 1.0, 1.0, 1.0), f"""// Bar i runs along the edge from corner i to corner i + 1: the unit box scaled to half {num(0.5 * a + h)} along the
 // edge and {num(h)} across it, centred on the edge. Bar 0 is static.
-float a = {num(a)}, h = {num(h)};
-vector p1 = v@P, p2 = point(0, "P", (@ptnum + 1) % 6);
+float a = {num(a)};
+float h = {num(h)};
+vector p1 = v@P;
+vector p2 = point(0, "P", (@ptnum + 1) % 6);
 vector d = p2 - p1;
 v@scale = set(d.x != 0.0 ? 0.5 * a + h : h, d.y != 0.0 ? 0.5 * a + h : h, d.z != 0.0 ? 0.5 * a + h : h);
 v@P = {{{', '.join(num(c) for c in origin)}}} + 0.5 * (p1 + p2);

@@ -23,9 +23,11 @@ def large_pyramid(s):
     b.ground(400.0, note="b3MakeBoxHull( 400, 1, 400 ) at (0, -1, 0): the same as Sample::AddGroundBox( 400 )")
     b.stream("boxes", b.box("boxes", 0.5, 0.5, 0.5), f"""\
 // A pyramid of unit boxes, {count} on the bottom row: {count * (count + 1) // 2} bodies.
-float h = 0.5, shift = h;
+float h = 0.5;
+float shift = h;
 // Row i has {count} - i boxes: take the rows off ptnum until it falls inside one.
-int i = 0, k = @ptnum;
+int i = 0;
+int k = @ptnum;
 while (k >= {count} - i) {{
     k -= {count} - i;
     i++;
@@ -48,17 +50,21 @@ def wide_pyramid(s):
 // A stepped pyramid of 2 m boxes (each 0.975 half extent), {height} layers, every other layer shifted half a box
 // and 0.5 m apart vertically.
 int height = {height};
-float boxSize = 2.0, separation = 0.5, half = 0.5 * boxSize;
+float boxSize = 2.0;
+float separation = 0.5;
+float half = 0.5 * boxSize;
 // Layer i is a square of height - (i + 1) / 2 - i / 2 boxes a side, rows of j then k: take the layers off ptnum
 // until it falls inside one.
-int i = 0, n = @ptnum;
+int i = 0;
+int n = @ptnum;
 int side = height - (i + 1) / 2 - i / 2;
 while (n >= side * side) {{
     n -= side * side;
     i++;
     side = height - (i + 1) / 2 - i / 2;
 }}
-int j = i / 2 + n / side, k = i / 2 + n % side;
+int j = i / 2 + n / side;
+int k = i / 2 + n % side;
 float x = -height + boxSize * j + ((i & 1) ? half : 0.0);
 float y = 1.0 + (boxSize + separation) * i;
 float z = -height + boxSize * k + ((i & 1) ? half : 0.0);
@@ -78,12 +84,15 @@ def many_pyramids(s):
     b.stream("boxes", b.box("boxes", extent, extent, extent), f"""\
 // {rows} x {columns} pyramids of {base} boxes on the bottom row, {rows * columns * base * (base + 1) // 2} bodies.
 int baseCount = {base};
-float extent = {num(extent)}, groundExtent = {num(ground)};
+float extent = {num(extent)};
+float groundExtent = {num(ground)};
 float baseWidth = 2.0 * extent * baseCount;
 float deltaZ = 2.0 * (groundExtent - 2.0 * extent) / ({rows} - 1.0);
 // Each pyramid is {base * (base + 1) // 2} boxes: the pyramids go along x (column), then along z (row).
-int pyramid = @ptnum / {base * (base + 1) // 2}, k = @ptnum % {base * (base + 1) // 2};
-int row = pyramid / {columns}, column = pyramid % {columns};
+int pyramid = @ptnum / {base * (base + 1) // 2};
+int k = @ptnum % {base * (base + 1) // 2};
+int row = pyramid / {columns};
+int column = pyramid % {columns};
 float baseZ = -groundExtent + 2.0 * extent + row * deltaZ;
 float centerX = -groundExtent + column * (baseWidth + 2.0 * extent) + 2.0 * extent;
 // Row i of a pyramid has baseCount - i boxes: take the rows off k until it falls inside one.
@@ -107,7 +116,8 @@ def joint_grid(s):
     b.stream("balls", b.sphere("balls", 0.4), f"""\
 // A {n} x {n} grid of spheres hanging in the xy plane: column k at x = k, row i at y = -i. The top row
 // (i = 0) is static.
-int k = @ptnum / {n}, i = @ptnum % {n};
+int k = @ptnum / {n};
+int i = @ptnum % {n};
 v@P = set(float(k), -float(i), 0.0);
 if (i == 0) i@group_static = 1;
 """, n * n, cd=(0.4, 0.65, 0.9), note="radius 0.4, category 2 and mask ~2: the spheres never collide with each other",
@@ -147,7 +157,9 @@ def falling_boxes(s):
     b.stream("boxes", b.box("boxes", 0.5, 0.5, 0.5), f"""\
 // {n} layers of 8 x 8 boxes spaced 2 m apart, the lowest 2.5 m up, all falling at once.
 float a = 0.5;
-int i = @ptnum / 64, j = @ptnum / 8 % 8, k = @ptnum % 8;
+int i = @ptnum / 64;
+int j = @ptnum / 8 % 8;
+int k = @ptnum % 8;
 v@P = set(-16.0 * a + 4.0 * a * j, 4.0 * a * i + 5.0 * a, -16.0 * a + 4.0 * a * k);
 """, n * 64, cd=(0.9, 0.6, 0.2))
     return finish(s, b, about=f"""\
@@ -162,7 +174,9 @@ def candy_cups(s):
     b.stream("cups", b.cup("cups", 0.6, 0.0, 0.95, 1.0, 8),
              """\
 // 16 layers of 16 x 16 cups 2.5 m apart, one metre a layer.
-int i = @ptnum / 256, j = @ptnum / 16 % 16, k = @ptnum % 16;
+int i = @ptnum / 256;
+int j = @ptnum / 16 % 16;
+int k = @ptnum % 16;
 v@P = set(-10.0 + 2.5 * j, 1.0 * i, -10.0 + 2.5 * k);
 """, 16 ** 3, cd=(0.85, 0.45, 0.3))
     return finish(s, b, about="""\
@@ -178,8 +192,11 @@ def convex_pile(s):
                                                    "from a fixed LCG (seed 42), the same for every rock"),
              """\
 // 80 layers of 8 x 8 rocks, 4 m apart: a grid tall enough to collapse into a pile.
-float amplitude = 2.0, scatter = 2.0 * amplitude;
-int layer = @ptnum / 64, z = @ptnum / 8 % 8, x = @ptnum % 8;
+float amplitude = 2.0;
+float scatter = 2.0 * amplitude;
+int layer = @ptnum / 64;
+int z = @ptnum / 8 % 8;
+int x = @ptnum % 8;
 v@P = set((x - 4.0) * scatter, amplitude + 2.0 * amplitude * layer, (z - 4.0) * scatter);
 """, 80 * 64, cd=(0.55, 0.6, 0.65))
     return finish(s, b, about="""\
@@ -195,9 +212,11 @@ def thin_box_drop(b, grid, first, spacing):
 // A {grid} x {grid} grid {num(spacing)} m apart over the mesh, 5 m up, each with random starting velocities: v within
 // 1 m/s and w within 5 rad/s on each axis (rand() of the body's index).
 int index = @ptnum;
-int i = index / {grid}, j = index % {grid};
+int i = index / {grid};
+int j = index % {grid};
 v@P = set({num(first)} + {num(spacing)} * i, 5.0, {num(first)} + {num(spacing)} * j);
-vector r = rand(index), s = rand(index + 0.5);  // three random numbers each
+vector r = rand(index);
+vector s = rand(index + 0.5);  // three random numbers each
 v@v = 2.0 * r - 1.0;
 v@w = 10.0 * s - 5.0;
 v@Cd = hsvtorgb(set(index / {float(grid * grid)}, 0.55, 0.95));
@@ -315,7 +334,10 @@ i@group_sphere = prop && !((i@tile / 8) & 1);
 // (fast enough to need continuous collision). Body n has the shape n % 3: sphere, capsule, cube.
 int index = 3 * @ptnum + SHAPE;  // the body's number: this stream makes every third
 float y = fit01(rand(index), 2.0, 6.0);
-if (index % 20 == 0) {{ y = 20.0; v@v = {{0, -80, 0}}; }}
+if (index % 20 == 0) {{
+    y = 20.0;
+    v@v = {{0, -80, 0}};
+}}
 v@P = set({num(offset)} + {num(spacing)} * (index / {body_grid}), y, {num(offset)} + {num(spacing)} * (index % {body_grid}));
 vector spin = rand(index + 0.37);  // three random numbers
 v@w = fit01(spin, {{-2, -2, -2}}, {{2, 2, 2}});
@@ -323,7 +345,7 @@ ORIENT
 """
 
     def shape_loop(k, orient):
-        return loop.replace("SHAPE", str(k)).replace("ORIENT", orient)
+        return loop.replace(" + SHAPE", f" + {k}" if k else "").replace("ORIENT", orient)
 
     bodies = body_grid * body_grid
     b.stream("spheres", b.sphere("spheres", 0.3), shape_loop(0, ""), len(range(0, bodies, 3)), cd=(0.9, 0.6, 0.2))
@@ -405,11 +427,16 @@ def spinner(s):
              note="a bar 12.2 m long on a motor at its middle, friction 0, no sleeping", friction=0.0, enablesleep=0)
     b.stream("balls", b.sphere("balls", 0.2), f"""\
 // 1500 small balls in a grid from the cylinder's low side, filling z, then x, then y, as the sample does.
-float spacing = 0.55, yStart = 2.0, radius = 0.2;
+float spacing = 0.55;
+float yStart = 2.0;
+float radius = 0.2;
 float chordHalfWidth = sqrt({num(radius * radius)} - ({num(y_center)} - yStart) * ({num(y_center)} - yStart));
-float xLimit = chordHalfWidth - 2.0 * spacing, zLimit = {num(half_depth)} - 2.0 * radius;
+float xLimit = chordHalfWidth - 2.0 * spacing;
+float zLimit = {num(half_depth)} - 2.0 * radius;
 // A row along z holds {balls_z} balls, a layer {balls_x} rows along x.
-int iz = @ptnum % {balls_z}, ix = @ptnum / {balls_z} % {balls_x}, iy = @ptnum / {balls_z * balls_x};
+int iz = @ptnum % {balls_z};
+int ix = @ptnum / {balls_z} % {balls_x};
+int iy = @ptnum / {balls_z * balls_x};
 v@P = set(-xLimit + spacing * ix, yStart + spacing * iy, -zLimit + spacing * iz);
 """, 1500, cd=(0.4, 0.65, 0.9), note="radius 0.2, density 0.25, friction 0.1, bounce 0.1", density=0.25, friction=0.1,
              bounce=0.1)
@@ -457,7 +484,9 @@ i@group_kinematic = 1;
 """, cd=(0.55, 0.6, 0.65), note="40 hulls on one kinematic body")
     b.stream("cubes", b.box("cubes", a, a, a), f"""\
 // A {grid} x {grid} x {grid} block of cubes {num(4 * a)} m apart inside the drum.
-int i = @ptnum / {grid * grid}, j = @ptnum / {grid} % {grid}, k = @ptnum % {grid};
+int i = @ptnum / {grid * grid};
+int j = @ptnum / {grid} % {grid};
+int k = @ptnum % {grid};
 v@P = set({num(-2 * a * grid)} + {num(4 * a)} * i, {num(-2 * a * grid + 21)} + {num(4 * a)} * j,
           {num(-2 * a * grid)} + {num(4 * a)} * k);
 """, grid ** 3, cd=(0.85, 0.45, 0.3), note=f"b3MakeBoxHull( {num(a)}, {num(a)}, {num(a)} )")
@@ -484,7 +513,9 @@ def junkyard(s):
                                                             "Fibonacci lattice, the same for every rock"),
              f"""\
 // {layers} layers of 21 x 21 rocks, 4 m apart, from 25 m up.
-int y = @ptnum / 441, x = @ptnum / 21 % 21, z = @ptnum % 21;
+int y = @ptnum / 441;
+int x = @ptnum / 21 % 21;
+int z = @ptnum % 21;
 v@P = set(-40.0 + 4.0 * x, 4.0 * y + 25.0, -40.0 + 4.0 * z);
 """, layers * 441, cd=(0.6, 0.5, 0.4))
     b.stream("pusher", b.cylinder("pusher", 24.0, 4.0, 0.0, 16), f"""\
@@ -512,7 +543,9 @@ def chains(s):
     b.stream("links", b.capsule("links", extent, 0.125), f"""\
 // {grid} x {grid} chains 2 m apart, each {links} capsule links hanging down from y = 3.5: the top link static, the
 // others dynamic. Chain c's links are chain<c>_0 (top) to chain<c>_{links - 1}; the bottom one takes the wind.
-int row = @ptnum / {links} / {grid}, column = @ptnum / {links} % {grid}, i = @ptnum % {links};
+int row = @ptnum / {links} / {grid};
+int column = @ptnum / {links} % {grid};
+int i = @ptnum % {links};
 v@P = set(-{grid}.0 + 2.0 * row, (1.0 - 2.0 * i) * {num(extent)} + 3.0, -{grid}.0 + 2.0 * column);
 s@name = sprintf("chain%d_%d", row * {grid} + column, i);
 if (i == 0) i@group_static = 1;
@@ -598,7 +631,9 @@ def destruction(s):
 int frame = int(@Frame) - 1;
 int batch = frame / {every};
 int cell = batch * {n ** 3} + @ptnum;
-int i = @ptnum / {n * n}, j = @ptnum / {n} % {n}, k = @ptnum % {n};
+int i = @ptnum / {n * n};
+int j = @ptnum / {n} % {n};
+int k = @ptnum % {n};
 v@P = set(2.0 * i - {n} + 1.0, 2.0 * j + 1.0, 2.0 * k - {n} + 1.0) * {num(a)};
 i@rbdbullet_emit = frame == 0 ? 0 : 1;
 if (rand(cell) < 0.5) i@group_empty = 1;
@@ -643,7 +678,8 @@ def large_world(s):
     b = Bodies(s.tag, {"rbdbullet_emit": 0})
     b.stream("floor", b.box("floor", 0.5 * cell, 0.25, 0.5 * cell), f"""\
 // A {grid} x {grid} floor of static boxes, a body each, {num(cell)} m square and 0.5 m thick, their middles at y = 0.
-int i = @ptnum / {grid}, j = @ptnum % {grid};
+int i = @ptnum / {grid};
+int j = @ptnum % {grid};
 v@P = set({num(-half_span)} + (i + 0.5) * {num(cell)}, 0.0, {num(-half_span)} + (j + 0.5) * {num(cell)});
 i@group_static = 1;
 """, grid * grid, cd=(0.55, 0.6, 0.65), note="invokeContactCreation on each (the solver's statics act so)")
@@ -685,7 +721,8 @@ def sleep(s):
     b.stream("boxes", b.box("boxes", 0.5, 0.5, 0.5), f"""\
 // CreateSleepPyramid: {SLEEP_PYRAMIDS} pyramids of unit boxes in a row along x, {SLEEP_BASE} on the bottom row
 // ({per_pyramid} bodies each), {num(pitch)} m apart. Each pyramid's first box (bottom left) is its body A.
-int pyramid = @ptnum / {per_pyramid}, n = @ptnum % {per_pyramid};
+int pyramid = @ptnum / {per_pyramid};
+int n = @ptnum % {per_pyramid};
 float centre_x = {num(-0.5 * span)} + pyramid * {num(pitch)} - {num(0.5 * base_width)};
 // Row i has {SLEEP_BASE} - i boxes: take the rows off n until it falls inside one.
 int i = 0;

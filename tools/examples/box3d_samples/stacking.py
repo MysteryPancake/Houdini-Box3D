@@ -17,7 +17,8 @@ def card_house(s):
         rows.append((3 * pairs - 1, f"""\
 // Row {row}: {pairs} pairs of leaning cards, a flat card across the top of each pair but the last.
 int pairs = {pairs};
-int pair = @ptnum / 3, slot = @ptnum % 3;
+int pair = @ptnum / 3;
+int slot = @ptnum % 3;
 if (pair == pairs - 1) slot += 1;  // the last pair has no flat card
 float z = {num(0.175 * row)} + pair * 0.35;
 float y = {num(0.18 + row * 0.37)};
@@ -129,7 +130,8 @@ def jenga_stack(s):
     b.ground(20.0)
     b.stream("blocks", b.box("blocks", 1.0, 0.1, 0.1), """\
 // 30 layers of two blocks, each layer turned 90 degrees from the one below.
-float h = 1.0, r = 0.1;
+float h = 1.0;
+float r = 0.1;
 int i = @ptnum / 2;
 float sign = @ptnum % 2 == 0 ? 1.0 : -1.0;  // the two blocks of a layer sit on either side
 float alpha = (i & 1) == 1 ? 0.0 : 0.5 * PI;
@@ -155,7 +157,8 @@ def dominoes(s):
 int ring = @ptnum / 181;
 float alpha = 2.0 * (@ptnum % 181);
 float radius = 7.0 + 1.1 * ring;
-float c = cos(radians(alpha)), sn = sin(radians(alpha));
+float c = cos(radians(alpha));
+float sn = sin(radians(alpha));
 vector normal = set(c, 0.0, sn);
 v@P = set(radius * c, 0.8, radius * sn) - alpha / 630.0 * normal;
 p@orient = quaternion(-radians(alpha), {{0, 1, 0}});
@@ -289,7 +292,8 @@ def pyramid_2d(s):
 float a = {num(a)};
 int size = {size};
 // Row r has size - r boxes: take the rows off ptnum until it falls inside one.
-int row = 0, column = @ptnum;
+int row = 0;
+int column = @ptnum;
 while (column >= size - row) {{
     column -= size - row;
     row++;

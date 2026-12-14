@@ -103,7 +103,7 @@ def test_bad_input():
         # Named on the primitives alone, as unpacked geometry is.
         def rename(node):
             set_parm(node, ["class"], 1)
-            set_parm(node, ["snippet"], f'removepointattrib(0, "name"); if (s@name != "{names[0]}") s@name = "dupe";')
+            set_parm(node, ["snippet"], f'removepointattrib(0, "name");\nif (s@name != "{names[0]}") s@name = "dupe";')
 
         source = unpacked(packed_boxes("bad_dupe_prims", [GROUND, {"size": (1, 1, 1), "center": (0, 2, 0)},
                                                           {"size": (1, 1, 1), "center": (3, 2, 0)}])[0])
@@ -160,7 +160,7 @@ def test_large_scene():
     set_parm(pts, ["snippet"], (
         f"int n = 0;\nfor (int k = 0; k < {ny}; k++) for (int j = 0; j < {nz}; j++) for (int i = 0; i < {nx}; i++) {{\n"
         "  vector p = set(i - 9.5, 0.6 + k * 1.05, j - 9.5) + 0.05 * (rand(set(i, j, k)) - 0.5);\n"
-        '  int pt = addpoint(0, p); setpointattrib(0, "name", pt, sprintf("p%d", n)); n++;\n}'))
+        '  int pt = addpoint(0, p);\n  setpointattrib(0, "name", pt, sprintf("p%d", n));\n  n++;\n}'))
     box = create(geo, "box")
     set_parm(box, ["size"], (0.8, 0.8, 0.8))
     copy = create(geo, "copytopoints")

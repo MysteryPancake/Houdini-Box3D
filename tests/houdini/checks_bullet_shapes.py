@@ -726,7 +726,7 @@ def irregular_piece_sop(name, which):
             set_parm(box, ["size"], (2.0, 1.0, 1.0))
             src = create(geo, "attribwrangle")
             src.setInput(0, box)
-            set_parm(src, ["snippet"], "if (@P.y > 0) @P.z = 0.25; @P = @P * qconvert(radians(set(20, 0, 0)));")
+            set_parm(src, ["snippet"], "if (@P.y > 0) @P.z = 0.25;\n@P = @P * qconvert(radians(set(20, 0, 0)));")
         asm = create(geo, "assemble")
         asm.setInput(0, src)
         set_parm(asm, ["pack_geo", "packgeo", "pack"], 1)
@@ -927,7 +927,7 @@ def spin_reach(kind, computecom, frames=48):
     if kind == "box3d" and PORTED != "dop":  # what RBD Packed Object's parameters would write, on the point
         wr = hou.node(path)
         set_parm(wr, ["snippet"], wr.parm("snippet").eval() +
-                 f" i@computecom = {computecom}; v@w = set(0, radians(171.887), 0);")
+                 f" i@computecom = {computecom};\nv@w = set(0, radians(171.887), 0);")
         dop = solver_net(f"computecom_{kind}_{computecom}", path, gravity=(0, 0, 0))
     else:
         dop = new_dopnet(f"computecom_{kind}_{computecom}")
@@ -977,7 +977,7 @@ def com_bar_scene(tag, extra=None):
     wr = create(geo, "attribwrangle", "attributes")
     wr.setInput(0, pack)
     set_parm(wr, ["class"], 2)
-    set_parm(wr, ["snippet"], 's@name = "bar"; i@active = 1;')
+    set_parm(wr, ["snippet"], 's@name = "bar";\ni@active = 1;')
     last, names = wr, []
     if extra:
         path, names = packed_boxes(tag + "_extra", extra)
@@ -1005,7 +1005,7 @@ def _com_bar_net(tag, path, names, case, force):
     """com_bar_run's scene on the Solver SOP. What RBD Packed Object's parameters would write goes on the points."""
     attrs = "i@computecom = 1;"
     if case == "spin":
-        attrs += " v@v = {1, 0, 0}; v@w = set(0, radians(171.887), 0);"
+        attrs += " v@v = {1, 0, 0};\n v@w = set(0, radians(171.887), 0);"
     path = append_sop(path, "attribwrangle", lambda n: set_parm(n, ["snippet"], attrs))
     still = None if case in ("pin", "glue") else (0, 0, 0)
     if case == "pin":
@@ -1030,7 +1030,7 @@ def com_bar_run(tag, kind, case):
         extra = [{"size": (1, 1, 1), "center": (-0.5, 0, 0), "attrs": {"active": 1}},
                  dict(GROUND, center=(0, -3.5, 0), attrs={"active": 0})]
     path, names = com_bar_scene(tag + "_geo", extra)
-    force = "v@force = {0, 20000, 0}; v@torque = {0, 0, 2000};"
+    force = "v@force = {0, 20000, 0};\nv@torque = {0, 0, 2000};"
     if kind == "box3d" and PORTED != "dop":
         return step(_com_bar_net(tag, path, names, case, force), 36 if case == "glue" else 24, com_bar_state)
     dop = new_dopnet(tag)
@@ -1166,7 +1166,7 @@ def _group_connected_ball(kind, option, attr):
     piece = create(geo, "attribwrangle", "piece")
     piece.setInput(0, pack)
     set_parm(piece, ["class"], 2)
-    set_parm(piece, ["snippet"], 's@name = "piece"; i@active = 0;' + ("" if attr is None else f" i@bullet_groupconnected = {attr};"))
+    set_parm(piece, ["snippet"], 's@name = "piece";\ni@active = 0;' + ("" if attr is None else f" i@bullet_groupconnected = {attr};"))
     display(piece)
     ball = {"size": (0.4, 0.4, 0.4), "center": (0, 3, 0), "attrs": {"bullet_georep": "sphere"}}
     if kind == "box3d" and PORTED != "dop":
@@ -1232,7 +1232,7 @@ def _group_connected_pair(kind):
     piece = create(geo, "attribwrangle", "pieces")
     piece.setInput(0, copies)
     set_parm(piece, ["class"], 2)
-    set_parm(piece, ["snippet"], 's@name = @ptnum == 0 ? "a" : "b"; i@active = 0; i@bullet_groupconnected = @ptnum == 0;')
+    set_parm(piece, ["snippet"], 's@name = @ptnum == 0 ? "a" : "b";\ni@active = 0;\ni@bullet_groupconnected = @ptnum == 0;')
     display(piece)
     drops = [{"size": (0.4, 0.4, 0.4), "center": (x, 3, 0), "attrs": {"bullet_georep": "sphere"}} for x in (-6.0, 6.0)]
     if kind == "box3d" and PORTED != "dop":

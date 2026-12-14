@@ -198,8 +198,12 @@ foreach (int i; f) push(tris, normalize(c[i]));
 for (int level = 0; level < {subdivisions}; ++level) {{
     vector next[];
     for (int i = 0; i < len(tris); i += 3) {{
-        vector a = tris[i], b = tris[i + 1], cc = tris[i + 2];
-        vector ab = normalize(a + b), bc = normalize(b + cc), ca = normalize(cc + a);
+        vector a = tris[i];
+        vector b = tris[i + 1];
+        vector cc = tris[i + 2];
+        vector ab = normalize(a + b);
+        vector bc = normalize(b + cc);
+        vector ca = normalize(cc + a);
         push(next, array(a, ab, ca, ab, b, bc, ca, bc, cc, ab, bc, ca));
     }}
     tris = next;

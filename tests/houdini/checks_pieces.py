@@ -38,7 +38,7 @@ def _cubes_vex(cubes):
             lines.append(f"push(pts{i}, addpoint(0, set({p[0]!r}, {p[1]!r}, {p[2]!r})));")
         for q in range(6):
             idx = ", ".join(f"pts{i}[{_QUADS[4 * q + j]}]" for j in range(4))
-            lines.append(f"{{ int f = addprim(0, \"poly\", array({idx})); setprimattrib(0, \"name\", f, \"{name}\");")
+            lines.append(f"{{ int f = addprim(0, \"poly\", array({idx}));\nsetprimattrib(0, \"name\", f, \"{name}\");")
             for a in names:
                 lines.append(f'  setprimattrib(0, "{a}", f, {attrs[a]!r});')
             lines.append("}")
@@ -66,9 +66,9 @@ def _slide(tag, copies=1, runs=1):
     simulated that many times in fresh solver nodes; later runs find the source's summary and hulls already cached, so
     they build the pieces without reading the geometry. {(run, point name): distance}, and the solver's messages."""
     geo = new_geo(tag + "_geo")
-    plain = _body(geo, "plain", [("cube", (0.0, 0.0, 0.0), 0.2, {})], "@P = {0, 0.21, -2}; v@v = {3, 0, 0};")
+    plain = _body(geo, "plain", [("cube", (0.0, 0.0, 0.0), 0.2, {})], "@P = {0, 0.21, -2};\nv@v = {3, 0, 0};")
     slick = _body(geo, "slick", [("cube", (0.0, 0.0, 0.0), 0.2, {"friction": 0.0})],
-                  "@P = {0, 0.21, 0}; v@v = {3, 0, 0};")
+                  "@P = {0, 0.21, 0};\nv@v = {3, 0, 0};")
     last = slick
     if copies > 1:
         spots = create(geo, "attribwrangle", "spots")
@@ -79,7 +79,7 @@ def _slide(tag, copies=1, runs=1):
         copy.setInput(1, spots)
         names = create(geo, "attribwrangle", "instance_names")
         names.setInput(0, copy)
-        set_parm(names, ["snippet"], 's@name = sprintf("slick%d", @ptnum); v@v = {3, 0, 0};')
+        set_parm(names, ["snippet"], 's@name = sprintf("slick%d", @ptnum);\nv@v = {3, 0, 0};')
         last = names
     both = merge(geo, [plain, last], "bodies")
     display(both)
@@ -208,7 +208,7 @@ i@collision_categorybits = s@name == "hole" ? 2 : -1;
         set_parm(pack, ["nameattribute"], "body")
     floor = create(geo, "attribwrangle", "floor_point")
     floor.setInput(0, pack)
-    set_parm(floor, ["snippet"], 's@name = "floor"; s@bullet_georep = "concave"; i@active = 0;')
+    set_parm(floor, ["snippet"], 's@name = "floor";\ns@bullet_georep = "concave";\ni@active = 0;')
     display(floor)
     kinds = {p.type().name() for p in floor.geometry().prims()}
     cubes_path, names = configured_boxes(tag + "_cubes", [

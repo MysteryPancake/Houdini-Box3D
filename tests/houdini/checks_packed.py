@@ -391,7 +391,7 @@ def test_instances_differ():
     pts = create(geo, "attribwrangle", "points")
     set_parm(pts, ["class"], 0)
     set_parm(pts, ["snippet"], (
-        'addpointattrib(0, "name", ""); addpointattrib(0, "active", 1); addpointattrib(0, "scale", {1, 1, 1});\n'
+        'addpointattrib(0, "name", "");\naddpointattrib(0, "active", 1);\naddpointattrib(0, "scale", {1, 1, 1});\n'
         "for (int i = 0; i < 60; i++) {\n"
         "  float s = 1 + i % 3;\n"
         "  int pt = addpoint(0, set((i % 10) * 4.0 - 18.0, 2.0 + s, (i / 10) * 4.0 - 10.0));\n"
@@ -427,8 +427,8 @@ def test_rest_reset():
     set_parm(src, ["objpath1"], path)
     stale = create(geo, "attribwrangle", "stale_rest")
     stale.setInput(0, src)
-    set_parm(stale, ["snippet"], 'matrix m = ident(); rotate(m, radians(90), {0, 0, 1}); 4@restxform = m; '
-                                 'p@orient = {0, 0, 0, 1}; v@pivot = v@P;')
+    set_parm(stale, ["snippet"], 'matrix m = ident();\nrotate(m, radians(90), {0, 0, 1});\n4@restxform = m; '
+                                 'p@orient = {0, 0, 0, 1};\nv@pivot = v@P;')
     display(stale)
     net = solver_net("rest_reset", stale.path(), gravity=(0, 0, 0), box3d_object=True)
 
@@ -830,7 +830,7 @@ def test_packed_object_deforming_points():
         grow = create(geo, "attribwrangle", "grow")
         grow.setInput(0, point)
         set_parm(grow, ["class"], 2)  # points
-        set_parm(grow, ["snippet"], 'f@pscale = 0.5 + 0.1 * (@Frame - 1); s@name = "point";')
+        set_parm(grow, ["snippet"], 'f@pscale = 0.5 + 0.1 * (@Frame - 1);\ns@name = "point";')
         display(grow)
         dop = new_dopnet(f"po_def_point{on}")
         finish(dop, box3d_solver(dop, box3d_packed_object(dop, "pieces", grow.path(), bodytype=0, deforming=on)))
@@ -902,7 +902,7 @@ def test_deforming_concave_piece():
     pack.setInput(0, sink)
     attrs = create(geo, "attribwrangle", "attrs")
     attrs.setInput(0, pack)
-    set_parm(attrs, ["snippet"], 's@name = "floor"; i@active = 0; i@animated = 0; s@bullet_georep = "concave";')
+    set_parm(attrs, ["snippet"], 's@name = "floor";\ni@active = 0;\ni@animated = 0;\ns@bullet_georep = "concave";')
     display(attrs)
     box = {"size": (0.5, 0.5, 0.5), "center": (0, 0.25, 0)}
     if PORTED == "dop":
@@ -991,9 +991,9 @@ def test_animated_follows_source():
     0.05 a frame first moves a small free box on the same frame under both solvers (the size of a box without
     `pscale`), and with a source that never moves a free box thrown at it gets as close under both."""
     cases = (
-        ("fixed orient / pscale", "fixed", 2, dict(source_vex="p@orient = quaternion(radians(45), {0,1,0}); f@pscale = 2;")),
+        ("fixed orient / pscale", "fixed", 2, dict(source_vex="p@orient = quaternion(radians(45), {0,1,0});\nf@pscale = 2;")),
         ("changing orient / pscale", "changing", 2, dict(
-            source_vex="p@orient = quaternion(radians((@Frame - 1) * 3), {0,1,0}); f@pscale = 1 + 0.1 * (@Frame - 1);",
+            source_vex="p@orient = quaternion(radians((@Frame - 1) * 3), {0,1,0});\nf@pscale = 1 + 0.1 * (@Frame - 1);",
             moving_sop=False)),
         ("1000 pieces", "many", 1000, {}),
         ("Start Frame 5", "start", 2, dict(start=5, frames=17)),
@@ -1392,7 +1392,7 @@ def test_packed_object_attributes():
     set_parm(src, ["objpath1"], path)
     wr = create(geo, "attribwrangle", "orient_pscale")
     wr.setInput(0, src)
-    set_parm(wr, ["snippet"], "p@orient = quaternion(radians(90), {0, 1, 0}); f@pscale = 0.5;")
+    set_parm(wr, ["snippet"], "p@orient = quaternion(radians(90), {0, 1, 0});\nf@pscale = 0.5;")
     display(wr)
     dop = solver_net("po_bake", wr.path(), gravity=(0, 0, 0), box3d_object=True)
 

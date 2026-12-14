@@ -439,8 +439,8 @@ def cup_scene(tag, georep, cup_bounce=None, edit_vex=None, cup_active=0, kind=PO
     attrs.setInput(0, pack)
     bouncy = cup_bounce is not None
     bounce_vex = f" f@bounce = {cup_bounce};" if bouncy and kind == "sop" else ""
-    set_parm(attrs, ["snippet"], f's@name = "cup"; i@active = {cup_active}; i@animated = 0; s@bullet_georep = "{georep}"; '
-                                 'v@v = {0, 0, 0}; v@w = {0, 0, 0};' + bounce_vex)
+    set_parm(attrs, ["snippet"], f's@name = "cup";\ni@active = {cup_active};\ni@animated = 0;\ns@bullet_georep = "{georep}"; '
+                                 'v@v = {0, 0, 0};\nv@w = {0, 0, 0};' + bounce_vex)
     display(attrs)
     ball_attrs = {"active": 1, "bullet_georep": "sphere"}
     if bouncy and kind == "sop":
@@ -825,8 +825,8 @@ def torus_scene(tag, georep, flip_frame=None, kind=PORTED):
     pack.setInput(0, tor)
     attrs = create(geo, "attribwrangle", "attrs")
     attrs.setInput(0, pack)
-    set_parm(attrs, ["snippet"], f's@name = "torus"; i@active = 0; i@animated = 0; s@bullet_georep = "{georep}"; '
-                                 'v@v = {0, 0, 0}; v@w = {0, 0, 0};')
+    set_parm(attrs, ["snippet"], f's@name = "torus";\ni@active = 0;\ni@animated = 0;\ns@bullet_georep = "{georep}"; '
+                                 'v@v = {0, 0, 0};\nv@w = {0, 0, 0};')
     display(attrs)
     ball_path, names = packed_boxes(f"torus_{tag}_ball", [
         dict(GROUND, attrs={"active": 0, "bullet_georep": "box"}),

@@ -712,7 +712,7 @@ def test_solver_sop_deforming_fragments():
         set_parm(named, ["snippet"], f's@name = "{name}";')
         flags = create(geo, "attribwrangle", f"flags_{name}")
         flags.setInput(0, named)
-        set_parm(flags, ["snippet"], f"i@active = 0; i@deforming = {i};")
+        set_parm(flags, ["snippet"], f"i@active = 0;\ni@deforming = {i};")
         parts.append(flags)
     both = create(geo, "merge", "both")
     for i, part in enumerate(parts):

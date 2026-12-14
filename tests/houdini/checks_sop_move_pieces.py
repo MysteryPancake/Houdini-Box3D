@@ -27,9 +27,9 @@ def test_solver_sop_fast_transform():
             ("primitive name", False, "primitive", None, "", 1),
             ("primitive name, vertex normals", False, "primitive", "vertex", vertex_normals, 1),
             ("typed vector", False, "point", "point",
-             'v@up = {0, 1, 0}; setattribtypeinfo(0, "point", "up", "vector");', 0),
+             'v@up = {0, 1, 0};\nsetattribtypeinfo(0, "point", "up", "vector");', 0),
             ("typed vertex vector", False, "point", "vertex",
-             'v@up = {0, 1, 0}; setattribtypeinfo(0, "vertex", "up", "vector");', 0)):
+             'v@up = {0, 1, 0};\nsetattribtypeinfo(0, "vertex", "up", "vector");', 0)):
         tag = label.replace(",", "").replace(" ", "_")
         raw = new_geo(f"sop_fast_{tag}")
         box = create(raw, "box", "box")
@@ -101,7 +101,7 @@ def test_solver_sop_fast_transform():
                 last = src.parent().createNode("attribwrangle", "typed_vector")
                 last.setInput(0, src)
                 set_parm(last, ["class"], "point")
-                set_parm(last, ["snippet"], 'v@up = {0, 1, 0}; setattribtypeinfo(0, "point", "up", "vector");')
+                set_parm(last, ["snippet"], 'v@up = {0, 1, 0};\nsetattribtypeinfo(0, "point", "up", "vector");')
             elif extra:
                 last = src.parent().createNode("xform", "packed_xform")
                 last.setInput(0, src)
@@ -203,11 +203,11 @@ def test_solver_sop_fast_constraints():
         set_parm(extra, ["class"], "point")
         snippet = ('vector4 q = normalize(set(rand(@ptnum + 0.1) - 0.5, rand(@ptnum + 0.2) - 0.5, '
                    'rand(@ptnum + 0.3) - 0.5, rand(@ptnum + 0.4) + 0.2));\n'
-                   'p@local_orient = q; p@current_orient = qmultiply(q, q); v@untyped = @P;\n'
+                   'p@local_orient = q;\np@current_orient = qmultiply(q, q);\nv@untyped = @P;\n'
                    'setattribtypeinfo(0, "point", "local_orient", "quaternion");\n'
                    'setattribtypeinfo(0, "point", "current_orient", "quaternion");')
         if typed:
-            snippet += '\nv@up = {0, 1, 0}; setattribtypeinfo(0, "point", "up", "vector");'
+            snippet += '\nv@up = {0, 1, 0};\nsetattribtypeinfo(0, "point", "up", "vector");'
         set_parm(extra, ["snippet"], snippet)
         display(extra)
         sop = solver_sop(f"sop_fastcon_{tag}_solver", geometry=pieces, constraints=extra.path(), collision=ground)
@@ -454,9 +454,9 @@ def test_solver_sop_move_pieces_scale():
         for step, (first, second, want_path) in enumerate(steps):
             snippet = []
             for i, (name, scale) in enumerate(zip(names, (first, second))):
-                snippet.append(f'if (@ptnum == {i}) {{ s@name = "{name}"; v@pivot = {{{3 * i}, 2, 0}}; '
-                               f'v@P = {{{3 * i + 1}, 5, 2}}; p@orient = normalize({{0.3, -0.2, {0.5 + i}, 0.7}}); '
-                               f'v@w = {{1, 2, 3}}; v@v = {{4, 5, 6}}; v@scale = {{{", ".join(map(str, scale))}}}; }}')
+                snippet.append(f'if (@ptnum == {i}) {{ s@name = "{name}";\nv@pivot = {{{3 * i}, 2, 0}};\n'
+                               f'v@P = {{{3 * i + 1}, 5, 2}};\np@orient = normalize({{0.3, -0.2, {0.5 + i}, 0.7}});\n'
+                               f'v@w = {{1, 2, 3}};\nv@v = {{4, 5, 6}};\nv@scale = {{{", ".join(map(str, scale))}}}; }}')
             set_parm(template, ["snippet"], "\n".join(snippet))
             a, b = reference.geometry(), mover.geometry()
             worst = {}

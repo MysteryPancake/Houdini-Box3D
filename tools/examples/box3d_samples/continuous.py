@@ -1,6 +1,6 @@
 """Box3D's Continuous samples (samples/sample_continuous.cpp): fast bodies against thin and static shapes."""
 
-from .common import Bodies, Every, create, finish, num, sample, set_menu_token, set_parm, vec
+from .common import Bodies, Every, create, finish, num, sample, set_menu_token, set_parm
 
 SOURCE = "sample_continuous.cpp"
 
@@ -147,9 +147,11 @@ i@group_static = 1;
 // v within 1 m/s and w within 5 rad/s on each axis (rand() of the body's index). They collide with the mesh and walls only (collision_categorybits 2, collision_maskbits 1:
 // the sample's Collide off).
 int index = @ptnum;
-int i = index / {MESH_DROP_GRID}, j = index % {MESH_DROP_GRID};
+int i = index / {MESH_DROP_GRID};
+int j = index % {MESH_DROP_GRID};
 v@P = set(0.5 * (i - 0.5 * {MESH_DROP_GRID}), 5.0, 0.5 * (j - 0.5 * {MESH_DROP_GRID}));
-vector r = rand(index), s = rand(index + 0.5);  // three random numbers each
+vector r = rand(index);
+vector s = rand(index + 0.5);  // three random numbers each
 v@v = 2.0 * r - 1.0;
 v@w = 10.0 * s - 5.0;
 v@Cd = hsvtorgb(set(index / {float(MESH_DROP_GRID * MESH_DROP_GRID)}, 0.55, 0.95));
@@ -234,7 +236,9 @@ int n = 10;
 float phi = (1.0 + sqrt(5.0)) / 2.0;
 vector p[];
 for (int i = 0; i < n; ++i) {
-    float z = 1.0 - (2.0 * i + 1.0) / n, rxy = sqrt(1.0 - z * z), turn = 2.0 * PI * i / phi;
+    float z = 1.0 - (2.0 * i + 1.0) / n;
+    float rxy = sqrt(1.0 - z * z);
+    float turn = 2.0 * PI * i / phi;
     push(p, 0.25 * set(rxy * cos(turn), rxy * sin(turn), z) + {0, 1, -10});
 }
 hull_points("rock", p);

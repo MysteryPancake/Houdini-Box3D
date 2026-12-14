@@ -87,13 +87,13 @@ def _unpacked_geometry(name, kind):
         wr = create(geo, "attribwrangle", "points")
         wr.setInput(0, pack)
         set_parm(wr, ["class"], 0)  # detail
-        set_parm(wr, ["snippet"], "addpoint(0, {1, 3, 0}); addpoint(0, {3, 3, 0});")
+        set_parm(wr, ["snippet"], "addpoint(0, {1, 3, 0});\naddpoint(0, {3, 3, 0});")
         display(wr)
         return wr.path()
     if kind == "points":
         wr = create(geo, "attribwrangle", "points")
         set_parm(wr, ["class"], 0)  # detail
-        set_parm(wr, ["snippet"], "addpoint(0, {-1, 3, 0}); addpoint(0, {1, 3, 0});")
+        set_parm(wr, ["snippet"], "addpoint(0, {-1, 3, 0});\naddpoint(0, {1, 3, 0});")
         display(wr)
         return wr.path()
 
@@ -447,7 +447,7 @@ def static_tray_rest(shape_index, static=True, body_type_expression=None):
         open_top = create(geo, "attribwrangle")
         open_top.setInput(0, box)
         set_parm(open_top, ["class"], 1)
-        set_parm(open_top, ["snippet"], 'vector c = primuv(0, "P", @primnum, {0.5, 0.5, 0}); if (c.y > 1.9) removeprim(0, @primnum, 1);')
+        set_parm(open_top, ["snippet"], 'vector c = primuv(0, "P", @primnum, {0.5, 0.5, 0});\nif (c.y > 1.9) removeprim(0, @primnum, 1);')
         flip = create(geo, "reverse")
         flip.setInput(0, open_top)
         both = create(geo, "merge")
@@ -818,7 +818,7 @@ def _piece_rod(kind, how="packed"):
         pack.setInput(0, build)
         attrs = create(geo, "attribwrangle", "body")
         attrs.setInput(0, pack)
-        set_parm(attrs, ["snippet"], 's@name = "rod"; s@bullet_georep = "concave"; @P = {0, 0.8, 0};')
+        set_parm(attrs, ["snippet"], 's@name = "rod";\ns@bullet_georep = "concave";\n@P = {0, 0.8, 0};')
         display(attrs)
         net = solver_net(tag, attrs.path(), ground={}, data={"hullperconnected": 1} if how == "connected" else None)
     track = step(net, 72, lambda sim, f: point_attributes(sim, "pieces", "rod", ["P", "mass"]) if f == 72 else None)
@@ -933,7 +933,7 @@ def test_piece_shapes_glue():
             pack.setInput(0, _rod_geometry(geo, None, lump_scale=lump))
             body = create(geo, "attribwrangle", f"{side}_body")
             body.setInput(0, pack)
-            set_parm(body, ["snippet"], f's@name = "{side}"; s@bullet_georep = "concave"; i@active = 1; '
+            set_parm(body, ["snippet"], f's@name = "{side}";\ns@bullet_georep = "concave";\ni@active = 1;\n'
                                         f'@P = {{{x}, 0.75, 0}};')
             rods.append(body)
         both = merge(geo, rods, "rods")

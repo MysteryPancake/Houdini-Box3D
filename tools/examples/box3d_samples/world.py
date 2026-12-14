@@ -81,9 +81,11 @@ def far_pyramid(s):
     b.ground(400.0, note="b3MakeBoxHull( 400, 1, 400 ) at base + (0, -1, 0)")
     b.stream("boxes", b.box("boxes", 0.5, 0.5, 0.5), f"""\
 // A pyramid of unit boxes, {count} on the bottom row: {count * (count + 1) // 2} bodies.
-float h = 0.5, shift = h;
+float h = 0.5;
+float shift = h;
 // Row i has {count} - i boxes: take the rows off ptnum until it falls inside one.
-int i = 0, k = @ptnum;
+int i = 0;
+int k = @ptnum;
 while (k >= {count} - i) {{
     k -= {count} - i;
     i++;

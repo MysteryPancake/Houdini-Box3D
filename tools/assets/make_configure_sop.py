@@ -549,7 +549,8 @@ for (int pt = 0; pt < npoints(1); pt++) {
     int pin = point(1, "%(pin)s", pt);
     if (pin <= 0) continue;
     vector P = point(1, "P", pt);
-    int a = addpoint(0, P), b = addpoint(0, P);
+    int a = addpoint(0, P);
+    int b = addpoint(0, P);
     setpointattrib(0, "name", a, "");
     string piece = point(1, "name", pt);  // typed: point() alone could be read as an int
     setpointattrib(0, "name", b, piece);
@@ -752,7 +753,9 @@ def visualize_vex(defaults):
         'int mode = chi("../visualize");',
         "if (mode == 0) return;",
         "int pt = primpoint(0, i@primnum, 0);",
-        "vector lit = {1, 0, 0}, dim = {0.3, 0.3, 0.3}, c = {1, 1, 1};",
+        "vector lit = {1, 0, 0};",
+        "vector dim = {0.3, 0.3, 0.3};",
+        "vector c = {1, 1, 1};",
         'string attrib = "";',
         "float dflt = 0.0;",
         pick,
@@ -766,7 +769,8 @@ def visualize_vex(defaults):
         "else if (mode == 4) c = on > 0.0 ? dim : lit;",
         "else if (mode >= 5 && mode <= 8) {",
         '    float v = point(0, "__vis", pt);',
-        '    float lo = detail(0, "__vmin"), hi = detail(0, "__vmax");',
+        '    float lo = detail(0, "__vmin");',
+        '    float hi = detail(0, "__vmax");',
         "    float t = hi > lo ? clamp((v - lo) / (hi - lo), 0.0, 1.0) : 0.5;",
         f"    i@val = int(t * {HIST_BINS});",
         "    // blue (lowest) through white to red, RBD Configure's ramp",

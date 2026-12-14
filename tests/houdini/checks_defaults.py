@@ -60,7 +60,7 @@ def test_defaults_hull_per_connected():
         wr = create(geo, "attribwrangle", "attributes")
         wr.setInput(0, pack)
         wr.parm("class").set(2)
-        wr.parm("snippet").set('s@name = "pair"; i@active = 1;')
+        wr.parm("snippet").set('s@name = "pair";\ni@active = 1;')
         wr.setDisplayFlag(True)
         wr.setRenderFlag(True)
         net = solver_net(f"defaults_hull_{tag}", wr.path(), gravity=(0, 0, 0),

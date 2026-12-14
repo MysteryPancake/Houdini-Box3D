@@ -385,9 +385,9 @@ def deleted_points_run(births):
         src = ss.createNode("attribwrangle", "new_points")
         set_parm(src, ["class"], 0)
         set_parm(src, ["snippet"], (
-            'addpointattrib(0, "name", ""); addpointattrib(0, "life", 1.0e6); addpointattrib(0, "age", 0.0); '
-            'addpointattrib(0, "active", 1); '
-            'if (int(@Frame) == 30 || int(@Frame) == 31) { int pt = addpoint(0, set(30.0 + @Frame, 3.0, 2.0)); '
+            'addpointattrib(0, "name", "");\naddpointattrib(0, "life", 1.0e6);\naddpointattrib(0, "age", 0.0);\n'
+            'addpointattrib(0, "active", 1);\n'
+            'if (int(@Frame) == 30 || int(@Frame) == 31) { int pt = addpoint(0, set(30.0 + @Frame, 3.0, 2.0));\n'
             'setpointattrib(0, "name", pt, sprintf("new%d", int(@Frame))); }'))
         box = ss.createNode("box", "new_box")
         set_parm(box, ["size"], (0.2, 0.2, 0.2))

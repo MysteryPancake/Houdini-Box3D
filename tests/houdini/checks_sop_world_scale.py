@@ -20,7 +20,7 @@ def test_solver_sop_world_scale_forces():
         set_parm(sop, ["scale"], k)
         forces = sop.node("dopnet/FORCES")
         wr = create(forces, "popwrangle", "push")
-        set_parm(wr, ["snippet"], "v@force = {5000, 0, 0}; v@torque = {0, 0, 300};")
+        set_parm(wr, ["snippet"], "v@force = {5000, 0, 0};\nv@torque = {0, 0, 300};")
         forces.node("PRESOLVE").setInput(0, wr)
 
         def sample(s, f):

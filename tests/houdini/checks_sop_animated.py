@@ -230,8 +230,8 @@ def test_solver_sop_animated_launch_bullet():
     move = "@P.x += 0.1 * (@Frame - 1); "
     cases = (("still", 1, "i@active = @Frame >= 12;"),
              ("moving", 1, move + "i@active = @Frame >= 12;"),
-             ("animated off with it", 1, "i@active = @Frame >= 12; i@animated = !i@active;"),
-             ("animated from 5", 0, "i@animated = @Frame >= 5; i@active = @Frame >= 12;"),
+             ("animated off with it", 1, "i@active = @Frame >= 12;\ni@animated = !i@active;"),
+             ("animated from 5", 0, "i@animated = @Frame >= 5;\ni@active = @Frame >= 12;"),
              ("made inactive again", 1, "i@active = (@Frame >= 6 && @Frame < 10) || @Frame >= 14;"),
              ("zero v and w", 1, move + "i@active = @Frame >= 12;"))
     path, names = packed_boxes("sop_launch", [
@@ -291,9 +291,9 @@ def test_solver_sop_animated_joins_bullet():
     one whose input moved 1.5 before it was made `animated` on frame 8, and an active one made static on 8 and
     `animated` on 12. P on the Simulation Points on every frame, and `v` from the frame it joins on, must be within
     0.05 of Bullet's. Box3D is run again with its Threads changing on frame 14, which must not move any of them."""
-    cases = (("active until 10", 1, 10, "i@active = @Frame < 10; i@animated = @Frame >= 10;"),
-             ("static, input moved", 0, 8, "@P.x += 0.5 * (clamp(@Frame, 1, 4) - 1); i@animated = @Frame >= 8;"),
-             ("static in between", 1, 12, "i@active = @Frame < 8; i@animated = @Frame >= 12;"))
+    cases = (("active until 10", 1, 10, "i@active = @Frame < 10;\ni@animated = @Frame >= 10;"),
+             ("static, input moved", 0, 8, "@P.x += 0.5 * (clamp(@Frame, 1, 4) - 1);\ni@animated = @Frame >= 8;"),
+             ("static in between", 1, 12, "i@active = @Frame < 8;\ni@animated = @Frame >= 12;"))
     path, names = packed_boxes("sop_joins", [
         {"size": (1, 1, 1), "center": (5 * i, 30, 0),
          "attrs": {"active": case[1], "animated": 0, "v": (0.0, 0.0, 0.0)}}

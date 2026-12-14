@@ -109,7 +109,9 @@ int ignoredBits(string ignore; string used[])
 # Promote finds each geometry's unique names, as `__groups`). And `__allows`: for the "no group" slot 0 and each
 # group k + 1, the bits of the groups that some piece of it leaves alone (every bit for a piece with neither attribute).
 COLLISION_USED_VEX = COLLISION_IGNORED_FN + """\
-string used[], first[] = detail(0, "__groups"), second[] = detail(1, "__groups");
+string used[];
+string first[] = detail(0, "__groups");
+string second[] = detail(1, "__groups");
 foreach (string n; first)
     if (n != "" && find(used, n) < 0) append(used, n);
 foreach (string n; second)

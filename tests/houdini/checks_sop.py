@@ -169,7 +169,7 @@ def test_solver_sop_rest_anchors():
         "int prims[] = pointprims(0, @ptnum);\n"
         'matrix m = primintrinsic(0, "packedfulltransform", prims[0]);\n'
         f"translate(m, set({-shift}, 0, 0));\n"
-        f"4@restxform = m; v@pivot = v@P - set({shift}, 0, 0); p@orient = {{0, 0, 0, 1}};"))
+        f"4@restxform = m;\nv@pivot = v@P - set({shift}, 0, 0);\np@orient = {{0, 0, 0, 1}};"))
     display(rest)
     corner = (shift + 0.5, 2.5, 0.0)
     lines = constraint_lines("sop_rest_network", [(names[0], corner, names[1], corner, "Spherical")])
@@ -214,7 +214,7 @@ def test_solver_sop_initial_bake():
     set_parm(src, ["objpath1"], pieces)
     attrs = create(geo, "attribwrangle", "orient_pscale")
     attrs.setInput(0, src)
-    set_parm(attrs, ["snippet"], "p@orient = quaternion(radians(90), {0, 1, 0}); f@pscale = 0.5;")
+    set_parm(attrs, ["snippet"], "p@orient = quaternion(radians(90), {0, 1, 0});\nf@pscale = 0.5;")
     display(attrs)
     sop = solver_sop("sop_initial_bake", geometry=attrs.path())
 

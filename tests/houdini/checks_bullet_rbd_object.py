@@ -203,7 +203,7 @@ def open_tray(geo):
     open_top = create(geo, "attribwrangle")
     open_top.setInput(0, box)
     set_parm(open_top, ["class"], 1)
-    set_parm(open_top, ["snippet"], 'vector c = primuv(0, "P", @primnum, {0.5, 0.5, 0}); if (c.y > 1.9) removeprim(0, @primnum, 1);')
+    set_parm(open_top, ["snippet"], 'vector c = primuv(0, "P", @primnum, {0.5, 0.5, 0});\nif (c.y > 1.9) removeprim(0, @primnum, 1);')
     flip = create(geo, "reverse")
     flip.setInput(0, open_top)
     both = create(geo, "merge")

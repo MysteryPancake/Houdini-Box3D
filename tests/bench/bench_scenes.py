@@ -224,11 +224,11 @@ def lattice_geo(tag, nx, ny, nz, shape="box", size=0.8, extra=""):
     pts = create(geo, "attribwrangle", "lattice")
     set_parm(pts, ["class"], 0)
     set_parm(pts, ["snippet"], (
-        'addpointattrib(0, "name", ""); int n = 0;\n'
+        'addpointattrib(0, "name", "");\nint n = 0;\n'
         f"for (int k = 0; k < {ny}; k++) for (int j = 0; j < {nz}; j++) for (int i = 0; i < {nx}; i++) {{\n"
         f"  vector p = set(i - {nx} * 0.5 + 0.5, 0.6 + k * 1.05, j - {nz} * 0.5 + 0.5) "
         "+ 0.05 * (rand(set(i, j, k)) - 0.5);\n"
-        '  int pt = addpoint(0, p); setpointattrib(0, "name", pt, sprintf("p%d", n));\n'
+        '  int pt = addpoint(0, p);\n  setpointattrib(0, "name", pt, sprintf("p%d", n));\n'
         f"  {extra}\n  n++;\n}}"))
     if shape.startswith("sphere"):
         rows, cols = (int(v) for v in (shape.split(":")[1] if ":" in shape else "8x12").split("x"))
@@ -404,8 +404,8 @@ def scene_collider(kind, p):
     dop = new_dopnet("collider")
     objs = [packed_object(dop, "pieces", path)]
     if p["type"] == "mesh":
-        mesh = collider_mesh(nx, nz, int(p["res"]), 's@name = "mesh"; i@active = 0; i@animated = 0; '
-                             's@bullet_georep = "concave"; v@v = {0, 0, 0}; v@w = {0, 0, 0};')
+        mesh = collider_mesh(nx, nz, int(p["res"]), 's@name = "mesh";\ni@active = 0;\ni@animated = 0; '
+                             's@bullet_georep = "concave";\nv@v = {0, 0, 0};\nv@w = {0, 0, 0};')
         objs.append(packed_object(dop, "mesh", mesh))
         merged = merge(dop, objs)
         last, _ = make_solver(kind, dop, merged, p)
@@ -439,9 +439,9 @@ def scene_animated(kind, p):
     pts = create(geo, "attribwrangle", "points")
     set_parm(pts, ["class"], 0)
     set_parm(pts, ["snippet"], (
-        'addpointattrib(0, "name", ""); addpointattrib(0, "active", 0); addpointattrib(0, "animated", 1);\n'
+        'addpointattrib(0, "name", "");\naddpointattrib(0, "active", 0);\naddpointattrib(0, "animated", 1);\n'
         f"for (int i = 0; i < {n}; i++) {{ int pt = addpoint(0, set((i % {side}) * 1.2 - {side} * 0.6, 1.0, "
-        f"(i / {side}) * 1.2 - {side} * 0.6)); setpointattrib(0, \"name\", pt, sprintf(\"a%d\", i)); }}"))
+        f"(i / {side}) * 1.2 - {side} * 0.6));\n setpointattrib(0, \"name\", pt, sprintf(\"a%d\", i)); }}"))
     box = create(geo, "box")
     set_parm(box, ["size"], (1.0, 0.5, 1.0))
     copy = copy_packed(geo, box, pts)
@@ -509,8 +509,8 @@ def layout_vex(layout, n, length=20):
     if layout == "chains":
         count = max(1, n // length)
         bodies = (f"for (int c = 0; c < {count}; c++) for (int l = 0; l < {length}; l++) "
-                  "{ int pt = addpoint(0, set(c * 1.0, 40.0 - l * 0.5, 0)); "
-                  f'setpointattrib(0, "name", pt, sprintf("p%d", c * {length} + l)); '
+                  "{ int pt = addpoint(0, set(c * 1.0, 40.0 - l * 0.5, 0));\n"
+                  f'setpointattrib(0, "name", pt, sprintf("p%d", c * {length} + l));\n'
                   'setpointattrib(0, "active", pt, l == 0 ? 0 : 1); }')
         links = (f"for (int c = 0; c < {count}; c++) for (int l = 0; l < {length - 1}; l++) "
                  f"link(c * {length} + l, c * {length} + l + 1, set(c * 1.0, 40.0 - l * 0.5 - 0.25, 0));")
@@ -518,8 +518,8 @@ def layout_vex(layout, n, length=20):
     if layout == "grid":
         side = max(2, round(math.sqrt(n)))
         bodies = (f"for (int a = 0; a < {side}; a++) for (int b = 0; b < {side}; b++) "
-                  "{ int pt = addpoint(0, set(a * 0.5, 6.0, b * 0.5)); "
-                  f'setpointattrib(0, "name", pt, sprintf("p%d", a * {side} + b)); '
+                  "{ int pt = addpoint(0, set(a * 0.5, 6.0, b * 0.5));\n"
+                  f'setpointattrib(0, "name", pt, sprintf("p%d", a * {side} + b));\n'
                   f"setpointattrib(0, \"active\", pt, ((a == 0 || a == {side - 1}) && (b == 0 || b == {side - 1})) "
                   "? 0 : 1); }")
         links = (f"for (int a = 0; a < {side}; a++) for (int b = 0; b < {side}; b++) {{\n"
@@ -529,9 +529,9 @@ def layout_vex(layout, n, length=20):
     if layout == "pairs":
         pairs = max(1, n // 2)
         side = max(1, math.ceil(math.sqrt(pairs)))
-        bodies = (f"for (int k = 0; k < {pairs}; k++) {{ vector o = set((k % {side}) * 1.5, 6.0, (k / {side}) * 1.5); "
-                  "int a = addpoint(0, o); int b = addpoint(0, o - {0, 0.5, 0});"
-                  'setpointattrib(0, "name", a, sprintf("p%d", 2 * k)); setpointattrib(0, "active", a, 0);'
+        bodies = (f"for (int k = 0; k < {pairs}; k++) {{ vector o = set((k % {side}) * 1.5, 6.0, (k / {side}) * 1.5);\n"
+                  "int a = addpoint(0, o);\nint b = addpoint(0, o - {0, 0.5, 0});\n"
+                  'setpointattrib(0, "name", a, sprintf("p%d", 2 * k));\nsetpointattrib(0, "active", a, 0);\n'
                   'setpointattrib(0, "name", b, sprintf("p%d", 2 * k + 1)); }')
         links = (f"for (int k = 0; k < {pairs}; k++) link(2 * k, 2 * k + 1, "
                  f"set((k % {side}) * 1.5, 5.75, (k / {side}) * 1.5));")
@@ -545,7 +545,7 @@ def joint_scene_geo(tag, layout, n, line_attrs, constraint_name, dynamic, length
     geo = new_geo(tag + "_bodies")
     pts = create(geo, "attribwrangle", "points")
     set_parm(pts, ["class"], 0)
-    set_parm(pts, ["snippet"], 'addpointattrib(0, "name", ""); addpointattrib(0, "active", 1);\n' + bodies_vex)
+    set_parm(pts, ["snippet"], 'addpointattrib(0, "name", "");\naddpointattrib(0, "active", 1);\n' + bodies_vex)
     box = create(geo, "box")
     set_parm(box, ["size"], (0.4, 0.4, 0.4))
     copy = copy_packed(geo, box, pts)
@@ -555,11 +555,11 @@ def joint_scene_geo(tag, layout, n, line_attrs, constraint_name, dynamic, length
     extra_decl = "".join(f'addprimattrib(0, "{k}", "");' for k in line_attrs)
     extra_set = "".join(f'setprimattrib(0, "{k}", pr, "{v}");' for k, v in line_attrs.items())
     set_parm(net, ["snippet"], (
-        'addpointattrib(0, "name", ""); addprimattrib(0, "constraint_name", "");' + extra_decl + "\n"
+        'addpointattrib(0, "name", "");\naddprimattrib(0, "constraint_name", "");' + extra_decl + "\n"
         "void link(int i; int j; vector pos) {\n"
-        "  int p0 = addpoint(0, pos); int p1 = addpoint(0, pos);\n"
-        '  setpointattrib(0, "name", p0, sprintf("p%d", i)); setpointattrib(0, "name", p1, sprintf("p%d", j));\n'
-        f'  int pr = addprim(0, "polyline", p0, p1); setprimattrib(0, "constraint_name", pr, "{constraint_name}");'
+        "  int p0 = addpoint(0, pos);\n  int p1 = addpoint(0, pos);\n"
+        '  setpointattrib(0, "name", p0, sprintf("p%d", i));\n  setpointattrib(0, "name", p1, sprintf("p%d", j));\n'
+        f'  int pr = addprim(0, "polyline", p0, p1);\n  setprimattrib(0, "constraint_name", pr, "{constraint_name}");'
         f"{extra_set}\n}}\n" + links_vex))
     out = net
     if dynamic:  # the geometry changes every frame, so the solver has to read the whole network again
@@ -686,9 +686,9 @@ def build_wall(kind, p):
     pts = create(geo, "attribwrangle", "points")
     set_parm(pts, ["class"], 0)
     set_parm(pts, ["snippet"], (
-        'addpointattrib(0, "name", ""); addpointattrib(0, "active", 1);\n'
+        'addpointattrib(0, "name", "");\naddpointattrib(0, "active", 1);\n'
         f"for (int a = 0; a < {w}; a++) for (int b = 0; b < {h}; b++) {{ "
-        f"int pt = addpoint(0, set(a * 1.0 - {w} * 0.5, 0.25 + b * 0.5, 0)); "
+        f"int pt = addpoint(0, set(a * 1.0 - {w} * 0.5, 0.25 + b * 0.5, 0));\n"
         f'setpointattrib(0, "name", pt, sprintf("p%d", a * {h} + b)); }}'))
     box = create(geo, "box")
     set_parm(box, ["size"], (1.0, 0.5, 0.5))
@@ -703,11 +703,11 @@ def build_wall(kind, p):
     skip_v = f"&& (b + 1) % {group} != 0" if group else ""
     cname = "Glue" if sop else parm_value(glue, ["dataname", "data_name", "DataName"], "Glue")
     set_parm(net, ["snippet"], (
-        'addpointattrib(0, "name", ""); addprimattrib(0, "constraint_name", "");\n'
+        'addpointattrib(0, "name", "");\naddprimattrib(0, "constraint_name", "");\n'
         "void link(int i; int j; vector pos) {\n"
-        "  int p0 = addpoint(0, pos); int p1 = addpoint(0, pos);\n"
-        '  setpointattrib(0, "name", p0, sprintf("p%d", i)); setpointattrib(0, "name", p1, sprintf("p%d", j));\n'
-        f'  int pr = addprim(0, "polyline", p0, p1); setprimattrib(0, "constraint_name", pr, "{cname}");\n}}\n'
+        "  int p0 = addpoint(0, pos);\n  int p1 = addpoint(0, pos);\n"
+        '  setpointattrib(0, "name", p0, sprintf("p%d", i));\n  setpointattrib(0, "name", p1, sprintf("p%d", j));\n'
+        f'  int pr = addprim(0, "polyline", p0, p1);\n  setprimattrib(0, "constraint_name", pr, "{cname}");\n}}\n'
         f"for (int a = 0; a < {w}; a++) for (int b = 0; b < {h}; b++) {{\n"
         f"  if (a + 1 < {w} {skip_h}) link(a * {h} + b, (a + 1) * {h} + b, set(a * 1.0 - {w} * 0.5 + 0.5, 0.25 + b * 0.5, 0));\n"
         f"  if (b + 1 < {h} {skip_v}) link(a * {h} + b, a * {h} + b + 1, set(a * 1.0 - {w} * 0.5, 0.5 + b * 0.5, 0));\n}}"))
@@ -778,7 +778,7 @@ def scene_fracture(kind, p):
     frames = int(p["frames"])
     phases = [("fall", 2, 18), ("land", 19, 40), ("settled", 41, frames)]
     if kind in SOP_KINDS:
-        set_parm(glue, ["snippet"], 's@constraint_name = "Glue"; f@strength = %r;' % float(p["strength"]))
+        set_parm(glue, ["snippet"], 's@constraint_name = "Glue";\nf@strength = %r;' % float(p["strength"]))
         solver = create(geo, "box3d_solver" if kind == SOP else "rbdbulletsolver", "solver")
         solver.setInput(0, fracture, 0)
         solver.setInput(1, glue)
@@ -856,10 +856,10 @@ def scene_sticky(kind, p):
     never = {"minstickycollisionimpulse": -1.0, "maxstickycollisionpoints": 1, "stickycollisionignore": ""}
     # (`active` is set: merged with the anchors, which have it, a piece without it would be 0)
     path, _ = lattice_geo("sticky_pieces", nx, ny, nz, extra=(
-        'setpointattrib(0, "active", pt, 1); '
-        f'setpointattrib(0, "minstickycollisionimpulse", pt, {impulse!r}); '
-        f'setpointattrib(0, "maxstickycollisionpoints", pt, {points}); '
-        f'setpointattrib(0, "maxstickycollisionobjects", pt, {objects}); '
+        'setpointattrib(0, "active", pt, 1);\n'
+        f'setpointattrib(0, "minstickycollisionimpulse", pt, {impulse!r});\n'
+        f'setpointattrib(0, "maxstickycollisionpoints", pt, {points});\n'
+        f'setpointattrib(0, "maxstickycollisionobjects", pt, {objects});\n'
         'setpointattrib(0, "stickycollisionignore", pt, "");'))
     width = max(40.0, 2.0 * max(nx, nz) + 6.0)
     ax, az = -(width / 2 - 2.0), -(width / 2 - 2.0)
@@ -871,10 +871,10 @@ def scene_sticky(kind, p):
     set_parm(net, ["class"], 0)
     where = f"set({ax + 0.5!r}, 0.5, {az!r})"
     set_parm(net, ["snippet"], (
-        'addpointattrib(0, "name", ""); addprimattrib(0, "constraint_name", "");\n'
-        f"int p0 = addpoint(0, {where}); int p1 = addpoint(0, {where});\n"
+        'addpointattrib(0, "name", "");\naddprimattrib(0, "constraint_name", "");\n'
+        f"int p0 = addpoint(0, {where});\nint p1 = addpoint(0, {where});\n"
         f'setpointattrib(0, "name", p0, "{names[0]}"); setpointattrib(0, "name", p1, "{names[1]}");\n'
-        'int pr = addprim(0, "polyline", p0, p1); setprimattrib(0, "constraint_name", pr, "Glue");'))
+        'int pr = addprim(0, "polyline", p0, p1);\nsetprimattrib(0, "constraint_name", pr, "Glue");'))
     display(net)
     pieces = merge_sops("sticky_all", [path, anchors])
     # (named: two pieces with one name are one anchor, and a line to the ground would end at the other)
@@ -1042,8 +1042,8 @@ def scene_churn(kind, p):
     life_of = f"(2.0 + floor(n / {rate}.0)) / 24.0" if rate else "1.0e6"
     # An `id` keeps a body its own when the points around it die (without one the point number is the body, and every
     # death renumbers the points after it).
-    life = ('addpointattrib(0, "life", 1.0e6); addpointattrib(0, "age", 0.0); addpointattrib(0, "id", 0); '
-            f'setpointattrib(0, "life", pt, {life_of}); setpointattrib(0, "id", pt, n);')
+    life = ('addpointattrib(0, "life", 1.0e6);\naddpointattrib(0, "age", 0.0);\naddpointattrib(0, "id", 0); '
+            f'setpointattrib(0, "life", pt, {life_of});\nsetpointattrib(0, "id", pt, n);')
     path, _ = lattice_geo("churn_pieces", nx, ny, nz, extra=life)
     pieces = packed_object(dop, "pieces", path)
     ground = packed_object(dop, "ground", ground_for("churn_ground", nx, nz, life=1.0e6, age=0.0))
@@ -1057,14 +1057,14 @@ def scene_churn(kind, p):
         src = ss.createNode("attribwrangle", "new_points")
         set_parm(src, ["class"], 0)
         set_parm(src, ["snippet"], (
-            'addpointattrib(0, "name", ""); addpointattrib(0, "active", 1); addpointattrib(0, "life", 1.0e6); '
-            'addpointattrib(0, "age", 0.0); addpointattrib(0, "id", 0);\n'
+            'addpointattrib(0, "name", "");\naddpointattrib(0, "active", 1);\naddpointattrib(0, "life", 1.0e6);\n'
+            'addpointattrib(0, "age", 0.0);\naddpointattrib(0, "id", 0);\n'
             'if (npoints("op:../dop_geometry") > 50) '
             f"for (int i = 0; i < {rate}; i++) {{ "
             f"int pt = addpoint(0, set(({nx} - 2) * (rand(set(@Frame, i, 1)) - 0.5), {ny} + 6.0, "
-            f"({nz} - 2) * (rand(set(@Frame, i, 2)) - 0.5))); "
-            'setpointattrib(0, "name", pt, sprintf("n%d_%d", int(@Frame), i)); '
-            f'setpointattrib(0, "id", pt, 1000000 + int(@Frame) * {max(rate, 1)} + i); '
+            f"({nz} - 2) * (rand(set(@Frame, i, 2)) - 0.5)));\n"
+            'setpointattrib(0, "name", pt, sprintf("n%d_%d", int(@Frame), i));\n'
+            f'setpointattrib(0, "id", pt, 1000000 + int(@Frame) * {max(rate, 1)} + i);\n'
             f'setpointattrib(0, "life", pt, {max(1, n // max(rate, 1))} / 24.0); }}'))
         box = ss.createNode("box", "new_box")
         set_parm(box, ["size"], (0.8, 0.8, 0.8))
@@ -1245,7 +1245,7 @@ def particle_floor(tag, width, spacing, radius, drift):
     attrs = create(geo, "attribwrangle", "attrs")
     attrs.setInput(0, points)
     set_parm(attrs, ["class"], 2)
-    set_parm(attrs, ["snippet"], f"@P.y = {-radius!r}; f@pscale = {radius!r}; v@v = set({float(drift)!r}, 0, 0);")
+    set_parm(attrs, ["snippet"], f"@P.y = {-radius!r};\nf@pscale = {radius!r};\nv@v = set({float(drift)!r}, 0, 0);")
     display(attrs)
     return attrs.path(), res * res
 
@@ -1298,7 +1298,7 @@ def scene_emission(kind, p):
     side = max(1, math.ceil(math.sqrt(rate)))
     # 24 m/s down is 1 m a frame, clear of the next frame's boxes, and 4 m apart the pile stays well below the emitters
     path, _ = lattice_geo("emission_source", side, 1, side, extra=(
-        'setpointattrib(0, "P", pt, p * {4, 1, 4} + {0, 12, 0}); setpointattrib(0, "v", pt, {0, -24, 0}); '
+        'setpointattrib(0, "P", pt, p * {4, 1, 4} + {0, 12, 0});\nsetpointattrib(0, "v", pt, {0, -24, 0}); '
         'setpointattrib(0, "rbdbullet_emit", pt, 1);'))
     geo = new_geo("emission")
     source = create(geo, "object_merge", "source")

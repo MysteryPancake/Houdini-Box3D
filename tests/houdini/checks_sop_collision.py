@@ -342,7 +342,7 @@ def test_solver_sop_prepared_input():
     for tag, cls, snippet, want_collision, want_pieces in (
             ("named", None, "", 1, 1),
             ("empty_name", "point", 'if (@ptnum == 1) s@name = "";', 0, 0),
-            ("loose_point", "detail", 'int p = addpoint(0, {0, 9, 0}); setpointattrib(0, "name", p, "loose");', 0, 0),
+            ("loose_point", "detail", 'int p = addpoint(0, {0, 9, 0});\nsetpointattrib(0, "name", p, "loose");', 0, 0),
             ("shared_point", "detail", 'setvertexpoint(0, 1, 0, 0);', 0, 0),
             ("primitive_name", "primitive", 's@name = "other";', 1, 0),
             ("polygons", "unpack", "", 0, 0)):
@@ -641,7 +641,7 @@ def collision_shape_bounds(tag, settings, pair=False):
         wr = create(geo, "attribwrangle", "attributes")
         wr.setInput(0, pack)
         set_parm(wr, ["class"], 2)
-        set_parm(wr, ["snippet"], 's@name = "pair"; i@active = 0;')
+        set_parm(wr, ["snippet"], 's@name = "pair";\ni@active = 0;')
         display(wr)
         collider = wr.path()
     else:

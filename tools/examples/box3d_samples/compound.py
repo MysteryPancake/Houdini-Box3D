@@ -38,7 +38,8 @@ def piece_points(b, tag, count, vex, note=""):
     a point wrangle that names each `<tag><n>` and runs `vex` (position, `orient`, `scale`, `pscale`)."""
 
     def header(offset, number):
-        return f's@name = sprintf("{tag}%d", @ptnum + {offset});'
+        index = "@ptnum" if offset == 0 else f"@ptnum + {offset}"
+        return f's@name = sprintf("{tag}%d", {index});'
 
     return make_points(b.geo, tag, [(count, vex)], header, note)
 

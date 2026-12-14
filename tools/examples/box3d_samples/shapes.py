@@ -72,7 +72,8 @@ def isotropic_friction(s):
     b.stream("boxes", b.box("boxes", 1.0, 1.0, 1.0), """\
 // 32 boxes on a circle of radius 15, each thrown outwards at 25 m/s and turned to face its direction.
 float alpha = PI / 16.0 * @ptnum;
-float c = cos(alpha), sn = sin(alpha);
+float c = cos(alpha);
+float sn = sin(alpha);
 v@P = set(15.0 * c, 1.0, 15.0 * sn);
 p@orient = quaternion(-alpha, {0, 1, 0});
 v@v = set(25.0 * c, 0.0, 25.0 * sn);

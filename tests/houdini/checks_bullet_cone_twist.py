@@ -211,16 +211,16 @@ def cone_twist_motor_run(tag, kind, line, frames, gravity=False, anchor=(1.0, 2.
     geo = new_geo(f"{tag}_{kind}_network")
     wr = create(geo, "attribwrangle", "network")
     set_parm(wr, ["class"], 0)
-    code = ["int a = addpoint(0, set(%r, %r, %r)); int b = addpoint(0, set(%r, %r, %r));" % (anchor + anchor),
-            f'addpointattrib(0, "name", ""); setpointattrib(0, "name", a, "{"" if world_end == 0 else names[0]}"); '
+    code = ["int a = addpoint(0, set(%r, %r, %r));\nint b = addpoint(0, set(%r, %r, %r));" % (anchor + anchor),
+            f'addpointattrib(0, "name", "");\nsetpointattrib(0, "name", a, "{"" if world_end == 0 else names[0]}"); '
             f'setpointattrib(0, "name", b, "{names[1]}");',
             'int pr = addprim(0, "polyline", a, b);',
-            'addprimattrib(0, "constraint_name", ""); setprimattrib(0, "constraint_name", pr, "ConeTwist");',
-            'addprimattrib(0, "constraint_type", ""); setprimattrib(0, "constraint_type", pr, "all");']
+            'addprimattrib(0, "constraint_name", "");\nsetprimattrib(0, "constraint_name", pr, "ConeTwist");',
+            'addprimattrib(0, "constraint_type", "");\nsetprimattrib(0, "constraint_type", pr, "all");']
     for attr, value in line.items():
         if isinstance(value, tuple):
             # (a vector4 variable: set() of four floats is ambiguous for setprimattrib)
-            code.append('{ vector4 q = set(%r, %r, %r, %r); addprimattrib(0, "%s", {0, 0, 0, 0}); '
+            code.append('{ vector4 q = set(%r, %r, %r, %r);\naddprimattrib(0, "%s", {0, 0, 0, 0});\n'
                         'setprimattrib(0, "%s", pr, q); }' % (value + (attr, attr)))
         elif isinstance(value, int):
             code.append(f'addprimattrib(0, "{attr}", 0); setprimattrib(0, "{attr}", pr, {value});')

@@ -500,7 +500,8 @@ def driving(s):
     # b3CreateWave( 50, 50, (4, 2, 4), 0.02, 0.04 ) on a static body at (-20, 0, -20): heights sin(2 pi 0.02 row)
     # times sin(2 pi 0.04 column), at b3ComputeCosSin, times 2; rows run along z, columns along x.
     field = height_field(s.tag, 50, 50, (4.0, 2.0, 4.0), origin=(-20.0, 0.0, -20.0), heights=VEX_FUNCTIONS + """\
-int column = int(rint((@P.x + 20.0) / 4.0)), row = int(rint((@P.z + 20.0) / 4.0));
+int column = int(rint((@P.x + 20.0) / 4.0));
+int row = int(rint((@P.z + 20.0) / 4.0));
 @height = sin(2.0 * PI * 0.02 * row) * sin(2.0 * PI * 0.04 * column);
 """)
     b = Bodies(s.tag, {"fastrotation": 0})
@@ -596,7 +597,8 @@ def _gear_shape(b, tag, tooth_centre_radius):
     set_parm(taper, "snippet", f"// The tooth's tip (its +x end) is narrower than its base.\nif (@P.x > 0) @P.y *= {num(tip / base)};")
     ring = make_points(b.geo, f"{tag}_teeth", [(32, f"""\
 // 16 teeth at each depth, turned i / 16 of a turn about z: the first 16 at z = -{num(z)} (near), the rest at z = {num(z)}.
-int side = @ptnum / 16, i = @ptnum % 16;
+int side = @ptnum / 16;
+int i = @ptnum % 16;
 float angle = i * 2.0 * PI / 16.0;
 v@P = set({num(tooth_centre_radius)} * cos(angle), {num(tooth_centre_radius)} * sin(angle), side ? {num(z)} : -{num(z)});
 p@orient = quaternion(angle, {{0, 0, 1}});
@@ -677,7 +679,8 @@ v@P = set({num(attach[0])}, {num(attach[1] - LINK_HALF)} - {num(2.0 * LINK_HALF)
 vector colours[] = array({0.502, 0.502, 0.502}, {0.863, 0.863, 0.863}, {0.827, 0.827, 0.827}, {0.467, 0.533, 0.6},
                          {0.663, 0.663, 0.663});
 int n = @ptnum;
-int i = n / 10, j = n % 10;  // the column, and the rock in it
+int i = n / 10;
+int j = n % 10;  // the column, and the rock in it
 float z = fit01(rand(n), -1.65, 0.35);
 vector u = rand(n + 0.3);
 v@P = set(-5.0 + 0.3 * i, 6.5 - 0.25 * i + 0.2 * j, z);

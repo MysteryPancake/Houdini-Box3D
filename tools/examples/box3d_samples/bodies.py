@@ -154,7 +154,8 @@ def gyroscopic_precession(s):
                                              "at the body origin")
     b.stream("tops", top, """\
 // 8 x 8 tops 6 m apart, tilted 15 degrees about z, their tips 2 m up, each spun at 75 rad/s about its own axis.
-int x = @ptnum / 8, z = @ptnum % 8;
+int x = @ptnum / 8;
+int z = @ptnum % 8;
 v@P = set((x - 4) * 6.0, 2.0, (z - 4) * 6.0);
 p@orient = quaternion(15.0 * PI / 180.0, {0, 0, 1});
 v@w = qrotate(p@orient, {0, 75, 0});

@@ -553,7 +553,7 @@ def crowd_change_run(solver, change, spread=False):
     elif change == "join":
         late = crowd.createNode("attribwrangle", "late_agents")
         late.setInput(0, sim.inputs()[0])
-        late.parm("snippet").set('if (@Frame >= 20) { s@name = "late_" + s@name; v@P += {0, 3, 0}; }')
+        late.parm("snippet").set('if (@Frame >= 20) { s@name = "late_" + s@name;\nv@P += {0, 3, 0}; }')
         sim.setInput(0, late)
         sim.node("crowdsource").parm("impulseactiveate").setExpression("$SF == 1 || $SF == 20")
     node = next((c for c in sim.children() if c.type().name() == "box3d_solver"), None)

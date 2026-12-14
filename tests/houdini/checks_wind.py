@@ -112,7 +112,7 @@ def test_wind_lift_targetv():
                       f"targetv without lift {fmt(no_lift)} m/s^2 (expected none)")]
     if PORTED == "sop":
         popped = wind_run("lift_popwind", lifted, popwind=(6.0, 0.0, 0.0), **plate)
-        by_hand = wind_run("lift_byhand", lifted, each="v@targetv = {6, 0, 0}; f@airresist = 100;", **plate)
+        by_hand = wind_run("lift_byhand", lifted, each="v@targetv = {6, 0, 0};\nf@airresist = 100;", **plate)
         ok = all(abs(a - b) < max(0.01 * abs(a), 1e-4) for a, b in zip(by_hand, popped)) and popped[0] > 0
         results.append(Result("wind_lift_targetv", Result.PASS if ok else Result.FAIL,
                               f"POP Wind in FORCES {fmt(popped)}, targetv and airresist by hand {fmt(by_hand)} m/s^2 "

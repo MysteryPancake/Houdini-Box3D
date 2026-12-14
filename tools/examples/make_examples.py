@@ -107,7 +107,7 @@ def scene_many_bodies():
     ground(p, 80.0)
     for tag, size, pos in (("wall_left", (1, 6, 62), (-30.5, 3, 0)), ("wall_right", (1, 6, 62), (30.5, 3, 0)),
                            ("wall_back", (62, 6, 1), (0, 3, -30.5)), ("wall_front", (62, 6, 1), (0, 3, 30.5))):
-        p.boxes(tag, size, f"v@P = {vec(pos)}; v@Cd = {{0.45, 0.47, 0.5}};", note="a static wall of the bin", active=0)
+        p.boxes(tag, size, f"v@P = {vec(pos)};\nv@Cd = {{0.45, 0.47, 0.5}};", note="a static wall of the bin", active=0)
     geo = p.geo
     # A "Count" tab on the object, read by the boxes' wrangle with chi("../rows") etc.
     folder = hou.FolderParmTemplate("count", "Count")
@@ -119,8 +119,12 @@ def scene_many_bodies():
     vex = """\
 // A lattice of Rows x Columns x Layers boxes, from the spare parameters on this object: ptnum counts along x, then
 // z, then up.
-int nx = chi("../rows"), nz = chi("../columns"), ny = chi("../layers");
-int i = @ptnum % nx, j = (@ptnum / nx) % nz, k = @ptnum / (nx * nz);
+int nx = chi("../rows");
+int nz = chi("../columns");
+int ny = chi("../layers");
+int i = @ptnum % nx;
+int j = (@ptnum / nx) % nz;
+int k = @ptnum / (nx * nz);
 float pitch = 1.1;
 vector jitter = 0.1 * (vector(rand(set(i, j, k) + 0.5)) - 0.5);
 v@P = set((i - (nx - 1) * 0.5) * pitch, 1.0 + k * pitch, (j - (nz - 1) * 0.5) * pitch) + jitter;
@@ -244,7 +248,7 @@ v@Cd = set(shade, shade * 0.98, shade * 0.93);
     flight = (half - start_x) / speed
     start_y = target_y + 0.5 * 9.80665 * flight * flight  # falls to the third floor by the time it arrives
     p.stream("ball", p.shape_sphere("ball", radius, freq=4),
-             f"v@P = {vec((start_x, start_y, 0.0))}; v@Cd = {{0.2, 0.2, 0.22}};",
+             f"v@P = {vec((start_x, start_y, 0.0))};\nv@Cd = {{0.2, 0.2, 0.22}};",
              note="the ball: steel density, so about 110 tonnes", density=8000.0, georep="sphere")
     p.finish(
         "// The ball is thrown at the building (the solver keeps the points' v).\n"
@@ -347,7 +351,8 @@ v@Cd = hsvtorgb(set(i / 240.0, 0.65, 0.95));
     chains, n, pitch = 4, 24, 0.5
     p.boxes("links", (0.44, 0.12, 0.12), f"""\
 // Chain c, link i: a row along x at the chain's pivot (-6, 13, -6 - 3 c).
-int c = @ptnum / {n}, i = @ptnum % {n};
+int c = @ptnum / {n};
+int i = @ptnum % {n};
 v@P = set(-6.0 + (i + 0.5) * {num(pitch)}, 13.0, -6.0 - 3.0 * c);
 s@name = sprintf("link%d_%d", c, i);
 v@Cd = {{0.8, 0.8, 0.85}};
@@ -361,7 +366,8 @@ s@constraint_name = "ball_joints";
 """)
     p.boxes("tower", (1, 1, 1), """\
 // Three boxes stacked in front of each chain's pivot.
-int c = @ptnum / 3, k = @ptnum % 3;
+int c = @ptnum / 3;
+int k = @ptnum % 3;
 v@P = set(-7.5, 0.5 + k * 1.001, -6.0 - 3.0 * c);
 s@name = sprintf("tower%d_%d", c, k);
 v@Cd = hsvtorgb(set(0.6 + k * 0.1, 0.65, 0.95));
@@ -398,7 +404,8 @@ def scene_wrecking_ball():
     bricks = depth * rows // 2 * per_pair
     p.boxes("bricks", (0.5, 0.5, 1.0), f"""\
 // Depth d, row, brick i: the rows alternate between {per_row} bricks and {per_row - 1} (offset half a brick).
-int d = @ptnum / {bricks // depth}, m = @ptnum % {bricks // depth};
+int d = @ptnum / {bricks // depth};
+int m = @ptnum % {bricks // depth};
 int odd = m % {per_pair} >= {per_row};
 int row = 2 * (m / {per_pair}) + odd;
 int i = m % {per_pair} - odd * {per_row};
@@ -410,7 +417,7 @@ v@Cd = set(0.7, 0.32, 0.22) * shade;
 """, bricks, "a running-bond brick wall, three bricks thick")
     pivot, ball_start = (0.0, 14.0, 0.0), (-9.0, 14.0, 0.0)
     p.stream("ball", p.shape_sphere("ball", 1.0, freq=4),
-             f"v@P = {vec(ball_start)}; v@Cd = {{0.2, 0.2, 0.22}};",
+             f"v@P = {vec(ball_start)};\nv@Cd = {{0.2, 0.2, 0.22}};",
              note="the wrecking ball: steel density, so about 33 tonnes", density=8000.0, georep="sphere")
     p.finish()
     network = network_sop("wrecking_network", [("", pivot, "ball", ball_start, "rope")], parent=p.geo)
@@ -440,8 +447,8 @@ def scene_paddle_mixer():
             ("tank_back", (2 * outer_x, height, wall), (0, height / 2, -half_z - wall / 2)),
             ("tank_front", (2 * outer_x, height, wall), (0, height / 2, half_z + wall / 2))]
     for tag, size, pos in tank:
-        p.boxes(tag, size, f"v@P = {vec(pos)}; v@Cd = {{0.55, 0.65, 0.75}};", note="a static wall of the tank", active=0)
-    p.boxes("paddle", paddle, f"v@P = {vec(hub)}; v@Cd = {{0.9, 0.5, 0.15}};",
+        p.boxes(tag, size, f"v@P = {vec(pos)};\nv@Cd = {{0.55, 0.65, 0.75}};", note="a static wall of the tank", active=0)
+    p.boxes("paddle", paddle, f"v@P = {vec(hub)};\nv@Cd = {{0.9, 0.5, 0.15}};",
             note="the paddle, hinged to the world at its middle")
     radius, pitch = 0.17, 0.4
     nx = int((2 * half_x - 0.4) / pitch)
@@ -450,8 +457,11 @@ def scene_paddle_mixer():
     ny = int((height - 1.0 - y0) / pitch)
     vex = f"""\
 // Balls in a lattice above the paddle, filling the tank: ptnum counts along x, then z, then up.
-int nx = {nx}, nz = {nz};
-int i = @ptnum % nx, j = (@ptnum / nx) % nz, k = @ptnum / (nx * nz);
+int nx = {nx};
+int nz = {nz};
+int i = @ptnum % nx;
+int j = (@ptnum / nx) % nz;
+int k = @ptnum / (nx * nz);
 v@P = set((i - (nx - 1) * 0.5) * {num(pitch)}, {num(y0)} + k * {num(pitch)}, (j - (nz - 1) * 0.5) * {num(pitch)});
 v@P += 0.02 * (vector(rand(@ptnum)) - 0.5);
 s@name = sprintf("ball%d", @ptnum);
@@ -486,7 +496,8 @@ def scene_forces():
     rows, size, pitch = 40, 0.3, 0.55
     vex = f"""\
 // A {rows} x {rows} field of light boxes resting on the ground, coloured by position.
-int i = @ptnum % {rows}, j = @ptnum / {rows};
+int i = @ptnum % {rows};
+int j = @ptnum / {rows};
 v@P = set((i - ({rows} - 1) * 0.5) * {num(pitch)}, {num(size / 2 + 0.001)}, (j - ({rows} - 1) * 0.5) * {num(pitch)});
 s@name = sprintf("box%d", @ptnum);
 v@Cd = hsvtorgb(set(0.08 + 0.5 * j / ({rows} - 1.0), 0.7, 0.95));
@@ -562,7 +573,8 @@ def scene_terrain():
         cd = rainbow(k / len(kinds))
         vex = f"""\
 // 10 x 10 bodies of one shape high above the slope: ptnum counts columns, then rows.
-int i = @ptnum / 10, j = @ptnum % 10;
+int i = @ptnum / 10;
+int j = @ptnum % 10;
 v@P = set(-18.0 + (i - 4.5) * 2.0 + {num(0.6 * k)}, {num(12.0 + k * 2.5)} + 0.3 * ((i + j) % 3), (j - 4.5) * 2.0);
 // tumble a little
 p@orient = quaternion(0.4 * (i + 2 * j + {k}), {{0.6, 0.0, 0.8}});

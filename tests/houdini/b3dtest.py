@@ -240,9 +240,9 @@ def _piece_geometry(geo, i, pc):
     # sphere alone would reach past them).
     axis = "xyz"[shape[3]]
     end = shape[1] + shape[2]
-    set_parm(stretch, ["snippet"], f"vector p = @P; @P = set(0, 0, 0); "
-                                   f"@P.{axis} = sign(p.y) * min(abs(p.y) + {shift!r}, {end!r}); "
-                                   f"@P.{'xyz'[(shape[3] + 1) % 3]} = p.z; @P.{'xyz'[(shape[3] + 2) % 3]} = p.x;")
+    set_parm(stretch, ["snippet"], f"vector p = @P;\n@P = set(0, 0, 0);\n"
+                                   f"@P.{axis} = sign(p.y) * min(abs(p.y) + {shift!r}, {end!r});\n"
+                                   f"@P.{'xyz'[(shape[3] + 1) % 3]} = p.z;\n@P.{'xyz'[(shape[3] + 2) % 3]} = p.x;")
     return stretch
 
 
@@ -333,7 +333,7 @@ def plain_points(name, points):
             t, text = vex_value(val)
             # The default's type decides the attribute's type: 0.0, not 0, for a float.
             default = {"s": '""', "i": "0", "f": "0.0", "v": "{0,0,0}"}[t]
-            lines.append(f'  addpointattrib(0, "{attr}", {default}); setpointattrib(0, "{attr}", p, {text}); ')
+            lines.append(f'  addpointattrib(0, "{attr}", {default});\nsetpointattrib(0, "{attr}", p, {text}); ')
         lines.append("}")
     set_parm(wr, ["snippet"], "\n".join(lines))
     display(wr)
@@ -346,7 +346,7 @@ def constraint_lines(name, lines):
     geo = new_geo(name)
     wr = create(geo, "attribwrangle", "network")
     set_parm(wr, ["class"], 0)
-    code = ['addpointattrib(0, "name", ""); addprimattrib(0, "constraint_name", "");']
+    code = ['addpointattrib(0, "name", "");\naddprimattrib(0, "constraint_name", "");']
     declared = set()
     for line in lines:
         for attr, val in (line[5] if len(line) > 5 else {}).items():
@@ -360,9 +360,9 @@ def constraint_lines(name, lines):
         extra = "".join(f' setprimattrib(0, "{attr}", pr, {vex_value(val)[1]});'
                         for attr, val in (line[5] if len(line) > 5 else {}).items())
         code.append(
-            "{ int a = addpoint(0, %s); int b = addpoint(0, %s);" % (vex_value(pa)[1], vex_value(pb)[1])
+            "{ int a = addpoint(0, %s);\nint b = addpoint(0, %s);" % (vex_value(pa)[1], vex_value(pb)[1])
             + f' setpointattrib(0, "name", a, "{na}"); setpointattrib(0, "name", b, "{nb}");'
-            + f' int pr = addprim(0, "polyline", a, b); setprimattrib(0, "constraint_name", pr, "{cname}");'
+            + f' int pr = addprim(0, "polyline", a, b);\n setprimattrib(0, "constraint_name", pr, "{cname}");'
             + extra + " }"
         )
     set_parm(wr, ["snippet"], "\n".join(code))

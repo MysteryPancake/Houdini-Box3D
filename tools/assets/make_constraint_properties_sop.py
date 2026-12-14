@@ -142,7 +142,10 @@ float piecesvalue(int input; string attr; string cluster; string name; vector P;
     else if (mode != 0 && cluster != "" && haspointattrib(input, cluster) && haspointattrib(input, "name")) {
         int own = findattribval(input, "point", "name", name);
         string group = own >= 0 ? point(input, cluster, own) : "";
-        if (group != "") { key = cluster; match = group; }
+        if (group != "") {
+            key = cluster;
+            match = group;
+        }
     }
     if (!haspointattrib(input, key)) return missing;
     int n = findattribvalcount(input, "point", key, match);
@@ -160,7 +163,10 @@ float piecesvalue(int input; string attr; string cluster; string name; vector P;
                 foreach (int pr; pts) prims += itoa(pr) + " ";
             } else {
                 float d = distance2(P, point(input, "P", pt));
-                if (d < nearest) { nearest = d; result = v; }
+                if (d < nearest) {
+                    nearest = d;
+                    result = v;
+                }
             }
         } else if (i == 0) result = v;
         else if (mode == 1) result = min(result, v);
@@ -224,7 +230,10 @@ float scaled(float base; int scaling; string setting; string attr; int pr; strin
                     string anchor = point(0, "name", pt);
                     vector at = point(0, "P", pt);
                     float v = anchorvalue(attr, cluster, anchor, at, transfer);
-                    if (v > -1e37) { total += v; count++; }
+                    if (v > -1e37) {
+                        total += v;
+                        count++;
+                    }
                 }
                 if (count > 0) value *= total / count;
             }
@@ -659,9 +668,15 @@ if (velocity.x > -1e30) setprimattrib(0, "motor_velocity", i@primnum, velocity);
 
 # The first selected line's handle: at the middle of its two anchors, in the frame of the first (or Anchor Rotation).
 HANDLE_VEX = """\
-if (nprimitives(0) < 1) { 4@xform = ident(); return; }
+if (nprimitives(0) < 1) {
+    4@xform = ident();
+    return;
+}
 int pts[] = primpoints(0, 0);
-if (len(pts) < 2) { 4@xform = ident(); return; }
+if (len(pts) < 2) {
+    4@xform = ident();
+    return;
+}
 vector4 q = {0.0, 0.0, 0.0, 1.0};
 if (chi("../editparms")) q = eulertoquaternion(radians(chv("../%(rot)s")), 0);
 else if (haspointattrib(0, "orient")) q = point(0, "orient", pts[0]);
@@ -681,7 +696,8 @@ setcomp(m, P.z, 3, 2);
 # quarter of the line's length times Guide Scale (as RBD Constraint Properties' guides are copied onto the points).
 GUIDE_SIZE_VEX = """\
 int pts[] = primpoints(0, i@primnum);
-vector a = {0, 0, 0}, b = {0, 0, 0};
+vector a = {0, 0, 0};
+vector b = {0, 0, 0};
 if (len(pts) > 1) {
     a = point(0, "P", pts[0]);
     b = point(0, "P", pts[1]);
@@ -954,11 +970,14 @@ def probe(out_path):
     lines = geo.createNode("attribwrangle", "lines")
     lines.parm("class").set("detail")
     lines.parm("snippet").set(
-        'for (int i = 0; i < 2; i++) { int a = addpoint(0, set(i, 0, 0)), b = addpoint(0, set(i, 1, 0)); '
-        'int pr = addprim(0, "polyline", a, b); '
-        'if (!hasprimattrib(0, "constraint_name")) addprimattrib(0, "constraint_name", ""); '
-        'setprimattrib(0, "constraint_name", pr, "Revolute"); '
-        'if (i == 0) setprimgroup(0, "chosen", pr, 1); }')
+        'for (int i = 0; i < 2; i++) {\n'
+        'int a = addpoint(0, set(i, 0, 0));\n'
+        'int b = addpoint(0, set(i, 1, 0));\n'
+        'int pr = addprim(0, "polyline", a, b);\n'
+        'if (!hasprimattrib(0, "constraint_name")) addprimattrib(0, "constraint_name", "");\n'
+        'setprimattrib(0, "constraint_name", pr, "Revolute");\n'
+        'if (i == 0) setprimgroup(0, "chosen", pr, 1);\n'
+        '}')
     cfg = geo.createNode(TYPE_NAME, "probe")
     cfg.setInput(1, lines)
     wanted = (("action", 0), ("constraintgroup", "chosen"), ("doconstrainttype", 1), ("constrainttype", 2),

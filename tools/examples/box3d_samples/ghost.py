@@ -204,9 +204,11 @@ int counts[] = array({", ".join(str(c) for c in counts)});
 int n = counts[{index}];
 float units[] = array({units});
 // The grid's first column is the last spoke again (the seam), which also flips its alternating diagonals to Box3D's.
-int i = (@ptnum % (n + 1) + n - 1) % n, k = @ptnum / (n + 1);
+int i = (@ptnum % (n + 1) + n - 1) % n;
+int k = @ptnum / (n + 1);
 float angle = 2.0 * PI * (float(i) + {jitter} * (units[i] - 0.5)) / float(n);
-float r = k * {num(step)}, h = 0.0;
+float r = k * {num(step)};
+float h = 0.0;
 """ + height + """\
 @P = set(r * cos(angle), h, r * sin(angle));
 """)
@@ -254,8 +256,10 @@ def crest_ladder(s):
     yaw = b.slider("yaw", "Yaw", 0.0, 0.0, 45.0, "A box or cylinder's turn about y from the way it moves (degrees).")
     probe(b, f"""\
 // Launch: at x = 2, just above the flat lead-in, moving along +x.
-vector p = set(2.0, radius + 0.01, 0.0), d = {{1, 0, 0}};
-float yaw_degrees = {yaw}, speed = {speed};
+vector p = set(2.0, radius + 0.01, 0.0);
+vector d = {{1, 0, 0}};
+float yaw_degrees = {yaw};
+float speed = {speed};
 """)
     # Port notes: the box follows Box3D's (the sample stepped by a program linked with Box3D) to 4 cm through frame
     # 300 and 0.3 m by frame 600, ending at nearly the same speed (3.42 m/s against 3.38); past the 12 and 20 degree
@@ -302,7 +306,8 @@ float angle = {heading} * 2.0 * PI / 8.0;
 vector d = set(cos(angle), 0.0, sin(angle));
 vector p = -6.5 * d + {offset} * set(-d.z, 0.0, d.x);
 p.y = radius + 0.01;
-float yaw_degrees = {yaw}, speed = {speed};
+float yaw_degrees = {yaw};
+float speed = {speed};
 """)
     # Port notes: the box follows Box3D's (the sample stepped by a program linked with Box3D) to 5 cm through frame
     # 120 and leaves the peak at the same speed (4.54 m/s), drifting 0.34 m to the side by frame 180 against Box3D's
@@ -340,8 +345,10 @@ h = k ? {hub} + 1.5 * tan(elevation * PI / 180.0) : {hub};
     yaw = b.slider("yaw", "Yaw", 0.0, 0.0, 45.0, "A box or cylinder's turn about y (degrees).")
     probe(b, f"""\
 // Launch: dropped from rest over the hub.
-vector p = set({offset}, {hub} + 0.5 + {drop}, 0.0), d = {{1, 0, 0}};
-float yaw_degrees = {yaw}, speed = 0.0;
+vector p = set({offset}, {hub} + 0.5 + {drop}, 0.0);
+vector d = {{1, 0, 0}};
+float yaw_degrees = {yaw};
+float speed = 0.0;
 """, default="sphere", after=f"""\
 // Upright: turned a quarter turn about x first (b3Body_SetTransform after the body is made).
 if ({upright}) p@orient = qmultiply(quaternion(0.5 * PI, {{1, 0, 0}}), q);
@@ -379,9 +386,11 @@ def diagonal_roll(s):
 float angle = {heading} * PI / 180.0;
 vector d = set(cos(angle), 0.0, sin(angle));
 vector p = -25.0 * d + {offset} * set(-d.z, 0.0, d.x);
-float x = p.x, z = p.z;
+float x = p.x;
+float z = p.z;
 p.y = {height} + radius + 0.01;
-float yaw_degrees = 0.0, speed = {speed};
+float yaw_degrees = 0.0;
+float speed = {speed};
 """, default="sphere")
     # Port notes: the sphere follows Box3D's (the sample stepped by a program linked with Box3D) to 6 cm over the
     # first 47 m (frame 600), both within 3 cm of the heading line. The run ends after 50 m, where the sample launches
@@ -439,9 +448,12 @@ i@group_static = 1;
              f"2 * ({hs(load)} == 1)", cd=(0.45, 0.5, 0.55), note="b3MakeOffsetBoxHull( 0.5, 1.5, 10.5, (+-10.5, 1, 0) )")
     b.stream("pile", b.box("pile", 0.1, 0.1, 0.1), """\
 // CreatePile: 64 x 64 boxes 0.3 apart, 1.5 up, box `index` turned 0.37 index radians about (1, 2, 3).
-float spacing = 0.3, start = -0.5 * spacing * 63.0;
+float spacing = 0.3;
+float start = -0.5 * spacing * 63.0;
 vector axis = normalize({1, 2, 3});
-int index = @ptnum, i = index / 64, j = index % 64;
+int index = @ptnum;
+int i = index / 64;
+int j = index % 64;
 v@P = set(start + spacing * i, 1.5, start + spacing * j);
 p@orient = quaternion(0.37 * float(index), axis);
 """, f"4096 * ({hs(load)} == 1)", cd=(0.85, 0.45, 0.3), note="b3MakeBoxHull( 0.1, 0.1, 0.1 )")
@@ -565,9 +577,11 @@ def ground_meshes(b, scene, preset, cell):
 GHOST_LAUNCH = """\
 int scene = SCENE;
 """ + profile_vex() + """\
-float yaw_degrees = YAW, speed = SPEED;
+float yaw_degrees = YAW;
+float speed = SPEED;
 vector4 yaw = quaternion(yaw_degrees * PI / 180.0, {0, 1, 0});
-vector p, v = 0;
+vector p;
+vector v = 0;
 vector4 q;
 if (scene == 5) {
     float starts[] = array(-55.0, -54.0, -55.0, -54.0);
@@ -579,9 +593,16 @@ if (scene == 5) {
     v = set(speed, 0.0, 0.0);
 } else {
     int k = 0;
-    for (int i = 0; i + 1 < len(px); ++i) if (px[i] <= -16.0 && -16.0 < px[i + 1]) { k = i; break; }
-    vector2 a = set(px[k], py[k]), b = set(px[k + 1], py[k + 1]);
-    vector2 d = (b - a) / length(b - a), n = set(-d.y, d.x);
+    for (int i = 0; i + 1 < len(px); ++i) {
+        if (px[i] <= -16.0 && -16.0 < px[i + 1]) {
+            k = i;
+            break;
+        }
+    }
+    vector2 a = set(px[k], py[k]);
+    vector2 b = set(px[k + 1], py[k + 1]);
+    vector2 d = (b - a) / length(b - a);
+    vector2 n = set(-d.y, d.x);
     float y = a.y + (-16.0 - a.x) * d.y / d.x;
     float lift = LIFT + 0.01;
     p = set(-16.0 + lift * n.x, y + lift * n.y, 0.0);

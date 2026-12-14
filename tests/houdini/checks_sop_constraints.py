@@ -1115,7 +1115,7 @@ def test_solver_sop_scaled_anchors_bullet():
             {"size": (1, 1, 1), "center": tuple(fixed),
              "attrs": {"active": 0, "scale": (1.0, 1.0, 1.0), "pscale": fixed_scale}}])
         if turned:
-            code = f'p@orient = {{0, 0, 0, 1}}; if (s@name == "{names[0]}") p@orient = {{{quat}}};'
+            code = f'p@orient = {{0, 0, 0, 1}};\nif (s@name == "{names[0]}") p@orient = {{{quat}}};'
             path = append_sop(path, "attribwrangle", lambda node, code=code: set_parm(node, ["snippet"], code))
         # Where the scaled anchor of the free box is, and the fixed box's authored anchor that scales onto it.
         at = hou.Vector3([offset[k] * free_scale[k] for k in range(3)])

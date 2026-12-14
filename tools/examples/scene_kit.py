@@ -218,7 +218,8 @@ def pieces_header(tag):
     stream has several), no turn, grey."""
 
     def header(offset, number):
-        name = f's@name = "{tag}";' if number == 1 else f's@name = sprintf("{tag}%d", @ptnum + {offset});'
+        index = "@ptnum" if offset == 0 else f"@ptnum + {offset}"
+        name = f's@name = "{tag}";' if number == 1 else f's@name = sprintf("{tag}%d", {index});'
         return ("// Each point is one rigid body: position, name, rotation, colour. Its shape, density and the rest are\n"
                 "// Box3D Configure's.\n" + name + "\np@orient = {0, 0, 0, 1};\nv@Cd = {0.7, 0.7, 0.7};")
 
@@ -428,7 +429,7 @@ def cooked_geometry(node):
 
 
 def ground(pieces, size=40.0, **settings):
-    pieces.boxes("ground", (size, 1, size), 'v@P = {0, -0.5, 0}; v@Cd = {0.35, 0.36, 0.38};',
+    pieces.boxes("ground", (size, 1, size), 'v@P = {0, -0.5, 0};\nv@Cd = {0.35, 0.36, 0.38};',
                  note="a static box for the floor (Body Type Static); its top is at y = 0", active=0, **settings)
 
 
@@ -452,21 +453,27 @@ def network_sop(name, lines, parent=None):
     code = ['// One polyline per joint. Each end names the piece it holds ("" = the world) and',
             '// sits at the joint; constraint_name matches a relationship node\'s Data Name.',
             "void joint(string a; vector pa; string b; vector pb; string cname) {",
-            "    int i = addpoint(0, pa), j = addpoint(0, pb);",
-            '    setpointattrib(0, "name", i, a); setpointattrib(0, "name", j, b);',
+            "    int i = addpoint(0, pa);",
+            "    int j = addpoint(0, pb);",
+            '    setpointattrib(0, "name", i, a);',
+            '    setpointattrib(0, "name", j, b);',
             '    int pr = addprim(0, "polyline", i, j);',
             '    setprimattrib(0, "constraint_name", pr, cname);',
             "}"]
     if turned:
         code += ["// The same with orient on the ends: each end's axes (no orient = the world axes).",
                  "void joint_turned(string a; vector pa; string b; vector pb; string cname; vector4 qa; vector4 qb) {",
-                 "    int i = addpoint(0, pa), j = addpoint(0, pb);",
-                 '    setpointattrib(0, "name", i, a); setpointattrib(0, "name", j, b);',
-                 '    setpointattrib(0, "orient", i, qa); setpointattrib(0, "orient", j, qb);',
+                 "    int i = addpoint(0, pa);",
+                 "    int j = addpoint(0, pb);",
+                 '    setpointattrib(0, "name", i, a);',
+                 '    setpointattrib(0, "name", j, b);',
+                 '    setpointattrib(0, "orient", i, qa);',
+                 '    setpointattrib(0, "orient", j, qb);',
                  '    int pr = addprim(0, "polyline", i, j);',
                  '    setprimattrib(0, "constraint_name", pr, cname);',
                  "}"]
-    code.append('addpointattrib(0, "name", ""); addprimattrib(0, "constraint_name", "");')
+    code.append('addpointattrib(0, "name", "");')
+    code.append('addprimattrib(0, "constraint_name", "");')
     if turned:
         code += ["vector4 identity = {0, 0, 0, 1};  // a typed variable: set() with four floats could be a matrix2",
                  'addpointattrib(0, "orient", identity);',

@@ -379,7 +379,7 @@ def fracture_glue_left(kind, strength, frames=24, sep=0.15, tag="frac", lift=0.0
         glue = create(geo, "attribwrangle", "glue_name")
         glue.setInput(0, fracture, 1)
         set_parm(glue, ["class"], "primitive")
-        set_parm(glue, ["snippet"], 's@constraint_name = "Glue"; f@strength = %r;' % float(strength))
+        set_parm(glue, ["snippet"], 's@constraint_name = "Glue";\nf@strength = %r;' % float(strength))
         sop.setInput(1, glue)
         display(sop)
         set_parm(sop, ["useground"], 1)
