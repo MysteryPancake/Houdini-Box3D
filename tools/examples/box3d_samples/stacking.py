@@ -36,8 +36,8 @@ if (slot == 0) {{
     b.stream("cards", b.box("cards", 0.001, 0.2, 0.1), rows, cd=(0.9, 0.88, 0.8),
              note="b3MakeBoxHull( 0.001, 0.2, 0.1 ) cards", friction=0.7, rollingresistance=0.05)
     return finish(s, b, about="""\
-A card house built of thin cards leaning in pairs, with a flat card across the top of each pair. It stands on
-friction and a little rolling resistance alone.""",
+A house of cards is made of thin cards leaning in pairs, with a flat one across each pair. It stays up on friction
+and a bit of rolling resistance alone.""",
                   try_="lower the cards' friction in cards_points and watch the house come down.")
 
 
@@ -50,9 +50,8 @@ def sphere_stack(s):
 float r = 0.5;
 v@P = set(0.0, 1.5 * r + 3.0 * r * @ptnum, 0.0);
 """, 30, cd=(0.85, 0.45, 0.3), rollingresistance=0.1)
-    return finish(s, b, about="Spheres dropped one above the other in a column. Lined up exactly, they land on each "
-                              "other and balance.",
-                  try_="offset one sphere a little in x in spheres_points: the column no longer balances.")
+    return finish(s, b, about="Spheres dropped one above the other in a column, lined up exactly, land on each other and balance.",
+                  try_="offset one sphere a little in x in spheres_points, and the column no longer balances.")
 
 
 @sample("Stacking", "Capsule Stack", SOURCE, frames=300)
@@ -70,10 +69,10 @@ p@orient = along_x(p@orient);
     # Port notes: a Box3D Motion Lock to the world locks z, as the sample's joint does; e_fixedRotation is the
     # fixedrotation point attribute.
     return finish(s, b, about="""\
-A stack of capsules, one above the other. A motion lock holds each in the xy plane and stops it turning, which
-keeps the stack level.""",
+A stack of capsules, one above the other. Each is held in the xy plane by a motion lock that stops it turning, so
+the stack stays level.""",
                   try_="""\
-set fixedrotation to 0 in capsules_points: the stack still stands, but the capsules settle a little off level.""",
+set fixedrotation to 0 in capsules_points, and the stack still stands, but the capsules settle a little off level.""",
                   joints=[("box3d_motionlockconrel", "lock_plane",
                            {"lock_x": 0, "lock_y": 0, "lock_z": 1, "lock_angular_xy": 0}, "motionlock")],
                   lines=lines)
@@ -87,8 +86,8 @@ def single_box(s):
              cd=(0.9, 0.6, 0.2))
     # Port notes: the sample prints the cube's position; select it in the viewport to read it.
     return finish(s, b, about="""\
-A single cube dropped onto the ground. It should land and then stay exactly still: the simplest check that a
-resting body does not jitter.""")
+One cube is dropped on the ground. It should land and then sit perfectly still, which is the simplest check that
+a resting body doesn't jitter.""")
 
 
 @sample("Stacking", "Cylinder", SOURCE, frames=300)
@@ -98,10 +97,9 @@ def cylinder(s):
     b.stream("cylinder", b.cylinder("cylinder", 1.0, 0.25, 0.0, 12), "v@P = {0, 2, 0};",
              cd=(0.5, 0.75, 0.45), note="b3CreateCylinder( 1, 0.25, 0, 12 ): its base at the body's origin",
              rollingresistance=0.05)
-    return finish(s, b, about="A cylinder with flat sides dropped on its end. It is a test of how a faceted hull rests "
-                              "on its flat face.",
-                  try_="""\
-give it a spin: add v@w = {0, 5, 0}; in cylinder_points.""")
+    return finish(s, b, about="""\
+A flat-sided cylinder is dropped on its end, to watch how a faceted hull rests on a flat face.""",
+                  try_="give it a spin with v@w = {0, 5, 0}; in cylinder_points.")
 
 
 @sample("Stacking", "Cylinder Stack", SOURCE, frames=300)
@@ -116,7 +114,7 @@ v@P = set(0.0, 1.1 * @ptnum, 0.0);
 v@scale = scales[@ptnum % 4];
 """, 10, cd=(0.5, 0.75, 0.45), note="b3CreateCylinder( 1, 0.5, 0, 15 )")
     return finish(s, b, about="""\
-Cylinders stacked on their ends, each copy at a different scale, so neighbouring contacts do not line up. Watch how
+Cylinders are stacked on their ends, each copy a different scale so neighbouring contacts don't line up. Watch how
 the stack settles.""")
 
 
@@ -129,7 +127,7 @@ def box_stack(s):
 float a = 0.5;
 v@P = set(0.0, 1.5 * a + 2.5 * a * @ptnum, 0.0);
 """, 40, cd=(0.9, 0.6, 0.2), rollingresistance=0.1)
-    return finish(s, b, about="A tall column of cubes dropped one onto another. It stays standing.",
+    return finish(s, b, about="A tall column of cubes, each dropped onto the one below, and somehow it stays standing.",
                   try_="lower Constraint Iterations on the Box3D Solver to 1 and watch the stack sway.")
 
 
@@ -150,7 +148,7 @@ v@P = set(sign * x, (2.1 * i + 0.5) * r, sign * z);
 p@orient = quaternion(alpha, {0, 1, 0});
 """, 60, cd=(0.85, 0.7, 0.45), rollingresistance=0.05)
     # Port notes: the sample's Capsule option (capsule blocks) is not built; this is its default, Hull.
-    return finish(s, b, about="A Jenga tower: layers of two blocks, each layer crossing the one below.",
+    return finish(s, b, about="A Jenga tower has two blocks to a layer, each layer crossing the one below.",
                   try_="swap a block out of a middle layer in blocks_points.")
 
 
@@ -181,8 +179,8 @@ if (alpha == 0.0) {{
     # Port notes: the sample's push is b3Body_ApplyLinearImpulse( (0, 0, 25) ) at the domino's top; here it is the
     # velocity that gives (v {num(v[2])} along z, w {num(w[0])} about x).
     return finish(s, b, about="""\
-Rings of dominoes, each ring spiralling in so its last domino stands inside its first. The first domino of each ring
-is pushed over and the fall runs round the ring.""",
+Rings of dominoes, each ring spiralling in so its last domino stands inside its first. The first domino of each
+ring is pushed over and the fall runs all the way round.""",
                   try_="use fewer dominoes (lower the count in dominoes_generate) for a quicker scene.")
 
 
@@ -203,8 +201,7 @@ face("wedge", array(q[3], q[2], q[4], q[5]));
 face("wedge", array(q[0], q[4], q[2]));
 face("wedge", array(q[1], q[3], q[5]));
 """, cd=(0.85, 0.55, 0.3))
-    return finish(s, b, about="A wedge dropped with its lower edge on the ground. It tips over onto one of its "
-                              "sloped faces.")
+    return finish(s, b, about="A wedge dropped on its lower edge tips over onto one of its sloped faces.")
 
 
 @sample("Stacking", "Arch", SOURCE, frames=600)
@@ -268,8 +265,8 @@ float top = {num(ps2[8][1] * 0.25)};
 v@P = set(0.0, 0.5 + top + 1.0 * @ptnum, 0.0);
 """, 4, cd=(0.6, 0.55, 0.5), density=200.0)
     return finish(s, b, about="""\
-A free-standing stone arch with blocks stacked on its keystone. Nothing holds the stones together but friction and
-their own weight.""",
+A free-standing stone arch has blocks stacked on its keystone, and nothing holds the stones together but friction
+and their own weight.""",
                   try_="lower friction in stones_attributes, or raise Substeps if the stones creep.")
 
 
@@ -289,8 +286,8 @@ if (@ptnum == 0) {{
 }}
 """, 15, cd=(0.9, 0.85, 0.75), density=density, friction=0.6)
     # Port notes: the push is the velocity b3Body_ApplyLinearImpulse gives the first domino.
-    return finish(s, b, about="A row of light dominoes, the first pushed over. A push at the top of one topples the "
-                              "next.")
+    return finish(s, b, about="""\
+A row of light dominoes has the first pushed over, so each push at the top of one topples the next.""")
 
 
 @sample("Stacking", "Pyramid2D", SOURCE, frames=600)
@@ -318,8 +315,8 @@ v@P = set((-10.0 + 2.0 * column + row) * a, (1.5 + 2.5 * row) * a, 0.0);
     # Port notes: the lock is a Box3D Motion Lock relationship (Lock Z and Lock Tilt) from each box to the world, one
     # network line per box.
     return finish(s, b, about="""\
-A pyramid of boxes kept flat. Each box is held in one plane and can turn only about z, so the pile behaves like a
-stack in two dimensions.""",
+A pyramid of boxes is kept flat. Each box is held in one plane and can turn only about z, so the pile behaves
+like a 2D stack.""",
                   try_="turn Lock Tilt off on lock_plane and see the boxes topple out of the plane.",
                   joints=[("box3d_motionlockconrel", "lock_plane",
                            {"lock_x": 0, "lock_y": 0, "lock_z": 1, "lock_angular_xy": 1}, "motionlock")],
@@ -357,5 +354,5 @@ def edge_crossing(s):
     b.stream("box2", b.box("box2", 0.2, 0.04, 0.02), [row_of(1, True, True), row_of(2, False, True)],
              cd=(0.4, 0.65, 0.9), note="b3MakeBoxHull( 0.2, 0.04, 0.02 ) sticks")
     return finish(s, b, about="""\
-Thin sticks dropped across other thin sticks at many angles, in rows: a test of edge-on-edge contact. Each pair
-should settle crossed, without jitter.""")
+Thin sticks are dropped across other thin sticks at many angles, in rows. It's a test of edge-on-edge contact,
+where each pair should settle crossed without jitter.""")

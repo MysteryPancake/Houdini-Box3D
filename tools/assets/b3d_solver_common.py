@@ -77,9 +77,9 @@ DIVE_TARGET = f"dopnet/{FORCES}"
 # Sticky notes beside PRESOLVE (left) and POSTSOLVE (right).
 FORCES_NOTES = [
     "Wire POP Forces into PRESOLVE to apply per-point forces.\n\n"
-    "With World Scale, the force and torque they set are scaled for you: enter real values.",
+    "With World Scale on, the force and torque they set are scaled for you: just enter real values.",
     "Wire post-solve operations into POSTSOLVE.\n\n"
-    "If scaling the sim, remember to apply scale accordingly.",
+    "If you're scaling the sim, remember to scale these as well.",
 ]
 
 INPUT_LABELS = ["Geometry", "Constraint Geometry", "Proxy Geometry", "Collision Geometry"]

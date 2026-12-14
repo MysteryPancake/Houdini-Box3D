@@ -16,7 +16,7 @@ like RBD Packed Object: the pieces come from a SOP, a point per piece, and every
 by a point attribute of the same name. Settings left at Box3D Data's defaults write nothing, so the point attributes
 of Box3D Configure, RBD Configure or RBD Packed Object win.
 
-The Box3D Solver SOP makes its own, so this node is for DOP networks you build yourself.
+The Box3D Solver SOP makes its own, so you only need this node in DOP networks you build yourself.
 
 It works with the Box3D Solver only. In RBD Bullet Solver its pieces don't move: use RBD Packed Object there.
 

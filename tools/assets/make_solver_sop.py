@@ -268,7 +268,7 @@ def build(out_path, packed_hda=None):
             "resimulate", "Reset Simulation",
             script_callback="kwargs['node'].node('dopnet').parm('resimulate').pressButton()",
             script_callback_language=hou.scriptLanguage.Python,
-            help="Clears the cached simulation and simulates again from the start frame.")
+            help="Clears the cached sim and runs it again from the start frame.")
         b3d_hda.show_in_toolbar(reset)  # as RBD Bullet Solver's
         top.append(reset)
     dop_templates = {}
@@ -304,7 +304,7 @@ def build(out_path, packed_hda=None):
     # the first tab's one (a channel reference) until it is set on its own.
     solve_first = hou.ToggleParmTemplate(
         SOLVE_FIRST, "Solve on Creation Frame", default_value=False,
-        help="Simulates the pieces on the frame they appear. Off: they start moving one frame later.")
+        help="Simulates the pieces on the frame they appear. Off, they start moving one frame later.")
     collision_solve_first = hou.ToggleParmTemplate(
         COLLISION_SOLVE_FIRST, "Solve on Creation Frame", default_value=False,
         default_expression=f'ch("{SOLVE_FIRST}")', default_expression_language=hou.scriptLanguage.Hscript,
@@ -389,17 +389,14 @@ def build(out_path, packed_hda=None):
     source = hou.MenuParmTemplate(
         COLLISION_SOURCE, "Collide As", ("0", "1"),  # numeric tokens: the conditions compare numbers
         menu_labels=("Packed Pieces", "Static Object"), default_value=0,
-        help="Packed Pieces: each piece is a body, as the Geometry input. Static Object: the whole input is one "
-             "static mesh, or a height field if it has one. Only for colliders that never move.")
+        help="Packed Pieces makes each piece a body, as the Geometry input. Static Object makes the whole input one static mesh, or a height field if it has one. Only for colliders that never move.")
     use_collisions = hou.ToggleParmTemplate(
         USE_COLLISIONS, "Enable Collision Geometry", default_value=True,
-        help="Collides the pieces with the Collision input. Off: the Collision input is ignored.")
+        help="Collides the pieces with the Collision input. Off, the Collision input is ignored.")
     animated = hou.MenuParmTemplate(
         COLLISION_TYPE, "Collision Type", ("static", "animated", "deforming"),
         menu_labels=("Static", "Animated", "Deforming"), default_value=1,
-        help="Static: collision stays where it starts. Animated: it follows its animation and pushes what it hits. "
-             "Deforming: Animated, with its shape rebuilt every step (slower). A Static Object only follows "
-             "Deforming.")
+        help="Static keeps the collision where it starts. Animated follows its animation and pushes what it hits. Deforming is Animated with the shape rebuilt every step (slower). A Static Object only follows Deforming.")
     animated.setConditional(hou.parmCondType.DisableWhen, f"{{ {USE_COLLISIONS} == 0 }}")
     source.setConditional(hou.parmCondType.DisableWhen, f"{{ {USE_COLLISIONS} == 0 }}")
     # One open Collision Geometry folder with Enable Collision Geometry as its header checkbox, laid out as
@@ -492,7 +489,7 @@ def build(out_path, packed_hda=None):
                ("Collision", collision_items)]
     keep_broken = hou.ToggleParmTemplate(
         KEEP_BROKEN, "Export Broken Constraints", default_value=False,
-        help="Keeps broken constraints in the Constraint Geometry output. Off: they are removed.")
+        help="Keeps broken constraints in the Constraint Geometry output. Off, they're removed.")
     last = [(label, by_label.pop(label)) for label in ("Advanced",) if label in by_label]
     if "Forces" in by_label:
         forces_items = by_label.pop("Forces")
@@ -560,8 +557,8 @@ def build(out_path, packed_hda=None):
             OVERWRITE_FROM_SOP, "Override Attributes from SOP", default_value=False,
             disable_when=f"{{ {EMIT} == 1 }}",
             help="Copies the listed attributes from the pieces every step, so ones that change over time (such as "
-                 "active) reach the simulation. Off: read once when a piece appears. Costs time every step. Off "
-                 "while emitting.")
+                 "active) reach the simulation. Off, each is read once when a piece appears. Costs time every step, "
+                 "and it's off while emitting.")
         override_attribs = hou.StringParmTemplate(
             OVERWRITE_ATTRIBS, "Attributes", 1, default_value=(OVERWRITE_DEFAULT,),
             disable_when=f"{{ {OVERWRITE_FROM_SOP} == 0 }} {{ {EMIT} == 1 }}",
@@ -600,9 +597,9 @@ def build(out_path, packed_hda=None):
     b3d_hda.add_viewer_state(definition, STATE_NAME, STATE_FILE)
     # A new node starts at the scene's first frame, as RBD Bullet Solver's.
     definition.addSection("OnCreated", f"opparm $arg1 {START_FRAME} ( $FSTART )")
-    definition.setComment("Simulates packed pieces with Box3D, like RBD Bullet Solver: geometry, "
-                          "constraints, proxy and collision in; geometry, constraints, proxy and "
-                          "simulation points out.")
+    definition.setComment("Packed pieces simulated with Box3D, like RBD Bullet Solver. Geometry, "
+                          "constraints, proxy and collision go in, and geometry, constraints, proxy and "
+                          "simulation points come out.")
     # Diving into the asset lands in FORCES (the DiveTarget section holds the relative path), and
     # FORCES is an editable node, so forces can be added without unlocking the asset (the
     # EditableNodes section: space-separated relative paths).
@@ -752,7 +749,7 @@ def visualization_tab(shapes, contacts):
     custom.setConditional(hou.parmCondType.HideWhen, f"{{ {FALSE_COLOR_MODE} != 6 }}")
     guides = hou.ToggleParmTemplate(
         SHOW_GUIDES, "Show Guides", default_value=False,
-        help="Draws the constraint lines as thick wires. Slow with many constraints: off draws plain lines.")
+        help="Draws the constraint lines as thick wires. Slow with many constraints, so off draws plain lines.")
     guides.setConditional(hou.parmCondType.DisableWhen, f"{{ {SHOW_CONSTRAINTS} == 0 }}")
     radius = hou.FloatParmTemplate(
         GUIDE_RADIUS, "Guide Radius", 1, default_value=(0.05,), min=0.0, max=1.0, min_is_strict=True,
@@ -780,8 +777,7 @@ def visualization_tab(shapes, contacts):
                                      f"{{ {CONTACTS_TOGGLE} == 0 }} {{ {CONTACT_BY_IMPULSE} == 1 }}")
         by_impulse = hou.ToggleParmTemplate(
             CONTACT_BY_IMPULSE, "Scale by Impulse", default_value=False,
-            help="Draws each line as long as its point's impulse (N s) times Impulse Scale, instead of Normal Length: "
-                 "the harder a contact pushed, the longer its line. Points with no impulse get no line.")
+            help="Draws each line as long as its point's impulse (N s) times Impulse Scale, instead of Normal Length. The harder a contact pushed, the longer its line. Points with no impulse get no line.")
         by_impulse.setConditional(hou.parmCondType.DisableWhen, f"{{ {CONTACTS_TOGGLE} == 0 }}")
         impulse_scale = hou.FloatParmTemplate(
             CONTACT_IMPULSE_SCALE, "Impulse Scale", 1, default_value=(1.0,), min=0.0, max=10.0,

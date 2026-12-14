@@ -97,7 +97,7 @@ def active_age_templates():
     """The asset's three parameters, for the Output tab's Attributes folder after Reap At Frame End."""
     add = hou.ToggleParmTemplate(
         ADD_ACTIVE_AGE, "Add Active Age Attribute", default_value=False,
-        help="Adds an active_age attribute: the time each piece has been active (its active attribute is 1).")
+        help="Adds an active_age attribute. It's the time each piece has been active (its active attribute is 1).")
     add.setConditional(hou.parmCondType.DisableWhen, f"{{ {ENABLE_AGING} == 0 }}")
     just = hou.StringParmTemplate(
         JUST_ACTIVATED, "Just Activated", 1, default_value=("",),

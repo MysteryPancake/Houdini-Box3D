@@ -166,8 +166,7 @@ def break_items():
         # Update from Input on the Attribute's row, as RBD Bullet Solver's
         attrib.setJoinWithNext(True)
         update = when(toggle(f"constraint_{key}attribupdate#", "Update from Input",
-                             help="Read the attribute from the live Constraints input every step, so one that changes "
-                                  "over time moves the threshold. Off: its value when the constraint was made."),
+                             help="Read the attribute from the live Constraints input every step, so one that changes over time moves the threshold. Off, it keeps the value it had when the constraint was made."),
                       off, f"constraint_scale{key}# == 0", kind=hou.parmCondType.HideWhen)
         when(update, f"{EMIT} == 1")  # off while emitting, as RBD Bullet Solver's
         items += [use, threshold, scaling, use_var, variance, attrib, update]

@@ -141,7 +141,7 @@ def initial_state_templates():
         hou.FloatParmTemplate(ROT, "Rotation", 3, default_value=(0, 0, 0),
                               help="Turns every piece about its pivot, in degrees, when the object is created."),
         hou.ToggleParmTemplate(INHERIT_PIVOT, "Inherit Pivot from Point Position", default_value=True,
-                               help="Rotation turns each piece about its own position. Off: about Pivot."),
+                               help="Rotation turns each piece about its own position. Off, it turns about Pivot."),
         hou.FloatParmTemplate(PIVOT, "Pivot", 3, default_value=(0, 0, 0), disable_when=f"{{ {INHERIT_PIVOT} == 1 }}",
                               help="The point Rotation turns the pieces about, when not inherited."),
         hou.FloatParmTemplate(VEL, "Velocity", 3, default_value=(0, 0, 0), disable_when=inherit,
@@ -149,8 +149,7 @@ def initial_state_templates():
         hou.FloatParmTemplate(ANGVEL, "Angular Velocity", 3, default_value=(0, 0, 0), disable_when=inherit,
                               help="The pieces' starting spin, in degrees per second about each world axis."),
         hou.ToggleParmTemplate(INHERIT_VEL, "Inherit Velocity from Point Velocity", default_value=False,
-                               help="Keeps the points' own v and w (Box3D Configure's Initial State). Off: "
-                                    "Velocity and Angular Velocity replace them."),
+                               help="Keeps the points' own v and w (Box3D Configure's Initial State). Off, Velocity and Angular Velocity replace them."),
     ]
 
 
@@ -161,7 +160,7 @@ def display_templates():
     menu = hou.MenuParmTemplate(
         DISPLAY_GEO, "Display Geometry", ("simgeo", "rendergeo"), ("Simulation Geometry", "Render Geometry"),
         default_value=0, disable_when=f"{{ {DISPLAY} == 0 }}",
-        help="Render Geometry draws the Render SOP Path's pieces moved with the simulated ones, matched by name.")
+        help="Render Geometry draws the Render SOP Path's pieces, moved with the simulated ones and matched by name.")
     path = hou.StringParmTemplate(
         RENDER_PATH, "Render SOP Path", 1, default_value=("",), string_type=hou.stringParmType.NodeReference,
         disable_when=f"{{ {DISPLAY} == 0 }}", help="Hi-res geometry to draw in place of the simulated pieces.")
@@ -501,7 +500,7 @@ def build(out_path):
         help="The frame on which the object is created.")
     sim_frame = hou.ToggleParmTemplate(
         "usesimframe", "Creation Frame Specifies Simulation Frame", default_value=False,
-        help="On: Creation Frame counts simulation frames ($SF, from the Start Frame). Off: it is the scene frame.")
+        help="On, Creation Frame counts simulation frames ($SF, from the Start Frame). Off, it's the scene frame.")
     obj.parm("activation").setExpression('if(ch("../usesimframe"), $SF, $FF) == ch("../createframe")',
                                          hou.exprLanguage.Hscript)
 
@@ -510,8 +509,7 @@ def build(out_path):
     # the simulation. Wired to the inner SOP Geometry's operations below (wire_overwrite).
     overwrite = hou.ToggleParmTemplate(
         OVERWRITE_FROM_SOP, "Overwrite Attributes from SOP", default_value=False, join_with_next=True,
-        help="Copies the listed attributes from the SOP onto the pieces every step, so changes to them reach the "
-             "simulation. Off: read once when the object is created.")
+        help="Copies the listed attributes from the SOP onto the pieces every step, so changes to them reach the simulation. Off, each is read once when the object is created.")
     overwrite.hideLabel(True)
     overwrite_attribs = hou.StringParmTemplate(
         OVERWRITE_ATTRIBS, "Overwrite Attributes from SOP", 1, default_value=(OVERWRITE_DEFAULT,),
@@ -523,13 +521,12 @@ def build(out_path):
     reimport.hide(True)
     deforming = hou.ToggleParmTemplate(
         DEFORMING, "Deforming", default_value=False,
-        help="The pieces take their shapes and places from the SOP whenever these change there.")
+        help="The pieces take their shapes and places from the SOP whenever those change.")
 
     # Initial Object Type: Body Type and Deforming follow it, unless it is Custom (then they are the user's).
     initial_type = hou.MenuParmTemplate(
         INITIAL_TYPE, "Initial Object Type", INITIAL_ITEMS, INITIAL_LABELS, default_value=0,
-        help="What kind of object the pieces are made as: Body Type and Deforming follow it. Custom lets you set them "
-             "yourself. A point's own active, animated or deforming attribute still wins.")
+        help="What kind of object the pieces are made as. Body Type and Deforming follow it, and Custom lets you set them yourself. A point's own active, animated or deforming attribute still wins.")
     deforming.setConditional(hou.parmCondType.DisableWhen, f"{{ {INITIAL_TYPE} != custom }}")
     effective_body = hou.IntParmTemplate(EFFECTIVE_BODY, "Body Type", 1, default_value=(2,),
                                          default_expression=(BODY_FROM_TYPE,),
@@ -567,8 +564,7 @@ def build(out_path):
     geo_source = hou.MenuParmTemplate(
         GEO_SOURCE, "Geometry Source", tuple(token for token, _ in GEO_SOURCES),
         tuple(label for _, label in GEO_SOURCES), default_value=0,
-        help="Where the pieces come from: the SOP Path, or the geometry wired into the DOP network's first to "
-             "fourth input.")
+        help="Where the pieces come from. The SOP Path, or the geometry wired into the DOP network's first to fourth input.")
     effective_sop = hou.StringParmTemplate(
         EFFECTIVE_SOP, "SOP Path", 1, default_value=("",),
         default_expression=(f'ifs(ch("{GEO_SOURCE}") == 0, chs("{SOP_PATH}"), '
@@ -602,8 +598,8 @@ def build(out_path):
     definition.setIcon(ICON)
     b3d_hda.set_tab_submenu(definition, warn)
     b3d_hda.add_python_module(definition)
-    definition.setComment("Packed geometry as a Box3D object, like RBD Packed Object: settings that differ "
-                          "from Box3D Data's defaults become point attributes; a point's own attribute wins.")
+    definition.setComment("Packed geometry as a Box3D object, like RBD Packed Object. Settings that differ "
+                          "from Box3D Data's defaults become point attributes, and a point's own attribute wins.")
     definition.addSection("Help", HELP_CARD)  # the help card (F1 on the node)
 
     asset.allowEditingOfContents()

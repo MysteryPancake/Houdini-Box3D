@@ -1253,7 +1253,7 @@ def step_script(sop, vex, after=False):
 
 # The solver's settings are Box3D's sample app's: 60 fps with Substeps 1 and Constraint Iterations 4 (one Box3D step of
 # 4 substeps a frame), gravity -10, Box3D's contact settings and friction / bounce mixing, Bounding Box Inertia off.
-SOLVER_NOTE = "The Box3D Solver is set up to match Box3D's own sample app, so the scene behaves as it does there."
+SOLVER_NOTE = "The Box3D Solver matches Box3D's own sample app, so the scene behaves just like it does there."
 
 
 def finish(s, bodies, about, try_="", joints=None, lines=None, solver=None, gravity=GRAVITY,
@@ -1328,9 +1328,9 @@ def finish(s, bodies, about, try_="", joints=None, lines=None, solver=None, grav
     inner = sim.findStickyNote("how_it_works")
     if inner is not None:
         fit_note(inner, 6.0,
-                 "The Box3D Solver SOP simulates the bodies built in this object (and its joints, in its "
-                 "second input, when it has them). Its Collision tab holds the ground, its other tabs the "
-                 "world settings.\n\n" + SOLVER_NOTE)
+                 "The Box3D Solver SOP simulates the bodies you build in this object, and its joints too, in the "
+                 "second input, when it has them. Its Collision tab holds the ground; the other tabs hold the world "
+                 "settings.\n\n" + SOLVER_NOTE)
     return sop, s.frames
 
 
@@ -1355,7 +1355,12 @@ def _note_text(s, about, try_):
     how closely it follows it, goes in a code comment above the sample's finish() call."""
     text = _flow(about)
     if try_:
-        text += f"\n\nTry: {_flow(try_)}"
+        hint = _flow(try_)
+        first = hint.split()[0]
+        # A sentence after "You can": its first word goes lowercase, unless it is all caps (an acronym or a name).
+        if hint[:1].isupper() and not first.isupper():
+            hint = hint[0].lower() + hint[1:]
+        text += f"\n\nYou can {hint}"
     return text
 
 

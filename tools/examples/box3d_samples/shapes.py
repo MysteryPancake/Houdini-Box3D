@@ -25,7 +25,7 @@ v@Cd = hsvtorgb(set(@ptnum / 5.0, 0.6, 0.95));
     # the boxes start 4.9 cm above the slope as in Box3D. With an exact 40 they start 7.1 cm up, land harder, and the
     # last box tumbles.
     return finish(s, b, about="""\
-A row of boxes on a slope, each with a little more friction than the last. The slippery ones slide down; only the
+A row of boxes sits on a slope, friction rising along the row. The slippery ones slide down, and only the
 grippiest stays put.""")
 
 
@@ -46,8 +46,8 @@ p@orient = along_x(p@orient);
 """, 5, cd=(0.4, 0.65, 0.9), note="b3Capsule { (-1, 0, 0), (1, 0, 0), 0.5 }: built along y, turned to x",
              each={"rollingresistance": [0.05 * index for index in range(5)]})
     return finish(s, b, about="""\
-Balls and capsules roll down a gentle slope, each with a different rolling resistance. The more resistance, the
-sooner a body slows and stops.""")
+Balls and capsules roll down a gentle slope, each with a different rolling resistance. More resistance means a body
+slows and stops sooner.""")
 
 
 @sample("Shapes", "High Resistance", SOURCE, frames=360)
@@ -61,8 +61,8 @@ p@orient = quaternion(radians(30.0), {0, 0, 1});
 """, 10, cd=(0.4, 0.65, 0.9), note="b3Capsule { (0, -1, 0), (0, 1, 0), 0.5 }",
              each={"rollingresistance": [0.2 * index for index in range(10)]})
     return finish(s, b, about="""\
-Tilted capsules topple and roll with a range of rolling resistance. High values should stop them without making
-them jump or stand upright.""")
+Tilted capsules topple and roll, each with a different rolling resistance. High values should stop them without
+making them jump or stand upright.""")
 
 
 @sample("Shapes", "Isotropic Friction", SOURCE, frames=300)
@@ -80,8 +80,8 @@ v@v = set(25.0 * c, 0.0, 25.0 * sn);
 v@Cd = hsvtorgb(set(@ptnum / 32.0, 0.6, 0.95));
 """, 32)
     return finish(s, b, about="""\
-Boxes are thrown outwards from a circle in every direction at the same speed. Friction is the same in all
-directions, so they all stop at the same distance, on one circle.""")
+Boxes are thrown outwards from a circle in every direction at the same speed. Friction is the same every way, so
+they all stop at the same distance, on one circle.""")
 
 
 @sample("Shapes", "Slide Twist", SOURCE, frames=360)
@@ -97,7 +97,7 @@ p@orient = quaternion(radians(20.0), {1, 0, 0});
 v@w = 25.0 * qrotate(p@orient, {0, 1, 0});
 """, cd=(0.9, 0.6, 0.2), friction=0.3)
     return finish(s, b, about="""\
-A flat box lands spinning on a slope. Its spin bleeds away and it stays about where it lands.""")
+A flat box lands spinning on a slope, and as its spin bleeds away it stays roughly where it lands.""")
 
 
 # STATIC_INVOKE_PORTED: the static sphere is emitted on frame 21 by the Box3D Solver SOP's Emit RBDs. A static shape
@@ -121,11 +121,11 @@ i@group_static = 1;
 """, "$F == 21", cd=(0.55, 0.6, 0.65), note="a static sphere of radius 0.5, made on frame 21", rbdbullet_emit=1)
     # Port notes: (see STATIC_INVOKE_PORTED)
     return finish(s, b, about="""\
-A fixed body appears in the middle of a simulation. A ball drops to the ground, then a fixed sphere appears
-overlapping it. The ball is pushed out and comes to rest against the sphere.""",
+A fixed body appears mid-simulation. A ball drops to the ground, then a fixed sphere appears overlapping it, and
+the ball gets pushed out to rest against the sphere.""",
                   try_="""\
-move the post to another frame in post_generate's count: earlier, while the ball is still falling, or later, once
-it has settled.""",
+move the post to another frame in post_generate's count, earlier while the ball is still falling, or later once it
+has settled.""",
                   emit=True)
 
 
@@ -140,7 +140,7 @@ def conveyor_belt(s):
 v@P = set(-10.0 + 2.0 * @ptnum, 7.0, 0.0);
 """, 5, cd=(0.9, 0.6, 0.2))
     return finish(s, b, about="""\
-A conveyor belt: the platform stays put while its surface moves along it. Boxes dropped on it are carried off the
+A conveyor belt keeps its platform put while its surface moves along it. Boxes dropped on it get carried off the
 end.""",
                   try_="reverse the belt by setting tangentvelocity to -2 in belt_points.")
 
@@ -191,8 +191,8 @@ v@P = set(-8.5 + 0.9 * @ptnum, 1.5, -5.5);
     # Port notes: the cylinders' positions match Box3D's (the sample stepped by a program linked with Box3D) to 1 cm
     # through frame 180, and within 15 cm at frames 600 and 900, after they have ridden the loop.
     return finish(s, b, about="""\
-A conveyor loop: one fixed triangle mesh whose belt triangles each carry their own moving surface. Cylinders
-dropped beside it are carried round wherever they land on a belt.""",
+A conveyor loop is one fixed triangle mesh, whose belt triangles each carry their own moving surface. Cylinders
+dropped beside it get carried round wherever they land on a belt.""",
                   try_="change a belt's speed in the velocities array in conveyor_pieces.")
 
 
@@ -237,11 +237,11 @@ s@name_a = @ptnum == 0 ? "" : sprintf("link%d", @ptnum - 1);
     # wind before the step. The links follow Box3D's (the sample stepped by a program linked with Box3D) to 0.01 mm
     # through frame 600, with each Shape.
     return finish(s, b, about="""\
-A chain of small plates on ball joints, held to the world at one end, in a wind that wanders a little. The wind
-lifts the plates as well as pushing them, and gravity is halved. The chain sags, then lifts out downwind, where it
+A chain of small plates on ball joints is held to the world at one end, in a wind that wanders a little. The wind
+lifts the plates as well as pushing them, and gravity is halved. The chain sags, then lifts out downwind and
 flutters like a flag.""",
                   try_="""\
-change Shape, Count or Wind on the geometry object's Sample tab: Wind takes effect right away, while Shape and
+change Shape, Count or Wind on the geometry object's Sample tab. Wind takes effect right away, while Shape and
 Count need a restart.""",
                   joints=[("box3d_sphericalconrel", "links", {"dataname": "links"}, "links")],
                   network=b.joint_lines("links", joint_points, "links"), step=step)
@@ -258,10 +258,10 @@ def wind_drop(s):
     # 90 and to 3 mm at frame 180. A fluttering plate magnifies small differences, so the two drift apart after that:
     # 10 cm at frame 240, 0.7 m (mostly sideways) at frame 600.
     return finish(s, b, about="""\
-A thin plate dropped through still air. The air under it lifts its tilted side, so it glides, flips and flutters
-down instead of falling straight. Gravity is halved to give it time to do so.""",
+A thin plate is dropped through still air. The air under it lifts its tilted side, so it glides, flips and
+flutters down instead of falling straight. Gravity is halved to give it time.""",
                   try_="""\
-set windlift to 0 on the plate: it falls with drag only. Or use the solver's Ambient Wind for a breeze.""")
+set windlift to 0 on the plate, and it falls with drag only. Or use the solver's Ambient Wind for a breeze.""")
 
 
 @sample("Shapes", "Wind Flap", SOURCE, frames=600)
@@ -303,7 +303,7 @@ if (s@constraint_name == "hinges")
     # sample stepped by a program linked with Box3D) to 0.5 mm through frame 90, 4 mm at frame 300 and 8 mm at frame
     # 600 (with the wind off, the flapping matches to 0.01 mm).
     return finish(s, b, about="""\
-A bird: a capsule body with two thin wings on hinges at its centre. The hinges' springs flap the wings up and
+A bird is a capsule body with two thin wings on hinges at its centre. The hinges' springs flap the wings up and
 down, and the still air pushes back on them, so the bird flutters down instead of dropping. A filter joint keeps
 the wings from colliding with each other.""",
                   try_="""\

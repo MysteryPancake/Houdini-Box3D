@@ -236,7 +236,7 @@ def next_units(count, state=12345):
 # GHOST_PORTED: the ghost-manifold counts, energy loss and vertical-velocity plot the sample draws are not reproduced;
 # the solver's Show Contact Points draws every contact point and its normal, so a ghost shows
 # as a line leaning off the face under the probe
-PROBE_TRY = "Probe on the geometry object's Sample tab picks a box, cylinder, sphere or capsule (restart to apply)."
+PROBE_TRY = "pick a box, cylinder, sphere or capsule with Probe on the geometry object's Sample tab (restart to apply)."
 
 
 @sample("Ghost", "Crest Ladder", SOURCE, frames=870)
@@ -266,8 +266,8 @@ float speed = {speed};
     # launches the probe again; (see GHOST_PORTED).
     sop, frames = finish(s, b, about="""\
 A probe slides along a triangle mesh over a ladder of roof ridges, each steeper than the last, with flat runs
-between. The box slides without friction, so any energy lost or any hop at a crest is the collision with the
-ridge, not friction. A good result crosses every ridge smoothly.""",
+between. The box slides without friction, so any energy lost or any hop at a crest comes from the collision with
+the ridge, not friction. A good result crosses every ridge smoothly.""",
                          try_=PROBE_TRY + ' Diagonals and Cell Size rebuild the mesh.')
     contact_points(sop)
     return sop, frames
@@ -313,7 +313,7 @@ float speed = {speed};
     # 0.40. The sample crosses along eight headings in turn, relaunching after each; here Heading picks one, and the
     # run ends where the sample's does. (see GHOST_PORTED).
     sop, frames = finish(s, b, about="""\
-A cone peak where many triangles meet at uneven angles, so some near the tip are slivers. The box slides without
+A cone peak has many triangles meeting at uneven angles, so some near the tip are slivers. The box slides without
 friction over the peak, through the tip and off the far side. It should cross smoothly.""",
                          try_=PROBE_TRY + ' Hub (Pit, Saddle), Fan, Slope and Jitter rebuild the mesh.')
     contact_points(sop)
@@ -355,8 +355,8 @@ if ({upright}) p@orient = qmultiply(quaternion(0.5 * PI, {{1, 0, 0}}), q);
     # linked with Box3D). The sample drops the probe again every 240 steps and counts held, fell through or rolled
     # off; here it is dropped once. The cone of normals and the outcome counts it draws are not reproduced.
     sop, frames = finish(s, b, about="""\
-A fan whose spokes are ridges and gullies in turn, so the centre is a saddle-shaped vertex: every triangle has a
-gully edge, yet every spoke runs downhill. A sphere dropped on the centre should come to rest on it, held by the
+A fan whose spokes are ridges and gullies in turn, so the centre is a saddle-shaped vertex. Every triangle has a
+gully edge, yet every spoke runs downhill. A sphere dropped on the centre should come to rest there, held by the
 vertex. If the gullies are much steeper than the slope, nothing holds it and it rolls off.""",
                          try_='Gully at 40 (restart the simulation): '
                               'the ridges rise above the hub and the sphere rolls off down a gully.'
@@ -394,8 +394,8 @@ float speed = {speed};
     # first 47 m (frame 600), both within 3 cm of the heading line. The run ends after 50 m, where the sample launches
     # the probe again; (see GHOST_PORTED).
     sop, frames = finish(s, b, about="""\
-A long run over grid vertices: at the default 45 degree heading the sphere crosses a vertex in every cell and
-runs along the cells' diagonals, over gentle crests. It should roll straight along its heading. Any sideways
+This is a long run over grid vertices. At the default 45 degree heading the sphere crosses a vertex in every cell
+and runs along the cells' diagonals, over gentle crests. It should roll straight along its heading. Any sideways
 drift or hop comes from the triangles' edges and vertices.""",
                          try_='Diagonals at Along +x+z, Wave off, or '
                               'a probe of another shape (restart the simulation). '
@@ -462,9 +462,9 @@ p@orient = quaternion(0.37 * float(index), axis);
     # Box3D's after its 27 m slide and the capsule within 12 cm, both drifting the same way; the pile settles at the
     # same mean height (6.5 cm), the boxes landing within 4 cm of Box3D's.
     sop, frames = finish(s, b, about="""\
-A load test for collision against fine meshes. Large Bodies: a big box and a long capsule slide without friction
-over a finely cut flat mesh, so each touches thousands of triangles at once - on a flat mesh nothing should tip
-or lift them. Pile: thousands of small boxes dropped onto a wavy mesh inside walls.""",
+This scene is a load test for collision against fine meshes. In Large Bodies, a big box and a long capsule slide
+without friction over a finely cut flat mesh, so each touches thousands of triangles at once. On a flat mesh
+nothing should tip or lift them. In Pile, thousands of small boxes drop onto a wavy mesh inside walls.""",
                          try_="set Mode to Pile, or Cell Size to 0.5 m, on the geometry object's Sample tab and restart.",
                          note_width=10)
     contact_points(sop, normal_length=0.3)
@@ -670,11 +670,11 @@ def scenarios(s):
     # Speculative (the shape's speculative contact switch, which the plugin does not have; it is on, the sample's
     # default).
     sop, frames = finish(s, b, about="""\
-Ghost collisions: a body sliding over a finely cut mesh can be pushed by a triangle's inner edge or vertex as if
-it hit a wall. Each scene is a profile (flat, a kink, a cliff, a crest, gentle bumps, curved edges, chamfered
+A body sliding over a finely cut mesh can be pushed by a triangle's inner edge or vertex as if it hit a wall. That's
+a ghost collision. Each scene is a profile (flat, a kink, a cliff, a crest, gentle bumps, curved edges, chamfered
 notches, a conveyor rail, beams over pits) cut into small cells. The body slides along it without friction and
-should cross every inner edge without a hop, a snag or a sideways kick. The solver draws a line at
-every contact point, so a ghost collision shows as a line leaning away from the surface.""",
+should cross every inner edge without a hop, a snag or a sideways kick. The solver draws a line at every contact
+point, so a ghost collision shows as a line leaning away from the surface.""",
                          try_="pick another Scene or Body on the geometry object's Sample tab and restart.",
                          note_width=10)
     contact_points(sop)
@@ -968,6 +968,6 @@ p@orient = {turn};
     # start; here it stays on the ground (one by frame 1200 in both). The ghost-collision counts the sample draws are
     # not reproduced.
     return finish(s, b, about=f"""\
-A closed conveyor loop as one fixed triangle mesh ({tri_count} triangles): a belt channel with rails that climbs
-a spiral lift and a stepped escalator, then a banked slide trough back down. The belt carries things along the
+A closed conveyor loop is one fixed triangle mesh ({tri_count} triangles). The belt channel has rails that climb a
+spiral lift and a stepped escalator, then a banked slide trough back down. The belt carries things along the
 track, and boxes, capsules, spheres and cylinders are dropped onto it in turn.""", emit=True)

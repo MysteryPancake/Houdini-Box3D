@@ -26,7 +26,7 @@ WIDTH = 116  # line width of the text written
 COMMON_DATA = """\
 Each parameter has an operation menu beside it, as on every DOP data node: Set Initial applies it when the data is
 created, Set Always every step (so an animated value acts), Set Never leaves the data as it is. Default Operation sets
-them all."""
+them all at once."""
 
 SOLVER = {
     "name": "box3d_solver",
@@ -42,7 +42,7 @@ Per-object settings come from Box3D Data on the object, or from point attributes
 Joints use Box3D's own constraint relationships (Box3D Weld, Spherical, Revolute and the rest), or SideFX's Glue,
 Hard, Spring, Soft and Cone Twist, which are mapped onto Box3D joints as Bullet would treat them.
 
-Most Bullet setups work with only the solver swapped. Sleeping and enabling follow Box3D: `enablesleep`, `awake` and
+Most Bullet setups work with just the solver swapped. Sleeping and enabling follow Box3D: `enablesleep`, `awake` and
 `enabled` are read, `bullet_want_deactivate`, `bullet_sleeping`, `bullet_ignore` and `min_activation_impulse` are not.
 The Box3D Solver SOP wraps this node with its inputs and outputs, as RBD Bullet Solver wraps its DOP.""",
     "inputs": [("Objects", "The objects to solve."),
@@ -90,7 +90,7 @@ JOINTS = {
     "wheel": ("Wheel", "A wheel on a chassis: suspension along an axis, a spin motor and steering."),
     "filter": ("Filter", "No constraint: the two pieces only stop colliding with each other."),
     "motionlock": ("Motion Lock", "Holds the second piece to a point, line or plane of the first anchor's frame, and "
-                   "can stop it turning except about that frame's z axis. It is how a piece's axes are locked."),
+                   "can stop it turning except about that frame's z axis. It's how a piece's axes are locked."),
 }
 
 JOINT_INTRO = """\

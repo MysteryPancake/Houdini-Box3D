@@ -86,7 +86,7 @@ i@group_switched = 1;
     # Port notes: (see BODY_TYPE_PORTED)
     return finish(s, b, about="""\
 A platform hangs from two posts on hinges and slides along x. Crates drop onto it, a capsule lies on the ground and
-a ball floats with no gravity. The Type menu and Enable toggle on the geometry object's Sample tab turn the
+a ball floats with no gravity. On the geometry object's Sample tab, the Type menu and Enable toggle turn the
 platform, a post, a crate, the capsule or the ball static, kinematic (the platform slides back and forth) or
 dynamic, or take some of them out of the simulation.""",
                   try_="""\
@@ -109,9 +109,9 @@ v@P = set(-2.0 + 2.0 * @ptnum, 2.0, 0.0);
 v@w = spins[@ptnum];
 """, 3, cd=(0.85, 0.45, 0.3), note="b3MakeBoxHull( 0.35, 0.08, 0.5 ), gravity scale 0", gravityscale=0.0)
     return finish(s, b, about="""\
-Three books spin in the air with no gravity, each about a different axis of its own. The centre and right ones
-turn steadily; the left one, spinning about its middle axis, flips end over end every few seconds. That is the
-tennis racket effect: a box's spin is stable about two of its axes and not the third.""",
+Three books spin in the air with no gravity, each about a different axis of its own. The centre and right ones turn
+steadily. The left one, spinning about its middle axis, flips end over end every few seconds. That's the tennis
+racket effect. A box's spin is stable about two of its axes, and not the third.""",
                   try_="Give the centre book some spin about x as well by changing v@w in books_points.")
 
 
@@ -134,9 +134,9 @@ v@w = {0.01, 0.01, 10};
     # frames as Box3D's for 8 s, then its spin runs a few degrees ahead (27 at 15 s).
     return finish(s, b, about="""\
 A cylinder with a bar across one end spins in the air with no gravity. Its spin is unstable, so it flips end over
-end every couple of seconds and carries on spinning the other way up: the Dzhanibekov effect.""",
+end every couple of seconds and carries on spinning the other way up. That's the Dzhanibekov effect.""",
                   try_="""\
-Spin it about another axis with w in spinner_points: about the cylinder's own axis it spins steadily.""")
+spin it about another axis with w in spinner_points, since about the cylinder's own axis it spins steadily.""")
 
 
 def _top_points():
@@ -168,8 +168,8 @@ v@Cd = hsvtorgb(set(@ptnum / 64.0, 0.55, 0.95));
     # allowFastRotation.
     return finish(s, b, about="""\
 Spinning tops dropped onto their tips, each tilted slightly. Instead of falling over, each top's axis slowly
-circles the vertical with a small wobble: precession. Rolling resistance at the tip bleeds off the spin, so the
-tilt grows over time.""",
+circles the vertical with a small wobble, which is precession. Rolling resistance at the tip bleeds off the spin,
+so the tilt grows over time.""",
                   try_="Set fastrotation to 0 in tops_points to limit how fast the tops can spin.")
 
 
@@ -187,10 +187,10 @@ v@w = 20.0 * axis;
     # Port notes: the sample's Length slider (4) is the capsule's size in capsule_shape and capsule_points; its
     # Tolerance slider is the solver's Near-Sphere Tolerance. The readouts (anisotropy, tilt, spin) are dropped.
     return finish(s, b, about="""\
-A long thin capsule stands on its end and spins fast about its own axis. A thin rod has so little resistance to
-turning about that axis that the spin cannot hold it up, so it topples and rolls away.""",
+A long thin capsule stands on its end, spinning fast about its own axis. A thin rod has so little resistance to
+turning about that axis that the spin can't hold it up, so it topples and rolls away.""",
                   try_="""\
-Set Near-Sphere Tolerance on the solver (Advanced) to 1: the capsule is then treated like a sphere and keeps
+set Near-Sphere Tolerance on the solver (Advanced) to 1, and the capsule is treated like a sphere, so it keeps
 standing and circling.""")
 
 
@@ -218,10 +218,10 @@ v@P = {0, 1.5, 0};
     # b3Steiner does), and the capsule is drawn 1.5 above it. The scene starts from the Teleport pose (Start on the
     # geometry object's Sample tab); the Explode button is dropped.
     return finish(s, b, about="""\
-A weeble: a capsule weighted so its centre of mass sits low, which makes it right itself. It starts nearly upside
+A weeble is a capsule weighted so its centre of mass sits low, which makes it right itself. It starts nearly upside
 down, lands on its head, rolls upright and keeps rocking.""",
                   try_="""\
-Set Start to Upright on the geometry object's Sample tab and restart: it drops a short way and stays upright.""")
+set Start to Upright on the geometry object's Sample tab and restart, and it drops a short way and stays upright.""")
 
 
 @sample("Bodies", "Disable", SOURCE, frames=300)
@@ -248,7 +248,7 @@ v@P = {3, 3, 0};
               (0.0, (count - i) * length + 1.0, 0.0), "welds") for i in range(1, count)]
     # Port notes: (see DISABLE_PORTED)
     return finish(s, b, about="""\
-A chain of capsule links hangs from a first link held in place, welded end to end. A ball drops beside it, and
+A chain of capsule links, welded end to end, hangs from a first link held in place. A ball drops beside it, and
 the third link is pushed up gently every step. Untick Enable Link and that link leaves the simulation with its
 joints, so the last link falls to the ground.""",
                   try_="Untick Enable Link on the geometry object's Sample tab and restart.",
@@ -276,7 +276,7 @@ i@group_kinematic = 1;
     # step's end time, and the solver sets the same target velocity. Its path is the sample's, a step and 2 s late.
     return finish(s, b, about="""\
 A kinematic body follows a set path, a figure of eight turned about z, and nothing can push it off course.
-Anything dynamic in its way gets pushed aside.""",
+Anything dynamic in its way gets shoved aside.""",
                   try_="Drop something in its way by adding another body to the geometry object.")
 
 
@@ -294,9 +294,9 @@ v@P = {0.3, 0.5, 0};
              gravityscale=0.0, enablesleep=0, fixedrotation=1)
     # Port notes: fixedRotation is the fixedrotation point attribute.
     return finish(s, b, about="""\
-A capsule that cannot turn starts overlapping a fixed post. It is pushed out sideways without rotating until it
+A capsule that can't turn starts overlapping a fixed post. It gets pushed out sideways without rotating until it
 just touches the post, then stays there. With no gravity and no sleeping, only the contact does anything.""",
-                  try_="Set fixedrotation to 0 in fixed_points and restart: the capsule then turns as it is pushed "
+                  try_="set fixedrotation to 0 in fixed_points and restart, and the capsule then turns as it's pushed "
                        "out.")
 
 
@@ -356,12 +356,12 @@ v@w = qrotate(p@orient, {0, 100, 0});
     # the same things: it turns gem up somewhere between frames 420 and 800 (with the tilt) and lies flat by frames
     # 1000 to 1150.
     return finish(s, b, about="""\
-A class ring: a band of capsules with a heavy gem, spun on its edge like a coin with the gem at the bottom. It
-wanders across the ground, hopping now and then, and the spin carries the gem up: for a while the ring spins
+A class ring is a band of capsules with a heavy gem, spun on its edge like a coin with the gem at the bottom. It
+wanders across the ground, hopping now and then, and the spin carries the gem up, so for a while the ring spins
 upside down. Then it slows, falls over and lies flat with the gem on the ground.""",
                   try_="""\
-Lower Substeps on the solver to 1 and Constraint Iterations to 4 and restart: the ring rolls upright, slowing,
-and does not turn over in the first five seconds.""",
+lower Substeps on the solver to 1 and Constraint Iterations to 4 and restart. The ring rolls upright, slowing, and
+doesn't turn over in the first five seconds.""",
                   solver={"substeps": 16, "solverpasses": 8})
 
 
@@ -382,4 +382,4 @@ i@group_kinematic = 1;
     # times the time. The body origin of the sample is not used: the point is where the box turns.
     return finish(s, b, about="""\
 A kinematic box spins at a constant rate in place. Its body origin is at a corner of the box, yet it turns about
-the middle, because that is where its centre of mass is.""")
+the middle, because that's where its centre of mass is.""")

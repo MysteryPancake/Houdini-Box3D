@@ -167,18 +167,18 @@ def material_templates():
     kind = hou.MenuParmTemplate(
         "materialtype#", "Type", ("0", "1", "2", "3", "4"), ("None",) + MATERIAL_TYPES, default_value=0,
         tags=dict(callback, script_callback="kwargs['node'].hm().typeChanged(kwargs)"),
-        help="A kind of material: Material then fills Density, Bounce and Friction for the pieces.")
+        help="The material preset, which fills Density, Bounce and Friction for the pieces when you pick one.")
     preset = hou.IntParmTemplate(
         "materialpreset#", "Material", 1, default_value=(0,),
         tags=dict(callback, script_callback="kwargs['node'].hm().materialPresetCallback(kwargs)"),
-        help="The material: its density, and its friction for the State below.")
+        help="The material, whose density and friction the State below uses.")
     preset.setItemGeneratorScript("kwargs['node'].hm().buildMaterialMenu(kwargs)")
     preset.setItemGeneratorScriptLanguage(hou.scriptLanguage.Python)
     preset.setMenuType(hou.menuType.Normal)
     state = hou.MenuParmTemplate(
         "materialstate#", "State", ("0", "1"), MATERIAL_STATES, default_value=0,
         tags=dict(callback, script_callback="kwargs['node'].hm().materialPresetCallback(kwargs)"),
-        help="Which friction the material has: with the surfaces dry and clean, or lubricated and greasy.")
+        help="Whether the material's surfaces are dry and clean, or lubricated and greasy.")
     kind.setConditional(hou.parmCondType.DisableWhen, "{ enable# == 0 }")
     for pt in (preset, state):
         pt.setConditional(hou.parmCondType.DisableWhen, "{ materialtype# == 0 } { enable# == 0 }")
@@ -217,8 +217,7 @@ def bounds_templates():
     btype = hou.MenuParmTemplate("boundingtype", "Bounding Type", ("0", "1", "2"), BOUNDING_TYPES, default_value=1,
                                  tags={"script_callback": "kwargs['node'].hm().enterState(kwargs)",
                                        "script_callback_language": "python"},
-                                 help="What Use Bounds tests: this box, or the Static Bounds Geometry input's "
-                                      "bounding box or volume.")
+                                 help="What Use Bounds tests. Either this box, or the Static Bounds Geometry input's bounding box or volume.")
     items = [btype]
     for name, label, default in (("bboxsize", "Size", (1.0, 1.0, 1.0)), ("bboxcenter", "Center", (0.0, 0.0, 0.0)),
                                  ("bboxr", "Rotation", (0.0, 0.0, 0.0))):
@@ -325,25 +324,22 @@ def extra_folders():
             (T("fastrotation", "Fast Rotation", default_value=False,
                help="No spin speed limit. For round pieces such as wheels."), "i"),
             (T("fixedrotation", "Fixed Rotation", default_value=False,
-               help="The pieces never turn: they still move and collide, but keep their orientation. Animated "
-                    "pieces with it on do not turn either."), "i"),
+               help="The pieces never turn. They still move and collide, but keep their orientation. Animated pieces with it on don't turn either."), "i"),
         ]),
         # RBD Configure's Speed Limit folder: the same names, labels, defaults and ranges (-1: no limit).
         ("Speed Limit", [
             (F("speedmin", "Speed Min", 1, default_value=(-1.0,), min=-1.0, max=10.0,
-               help="The slowest a moving piece may go, in units per second. Below 0: no limit."), "f"),
+               help="Pieces never move slower than this, in units per second. Below 0, there's no limit."), "f"),
             (F("speedmax", "Speed Max", 1, default_value=(-1.0,), min=-1.0, max=10.0,
-               help="The fastest a piece may go, in units per second. Below 0: no limit."), "f"),
+               help="Pieces never move faster than this, in units per second. Below 0, there's no limit."), "f"),
             (F("spinmin", "Spin Min", 1, default_value=(-1.0,), min=-1.0, max=10.0,
-               help="The slowest a spinning piece may turn, in radians per second. Below 0: no limit."), "f"),
+               help="Pieces never spin slower than this, in radians per second. Below 0, there's no limit."), "f"),
             (F("spinmax", "Spin Max", 1, default_value=(-1.0,), min=-1.0, max=10.0,
-               help="The fastest a piece may turn, in radians per second. Below 0: no limit."), "f"),
+               help="Pieces never spin faster than this, in radians per second. Below 0, there's no limit."), "f"),
             (F("accelmax", "Acceleration Max", 1, default_value=(-1.0,), min=-1.0, max=10.0,
-               help="The most collisions and constraints may change a piece's velocity, per second. Below 0: no "
-                    "limit."), "f"),
+               help="How much collisions and constraints may change a piece's velocity each second. Below 0, there's no limit."), "f"),
             (F("angaccelmax", "Angular Acceleration Max", 1, default_value=(-1.0,), min=-1.0, max=10.0,
-               help="The most collisions and constraints may change a piece's spin, per second. Below 0: no "
-                    "limit."), "f"),
+               help="How much collisions and constraints may change a piece's spin each second. Below 0, there's no limit."), "f"),
         ]),
         ("Collision Filtering", [
             (b3d_hda.menu_script(
@@ -568,7 +564,7 @@ def ui(folders):
         hou.ToggleParmTemplate("enable#", "Enable", default_value=True,
                                help="Write this entry's settings."),
         hou.StringParmTemplate(
-            "group#", "Group", 1, help="The pieces to set: a point or primitive group, or a pattern such as piece* or @name=piece0. Empty sets every piece.",
+            "group#", "Group", 1, help="The pieces to set. A point or primitive group, or a pattern such as piece* or @name=piece0. Empty sets every piece.",
             # RBD Configure's selection button: pick pieces (primitives) in the viewport.
             tags={"script_action": "import soputils\nnode = kwargs['node']\n"
                                    "kwargs['geometrytype'] = hou.geometryType.Primitives\n"
@@ -612,7 +608,7 @@ def ui(folders):
                     help="Scatter each piece's value up or down by up to the Var fraction. 0.1 on 1000 gives 900 to 1100.")
                 amount = hou.FloatParmTemplate(
                     f"{var_name(n)}#", f"{value.label()} Var", 1, default_value=(0.1,), min=0.0, max=1.0,
-                    min_is_strict=True, max_is_strict=True, help="The fraction: 1 scatters from 0 to twice the value.")
+                    min_is_strict=True, max_is_strict=True, help="The fraction. 1 scatters from 0 to twice the value.")
                 amount.hideLabel(True)
                 use_var.setConditional(hou.parmCondType.DisableWhen,
                                        f"{{ {toggle_name(n)}# == 0 }} {{ enable# == 0 }}")
@@ -622,8 +618,7 @@ def ui(folders):
             if has_bounds(pt, kind):
                 value.setJoinWithNext(True)
                 use = hou.ToggleParmTemplate(f"{bounds_name(n)}#", "Use Bounds", default_value=False,
-                                             help="Inside the bounds this value, outside the opposite "
-                                                  "(Body Type: Dynamic).")
+                                             help="This value inside the bounds, the opposite outside them (only for Body Type Dynamic).")
                 use.setConditional(hou.parmCondType.DisableWhen,
                                    f"{{ {toggle_name(n)}# == 0 }} {{ enable# == 0 }}")
                 items.append(use)

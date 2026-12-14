@@ -40,8 +40,8 @@ def falling_ragdolls(s):
     # to 1 mm while they fall; once they land they part by up to 0.6 m, the same three coming to rest on the rings,
     # and all sleep by frame 400 (Box3D's step 298).
     return finish(s, b, about="""\
-Ragdolls dropped in groups onto floor meshes, each with a ring standing across it. They land on and around the
-rings and lie still. In Box3D this scene is a determinism check: it must give the same result on every machine.""",
+Ragdolls are dropped in groups onto floor meshes, each with a ring standing across it. They land on and around the
+rings and lie still. This is one of Box3D's determinism checks, so every machine must get the same result.""",
                   try_=RAGDOLL_TRY, joints=crowd.nodes(), network=crowd.network())
 
 
@@ -92,9 +92,8 @@ p@orient = sample_orientation_uniform(u);  // a uniform random rotation
     # first landings; then the tumbling pile parts (half the bodies end within 0.2 m of Box3D's, ten over 1 m), at the
     # same mean height to 1 cm, and all sleep by frame 275 (Box3D's 318).
     return finish(s, b, about="""\
-Spheres, capsules, boxes and rocks dropped in layers onto a wave-shaped height field. Rolling resistance lets the
-pile come to rest quickly. In Box3D this scene is a determinism check: it must give the same result on every
-machine.""",
+Spheres, capsules, boxes and rocks are dropped in layers onto a wave-shaped height field, where rolling resistance
+settles the pile quickly. This is one of Box3D's determinism checks, so every machine must get the same result.""",
                   try_="change rollingresistance on the geometry object's streams.",
                   statics=[field])
 
@@ -110,5 +109,5 @@ def mesh_drop(s):
     # follow Box3D's (shared/stability.c run by a program linked with Box3D): half end within 0.2 mm of Box3D's, the
     # farthest 0.7 m, and all sleep by frame 221 (Box3D's 223).
     return finish(s, b, about="""\
-Thin boxes thrown down onto a wave mesh. They only collide with the mesh, not each other, and settle until all are
-asleep. In Box3D this scene is a determinism check: it must give the same result on every machine.""")
+Thin boxes are thrown down onto a wave mesh, colliding with the mesh and not each other, settling until every one
+is asleep. This is one of Box3D's determinism checks, so every machine must get the same result.""")

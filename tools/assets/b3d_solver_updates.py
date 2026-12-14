@@ -37,7 +37,7 @@ def update_folder():
     enable = hou.ToggleParmTemplate(
         ENABLE_CONSTRAINT_UPDATES, "Enable Attribute Update from SOPs", default_value=False, join_with_next=True,
         help="Copies the listed attributes from the live Constraints input onto the simulation's constraints every "
-             "step, so ones that change over time reach it.")
+             "step, so animated ones reach the simulation.")
     enable.hideLabel(True)
     # Off while emitting, as RBD Bullet Solver's (the emitted constraints are renamed copies of the input's).
     enable.setConditional(hou.parmCondType.DisableWhen, f"{{ {CONSTRAINT_RELOAD} == 1 }} {{ {EMIT} == 1 }}")

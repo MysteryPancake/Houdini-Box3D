@@ -293,8 +293,7 @@ def setting_templates(rows, prefix, names, scalable=True, gate=""):
                      "averaged (Geometry Attribute Transfer).")
             attrib = hou.StringParmTemplate(
                 f"{pname}attribute", f"{value.label()} Attribute", 1, default_value=(pt.name(),),
-                help="The attribute that scales the setting: a primitive attribute of the constraints, or a point "
-                     "attribute of the pieces.")
+                help="The attribute that scales the setting. A primitive attribute of the constraints, or a point attribute of the pieces.")
             b3d_hda.menu_script(attrib, "buildScaleAttribMenu(kwargs)", toggle=False)
             # On the value's row without its label, as RBD Constraint Properties'
             value.setJoinWithNext(True)
@@ -310,7 +309,7 @@ def setting_templates(rows, prefix, names, scalable=True, gate=""):
                 rand_box.hideLabel(True)
                 variance = hou.FloatParmTemplate(
                     f"{pname}variance", f"{value.label()} Variance", 1, default_value=(0.8,), min=0.0, max=1.0,
-                    help="How far a randomized setting goes from its value: 0.8 gives 0.2 to 1.8 times it.")
+                    help="How far a randomized setting goes from its value. 0.8 gives 0.2 to 1.8 times it.")
                 rand_box.setConditional(hou.parmCondType.DisableWhen, grey)
                 variance.setConditional(hou.parmCondType.DisableWhen, grey + f" {{ {pname}randomize == 0 }}")
                 items += [rand_box, variance]
@@ -349,7 +348,7 @@ def ui(common, per_type):
     names_menu = [label for _, label in JOINT_TYPES]
     cgroup = hou.StringParmTemplate(
         "constraintgroup", "Constraint Group", 1,
-        help="The constraints to edit: a primitive group or a pattern. Empty edits every constraint.",
+        help="The constraints to edit. A primitive group or a pattern. Empty edits every constraint.",
         tags=dict(group_tag(1), autoscope="0000000000000000"))
     b3d_hda.group_menu(cgroup, 1, "prim")
     bypieces = hou.ToggleParmTemplate(
@@ -423,7 +422,7 @@ def ui(common, per_type):
     collide_box.setConditional(hou.parmCondType.HideWhen, "{ action == 1 }")
     collisions = hou.MenuParmTemplate(
         "collisions", "Collisions", ("0", "1"), ("Disable", "Enable"), default_value=0,
-        help="Whether the two joined bodies collide with each other: Disable stops them.")
+        help="Whether the two joined bodies collide with each other. Disable stops them.")
     collisions.setConditional(hou.parmCondType.DisableWhen, "{ docollisions == 0 action == 0 }")
     props = (string_row("constraintname", "Constraint Name",
                         "The relationship's Data Name the constraints use. Writes constraint_name.", True)
@@ -461,7 +460,7 @@ def ui(common, per_type):
     do_use_next.setConditional(hou.parmCondType.HideWhen, "{ action == 1 }")
     use_next = hou.MenuParmTemplate(
         "usenextconstraint", "Switch Constraint Type When Broken", ("0", "1"), ("Disable", "Enable"), default_value=0,
-        help="Enable: a constraint that breaks becomes the Next Constraint instead, with the next settings below.")
+        help="A constraint that breaks becomes the Next Constraint instead, with the next settings below.")
     use_next.setConditional(hou.parmCondType.DisableWhen, "{ action == 0 dousenextconstraint == 0 }")
     next_type = hou.MenuParmTemplate(
         "next_constrainttype", "Next Constraint Type", tuple(str(i) for i in range(len(JOINT_TYPES))),
@@ -549,8 +548,7 @@ def ui(common, per_type):
     mode = hou.MenuParmTemplate(
         "transfermode", "Transfer Mode", tuple(t for t, _ in TRANSFER_MODES), tuple(l for _, l in TRANSFER_MODES),
         default_value=0,
-        help="Which of a constraint's pieces gives its scaling attribute when it stands for several (Cluster "
-             "Attribute Name): the one closest to it, or the smallest, largest or average value.")
+        help="Which of a constraint's pieces gives its scaling attribute when it stands for several (Cluster Attribute Name). The one closest to it, or the smallest, largest or average value.")
     group.append(b3d_hda.collapsible("b3dcp_transfer", "Geometry Attribute Transfer", [cluster, mode],
                                      open_folder=False))
     return group

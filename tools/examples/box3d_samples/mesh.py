@@ -10,7 +10,7 @@ SOURCE = "sample_mesh.cpp"
 COLOURS = {"sphere": (0.85, 0.45, 0.3), "capsule": (0.4, 0.65, 0.9), "box": (0.9, 0.6, 0.2),
            "cylinder": (0.5, 0.75, 0.45)}
 
-SHAPE_TRY = "pick another shape: Shape on the geometry object's Sample tab, then restart the simulation."
+SHAPE_TRY = "pick another shape on the geometry object's Sample tab, then restart the simulation."
 
 
 def falling_shape(b, default, options):
@@ -48,9 +48,10 @@ def grid(s):
     ])
     # Port notes: the sample's sliders scale the mesh; the port keeps the scale of 2.
     return finish(s, b, about="""\
-A body dropped onto a flat triangle mesh. The default is a cylinder on its end: it lands, rocks on its rim and
-settles upright on the triangles. Shape on the geometry object picks a sphere, a capsule, a box or the cylinder.""",
-                  try_="pick another shape: Shape on the geometry object's Sample tab, then restart the simulation.")
+A body is dropped onto a flat triangle mesh. By default it's a cylinder on its end, which lands, rocks on its rim
+and settles upright on the triangles. On the geometry object you can pick a sphere, a capsule, a box or the
+cylinder instead.""",
+                  try_="pick another shape on the geometry object's Sample tab, then restart.")
 
 
 @sample("Mesh", "Big Box", SOURCE, frames=300)
@@ -70,9 +71,9 @@ def big_box(s):
     ])
     # Port notes: the sample's sliders scale the mesh; the port keeps it unscaled.
     return finish(s, b, about="""\
-A body on a large box mesh: the ground is a mesh, not a box, and its origin sits on the mesh's top. The default
-small cylinder is dropped and then stands still. The sphere, capsule and box start half sunk in the mesh and are
-pushed out.""", try_="pick another shape: Shape on the geometry object's Sample tab, then restart the simulation.")
+A body sits on a large box mesh. The ground is a mesh, not a box, and its origin sits on the mesh's top. The
+default small cylinder drops and then stands still. The sphere, capsule and box start half sunk in the mesh and
+get pushed out.""", try_="pick another shape on the geometry object's Sample tab, then restart.")
 
 
 @sample("Mesh", "Box", SOURCE, frames=240)
@@ -92,9 +93,10 @@ def box(s):
     ])
     # Port notes: the sample's sliders scale the mesh; the port keeps it unscaled.
     return finish(s, b, about="""\
-A body dropped onto a box mesh turned 45 degrees. The default cube lands with its corners over the mesh's edges
-and should stay still. Shape on the geometry object picks a sphere, a capsule or a wide cylinder instead.""",
-                  try_="pick another shape: Shape on the geometry object's Sample tab, then restart the simulation.")
+A body is dropped onto a box mesh turned 45 degrees. The default cube lands with its corners over the mesh's
+edges, and it should stay still. On the geometry object you can pick a sphere, a capsule or a wide cylinder
+instead.""",
+                  try_="pick another shape on the geometry object's Sample tab, then restart.")
 
 
 VOXEL_ORIGIN = (5000.0, 3500.0, -7000.0)  # where the sample puts the mesh; the port puts it at the origin
@@ -120,8 +122,8 @@ def voxel(s):
     # Port notes: the sample puts the mesh {VOXEL_ORIGIN} m from the origin, which needs Box3D's double precision;
     # here it is at the origin. The weld is a Fuse SOP (voxels_welded). The OBJ is copied to examples/cache.
     return finish(s, b, about="""\
-A rough cylinder dropped onto a voxel terrain mesh from a game: a mass of small, nearly flat faces. It should
-roll and settle on the steps without catching on the edges between faces.""")
+A rough cylinder dropped onto a voxel terrain mesh from a game, which is mostly small, nearly flat faces. It should
+roll and settle on the steps without snagging on the edges between faces.""")
 
 
 @sample("Mesh", "Hollow Box", SOURCE, frames=300)
@@ -145,9 +147,9 @@ v@P = at[@ptnum];
     # Port notes: the four cylinders against the side walls drift inwards at 0.5 m/s and up, as in Box3D, but one of
     # them drifts down: which contact point wins a tie depends on the order of the hull's vertices.
     return finish(s, b, about="""\
-Cylinders and capsules against the inside of a hollow box mesh, with no gravity and sleeping off. Those that
-start sunk into a wall are pushed out and drift away from it; the others stay put.""",
-                  try_="give the bodies gravity: set gravityscale to 1 in the cylinders_configure and capsules_configure nodes.")
+Cylinders and capsules sit against the inside of a hollow box mesh, with no gravity and sleeping off. The ones
+that start sunk into a wall get pushed out and drift away. The rest stay put.""",
+                  try_="give the bodies gravity by setting gravityscale to 1 in the cylinders_configure and capsules_configure nodes.")
 
 
 def _inscribed_radius(subdivisions):
@@ -216,9 +218,9 @@ for (int i = 0; i < len(q); i += 3) tri("cavity", q[i], q[i + 2], q[i + 1]);
     # Port notes: the sample's readouts (manifolds, speed, offset from the centre, steps to sleep) are dropped: select
     # the ball to see its position and whether it sleeps. Its Kick button is a starting v.
     return finish(s, b, about=f"""\
-A sphere squeezed into a hollow sphere mesh that is {fit:g} mm too small for it, so every nearby triangle
-touches it at a different angle. It should stay inside, settle and go to sleep.""",
-                  try_="kick it: set v to {6, 7, 3.9} in ball_points.")
+A sphere is squeezed into a hollow sphere mesh {fit:g} mm too small for it, so every nearby triangle touches it at
+a different angle. It should stay inside, settle and go to sleep.""",
+                  try_="kick it by setting v to {6, 7, 3.9} in ball_points.")
 
 
 # MeshReflection's three surface materials: CreateMeshData gives triangle k of building.obj material k % 3.
@@ -258,10 +260,10 @@ def reflection(s):
     # the mesh (material0 to material2, BUILDING_MATERIALS) with its own friction and bounce. The ragdolls are
     # human.c's (human.py); the readout of the surface a body touches is dropped.
     return finish(s, b, about="""\
-Two copies of a building mesh on a grid mesh: the left one as it is, the right one mirrored. Each triangle has
-one of three surfaces in turn (grippy; slippery and very bouncy; low friction and low bounce). A row of ragdolls
-drops across both buildings, and a sphere, a capsule and a box onto the right one.""",
+Two copies of a building mesh sit on a grid mesh, the left one as it is and the right one mirrored. The triangles
+cycle through three surfaces (grippy, slippery and very bouncy, then low friction and low bounce). A row of
+ragdolls drops across both buildings, and a sphere, a capsule and a box onto the right one.""",
                   try_="""\
-turn Mirror X / Y / Z on the geometry object's Sample tab on and off and restart: the right building flips. With
-Mirror Y on it is upside down under the grid.""",
+turn Mirror X / Y / Z on the geometry object's Sample tab on and off and restart, and the right building flips.
+With Mirror Y on it's upside down under the grid.""",
                   joints=people.nodes(), network=people.network())
