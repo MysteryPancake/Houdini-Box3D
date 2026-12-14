@@ -2,7 +2,7 @@
 run, without the hash they print."""
 
 from .benchmark import MESH_DROP_ATTRIBS, thin_box_drop, wave_drop_mesh
-from .common import VEX_FUNCTIONS, Bodies, finish, height_field, num, rock_points, sample
+from .common import Bodies, finish, height_field, num, rock_points, sample
 from .human import Humans
 from .ragdoll import RAGDOLL_TRY, joint_attribs
 
@@ -39,11 +39,9 @@ def falling_ragdolls(s):
     # watch the ragdolls come to rest. They follow Box3D's (shared/determinism.c run by a program linked with Box3D)
     # to 1 mm while they fall; once they land they part by up to 0.6 m, the same three coming to rest on the rings,
     # and all sleep by frame 400 (Box3D's step 298).
-    return finish(s, b, about=f"""\
-{len(people)} ragdolls dropped from 15 m in {RAGDOLL_GRID_COUNT * RAGDOLL_GRID_COUNT} groups of
-{RAGDOLL_GROUP_SIZE}, one group over each of four floor meshes, each with a ring standing across it. They land
-on and around the rings and lie still. In Box3D this scene is a determinism check: it must give the same result
-on every machine.""",
+    return finish(s, b, about="""\
+Ragdolls dropped in groups onto floor meshes, each with a ring standing across it. They land on and around the
+rings and lie still. In Box3D this scene is a determinism check: it must give the same result on every machine.""",
                   try_=RAGDOLL_TRY, joints=crowd.nodes(), network=crowd.network())
 
 
@@ -59,7 +57,7 @@ def wave_pile(s):
     # b3CreateWave( 21, 21, (1, 0.6, 1), 0.08, 0.06 ) on a static body at (-10, 0, -10), centring the field: heights
     # sin(2 pi 0.08 row) times sin(2 pi 0.06 column), at b3ComputeCosSin, times 0.6; rows run along z, columns along x.
     field = height_field(s.tag, count, count, (1.0, 0.6, 1.0), origin=(-0.5 * extent, 0.0, -0.5 * extent),
-                         heights=VEX_FUNCTIONS + f"""\
+                         heights=f"""\
 int column = int(rint(@P.x + {num(0.5 * extent)}));
 int row = int(rint(@P.z + {num(0.5 * extent)}));
 @height = sin(2.0 * PI * 0.08 * row) * sin(2.0 * PI * 0.06 * column);
@@ -93,10 +91,10 @@ p@orient = sample_orientation_uniform(u);  // a uniform random rotation
     # Box3D's (shared/determinism.c run by a program linked with Box3D) exactly while it falls and to 2 cm on the
     # first landings; then the tumbling pile parts (half the bodies end within 0.2 m of Box3D's, ten over 1 m), at the
     # same mean height to 1 cm, and all sleep by frame 275 (Box3D's 318).
-    return finish(s, b, about=f"""\
-{body_count} bodies (spheres, capsules, boxes and rocks in turn) dropped in {WAVE_PILE_LAYERS} layers of
-{WAVE_PILE_GRID} x {WAVE_PILE_GRID} onto a 20 m wave-shaped height field. Rolling resistance lets the pile come
-to rest quickly. In Box3D this scene is a determinism check: it must give the same result on every machine.""",
+    return finish(s, b, about="""\
+Spheres, capsules, boxes and rocks dropped in layers onto a wave-shaped height field. Rolling resistance lets the
+pile come to rest quickly. In Box3D this scene is a determinism check: it must give the same result on every
+machine.""",
                   try_="change rollingresistance on the geometry object's streams.",
                   statics=[field])
 
@@ -111,7 +109,6 @@ def mesh_drop(s):
     # Port notes: the hash and the sleep step the sample prints are not reproduced: watch the boxes settle. They
     # follow Box3D's (shared/stability.c run by a program linked with Box3D): half end within 0.2 mm of Box3D's, the
     # farthest 0.7 m, and all sleep by frame 221 (Box3D's 223).
-    return finish(s, b, about=f"""\
-{grid * grid} thin boxes thrown down from 5 m onto a 40 m wave mesh. They only collide with the mesh, not each
-other, and settle until all are asleep. In Box3D this scene is a determinism check: it must give the same result
-on every machine.""")
+    return finish(s, b, about="""\
+Thin boxes thrown down onto a wave mesh. They only collide with the mesh, not each other, and settle until all are
+asleep. In Box3D this scene is a determinism check: it must give the same result on every machine.""")

@@ -35,8 +35,8 @@ if (count == 1) v@Cd = {0.8, 0.25, 0.2};
              each={"density": [(j + 1.0) * 100.0 if count == 1 else 1.0
                                for j in range(3) for count in range(10, 0, -1) for _ in range(count)]})
     return finish(s, b, about="""\
-Three pyramids of light boxes, each with a much denser box (100, 200 and 300 times as dense) dropped on top. A
-weak solver lets the heavy box sink through.""")
+Three pyramids of light boxes, each topped by a box far denser than the rest. A weak solver lets the heavy box sink
+through the stack; a robust one holds it up.""")
 
 
 @sample("Robustness", "Tiny Pyramid", SOURCE, frames=600)
@@ -57,7 +57,7 @@ while (k >= baseCount - i) {
 v@P = set((i + 1.0) * e + 2.0 * k * e - baseCount * e, (2.0 * i + 1.0) * e, 0.0);
 """, 465, cd=(0.9, 0.6, 0.2))
     return finish(s, b, about="""\
-A pyramid of 465 boxes only 5 cm across. Small bodies are harder to keep stacked, but it should stand.""")
+A pyramid of very small boxes. Small bodies are harder to keep stacked, but it should stand.""")
 
 
 @sample("Robustness", "Overlap Recovery", SOURCE, frames=300)
@@ -80,9 +80,9 @@ while (k >= baseCount - i) {
 v@P = set(fraction * extent * (i - baseCount) + 2.0 * fraction * extent * k, extent + 2.0 * fraction * extent * i, 0.0);
 """, 10, cd=(0.9, 0.6, 0.2), density=1.0)
     return finish(s, b, about="""\
-Ten boxes that start overlapping by a quarter of their size. They are pushed apart no faster than the solver's
-Overlap Push Speed (3 m/s), so they separate without flying off.""", try_="""\
-raise Overlap Push Speed or Contact Stiffness on the Box3D Solver and watch the boxes jump apart.""")
+Boxes that start overlapping by a quarter of their size. They are pushed apart no faster than the solver's Overlap
+Push Speed, so they separate without flying off.""", try_="""\
+Raise Overlap Push Speed or Contact Stiffness on the Box3D Solver and watch the boxes jump apart.""")
 
 
 @sample("Robustness", "Overflow Color Pile", SOURCE, frames=300)
@@ -104,8 +104,8 @@ v@Cd = hsvtorgb(set(ring / 5.0, 0.6, 0.95));
 """, 25)
     # Port notes: the sample's overflow contact count is not shown.
     return finish(s, b, about="""\
-A heavy post with 25 small boxes around it, all touching it from the first step. So many contacts on one body is
-a special case for the solver. The pile should settle calmly.""")
+A heavy post with small boxes ringing it, all touching it from the first step. So many contacts on one body is a
+special case for the solver. The pile should settle calmly.""")
 
 
 @sample("Robustness", "Hinge Joint Motors", SOURCE, frames=300)
@@ -139,10 +139,10 @@ p@orient = quaternion(dihedral({0, 0, 1}, {1, 0, 0}));
     # Torque. The sample steps with 16 substeps, as its stiff joints need: Constraint Iterations 16, which makes
     # Constraint Stiffness 240 Hz the most the solver allows. The w readouts are not reproduced. The boxes follow
     # Box3D's (the sample stepped by a program linked with Box3D) to 1 mm through frame 300, five boxes.
-    return finish(s, b, about="""A chain of boxes, each 50% longer than the one before, hinged edge to edge to a fixed box, in zero gravity. Every
-hinge has a strong motor (1 rad/s) and the boxes get heavier along the chain, so the joints must be stiff to keep
-the chain together as it winds round. This is how to tune Box3D for stiff joints: 16 substeps and a joint
-stiffness of 240 Hz.""",
+    return finish(s, b, about="""\
+A chain of boxes, each longer and heavier than the one before, hinged edge to edge to a fixed box in zero gravity.
+Every hinge has a strong motor, so the joints must be stiff to keep the chain together as it winds round. This is
+how to tune Box3D for stiff joints: 16 constraint iterations and a joint stiffness of 240 Hz.""",
                   try_=TRY_NODE.format(kind='Revolute', what='change Motor Speed, Max Motor Torque or Constraint Stiffness'),
                   joints=[node("revolute", "hinges", constraint_stiffness=240.0, enable_motor=1, max_motor_torque=1000000.0,
                                motor_speed=math.degrees(1.0))],
@@ -183,7 +183,8 @@ v@P += {{{', '.join(num(c) for c in origin)}}};
     # steps with 16 substeps: Constraint Iterations 16, which lets Constraint Stiffness 240 Hz stand. The angle and
     # separation readouts are not reproduced. The bars follow Box3D's (the sample stepped by a program linked with
     # Box3D) to 2 mm through frame 600.
-    return finish(s, b, about="""Six bars in a closed loop joined by six hinges, one bar fixed above the ground. Counting the hinges says the loop
+    return finish(s, b, about="""\
+Six bars in a closed loop joined by hinges, one bar fixed above the ground. Counting the hinges says the loop
 cannot move at all, yet it does, because the hinge axes are arranged so their constraints repeat each other. A
 solver that is not robust to redundant joints makes it lock up or shake.""",
                   try_=TRY_NODE.format(kind='Revolute', what='change Constraint Stiffness'),

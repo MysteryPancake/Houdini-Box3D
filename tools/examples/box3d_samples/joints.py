@@ -4,7 +4,7 @@ sample's sliders and checkboxes, live in Houdini as they are in the sample app."
 
 import math
 
-from .common import (VEX_FUNCTIONS, Bodies, box_impulse, create, finish, height_field, make_points, motion_locks,
+from .common import (Bodies, box_impulse, create, finish, height_field, make_points, motion_locks,
                      num, rock_points, sample, set_menu_token, set_parm, vec)
 from .compound import copied_pieces
 
@@ -38,9 +38,10 @@ v@P = set({num(length)} * (@ptnum + 1), 20, 0);
     lines = [("" if i == 0 else f"balls{i - 1}", (length * i, 20.0, 0.0), f"balls{i}", (length * (i + 1), 20.0, 0.0),
               "rods") for i in range(count)]
     return finish(s, b, about="""\
-A ball hangs on a 1 m distance joint to the world, started level: a rigid pendulum. The joint's spring and limit
-are off.""",
-                  try_=TRY_NODE.format(kind='Distance', what='turn on Enable Spring or Enable Limit'),
+A ball hangs from the world on a distance joint, held out level, so it swings like a rigid pendulum. The joint's
+spring and limit are off.""",
+                  try_=TRY_NODE.format(kind='Distance',
+                                       what='turn on Enable Spring to let the rod stretch, or Enable Limit'),
                   joints=[node("distance", "rods", stiffness=5.0, damping_ratio=0.5, limit_spring_force=1,
                                max_tension_force=2000.0, max_compression_force=100.0, min_length=1.0,
                                limit_max_length=1, max_length=1.0)],
@@ -54,9 +55,10 @@ def filter_joint(s):
     b.stream("boxes", b.box("boxes", 0.5, 0.5, 0.5), "// Two cubes side by side.", [(2, 4, 0), (-2, 4, 0)],
              cd=(0.9, 0.6, 0.2))
     return finish(s, b, about="""\
-Two cubes joined by a filter joint. It holds nothing, it only stops the pair colliding with each other. They
-fall side by side onto the ground.""",
-                  try_="move one cube over the other in boxes_positions: they pass through each other.",
+Two cubes tied together by a filter joint: it holds nothing, it only stops the pair from colliding with each other.
+They fall side by side onto the ground.""",
+                  try_="Slide one cube over the other in boxes_positions: they pass through each other instead of "
+                       "pushing apart.",
                   joints=[node("filter", "no_collision")], lines=[("boxes0", (2, 4, 0), "boxes1", (-2, 4, 0),
                                                                    "no_collision")])
 
@@ -87,13 +89,12 @@ i@group_kinematic = 1;
     # tab, set to 1 here. The force and torque readout is dropped. From frame 30 on both boxes are where Box3D's are,
     # to a millimetre; on the first frames the chasing box starts a little slower.
     return finish(s, b, about="""\
-A box chases a moving target. The target (the small ball) runs along a figure of eight, turning as it goes. The
-box is joined to it by a motor joint that pulls the box's position and rotation towards the target's, so it
-follows with a lag and swings at the turns. A second box near the ground hangs in the air on a stiffer motor
-joint to the world, which holds it where it started.""",
+A box chases a moving target: the small ball runs along a figure of eight, turning as it goes. A motor joint pulls
+the box's position and rotation towards the target's, so it follows with a lag and swings wide at the turns. A
+second box hangs in the air on a stiffer motor joint to the world, which holds it where it started.""",
                   try_="""\
-set Speed to 3 on the geometry object's Sample tab (and restart), or lower max_spring_force and max_spring_torque
-for the chase joint, in chase_properties (a Box3D Constraint Properties node), so the box falls behind and sags.""",
+Raise Speed on the geometry object's Sample tab (then restart) to make the chase harder, or lower Max Spring Force
+and Max Spring Torque in chase_properties so the box falls behind and sags.""",
                   joints=[node("motor", "chase", linear_stiffness=4.0, linear_damping_ratio=0.7, angular_stiffness=4.0,
                                angular_damping_ratio=0.7, max_spring_force=400000.0, max_spring_torque=500000.0),
                           node("motor", "hold", collide_connected=1, linear_stiffness=7.5, linear_damping_ratio=0.7,
@@ -134,12 +135,12 @@ v@P = set(-5.0 + k % 10, 15.0 - k / 10, 0.0);
     # Port notes: the sample's Explode button is pressed before the first frame: the explode wrangle in the bodies
     # object gives each body the push b3World_Explode would. Without it nothing moves.
     return finish(s, b, about="""\
-A top-down view (look along -z): 100 capsules, spheres and cubes with no gravity in a closed square. Each is on
-a motor joint to the world that slows its movement and spin to zero, like friction against a floor. An explosion
-in the middle blows them apart; they bounce off the walls and are slowed to a stop by the motors.""",
+A top-down view (look along -z): a crowd of capsules, spheres and cubes with no gravity bounce around a closed
+square. Each is on a motor joint to the world that slows its movement and spin to zero, like friction against a
+floor. An explosion in the middle blows them apart, and the motors bring them to a stop.""",
                   try_="""\
-change the Explosion settings on the geometry object's Sample tab, or lower Max Velocity Force and Max Velocity
-Torque in friction_properties (a Box3D Constraint Properties node) so they slide further.""",
+Change the Explosion settings on the geometry object's Sample tab, or lower Max Velocity Force and Max Velocity
+Torque in friction_properties so they slide further.""",
                   joints=[node("motor", "friction", collide_connected=1, max_velocity_force=1000.0,
                                max_velocity_torque=1000.0)], lines=lines)
 
@@ -153,10 +154,10 @@ v@P = {0, 4, 0};
 v@v = {10, 0, 0};  // a push along the slider, so it moves (the sample starts at rest)
 """, cd=(0.9, 0.6, 0.2), note="no gravity", gravityscale=0.0)
     return finish(s, b, about="""\
-A box hangs from a prismatic joint to the world, 5.5 m up, free to slide along x, with no gravity. It starts with a
-push along the slider, and the joint's spring pulls it back and forth between its limits.""",
+A box hangs from the world on a prismatic joint: it can slide along x and nowhere else, with no gravity. It starts
+with a push along the slider, and the joint's spring pulls it back and forth between its limits.""",
                   try_=TRY_NODE.format(kind='Prismatic',
-                                       what='turn on Enable Motor or Enable Limit, or set Target Translation'),
+                                       what='turn on Enable Motor to drive the slider, or Enable Limit'),
                   joints=[node("prismatic", "slider", constraint_stiffness=120.0, enable_spring=1, stiffness=2.0,
                                damping_ratio=0.7, max_motor_force=20.0, motor_speed=0.0, lower_translation=-1.0,
                                upper_translation=1.0)],
@@ -172,8 +173,8 @@ v@P = {0, 4, 0};
 v@w = {6, 0, 9};  // a spin, so it moves (the sample starts at rest)
 """, cd=(0.9, 0.6, 0.2), note="density 100, no gravity", density=100.0, gravityscale=0.0)
     return finish(s, b, about="""\
-A box hangs from a ball joint to the world, with no gravity. It starts with a spin, and the joint's spring pulls it
-back towards where it started, so it wobbles and twists about its joint.""",
+A box hangs from the world on a ball joint, with no gravity. It starts with a spin, and the joint's spring pulls it
+back towards where it started, so it wobbles and twists about the joint.""",
                   try_=TRY_NODE.format(kind='Spherical',
                                        what='turn on Enable Motor or the cone and twist limits, '
                                             'or set Target Rotation'),
@@ -197,10 +198,10 @@ def spherical_motor_frame(s):
     # Port notes: the neck is a static body: the sample's is kinematic, spun by its Base Speed slider (0 at the
     # start). The head's two hulls are named pieces of one packed shape (bullet_georep concave).
     return finish(s, b, about="""\
-A head on a ball joint to a neck. A motor turns the head about the z axis of the neck's frame, which points the
-way the nose points, so the head spins steadily about its nose.""",
+A head on a ball joint to a neck. The joint's motor turns the head about the z axis of the neck's frame, which
+points the way the nose points, so the head spins steadily about its nose.""",
                   try_=TRY_NODE.format(kind='Spherical',
-                                       what='change Motor Velocity: another axis, or several at once'),
+                                       what='change Motor Velocity to spin the head about another axis'),
                   joints=[node("spherical", "neck_joint", enable_motor=1,
                                motor_velocity=(0.0, 0.0, math.degrees(1.0)), max_motor_torque=1000.0)],
                   lines=[("base0", (0, 4, 0), "head0", (0, 4, 0), "neck_joint", Y_TO_X)])
@@ -217,9 +218,9 @@ def parallel_spring(s):
              cd=(0.9, 0.6, 0.2), note="tilted 45 degrees about x")
     return finish(s, b, about="""\
 A tilted box on a parallel joint to the world: a spring holds its axis at the angle it started at. It falls to
-the ground and lands still tilted, its axis kept parallel as it slides. Walls keep it in.""",
+the ground and lands still tilted, sliding with its axis kept parallel. Walls keep it in.""",
                   try_=TRY_NODE.format(kind='Parallel', what='change Limit Torque')
-                       + ' Throw it: set v@v in box_points.',
+                       + ' Or throw it: set v@v in box_points.',
                   joints=[node("parallel", "keep_tilt", stiffness=10.0, damping_ratio=0.7, max_torque=5000.0,
                                collide_connected=1)],
                   lines=[("", (0, -1, 0), "box0", (0, 4, 0), "keep_tilt", Z_TO_Y)])
@@ -234,8 +235,8 @@ v@P = {0, 4, 0};
 v@w = {0, 0, 3};  // a push, so it swings (the sample starts at rest)
 """, cd=(0.9, 0.6, 0.2))
     return finish(s, b, about="""\
-A box hangs from a hinge (a revolute joint) to the world at its top, turning about z. It starts with a push and
-swings back and forth, held in by the joint's spring and limits.""",
+A box hangs from a hinge (a revolute joint) at its top, turning about z. It starts with a push and swings back and
+forth, held in by the joint's spring and limits.""",
                   try_=TRY_NODE.format(kind='Revolute', what='turn on Enable Motor, Enable Spring or Enable Limit')
                        + ' For a harder swing, change w in box_points.',
                   joints=[node("revolute", "hinge", stiffness=2.0, damping_ratio=0.7, limit_spring_torque=1,
@@ -298,9 +299,9 @@ p@orient = along_x(p@orient);
     lines = [("" if i == 0 else f"links{i - 1}", (2 * extent * i, 0, 0), f"links{i}", (2 * extent * i, 0, 0),
               "chain") for i in range(links)]
     lines.append((f"links{links - 1}", (2 * extent * links, 0, 0), "ball0", (2 * extent * links, 0, 0), "chain"))
-    return finish(s, b, about=f"""\
-A chain of {links} capsule links held at one end by the world, with a heavy ball on the other end, started
-straight out along x. A little friction in the joints damps the swing.""",
+    return finish(s, b, about="""\
+A chain of capsule links held at one end by the world, with a heavy ball on the other end, started straight out
+along x. A little friction in the joints damps the swing.""",
                   try_=TRY_NODE.format(kind='Spherical', what='raise or lower Max Motor Torque (0 is a free chain)'),
                   joints=[node("spherical", "chain", enable_motor=1, max_motor_torque=10.0)], lines=lines)
 
@@ -340,10 +341,9 @@ if (@ptnum != npoints(0) - 1) i@group_other = 1;
     both.setInput(0, along)
     both.setInput(1, sides)
     set_parm(both, ["pack", "packgeo"], 0)
-    return finish(s, b, about=f"""\
-A rope bridge of {count} planks, each joined to the next by two ball joints (one at each side), with the ends
-held by the world. Springs keep the planks level with each other and the joints are very stiff, so the bridge
-sags little.""",
+    return finish(s, b, about="""\
+A rope bridge of planks, each joined to the next by two ball joints, one at each side, with the ends held by the
+world. Springs keep the planks level with each other and the joints are very stiff, so the bridge sags little.""",
                   try_=TRY_NODE.format(kind='Spherical', what='turn the spring off, or lower Constraint Stiffness'),
                   joints=[node("spherical", "deck_joints", constraint_stiffness=1000.0, enable_spring=1,
                                stiffness=2.0, damping_ratio=1.0)],
@@ -365,8 +365,8 @@ v@P = set(0, {num(0.5 * spacing)} + @ptnum * {num(spacing)}, 0);
         p = (x, 0.5 * spacing + i * spacing - 0.5 * spacing, 0.0)
         lines.append(("" if i == 0 else f"boards{i - 1}", p, f"boards{i}", p, "hinges", Z_TO_Y))
     return finish(s, b, about="""\
-Six boards stacked in the air, each hinged to the one below at alternate ends. The hinges are upright, so
-gravity cannot turn them. Their motors turn every hinge slowly, so the boards fold out like a fan.""",
+Boards stacked in the air, each hinged to the one below at alternate ends. The hinges are upright, so gravity
+cannot turn them; their motors turn every hinge slowly, and the boards fold out like a fan.""",
                   try_=TRY_NODE.format(kind='Revolute', what='set Motor Speed to 0 to hold the boards still'),
                   joints=[node("revolute", "hinges", constraint_stiffness=240.0, enable_motor=1,
                                max_motor_torque=1000.0, motor_speed=30.0)], lines=lines)
@@ -393,14 +393,12 @@ v@w = {vec(w)};
     # ground body as in the sample, so its bottom edge does not rub on the ground. The translation error readout is
     # not drawn.
     return finish(s, b, about="""\
-A heavy door hangs on two hinges along its left edge, with a spring that swings it shut and a limit of 90
-degrees either way. It is hit at its free edge, which slams it against the limit. The stiff hinges keep the door
-on them.""",
+A heavy door hangs on hinges along its left edge, with a spring that swings it shut and a limit either way. It is
+hit at its free edge, slamming it against the limit, and the stiff hinges keep it on them.""",
                   try_=TRY_NODE.format(kind='Revolute',
                                        what='change Constraint Stiffness or Constraint Damping Ratio, '
                                             'or turn off Enable Limit')
-                       + ' For one hinge only, delete the top line in the constraint_lines wrangle. For a harder blow, scale v@v and v@w '
-                         'in door_points.',
+                       + ' For a harder blow, scale v@v and v@w in door_points.',
                   joints=[hinge], lines=lines)
 
 
@@ -428,9 +426,9 @@ v@P = set(-9.0 + 6.0 * @ptnum, 4, 0);
     return finish(s, b, about="""\
 Motion locks, each holding a box to the world in its own way, left to right: at a point (it can only turn), on a
 line along x (it slides along x), on a plane (it can move across it) and planar (it moves in a plane and turns
-only about z). A thin platform behind them can only spin about z, and a 10 kg ball drops onto it.""",
+only about z). A thin platform behind them can only spin about z, and a ball drops onto it.""",
                   try_="""\
-push the boxes: set v to {5, 5, 5} and w to {2, 2, 2} in boxes_points. Or drop the ball off centre.""",
+Push the boxes: set v to {5, 5, 5} and w to {2, 2, 2} in boxes_points, or drop the ball off centre.""",
                   joints=joints, lines=lines)
 
 
@@ -471,11 +469,10 @@ v@w = {{1, 0.5, 1.5}};  // a spin, so they move (the sample starts them at rest)
     lines += motion_locks([(f"boxes{i}", (xs[i], 10.0, 0.0)) for i in range(6)], "locks")
     # Port notes: (see LOCKED_JOINTS_PORTED)
     return finish(s, b, about="""\
-Boxes held in the air by joints, each also held at its centre by a motion lock that stops it moving but lets it
-turn, so they stay where they are, turning in place. With Lock Y set to 0 in locks_properties, each box drops as far as its own joint
-lets it: the motor box falls to the ground, the wheel box sags and tilts, the revolute and weld boxes dip a
-little, and the distance and prismatic boxes hold.""",
-                  try_="set Lock Y to 0 in locks_properties (a Box3D Constraint Properties node): the boxes drop as far as their joints let them.",
+Boxes held in the air, each by a different kind of joint, and pinned at their centres by a motion lock that stops
+them moving but lets them turn, so they stay put and turn in place.""",
+                  try_="Set Lock Y to 0 in locks_properties: the boxes drop as far as their joints let them - the "
+                       "motor box to the ground, the wheel box sagging and tilting.",
                   joints=joints, lines=lines)
 
 
@@ -499,7 +496,7 @@ DRIVING_WHEEL = dict(enable_suspension_spring=1, suspension_stiffness=4.0, suspe
 def driving(s):
     # b3CreateWave( 50, 50, (4, 2, 4), 0.02, 0.04 ) on a static body at (-20, 0, -20): heights sin(2 pi 0.02 row)
     # times sin(2 pi 0.04 column), at b3ComputeCosSin, times 2; rows run along z, columns along x.
-    field = height_field(s.tag, 50, 50, (4.0, 2.0, 4.0), origin=(-20.0, 0.0, -20.0), heights=VEX_FUNCTIONS + """\
+    field = height_field(s.tag, 50, 50, (4.0, 2.0, 4.0), origin=(-20.0, 0.0, -20.0), heights="""\
 int column = int(rint((@P.x + 20.0) / 4.0));
 int row = int(rint((@P.z + 20.0) / 4.0));
 @height = sin(2.0 * PI * 0.02 * row) * sin(2.0 * PI * 0.04 * column);
@@ -532,13 +529,12 @@ s@name = sprintf("wheels%d", @ptnum);
     lines.append(("", (-20.0, 0.0, -20.0), "chassis0", (0.0, 2.5, 0.0), "upright", Z_TO_Y))
     # Port notes: (see DRIVING_PORTED)
     return finish(s, b, about="""\
-A car on a rolling height field: a box chassis on four wheel joints with springs and travel limits. The front
-wheels steer, the rear ones are driven by motors, and a soft joint keeps the chassis upright. The car drives off
-along x, turns right onto +z, drives on and brakes from frame 420.""",
+A car on a rolling height field: a box chassis on wheel joints with springs and travel limits. The front wheels
+steer, the rear ones are driven by motors, and a soft joint keeps the chassis upright. It drives off along x,
+turns right onto +z, then brakes.""",
                   try_="""\
-change the keys on the Spin Speed in rear_wheels_properties and the Target Steering Angle in
-front_wheels_properties, or pick another
-Wheels shape on the geometry object's Sample tab (restart).""",
+Move the keys on Spin Speed in rear_wheels_properties and Target Steering Angle in front_wheels_properties, or
+pick another Wheels shape on the geometry object's Sample tab (then restart).""",
                   joints=[front, rear, node("parallel", "upright", collide_connected=1, stiffness=0.5,
                                             damping_ratio=1.0)],
                   lines=lines, statics=[field],
@@ -699,13 +695,12 @@ v@Cd = colours[int(rand(n + 0.6) * 5)];
     lines.append(("", door_at, "door0", door_at, "gate_slide", X_TO_Y))
     # Port notes: (see GEAR_LIFT_PORTED)
     return finish(s, b, about="""\
-A gear train lifting a gate. The driver gear's motor turns it slowly. Its teeth turn the follower the other way,
-and the follower winds up two chains hanging from its rim, which lift the gate. A limit on the follower stops
-the train after about 12 s, with the gate 3 m up. 120 rocks dropped on the stairs behind the gate settle on the
-steps; as it rises a few roll on under it into the basin.""",
+A gear train lifting a gate. The driver gear's motor turns it slowly; its teeth turn the follower the other way,
+and the follower winds up two chains hanging from its rim, which lift the gate. A limit on the follower stops the
+train once the gate is up. Rocks dropped on the stairs behind the gate settle on the steps, and as it rises a few
+roll under it into the basin.""",
                   try_=TRY_NODE.format(kind='driver_shaft Revolute',
-                                       what='change Motor Speed (a positive speed lowers a raised gate) or Max Motor Torque, '
-                                            'or turn off Enable Motor'),
+                                       what='change Motor Speed (a positive speed lowers a raised gate) or Max Motor Torque'),
                   joints=[node("revolute", "driver_shaft", enable_motor=1, max_motor_torque=30000.0,
                                motor_speed=math.degrees(-0.3)),
                           node("revolute", "follower_shaft", enable_motor=1, max_motor_torque=0.5, enable_limit=1,

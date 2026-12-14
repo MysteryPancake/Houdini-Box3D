@@ -29,9 +29,8 @@ v@v = {0, 0, -180};
 v@w = {20, 5, 0};
 """, cd=(0.9, 0.6, 0.2), rollingresistance=0.1)
     return finish(s, b, about="""\
-A small sphere, a capsule and a stick are fired at a wall only 0.2 m thick at 180 m/s (3 m every frame),
-spinning as they go. Continuous collision stops all three at the wall and they drop to the ground in front of
-it.""")
+A small sphere, a capsule and a stick are fired at a thin wall, spinning as they go. Continuous collision stops
+all three at the wall, and they drop to the ground in front of it.""")
 
 
 @sample("Continuous", "Bounce House", SOURCE, frames=600)
@@ -52,8 +51,8 @@ v@v = {120, 0, 120};
     # Port notes: the walls are four static boxes (Box3D: one static body of four hulls). The sample makes a box mesh
     # it never uses; it is left out.
     return finish(s, b, about="""\
-A ball with no gravity, friction or energy loss is fired at 170 m/s across a walled pen. It ricochets off the
-walls without passing through them.""")
+A ball with no gravity, friction or energy loss is fired across a walled pen. It ricochets off the walls without
+passing through them.""")
 
 
 @sample("Continuous", "Spinning Stick", SOURCE, frames=240)
@@ -70,8 +69,8 @@ v@v = {0, -100, 0};
 v@w = 100.0 * r - 50.0;
 """, cd=(0.9, 0.6, 0.2), rollingresistance=0.1)
     return finish(s, b, about="""\
-A 4 m stick thrown down at 100 m/s and spinning fast (up to 50 rad/s on each axis) onto
-a low wall. Its ends sweep very fast, but it must not pass through the wall or the ground.""",
+A stick thrown down hard and spinning fast onto a low wall. Its ends sweep very fast, but it must not pass
+through the wall or the ground.""",
                   try_="try a different spin: change v@w in stick_points.")
 
 
@@ -97,9 +96,9 @@ v@v = {{-500, 0, 0}};
     # stepped by a program linked with Box3D, firing after 60 steps) to 1 mm through the hit, and the sphere's rebound
     # to 1 mm through frame 240; the top box falls off 0.5 m from where Box3D's lands.
     return finish(s, b, about="""\
-A heavy sphere is fired at 500 m/s (fastobject on) into a column of 10 boxes standing in front of a wall.
-Without continuous collision it would pass through the stack in one step. Here it stops on the box in its path
-and bounces back out across the ground while the column rocks and its top box falls off.""",
+A heavy sphere is fired fast into a column of boxes standing in front of a wall. Without continuous collision it
+would pass through the stack in one step. Here it stops on the box in its path and bounces back out across the
+ground while the column rocks and its top box falls off.""",
                   try_=f"""\
 fire it on another frame (change {launch} in the count of bullet_generate), lower its density, or set fastobject to 0 and watch
 it pass through.""",
@@ -118,8 +117,8 @@ v@P = {0, 5, 0};
 v@v = {0, -10, 0};
 """, cd=(0.9, 0.6, 0.2), note="a thin plate 0.6 x 0.02 x 0.6")
     return finish(s, b, about="""\
-A thin plate thrown down onto four needle-like cone tips of slightly different heights, with no ground. It lands
-on the tips without them poking through.""")
+A thin plate thrown down onto needle-like cone tips of slightly different heights, with no ground. It lands on
+the tips without them poking through.""")
 
 
 # shared/mesh_drop.c: a grid of small bodies dropped with random velocities onto a walled wave mesh. The sample seeds
@@ -171,9 +170,9 @@ v@Cd = hsvtorgb(set(index / {float(MESH_DROP_GRID * MESH_DROP_GRID)}, 0.55, 0.95
     # sink and tunnels; here the seed is fixed and the readouts dropped. Its Generate buttons are a rebuild of the
     # scene (MESH_DROP_SEED in continuous.py).
     return finish(s, b, about=f"""\
-{MESH_DROP_GRID * MESH_DROP_GRID} small bodies (boxes by default; Shape on the geometry object picks capsules,
-cylinders or spheres) dropped from 5 m with random velocities onto a walled {ground}. They only collide with the
-mesh, not each other, and none should fall through it.""",
+Small bodies (boxes by default; Shape on the geometry object picks capsules, cylinders or spheres) are dropped
+with random velocities onto a walled {ground}. They collide only with the mesh, not each other, and none should
+fall through it.""",
                   try_="pick another shape: Shape on the geometry object's Sample tab.")
 
 
@@ -203,8 +202,8 @@ v@P = {0, 5, 0};
 v@v = {0, -50, 0};
 """, cd=(0.9, 0.6, 0.2), note="a thin plate 1 x 0.1 x 2, across the ridge")
     return finish(s, b, about="""\
-A thin plate thrown down at 50 m/s onto the ridge of a low mesh hump. It should land on the ridge and slide off
-without clipping through.""")
+A thin plate thrown down onto the ridge of a low mesh hump. It should land on the ridge and slide off without
+clipping through.""")
 
 
 @sample("Continuous", "Is Fast", SOURCE, frames=300)
@@ -221,8 +220,8 @@ v@Cd = hsvtorgb(set(@ptnum / 3.0, 0.6, 0.95));
 """, 3, gravityscale=0.0)
     # Port notes: the sample's option to make them capsules is off in Box3D too.
     return finish(s, b, about="""\
-Three long posts spin in the air at 4 rad/s. Their tips move at 40 m/s, which counts as fast, but they hit
-nothing, so they should simply keep spinning in place.""")
+Long posts spin in the air. Their tips move fast enough to count as fast, but they hit nothing, so they should
+simply keep spinning in place.""")
 
 
 @sample("Continuous", "Stall", SOURCE, frames=180)
@@ -248,8 +247,8 @@ hull_points("rock", p);
     # the Box3D Solver SOP's Emit RBDs fires one every 60 frames (the rock's rbdbullet_emit), and the earlier rocks
     # fly on.
     return finish(s, b, about="""\
-A small rock is fired at 600 m/s (fastobject on) at a dense torus mesh of 80000 triangles. Checking a fast shape
-against a dense mesh can be slow. A new rock is fired every second.""",
+A small rock is fired fast at a dense torus mesh. Checking a fast shape against a dense mesh can be slow. A new
+rock is fired every second.""",
                   try_="fire more often by animating rbdbullet_emit in rock_attributes.",
                   emit=True)
 
@@ -265,8 +264,8 @@ def safety_factor(s):
              ccdthreshold=safety)
     # Port notes: the sample's overlap readout is dropped, and its Drop button is the scene's start.
     return finish(s, b, about=f"""\
-A cube dropped from {height:g} m with ccdthreshold {safety:g}. Continuous collision takes over once a frame's
-motion passes {safety:g} times the cube's size, so it lands with less overlap than normal collision leaves.""",
+A cube dropped with ccdthreshold {safety:g}. Continuous collision takes over once a frame's motion passes that
+many times the cube's size, so it lands with less overlap than normal collision leaves.""",
                   try_="""\
 set ccdthreshold to 0 or 1 in the cube_configure node, or drop it from higher up, and step through the landing frame by
 frame.""")

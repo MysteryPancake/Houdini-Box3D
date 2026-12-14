@@ -48,9 +48,8 @@ def grid(s):
     ])
     # Port notes: the sample's sliders scale the mesh; the port keeps the scale of 2.
     return finish(s, b, about="""\
-A body dropped onto a flat triangle mesh, 1 m up. The default is a cylinder on its end: it lands, rocks on its
-rim and settles upright on the mesh's triangles. Shape on the geometry object picks a sphere, a capsule, a box or
-the cylinder.""",
+A body dropped onto a flat triangle mesh. The default is a cylinder on its end: it lands, rocks on its rim and
+settles upright on the triangles. Shape on the geometry object picks a sphere, a capsule, a box or the cylinder.""",
                   try_="pick another shape: Shape on the geometry object's Sample tab, then restart the simulation.")
 
 
@@ -71,9 +70,9 @@ def big_box(s):
     ])
     # Port notes: the sample's sliders scale the mesh; the port keeps it unscaled.
     return finish(s, b, about="""\
-A body on a large box mesh (the ground is a mesh, not a box), its origin on the mesh's top. The default small
-cylinder is dropped 1 m and then stands still. The sphere, capsule and box (Shape on the geometry object) start half sunk in the mesh and
-are pushed out.""", try_="pick another shape: Shape on the geometry object's Sample tab, then restart the simulation.")
+A body on a large box mesh: the ground is a mesh, not a box, and its origin sits on the mesh's top. The default
+small cylinder is dropped and then stands still. The sphere, capsule and box start half sunk in the mesh and are
+pushed out.""", try_="pick another shape: Shape on the geometry object's Sample tab, then restart the simulation.")
 
 
 @sample("Mesh", "Box", SOURCE, frames=240)
@@ -93,8 +92,8 @@ def box(s):
     ])
     # Port notes: the sample's sliders scale the mesh; the port keeps it unscaled.
     return finish(s, b, about="""\
-A body dropped from 2 m onto a box mesh turned 45 degrees. The default cube lands with its corners over the mesh's
-edges and should stay still. Shape on the geometry object picks a sphere, a capsule or a wide cylinder instead.""",
+A body dropped onto a box mesh turned 45 degrees. The default cube lands with its corners over the mesh's edges
+and should stay still. Shape on the geometry object picks a sphere, a capsule or a wide cylinder instead.""",
                   try_="pick another shape: Shape on the geometry object's Sample tab, then restart the simulation.")
 
 
@@ -121,7 +120,7 @@ def voxel(s):
     # Port notes: the sample puts the mesh {VOXEL_ORIGIN} m from the origin, which needs Box3D's double precision;
     # here it is at the origin. The weld is a Fuse SOP (voxels_welded). The OBJ is copied to examples/cache.
     return finish(s, b, about="""\
-A rough cylinder dropped onto a voxel terrain mesh from a game: thousands of small, nearly flat faces. It should
+A rough cylinder dropped onto a voxel terrain mesh from a game: a mass of small, nearly flat faces. It should
 roll and settle on the steps without catching on the edges between faces.""")
 
 
@@ -147,7 +146,7 @@ v@P = at[@ptnum];
     # them drifts down: which contact point wins a tie depends on the order of the hull's vertices.
     return finish(s, b, about="""\
 Cylinders and capsules against the inside of a hollow box mesh, with no gravity and sleeping off. Those that
-start sunk into a wall are pushed out by the mesh and drift off it; the others stay where they are.""",
+start sunk into a wall are pushed out and drift away from it; the others stay put.""",
                   try_="give the bodies gravity: set gravityscale to 1 in the cylinders_configure and capsules_configure nodes.")
 
 
@@ -217,7 +216,7 @@ for (int i = 0; i < len(q); i += 3) tri("cavity", q[i], q[i + 2], q[i + 1]);
     # Port notes: the sample's readouts (manifolds, speed, offset from the centre, steps to sleep) are dropped: select
     # the ball to see its position and whether it sleeps. Its Kick button is a starting v.
     return finish(s, b, about=f"""\
-A sphere wedged inside a hollow sphere mesh that is {fit:g} mm too small for it, so every nearby triangle
+A sphere squeezed into a hollow sphere mesh that is {fit:g} mm too small for it, so every nearby triangle
 touches it at a different angle. It should stay inside, settle and go to sleep.""",
                   try_="kick it: set v to {6, 7, 3.9} in ball_points.")
 
@@ -260,8 +259,8 @@ def reflection(s):
     # human.c's (human.py); the readout of the surface a body touches is dropped.
     return finish(s, b, about="""\
 Two copies of a building mesh on a grid mesh: the left one as it is, the right one mirrored. Each triangle has
-one of three surfaces in turn (grippy; slippery and very bouncy; low friction and low bounce). A row of 20
-ragdolls drops across both buildings, and a sphere, a capsule and a box onto the right one.""",
+one of three surfaces in turn (grippy; slippery and very bouncy; low friction and low bounce). A row of ragdolls
+drops across both buildings, and a sphere, a capsule and a box onto the right one.""",
                   try_="""\
 turn Mirror X / Y / Z on the geometry object's Sample tab on and off and restart: the right building flips. With
 Mirror Y on it is upside down under the grid.""",

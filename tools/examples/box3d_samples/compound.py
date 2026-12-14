@@ -138,8 +138,8 @@ def simple(s):
     # origin is the compound's centre: the same collision). Contact Recycle Distance is 0 as in the sample; its tree
     # height readout is dropped.
     return finish(s, b, about="""\
-A box (8 x 1 x 8) fixed on a body turned 45 degrees, as a baked compound of one hull, with a small ball dropped on it
-from 3 m. The ball lands on the top of the slab and stays there.""",
+A slab fixed on a turned body, built as a baked compound of one box hull, with a small ball dropped onto it. The
+ball lands on the slab's top face and stays there.""",
                   try_="move the ball towards the slab's corner in ball_points, so it lands across the edge.",
                   solver={"contactrecycledistance": 0.0})
 
@@ -161,8 +161,8 @@ f@pscale = fit01(rand(@ptnum + 0.5), 0.1, 0.5);
     # Port notes: the 20 spheres are the pieces of one baked compound on one static body. (see PIECES_PORT and
     # LAUNCHER_PORT)
     return finish(s, b, about="""\
-20 fixed spheres scattered through a 20 m cube, with no ground, as one baked compound. Balls are fired at them every
-half second: they stop against the spheres and drop away.""",
+Spheres scattered through space with no ground, all pieces of one baked compound. Balls are fired at them in turn:
+they stop against the spheres and drop away.""",
                   try_="change the points' placement in spheres_points, or the Count on spheres_generate.",
                   emit=True)
 
@@ -187,8 +187,8 @@ p@orient = sample_orientation_uniform(u);
     # Port notes: the 20 boxes are the pieces of one baked compound on one static body. (see PIECES_PORT and
     # LAUNCHER_PORT)
     return finish(s, b, about="""\
-20 fixed boxes of random sizes and turns scattered through a 20 m cube, with no ground, as one baked compound. Balls
-are fired at them every half second: they glance off or stop against the boxes and drop away.""",
+Boxes of random sizes and turns scattered through space with no ground, all pieces of one baked compound. Balls
+fired at them glance off or stop and drop away.""",
                   try_="change the placement in hulls_points, or the Count on hulls_generate.",
                   emit=True)
 
@@ -219,8 +219,8 @@ s@name = sprintf("tile%d", @ptnum);
     # Port notes: the tiles are the 2500 pieces of one baked compound on one static body. The byte count and tree
     # readouts are dropped.
     return finish(s, b, about="""\
-A floor of 2500 box-shaped tiles at uneven heights, 400 m across, as one baked compound, with a small ball dropped on
-it from 12 m. It lands on one tile and rests there.""",
+A floor of box-shaped tiles at uneven heights, all pieces of one baked compound, with a small ball dropped onto it.
+The ball lands on one tile and rests there.""",
                   try_="drop more balls over the floor: add bodies to ball_points.")
 
 
@@ -239,6 +239,6 @@ def mesh_tile(s):
     # Port notes: the four meshes are static mesh bodies (Box3D: one compound of four mesh instances on one static
     # body); the solver's compound takes hulls and primitives only. (see LAUNCHER_PORT)
     return finish(s, b, about="""\
-Four box-shaped meshes at uneven heights, with no ground. Balls fired at the tops of the boxes skid across them
-and fall off the far side.""",
+Box-shaped meshes at uneven heights, with no ground. Balls fired at their tops skid across and fall off the far
+side.""",
                   emit=True)

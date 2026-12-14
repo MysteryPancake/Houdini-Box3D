@@ -36,12 +36,13 @@ v@P = at[@ptnum];
     # Port notes: Box3D's joint events become Breakable on the nodes: a broken line goes into the network's broken
     # group. The sample's motor and wheel joints are compiled out (#if 0), so the boxes are 10 m apart in two places.
     return finish(s, b, about="""\
-Four boxes on breakable joints to the world: a distance joint at the top, a prismatic joint (slides along x), a
+Boxes on breakable joints to the world: a distance joint at the top, a prismatic joint (slides along x), a
 revolute joint at the left edge (swings down) and a weld with a spring in its rotation (sags and bounces). Each
 joint breaks only past a very large force, which the boxes' weight never reaches, so nothing breaks until you
 lower the limit.""",
                   try_="""\
-lower Break Force in one of the joints' Box3D Constraint Properties nodes (rope_properties, slider_properties ...) below the box's weight (40 N) and that joint breaks.""",
+Lower Break Force in one of the joints' Box3D Constraint Properties nodes (rope_properties, slider_properties ...)
+below the box's weight, and that joint breaks.""",
                   joints=joints, lines=lines)
 
 
@@ -131,9 +132,9 @@ v@w = {vec((0.0, 0.0, -scale))};
     # asleep on the same frame, 331. The first hits come on frame 250 in both: Box3D has 18 hit events in all (one per
     # pair of shapes), the records here one per contact point.
     sop, frames = finish(s, b, about="""\
-A tower of 22 capsules, leaning a little, with every three welded into a body, starts spinning about its foot,
-slower towards the top, so it topples, bends and slaps down onto a grid mesh. Every contact that hits faster
-than 1 m/s is recorded as an impact and shown as a yellow ball.""",
+A tower of capsules, leaning a little, welded into groups, starts spinning about its foot, slower towards the top,
+so it topples, bends and slaps down onto a grid mesh. Every contact faster than the solver's Impact Min Speed is
+recorded as an impact and shown as a yellow ball.""",
                          try_="raise Impact Min Speed on the Box3D Solver to keep fewer, harder impacts.",
                          joints=[node("weld", "welds", enable_angular_spring=1, angular_stiffness=10.0,
                                       angular_damping_ratio=2.0)],
@@ -158,8 +159,8 @@ v@w = {0, 0, 1};
     # while it moves and blue once the solver writes awake 0, when it has fallen asleep. The pole follows Box3D's (the
     # sample stepped by a program linked with Box3D) to 1 mm and falls asleep on the same frame, 132.
     sop, frames = finish(s, b, about="""\
-A 20 m pole hangs 1 m above the ground, already swinging about its foot (the top moves at 20 m/s). It falls,
-crashes down and comes to rest. It is orange while it moves and turns blue once it falls asleep.""",
+A pole hangs just above the ground, already swinging about its foot. It falls, crashes down and comes to rest; it
+is orange while it moves and turns blue once it falls asleep.""",
                          try_="watch awake on the pole's point in the Geometry Spreadsheet as it settles.",
                          transfer="Cd", after_step="""// MoveEvent's Step() reads the move events: blue once the step left the body asleep.
 @Cd = i@awake ? {0.9, 0.6, 0.2} : {0.3, 0.45, 0.9};
@@ -185,9 +186,9 @@ v@v = {4, 0, 0};
     # 800: one point, its impulse the ball's weight over a step (1.745 N s). The impulse labels are not drawn: read
     # impulse on the solver's Contact Points guide.
     sop, frames = finish(s, b, about="""\
-A heavy ball dropped onto a flat triangle mesh while moving sideways at 4 m/s. It skids, starts to roll and
-rolls across the mesh's triangles. Its contact points are drawn every step, each with a line as long as the
-force it pushes with: red where it pushes, yellow where it only might.""",
+A heavy ball dropped onto a flat triangle mesh while moving sideways. It skids, starts to roll and rolls across
+the triangles. Its contact points are drawn every step, each with a line as long as the force it pushes with: red
+where it pushes, yellow where it only might.""",
                          try_="turn Scale by Impulse off in the Box3D Solver's Visualization tab (Contact Points) to see "
                               "every point's direction instead.")
     contact_points(sop, by_impulse=True)

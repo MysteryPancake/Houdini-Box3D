@@ -23,8 +23,8 @@ v@Cd = hsvtorgb(set(0.66 * (1.0 - @ptnum * dr), 0.6, 0.95));
 """, count, density=1.0, friction=0.0, each={"bounce": [i / (count - 1) for i in range(count)]})
     # Port notes: the sample's Box option (cubes) is not built; this is its default, Sphere.
     return finish(s, b, about="""\
-40 spheres dropped from 40 m with bounce from 0 to 1. The sphere with bounce 1 should come back to its starting
-height.""")
+Spheres dropped together, their bounce rising from 0 on the left to 1 on the right. The sphere with bounce 1 should
+come back to its starting height.""")
 
 
 @sample("Restitution", "Single Box Restitution", SOURCE, frames=600)
@@ -35,8 +35,8 @@ def single_box_restitution(s):
              note="b3MakeCubeHull( 0.5 ), bounce 1, safetyFactor 0.01 (ccdthreshold)",
              density=1.0, bounce=1.0, friction=0.0, ccdthreshold=0.01)
     return finish(s, b, about="""\
-A cube with bounce 1 dropped flat from 5 m. Each bounce loses a little energy. It must never gain any or tip
-over.""")
+A cube with bounce 1 dropped flat onto the ground. Each bounce loses a little energy, and it must never gain any or
+tip over.""")
 
 
 @sample("Restitution", "Single Sphere Restitution", SOURCE, frames=600)
@@ -47,7 +47,8 @@ def single_sphere_restitution(s):
              note="a sphere of radius 0.5, bounce 1, safetyFactor 0.01 (ccdthreshold)",
              density=1.0, bounce=1.0, friction=0.0, ccdthreshold=0.01)
     return finish(s, b, about="""\
-A sphere with bounce 1 dropped from 10 m. Each bounce loses a little; the first comes back to about 9.94 m.""")
+A sphere with bounce 1 dropped onto the ground. Each bounce loses a little energy, so the first rebound comes back
+just short of where it started.""")
 
 
 @sample("Restitution", "Sphere Stack Restitution", SOURCE, frames=240)
@@ -67,7 +68,7 @@ v@v = {{0, {num(-IMPACT_SPEED)}, 0}};
     # Port notes: the sample's Gravity, Stack Count and Restitution controls stay at their defaults.
     return finish(s, b, gravity=(0.0, 0.0, 0.0), about=f"""\
 No gravity. A bouncy sphere hits a stack of two non-bouncy spheres at {num(IMPACT_SPEED)} m/s. How much of the
-bounce reaches through the stack is what this scene measures.""",
+bounce reaches through the stack is what the scene measures.""",
                   try_="turn on Bounce Propagation on the Box3D Solver and compare the rebound.")
 
 
@@ -88,8 +89,8 @@ int column = @ptnum;
 v@P = set(4.0 * (column - 1), 0.5 + 1.0 * column + 5.0, 0.0);
 """, 3, cd=(0.85, 0.45, 0.3), bounce=0.9, enablesleep=0)
     return finish(s, b, about="""\
-Three balls of bounce 0.9 dropped from 5 m: on the ground, on one crate and on two. Without Bounce Propagation
-the crates (bounce 0) soak up the bounce of the balls that land on them.""",
+Three balls of bounce 0.9 dropped onto the ground, onto one crate and onto two. Without Bounce Propagation the
+crates soak up the bounce of the balls that land on them.""",
                   try_="turn on Bounce Propagation on the Box3D Solver and compare the rebounds.")
 
 
@@ -103,8 +104,8 @@ v@P = {{0, {num(0.25 + 0.5 * IMPACT_SPEED * STEP)}, 0}};
 v@v = {{0, {num(-IMPACT_SPEED)}, 0}};
 """, cd=(0.9, 0.6, 0.2), density=1.0, friction=0.0, bounce=0.9, enablesleep=0)
     return finish(s, b, gravity=(0.0, 0.0, 0.0), about=f"""\
-No gravity. A flat box hits the ground face down at {num(IMPACT_SPEED)} m/s with bounce 0.9. It should leave
-level and not spinning, at about 4.33 m/s.""",
+No gravity. A flat box hits the ground face down at {num(IMPACT_SPEED)} m/s with bounce 0.9. It should leave level
+and not spinning.""",
                   try_="give it a spin: set w to {0, 0, 2} in box_points.")
 
 
@@ -120,8 +121,8 @@ v@P = set(-1.0 * (count - 1) + 2.0 * @ptnum, 10.0, 0.0);
 p@orient = quaternion(@ptnum * dq, {0, 0, 1});
 """, 12, cd=(0.9, 0.6, 0.2), friction=0.0, bounce=0.9, ccdthreshold=0.5, collision_groupindex=-1)
     return finish(s, b, about="""\
-12 cubes of bounce 0.9 dropped from 10 m, landing on an edge at angles from 0 to 82.5 degrees. Each should
-bounce back to about the same height.""")
+Cubes of bounce 0.9 dropped from the same height, each turned a little further about z so it lands on an edge at a
+different angle. Each should bounce back to about the same height.""")
 
 
 @sample("Restitution", "Two Box Restitution", SOURCE, frames=300)
@@ -133,7 +134,7 @@ def two_box_restitution(s):
 v@P = @ptnum == 0 ? {0, 0.5, 0} : {0.1, 6, 0};
 """, 2, cd=(0.9, 0.6, 0.2), bounce=0.9)
     return finish(s, b, about="""\
-A bouncy cube dropped on another cube resting on the ground. The pair must not gain energy.""")
+A bouncy cube dropped onto another cube resting on the ground. The pair must not gain energy.""")
 
 
 @sample("Restitution", "Sphere Restitution", SOURCE, frames=300)
@@ -150,8 +151,8 @@ v@P = set(-1.0 * (count - 1) + 2.0 * i, heights[@ptnum % 2], 0.0);
 v@Cd = hsvtorgb(set(0.66 * (1.0 - i * dr), 0.6, 0.95));
 """, 20, density=1.0, each={"bounce": [i / 9 for i in range(10) for _ in range(2)]})
     return finish(s, b, about="""\
-Ten pairs of spheres with bounce from 0 to 1: the upper one lands on the lower. Each pair bounces according to
-its bounce value.""")
+Pairs of spheres with bounce rising from 0 to 1: the upper sphere lands on the lower one. Each pair bounces
+according to its bounce value.""")
 
 
 @sample("Restitution", "Bounce Impulse", SOURCE, frames=300)
@@ -161,6 +162,6 @@ def bounce_impulse(s):
     b.stream("ball", b.sphere("ball", 0.5), "v@P = {0, 20.5, 0};  // dropped from 20 m",
              cd=(0.85, 0.45, 0.3), friction=0.0, bounce=0.5, enablesleep=0)
     return finish(s, b, about="""\
-A ball with bounce 0.5 dropped from 20 m. The impulse of each bounce should equal (1 + bounce) x mass x approach
-speed.""", try_="""\
+A ball with bounce 0.5 dropped from height. The impulse of each bounce should equal (1 + bounce) times mass times
+approach speed.""", try_="""\
 turn on Add Impact Data (Output tab) on the Box3D Solver to read the impulses.""")

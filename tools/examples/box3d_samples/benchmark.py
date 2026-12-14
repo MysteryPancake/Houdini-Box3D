@@ -36,8 +36,8 @@ v@P = set((i + 1.0) * shift + 2.0 * k * shift - h * {count}, (2.0 * i + 1.0) * s
 """, count * (count + 1) // 2, cd=(0.9, 0.6, 0.2), note="density 100", density=100.0)
     # Port notes: (see NO_SLEEP)
     return finish(s, b, about=f"""\
-A pyramid of {count * (count + 1) // 2} unit boxes ({count} on the bottom row). It only stays up if the solver
-copes with a tall stack, so it is a hard stacking test. Sleeping is off, so it keeps working the whole time.""")
+A tall pyramid of unit boxes, {count} on the bottom row. It only stays up if the solver copes with a tall stack, so
+it is a hard stacking test. Sleeping is off, so every box keeps working the whole time.""")
 
 
 @sample("Benchmark", "Wide Pyramid", SOURCE, frames=600)
@@ -71,8 +71,8 @@ float z = -height + boxSize * k + ((i & 1) ? half : 0.0);
 v@P = set(x, y, z);
 """, wide_count, cd=(0.9, 0.6, 0.2))
     return finish(s, b, about="""\
-A stepped pyramid of 2 m boxes, 15 layers high, each layer one box narrower than the one below. The boxes fall
-onto each other and settle.""")
+A stepped pyramid of boxes, each layer one box narrower than the one below, settling under gravity. It tests how
+the solver handles a wide, heavy stack.""")
 
 
 @sample("Benchmark", "Many Pyramids", SOURCE, frames=600)
@@ -105,8 +105,8 @@ v@P = set((i + 1.0) * extent + 2.0 * k * extent + centerX - 0.5, (2.0 * i + 1.0)
 """, rows * columns * base * (base + 1) // 2, cd=(0.9, 0.6, 0.2), note="density 100, no sleeping", density=100.0)
     # Port notes: (see NO_SLEEP)
     return finish(s, b, about=f"""\
-A {rows} x {columns} field of small pyramids ({rows * columns * base * (base + 1) // 2} boxes in all) on one
-ground. Each pyramid is its own island, so the solver can work on them in parallel. Sleeping is off.""")
+A {rows} x {columns} field of small pyramids on one ground. Each pyramid is its own island, so the solver can work
+on them in parallel. Sleeping is off, so nothing drops out of the work as it settles.""")
 
 
 @sample("Benchmark", "Joint Grid", SOURCE, frames=300)
@@ -144,8 +144,8 @@ if (@ptnum < {n}) i@group_first = 1;
     joint_points.setInput(1, left)
     # Port notes: the spheres never collide with each other (category 2, mask ~2), as in the sample.
     return finish(s, b, about=f"""\
-A {n} x {n} net of spheres joined by {2 * n * (n - 1)} ball joints, hung from its top row, which is held in
-place, with no ground. It swings like a cloth. It is a heavy test for joints, so playback is slow.""",
+A {n} x {n} net of spheres joined by ball joints and hung from its top row, with no ground. It swings like a
+cloth. With a joint between every pair of neighbours it is a heavy test, so playback is slow.""",
                   joints=[node("spherical", "grid")], network=b.joint_lines("grid", joint_points, "grid"))
 
 
@@ -163,8 +163,8 @@ int k = @ptnum % 8;
 v@P = set(-16.0 * a + 4.0 * a * j, 4.0 * a * i + 5.0 * a, -16.0 * a + 4.0 * a * k);
 """, n * 64, cd=(0.9, 0.6, 0.2))
     return finish(s, b, about=f"""\
-{n * 64} boxes in a grid of 8 x 8 columns {n} high, all dropped at once. They land on each other and the ground
-in one tumbling pile.""")
+A grid of boxes, 8 x 8 columns {n} layers high, all dropped at once. They land on each other and the ground in one
+tumbling pile.""")
 
 
 @sample("Benchmark", "Candy Cups", SOURCE, frames=600)
@@ -180,7 +180,8 @@ int k = @ptnum % 16;
 v@P = set(-10.0 + 2.5 * j, 1.0 * i, -10.0 + 2.5 * k);
 """, 16 ** 3, cd=(0.85, 0.45, 0.3))
     return finish(s, b, about="""\
-4096 small cup-shaped convex pieces in 16 layers, dropped into one pile. A test of many small convex shapes.""")
+Small cup-shaped convex pieces in many layers, dropped into one pile. It is a test of many small convex shapes
+colliding at once.""")
 
 
 @sample("Benchmark", "Convex Pile", SOURCE, frames=600)
@@ -200,8 +201,8 @@ int x = @ptnum % 8;
 v@P = set((x - 4.0) * scatter, amplitude + 2.0 * amplitude * layer, (z - 4.0) * scatter);
 """, 80 * 64, cd=(0.55, 0.6, 0.65))
     return finish(s, b, about="""\
-5120 large rock-shaped pieces (every rock is the same shape) stacked 80 layers high and dropped into one pile.
-Based on a benchmark from PEEL.""")
+Large rock-shaped pieces, all the same shape, stacked in a tall grid and dropped into one pile. Based on a
+benchmark from PEEL.""")
 
 
 def thin_box_drop(b, grid, first, spacing):
@@ -241,9 +242,9 @@ def mesh_drop(s):
     wave_drop_mesh(b, cells)
     # Centred over the mesh, a 10 m border left.
     thin_box_drop(b, grid, 0.5 * spacing * (1 - grid), spacing)
-    return finish(s, b, about=f"""\
-{grid * grid} thin boxes thrown down onto a {cells} m wave-shaped mesh. They only collide with the mesh, not
-with each other, so this tests many small bodies against one large mesh. None should fall through it.""")
+    return finish(s, b, about="""\
+Thin boxes thrown down onto a wave-shaped mesh. They collide only with the mesh, not with each other, so this
+tests many small bodies against one large mesh. None should fall through it.""")
 
 
 VILLAGE_GRID, VILLAGE_TILE, VILLAGE_BODY_GRID = 100, 4.0, 70  # CreateVillage's release sizes (BENCHMARK_DEBUG 0)
@@ -362,13 +363,12 @@ ORIENT
     # at frame 600 (median error 5 mm), and every body rests at the same height (spheres and cubes at 0.3, capsules on
     # their side at 0.2). The rest is float rounding of the turned tiles, which a few shots landing on a seam turn into
     # a different bounce.
-    return finish(s, b, about=f"""\
-A village of {grid * grid} tiles, a {grid * tile:.0f} m square of box tiles with small waved patches, spheres and capsule
-rails standing on it, as one fixed compound turned about its centre. {body_grid * body_grid} spheres, capsules and cubes
-rain onto it from 2 to 6 m up, and every 20th is shot down from 20 m at 80 m/s to test fast bodies against the
-compound.""",
-                  try_="watch the shots that hit a sphere prop or a wave patch; the sample's cast curtain over the village "
-                       "is not part of this scene.")
+    return finish(s, b, about="""\
+A village of box tiles with small wave patches, sphere props and capsule rails standing on it, fixed as one
+compound and turned about its centre. Spheres, capsules and cubes rain onto it, and every twentieth is shot down
+fast enough to test continuous collision against the compound.""",
+                  try_="Watch for shots that hit a sphere prop or a wave patch; the sample's cast curtain over the "
+                       "village is not part of this scene.")
 
 
 TREE_COUNT = 50  # CreateTrees' bodyCount in the release build (BENCHMARK_DEBUG 0)
@@ -407,8 +407,8 @@ v@v = set(-w * {num(centre_y)}, 0.0, 0.0);
     # this is its starting 100 cm wave mesh. Against Box3D (the sample stepped by a program linked with Box3D) the
     # trees fall the same way to within 1 mm for the first second; as they land a few roll off differently, so at rest
     # half are within 5 cm of Box3D's and the furthest 2.2 m away. All are asleep on frame 524 (Box3D's on 402).
-    return finish(s, b, about=f"""\
-{TREE_COUNT} tall trees (each a stack of cylinders on one body) stand in a row on a wave mesh, already toppling
+    return finish(s, b, about="""\
+Tall trees, each a stack of cylinders on one body, stand in a row on a wave mesh and are already toppling
 sideways. They crash down across the mesh and roll to a stop.""")
 
 
@@ -443,8 +443,9 @@ v@P = set(-xLimit + spacing * ix, yStart + spacing * iy, -zLimit + spacing * iz)
     # Port notes: the motor joins the paddle to the drum's body, as in the sample, not to the world: a joint's bodies
     # do not collide, and the paddle is longer and wider than the drum (its ends would catch on the floor and caps).
     return finish(s, b, about="""\
-A paddle driven by a motor churns 1500 small balls inside a closed drum. The paddle's tip scrapes the floor.""",
-                  try_="lower Max Motor Torque in motor_properties (a Box3D Constraint Properties node) until the balls stop the paddle.",
+A motor-driven paddle churns small balls inside a closed drum. The paddle's tip scrapes the floor.""",
+                  try_="Lower Max Motor Torque in motor_properties (a Box3D Constraint Properties node) until the "
+                       "balls stop the paddle.",
                   joints=[node("revolute", "motor", enable_motor=1, motor_speed=math.degrees(8.0),
                                max_motor_torque=1.0e9)],
                   lines=[("drum", (0, y_center - half_length, 0), "paddle0", (0, y_center - half_length, 0), "motor")])
@@ -495,10 +496,10 @@ v@P = set({num(-2 * a * grid)} + {num(4 * a)} * i, {num(-2 * a * grid + 21)} + {
     # (bullet_georep concave). The drum is open at both ends, as in Box3D: cubes that reach an end fall out. The pile
     # tumbles as Box3D's does, not body for body: after 15 s 2780 cubes are out of the drum (Box3D: 2787) and their
     # mean height is 11.4 m (11.1).
-    return finish(s, b, about=f"""\
-A washing machine: {grid ** 3} small cubes tumble in a drum (a ring of walls and four paddles) that turns
-slowly. The paddles lift the cubes and drop them again as they pass the top.""",
-                  try_="change the 25 (degrees a second) in drum_points to turn the drum faster, then restart.")
+    return finish(s, b, about="""\
+A washing machine: small cubes tumble in a drum made of a ring of walls and four paddles that turns slowly. The
+paddles lift the cubes and drop them again as they pass the top.""",
+                  try_="Change the 25 (degrees a second) in drum_points to turn the drum faster, then restart.")
 
 
 @sample("Benchmark", "Junkyard", SOURCE, frames=900)
@@ -529,9 +530,8 @@ i@group_kinematic = 1;
     # Port notes: the pusher is an animated piece (active 0, animated 1) posed from pusher_points, as the sample's
     # b3Body_SetTargetTransform each step. The pile settles as Box3D's does, not body for body: after 15 s the rocks'
     # mean height is 8.55 m (Box3D: 8.63), and 23 have been thrown over the walls (Box3D: 19).
-    return finish(s, b, about=f"""\
-A walled yard with {layers * 21 * 21} rocks piled in it, and a tall cylinder that slowly ploughs a circle
-through the pile.""")
+    return finish(s, b, about="""\
+A walled yard with a heap of rocks and a tall cylinder that slowly ploughs a circle through the pile.""")
 
 
 @sample("Benchmark", "Chains", SOURCE, frames=600)
@@ -569,13 +569,12 @@ if (i == 0) i@group_top = 1;
     # Port notes: the sample's wind noise (its random numbers) is listed in the step script, which writes the wind
     # before each step. The bottom links follow Box3D's (the sample stepped by a program linked with Box3D) to 0.01 mm
     # through frame 600.
-    return finish(s, b, about=f"""\
-{grid * grid} short chains of {links} capsules hang over a wave mesh. A 20 m/s wind that wanders a little blows
-on the bottom link of each chain (orange), so the chains swing downwind, then settle a little way out, nudged by
-the gusts.""",
+    return finish(s, b, about="""\
+Short chains of capsules hang over a wave mesh. A 20 m/s wind that wanders a little blows on the bottom link of
+each chain (orange), so the chains swing downwind, then settle a little way out, nudged by the gusts.""",
                   try_="""\
-make the wind stronger: raise the speed in the wrangle inside step_script (in the Box3D Solver's FORCES subnet) and windmaxspeed
-in links_points.""",
+Make the wind stronger: raise the speed in the wrangle inside step_script (in the Box3D Solver's FORCES subnet)
+and windmaxspeed in links_points.""",
                   joints=[node("spherical", "links", enable_spring=1, stiffness=1.0, damping_ratio=0.7,
                                enable_motor=1, max_motor_torque=1.0)],
                   network=b.joint_lines("links", joints, "links"), step=step)
@@ -601,11 +600,11 @@ v@P = set(@ptnum / {2 * n + 1} - {n}, 0.0, @ptnum % {2 * n + 1} - {n});
     # pressed. The Magnitude slider is Impulse per Area. The pushes are Box3D's (the sample stepped by a program
     # linked with Box3D) within 1 mm/s and 1% of the spin; the middle cylinders follow Box3D's to 2 mm, and the others
     # part from it as they hit each other in the air, landing up to 1 m away.
-    return finish(s, b, about=f"""\
-{(2 * n + 1) ** 2} small cylinders stand in a grid on a walled floor. An explosion under the middle of the floor
-throws them upward: the middle ones fly highest, then they rain back down and scatter against the walls.""",
+    return finish(s, b, about="""\
+Small cylinders stand in a grid on a walled floor. An explosion under the middle of the floor throws them upward:
+the middle ones fly highest, then they rain back down and scatter against the walls.""",
                   try_="""\
-on the geometry object's Sample tab, raise Impulse per Area, move the explosion's Centre, or add a Falloff.""")
+On the geometry object's Sample tab, raise Impulse per Area, move the explosion's Centre, or add a Falloff.""")
 
 
 
@@ -648,12 +647,11 @@ if (rand(cell) < 0.5) i@group_empty = 1;
     # a program linked with Box3D) each batch has the same boxes and the same pushes, to 0.01 mm/s; the boxes follow
     # Box3D's to 3 cm for the first 10 frames of a batch, then part from it as thousands of them collide (after a
     # second, half are within 15 to 35 cm of Box3D's).
-    return finish(s, b, about=f"""\
-A {DESTRUCTION_EXTENT * 2:g} m cube of about {n ** 3 // 2} small boxes is blown apart by an explosion just above it.
-Every {every} frames the boxes are removed and a new cube is made and blown up again: a test of making and
-removing thousands of bodies at once.""",
+    return finish(s, b, about="""\
+A cube of small boxes is blown apart by an explosion just above it. Every so often the boxes are removed and a
+new cube is made and blown up again: a test of making and removing thousands of bodies at once.""",
                   try_="""\
-on the geometry object's Sample tab, raise Impulse per Area or lower the explosion's Centre into the cube.""",
+On the geometry object's Sample tab, raise Impulse per Area or lower the explosion's Centre into the cube.""",
                   emit=True, solver={"enableaging": 1})
 
 # shared/benchmarks.c's Static Floor sizes in the debug build (BENCHMARK_DEBUG): the release build's floor is
@@ -697,10 +695,9 @@ foreach (int i; int f; frames)
     # every {interval} steps); its release build has a million floor boxes and 100 spheres, one every 5 steps. The
     # Box3D Solver SOP's Emit RBDs makes each sphere on the frame after StepLargeWorld adds it; each comes to rest on
     # its box at y = 0.75.
-    return finish(s, b, about=f"""\
-A floor of {grid * grid} fixed boxes ({grid} x {grid}) with a sphere dropped on it every {interval} frames until
-there are {spheres}. It tests a world full of fixed shapes where only a few bodies move. Each sphere falls 1 m
-and comes to rest on its box.""",
+    return finish(s, b, about="""\
+A floor of fixed boxes with a sphere dropped on it now and then, one box at a time. It tests a world full of
+fixed shapes where only a few bodies move. Each sphere falls a short way and comes to rest on its box.""",
                   emit=True)
 
 
@@ -739,11 +736,11 @@ v@P = set((i + 1.0) * 0.5 + n + centre_x, (2.0 * i + 1.0) * 0.5, 0.0);
     # asleep on frame 31 and the wakes come in the same order, but a pyramid woken here sleeps again a step sooner:
     # 290 wakes in 900 frames against Box3D's 281. Box3D woken by b3Body_SetAwake instead of the joint does the same
     # as here, wake for wake. The boxes stay within 3 mm of Box3D's.
-    return finish(s, b, about=f"""\
-A stress test of sleeping and waking: {SLEEP_PYRAMIDS} pyramids of {per_pyramid} boxes in a row. Each pyramid
-falls asleep once it settles, and every frame one sleeping pyramid is woken again, so they keep settling and
-falling asleep in turn. Watch the boxes' awake attribute in the Geometry Spreadsheet.""",
-                  try_="watch the step time in the Performance Monitor as the pyramids sleep and wake.",
+    return finish(s, b, about="""\
+A stress test of sleeping and waking: a row of box pyramids. Each pyramid falls asleep once it settles, and every
+frame one sleeping pyramid is woken again, so they keep settling and falling asleep in turn. Watch the boxes'
+awake attribute in the Geometry Spreadsheet.""",
+                  try_="Watch the step time in the Performance Monitor as the pyramids sleep and wake.",
                   step=f"""\
 // StepSleep: the first pyramid whose body A (its first box) the last step left asleep is woken, one per step.
 if (startswith(s@name, "boxes")) {{
@@ -817,13 +814,12 @@ def rain(s):
     # is commented out. Against Box3D (the sample stepped by a program linked with Box3D) the ragdolls are made on the
     # same frames and follow it to 1 cm while they fall (until frame 100 for the first column, 420 for the first
     # replacement); once they land on the rings they part from it, as in Falling Ragdolls.
-    return finish(s, b, about=f"""\
-Ragdolls rain onto a floor of {n} x {n} cells, each with a ring half buried in it. Every {RAIN_DELAY + 1} frames
-or so a new column of ragdolls is dropped from 20 m up, further along each time. Once every column has been
-dropped, each new column replaces the oldest one. A test of making and removing jointed bodies while a crowd of
-them piles up.""",
+    return finish(s, b, about="""\
+Ragdolls rain onto a floor of cells, each with a ring half buried in it. Every so often a new column of ragdolls
+is dropped from above, further along each time, and once every column has been dropped the newest replaces the
+oldest. It tests making and removing jointed bodies while a crowd of them piles up.""",
                   try_="""\
-scrub past frame 322, when the first column is replaced. The joints' Max Motor Torque and Stiffness can be
+Scrub past frame 322, when the first column is replaced. The joints' Max Motor Torque and Stiffness can be
 changed in their Box3D Constraint Properties nodes (restart).""",
                   joints=crowd.nodes(), network=crowd.network(), step="""\
 // StepRain: a column is made (its ragdolls enabled) or destroyed (dead) before the step that makes this frame.

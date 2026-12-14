@@ -154,9 +154,8 @@ def crash(s):
              cd=(0.9, 0.6, 0.2))
     # Port notes: the sample adds the weld with its Add Joint button; here it is there from the start.
     return finish(s, b, about="""\
-Two cubes 4 m apart are welded together by a joint anchored at each cube's centre, which pulls the centres
-together. The cubes crash into each other, then fall onto a grid mesh as one. Adding a joint like this once
-crashed Box3D.""",
+Two cubes are welded together by a joint anchored at each cube's centre, which pulls the centres together. They
+crash into each other, then fall onto a grid mesh as one. Adding a joint like this once crashed Box3D.""",
                   joints=[node("weld", "pull_together")],
                   lines=[("boxes0", (2, 4, 0), "boxes1", (-2, 4, 0), "pull_together")])
 
@@ -171,9 +170,9 @@ v@P = set(0, 0.6 + 1.2 * @ptnum, 0);
     lines = [("" if i == 0 else f"boxes{i - 1}", (0, 1.2 * i, 0), f"boxes{i}", (0, 1.2 * i, 0), "sliders")
              for i in range(6)]
     return finish(s, b, about="""\
-A column of six cubes, each sliding along x on the cube below (the first on the world), with limits of 6 m
-either way. Gravity pulls across the sliders, so the column holds still.""",
-                  try_="push them: set v@v to {3, 0, 0} on one cube in boxes_points.",
+A column of cubes, each sliding along x on the cube below (the first on the world), with limits either way.
+Gravity pulls across the sliders, so the column holds still.""",
+                  try_="Push them: set v@v to {3, 0, 0} on one cube in boxes_points.",
                   joints=[node("prismatic", "sliders", constraint_stiffness=240.0, enable_limit=1,
                                lower_translation=-6.0, upper_translation=6.0)], lines=lines)
 
@@ -219,11 +218,11 @@ for (int i = 0; i < len(idx); i += 3) tri("platform", p[idx[i]], p[idx[i + 1]], 
     # grid mesh is left out. It follows Box3D (a program linked with Box3D) to 1 mm on the platform, but stands 4 mm
     # higher on the height field.
     return finish(s, b, about="""\
-A player body from the s&box game (a 2 m tall box that cannot turn) is dropped onto a platform mesh standing on
-a flat height field. It lands on top of the platform and stays there.""",
+A player body from the s&box game, a box that cannot turn, is dropped onto a platform mesh standing on a flat
+height field. It lands on top of the platform and stays there.""",
                   try_="""\
-walk it off the edge: set v@v to {3, 0, 0} in mover_points. It slides off the top and down the slope, and stops on
-the field.""",
+Walk it off the edge: set v@v to {3, 0, 0} in mover_points. It slides off the top, down the slope, and stops on the
+field.""",
                   statics=[field])
 
 
@@ -242,7 +241,7 @@ def capsule_mesh(s):
 A player controller's body, an upright capsule that cannot turn and never sleeps, is dropped beside a building
 mesh on a slab. It lands and stands.""",
                   try_="""\
-walk it into the building: set v@v to {0, 0, -6} in capsule_points. It slides into the front and stops against it.""")
+Walk it into the building: set v@v to {0, 0, -6} in capsule_points. It slides into the front and stops against it.""")
 
 
 @sample("Issues", "s&box Ghost Collisions", SOURCE, frames=600)
@@ -286,12 +285,12 @@ for (int i = 0; i < len(idx); i += 3) tri("floor", p[idx[i]], p[idx[i + 1]], p[i
     # checkboxes, the simplify settings, the launch markers and the counters are dropped. It follows Box3D (a program
     # linked with Box3D) to a micrometre over 900 steps, turns included.
     return finish(s, b, about="""\
-A player body from the s&box game (a tall narrow box that cannot turn or sleep, with no friction) is walked back
-and forth over a floor of concrete slabs and chamfered beams over pits, modelled on a map where bodies used to
-ghost. Every walkable point is at height 0, so there is nothing to climb: any upward speed while it walks would
-be a ghost collision. It should stay at a vertical velocity of 0.""",
+A player body from the s&box game is walked back and forth over a floor of concrete slabs and chamfered beams
+over pits, modelled on a map where bodies used to ghost. It is a tall narrow box that cannot turn or sleep, and
+has no friction. Every walkable point is at height 0, so there is nothing to climb: any upward speed while it
+walks would be a ghost collision, and it should stay at a vertical velocity of 0.""",
                   try_="""\
-watch v.y in the bodies' character_points while it walks: it stays 0. Change the walk speeds on the bodies
+Watch v.y in the bodies' character_points while it walks: it stays 0. Change the walk speeds on the bodies
 object's Sample tab while it runs.""",
                   step=f"""\
 // Step(): turn at the ends of the walk, set the horizontal velocity and keep the vertical.
@@ -320,9 +319,9 @@ v@P = set(0.0, {num(start)} + @ptnum * {num(spacing)}, 0.0);
     # b3World_SetContactTuning; Box3D caps it at an eighth of the substep rate, 30 Hz at one step of 4 substeps a
     # frame, so here it is 30 either way.
     return finish(s, b, about="""\
-30 metal wheels stacked flat, from a game prop. Each wheel is a single convex shape. The stack settles leaning a
-little (the top wheel ends up about 0.35 m off-centre) and falls asleep standing.""",
-                  try_="raise Constraint Iterations on the Box3D Solver to make the contacts stiffer.",
+Metal wheels stacked flat, from a game prop. Each wheel is a single convex shape, and the stack settles leaning a
+little before falling asleep standing.""",
+                  try_="Raise Constraint Iterations on the Box3D Solver to make the contacts stiffer.",
                   solver={"contactstiffness": 240.0, "contactdamping": 10.0, "contactpushspeed": 3.0})
 
 
@@ -336,8 +335,8 @@ def restitution_overshoot(s):
     # Port notes: the sample's height and energy readouts are dropped: watch the cube's height (its point's P.y)
     # against the 10 m it started from.
     return finish(s, b, about="""\
-A bouncy cube (bounce 1) dropped from 10 m onto a block smaller than itself. It once gained energy and bounced
-higher than it fell; now each bounce stays at or below 10 m.""")
+A bouncy cube (bounce 1) dropped onto a block smaller than itself. It once gained energy and bounced higher than
+it fell; now each bounce stays at or below the height it started from.""")
 
 
 @sample("Issues", "Slide Twist Off Center Shape", SOURCE, frames=360)
@@ -355,8 +354,8 @@ v@P = set(-offset.x, 5.0 - offset.y, -offset.z);
 v@w = 25.0 * qrotate(p@orient, {0, 1, 0});
 """, cd=(0.9, 0.6, 0.2), friction=0.3)
     return finish(s, b, about="""\
-Slide Twist with the box's shape off its body's origin: a flat box spinning at 25 rad/s on a 20 degree slope. It
-should behave like Slide Twist's box, because the spin must be about the box's centre of mass.""")
+Slide Twist with the box's shape off its body's origin: a flat box spinning on a slope. It should behave like
+Slide Twist's box, because the spin must be about the box's centre of mass, wherever the body's origin is.""")
 
 
 @sample("Issues", "Huge Box", SOURCE, frames=300)
@@ -366,8 +365,8 @@ def huge_box(s):
     b.stream("cube", b.box("cube", 100.0, 100.0, 100.0), "v@P = {0, 100, 0};\np@orient = quaternion(0.2, {0, 0, 1});",
              cd=(0.9, 0.6, 0.2), note="b3MakeCubeHull( 100 ): a 200 m cube, tilted 0.2 rad")
     return finish(s, b, about="""\
-A huge 200 m cube standing tilted on one edge. Its inertia once overflowed; it should tip onto its face and
-settle like a small one.""")
+A huge cube standing tilted on one edge. Its inertia once overflowed; it should tip onto its face and settle like
+a small one.""")
 
 
 @sample("Issues", "Heightfield", SOURCE, frames=300)
@@ -408,11 +407,11 @@ v@P = set({start_x}, 1.5, 0.0);
     # the sample's Step() does before b3World_Step. Gravity is off; a Box3D Motion Lock holds the height and the tilt
     # (Sample::LockMotion with linearY and e_spinY). The readouts and the Reset button are dropped.
     return finish(s, b, about="""\
-A body starts 0.2 m past the middle of a thin wall, and its velocity is set to zero every step, so only the
-contact moves it. It is pushed out the shorter way, through the wall to the outside, instead of back into the
-room. This is how contact separation works, not a bug.""",
+A body starts inside a thin wall, and its velocity is set to zero every step, so only the contact moves it. It is
+pushed out the shorter way, through the wall to the outside, instead of back into the room. This is how contact
+separation works, not a bug.""",
                   try_="""\
-set Start X (the geometry object's Sample tab) below 0 and restart: the mover goes back into the room. Bypass
+Set Start X (the geometry object's Sample tab) below 0 and restart: the mover goes back into the room. Bypass
 step_script: it keeps the push's speed and slides away.""",
                   gravity=(0.0, 0.0, 0.0),
                   joints=[("box3d_motionlockconrel", "lock_floor_plane",
@@ -456,8 +455,8 @@ v@Cd = @ptnum == 0 ? {1, 0.55, 0} : {0.12, 0.56, 1};
 Two crates sit on a rolling deck, one on each side of the roll axis. Both should ride with the deck. If contact
 recycling is left on, a crate can walk off across the deck.""",
                   try_="""\
-turn Deck Recycling on (the geometry object's Sample tab) and restart: the orange crate walks 0.7 m out across the
-deck in 20 s, while the blue one rides with it.""")
+Turn Deck Recycling on (the geometry object's Sample tab) and restart: the orange crate walks out across the
+deck, while the blue one rides with it.""")
 
 
 @sample("Issues", "Turning Platform", SOURCE, frames=1200)
@@ -488,8 +487,8 @@ v@Cd = @ptnum == 0 ? {1, 0.55, 0} : {0.12, 0.56, 1};
 Two boxes sit on a platform that turns slowly about the vertical. They should stay put on it. If contact
 recycling is left on, a box spirals outwards.""",
                   try_="""\
-turn Platform Recycling on (the geometry object's Sample tab) and restart: the orange box drifts 0.4 m outwards in
-20 s, while the blue one stays.""")
+Turn Platform Recycling on (the geometry object's Sample tab) and restart: the orange box drifts outwards while
+the blue one stays.""")
 
 
 @sample("Issues", "Translation Locked Platform", SOURCE, frames=150)
@@ -514,10 +513,10 @@ v@P = set(@ptnum == 0 ? -3 : 3, {num(platform_y + half_height + radius + 0.1)}, 
     # -20. The gap readouts are dropped: compare the spheres' P.y. It follows Box3D (a program linked with Box3D) to 1
     # mm.
     return finish(s, b, about="""\
-Two 10 kg spheres dropped onto 1 kg platforms. The left platform is fixed. The right one is dynamic but locked
-in position and tilt, free only to turn about z. The left sphere rests on top. The right one settles about 1 cm
-into its platform, which sags 2 mm: a heavy body on a light one that is held only by a joint is soft.""",
-                  try_="make the spheres heavier in spheres_points (100, 1000).",
+Two heavy spheres dropped onto light platforms. The left platform is fixed. The right one is dynamic but locked
+in position and tilt, free only to turn about z. The left sphere rests on top, while the right one sinks into its
+platform, which sags: a heavy body on a light one held only by a joint is soft.""",
+                  try_="Make the spheres heavier in spheres_points (try 100, then 1000).",
                   gravity=(0.0, -20.0, 0.0),
                   joints=[("box3d_motionlockconrel", "lock_platform",
                            {"lock_x": 1, "lock_y": 1, "lock_z": 1, "lock_angular_xy": 1}, "motionlock")],
@@ -542,9 +541,9 @@ v@v = {30, -300, 0};
     # The sample removes the last pair when it fires; here they fall on. Its count of shots that cross is dropped:
     # watch for a sphere below its plate before x = 5.
     return finish(s, b, about="""\
-Two 1 cm spheres fired at 300 m/s at plates 2.5 cm thick: a box on the left and a box mesh on the right. Both
-should stop on top of their plate and slide off its end. A new pair is fired every second.""",
-                  try_="fire faster: raise v@v in bullets_points (the solver's Max Linear Speed caps it at 400 m/s).",
+Small spheres fired fast at two thin plates, a box on the left and a box mesh on the right. Both should stop on
+top of their plate and slide off its end. A new pair is fired every second.""",
+                  try_="Fire faster: raise v@v in bullets_points (the solver's Max Linear Speed caps it at 400 m/s).",
                   emit=True)
 
 
@@ -578,11 +577,11 @@ v@P = set(1.5, 3.3 + {drop} + 1.0, 0.0);
     # order breaks: A comes to rest 0.24 m from where Box3D's does (Box3D's own, its boxes built from the same points
     # in another order, 0.3 m away) and all are asleep on frame 165 (Box3D's 171).
     sop, frames = finish(s, b, about="""\
-The load a fixed table feels. Plate B rests on table C, which a game would weld to a wall. After 10 steps box A
-(8000 kg) drops 3 m onto B, which was put to sleep just before, as a settled game object would be. A lands on B,
-which wakes, and both come to rest on C.""",
+The load a fixed table feels. Plate B rests on table C, which a game would weld to a wall. Box A drops onto B,
+which was put to sleep just before, as a settled game object would be. A lands on B, which wakes, and both come
+to rest on C.""",
                          try_="""\
-raise Drop Height on the geometry object's Sample tab for a harder landing and bigger impulses in the pieces'
+Raise Drop Height on the geometry object's Sample tab for a harder landing and bigger impulses in the pieces'
 Impacts data.""",
                          solver={"impactminspeed": 1.0},
                          step=f"""\
@@ -626,9 +625,10 @@ p@orient = quaternion(radians(-90.0), {1, 0, 0});
     # sets both the start and the limits, as the sample does. The bollard's twist follows Box3D's (the sample stepped
     # by a program linked with Box3D) to 0.001 degrees through frame 300.
     limit = hscript(slider)
-    return finish(s, b, about=f"""A bollard (a capsule 0.9 m tall) stands on a ball joint to the world, with a spring that wants it upright and
-untwisted. It starts upright but twisted {num(twist)} degrees about its own axis, and the joint's twist limit is
-{num(twist)} degrees each way. The spring pulls the twist out, overshooting a little before it settles.""",
+    return finish(s, b, about=f"""\
+A bollard stands on a ball joint to the world, with a spring that wants it upright and untwisted. It starts
+upright but twisted {num(twist)} degrees about its own axis, with the joint's twist limit set to match. The spring
+pulls the twist out, overshooting a little before it settles.""",
                   try_=TRY_NODE.format(kind='Spherical', what='change Stiffness, Damping Ratio or the Twist Limit angles'),
                   joints=[node("spherical", "twist_spring", enable_spring=1, stiffness=hertz, damping_ratio=damping,
                                enable_twist_limit=1, lower_twist_angle=Expr("-" + limit), upper_twist_angle=limit)],

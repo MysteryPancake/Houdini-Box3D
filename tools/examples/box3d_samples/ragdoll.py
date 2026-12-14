@@ -31,9 +31,9 @@ def box(s):
     people = Humans(b, [((0.0, 2.0, 0.0), 1)], friction_torque=5.0, hertz=1.0, damping_ratio=0.7)
     # Port notes: (see RAGDOLL_PORTED) It follows Box3D's ragdoll to 0.1 mm all the way.
     return finish(s, b, about="""\
-A ragdoll dropped from 2 m onto the ground: twelve capsules joined by ball joints (spine, neck, hips, shoulders)
-and hinges (knees, elbows), each with limits, a spring towards the pose it starts in and some joint friction. It
-lands on its feet, stands a moment, topples over and lies still.""",
+A ragdoll dropped onto the ground: capsules joined by ball joints (spine, neck, hips, shoulders) and hinges
+(knees, elbows), each with limits, a spring towards the pose it starts in and some joint friction. It lands on its
+feet, stands a moment, topples over and lies still.""",
                   try_=RAGDOLL_TRY,
                   joints=people.nodes(), network=people.network())
 
@@ -55,7 +55,7 @@ A ragdoll standing on a grid mesh, each bone held upright by a parallel joint to
 bone's axes turned the way they started but not where they are, so the ragdoll sags onto its feet and stands,
 swaying on its knee and spine springs.""",
                   try_=RAGDOLL_TRY
-                       + " Untick Limit Torque in upright_properties, or lower its Stiffness: the ragdoll falls.",
+                       + " Untick Limit Torque in upright_properties, or lower its Stiffness, and the ragdoll falls.",
                   joints=people.nodes() + [node("parallel", "upright", stiffness=8.0, damping_ratio=1.0,
                                                 limit_torque=1, max_torque=800.0)],
                   network=people.network(upright=Z_TO_Y))
@@ -76,9 +76,9 @@ def pile(s):
     # Port notes: (see RAGDOLL_PORTED) The spots are random (a fixed seed). The bodies are made bone by bone, not ragdoll by ragdoll as in Box3D, so their contacts are solved
     # in another order: the heap parts from Box3D's once they meet (by frame 60) and its ragdolls come to rest up to
     # 0.5 m from Box3D's.
-    return finish(s, b, about=f"""\
-{count} ragdolls dropped together at random spots within 2 m of the middle, all from 2 m up. They land in a heap
-on a grid mesh. Each ragdoll's spine and thighs are set not to collide with each other.""",
+    return finish(s, b, about="""\
+Ragdolls dropped together at random spots near the middle. They land in a heap on a grid mesh, and each ragdoll's
+spine and thighs are set not to collide with each other.""",
                   try_=RAGDOLL_TRY, joints=crowd.nodes(), network=crowd.network())
 
 
@@ -98,7 +98,7 @@ def incline(s):
     # Port notes: (see RAGDOLL_PORTED) The sample's Step() changes the joints at 2 s: keys on the joint nodes' Max
     # Motor Torque and Stiffness. It follows Box3D's ragdoll to 0.1 mm for 2 s and comes to rest within 1 cm of it.
     return finish(s, b, about="""\
-A ragdoll dropped onto a 36 degree slope, held fairly stiff. After 2 s (frame 123) its joints go slack and it
-slides and tumbles down onto the floor.""",
+A ragdoll dropped onto a slope, held fairly stiff. Partway through its joints go slack and it slides and tumbles
+down onto the floor.""",
                   try_="move the keys on Max Motor Torque and Stiffness in the joints' Box3D Constraint Properties nodes, or delete them.",
                   joints=people.nodes(), network=people.network(), keys=keys)

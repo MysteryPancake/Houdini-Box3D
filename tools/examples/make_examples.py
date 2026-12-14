@@ -88,17 +88,13 @@ v@Cd = {vec(cd)};
                  georep=rep)
     p.finish()
     sop = solver_sop(p)
-    note = f"""SHAPES: {p.count - 1} bodies in five shapes fall onto a static floor.
+    note = """SHAPES: the same drop, five ways. Boxes, spheres, capsules and convex hulls fall onto the floor, each fitted by a
+Box3D Configure to the shape it looks like.
 
-A Box3D Configure after each shape's Copy to Points picks its collision shape (Default
-Shape): box, sphere, capsule, convex hull (the dodecahedra and teapots). Auto Fit fits it
-to the piece.
-
-To see what the solver collides, turn on Show Collision Shape on the Box3D Solver's
+To see what the solver actually collides with, turn on Show Collision Shape on the Box3D Solver's
 Visualization tab: cyan outlines, dimmed when a body is asleep.
 
-Try: change the shapes (the *_shape nodes) in shapes_sim, or tick Friction or Bounce in a
-*_configure node."""
+Try: change a shape in shapes_sim, or tick Friction or Bounce on one of the configures."""
     return finish_scene(sop, 240, note)
 
 
@@ -136,16 +132,12 @@ s@name = sprintf("box%d", @ptnum);
              "the boxes")
     p.finish()
     sop = solver_sop(p)
-    note = f"""MANY BODIES: {p.count - 5} boxes poured into a bin.
+    note = """MANY BODIES: a bin full of boxes, for feeling what Box3D is built for: contacts solved across all your cores, and
+resting bodies that go to sleep. The first frame builds them; after that each frame only steps the world.
 
-Box3D is built for scenes like this: it runs the contact solver on all your cores and
-puts resting bodies to sleep. The first frame builds the bodies; after that each frame
-only steps the world.
-
-Try: select many_bodies_sim and change Rows / Columns / Layers (up to 50 x 50 fits the bin)
-and see how the time per frame grows. Windows > Performance Monitor shows where the time
-goes, stage by stage. On the Box3D Solver: Substeps trades speed for stiffer stacks, and
-Allow Sleeping turns sleeping off. With Bullet the same scene is usually much slower."""
+Try: select many_bodies_sim and change Rows / Columns / Layers (up to 50 x 50 fits the bin) and watch the time per
+frame grow. Windows > Performance Monitor shows where it goes, stage by stage. On the Box3D Solver, Substeps trades
+speed for stiffer stacks, and Allow Sleeping turns sleeping off. The same scene in Bullet is usually much slower."""
     return finish_scene(sop, 360, note)
 
 
@@ -249,28 +241,20 @@ v@Cd = set(shade, shade * 0.98, shade * 0.93);
     start_y = target_y + 0.5 * 9.80665 * flight * flight  # falls to the third floor by the time it arrives
     p.stream("ball", p.shape_sphere("ball", radius, freq=4),
              f"v@P = {vec((start_x, start_y, 0.0))};\nv@Cd = {{0.2, 0.2, 0.22}};",
-             note="the ball: steel density, so about 110 tonnes", density=8000.0, georep="sphere")
+             note="the ball: steel density, heavy", density=8000.0, georep="sphere")
     p.finish(
         "// The ball is thrown at the building (the solver keeps the points' v).\n"
         f'v@v = s@name == "ball" ? {vec((speed, 0, 0))} : {{0, 0, 0}};')
 
     sop = solver_sop(p, network=constraints.path())
-    pieces = p.count - 2  # the ground and the ball
-    bonds = len(cooked_geometry(constraints).prims())
-    note = f"""BUILDING: an {floors}-storey concrete building in {pieces} pieces, held by {bonds}
-glue bonds, hit by a 110-tonne ball.
+    note = """BUILDING: a concrete tower hit by a wrecking ball. The floors and panels are fractured into chunks, and every pair
+of touching chunks is glued together: the glue is what holds the building up, and what decides where it breaks.
 
-building_sim makes the floors and wall panels from Box SOPs, RBD Material Fracture
-(Concrete) breaks each one into chunks, and Connect Adjacent Pieces joins every pair of
-touching chunks with a line: one glue bond each.
+Glue Strength on glue_properties is how much a bond takes before it lets go. At this strength the building stops the
+ball; lower it and the ball plows in.
 
-Breaking: the Glue Strength ({strength:g}) on glue_properties (RBD Constraint Properties) sets how much impulse
-from hits a bond takes before it breaks. At this Strength the building
-stops the ball; a lower one lets it plow in.
-
-Try: lower Glue Strength on glue_properties for a weaker building, raise it for one that only
-dents; change the ball's speed or height in the pieces' wrangles; on 'fracture', change
-the number of chunks."""
+Try: lower Glue Strength for a weaker building, raise it for one that only dents; change the ball's speed or height in
+the pieces' wrangles; on 'fracture', change how many chunks the fracture makes."""
     return finish_scene(sop, 240, note)
 
 
@@ -380,19 +364,17 @@ v@Cd = hsvtorgb(set(0.6 + k * 0.1, 0.65, 0.95));
     network = p.joint_lines("bridge_chain", all_joints)
     sop = solver_sop(p, network=network, joints=[("box3d_revoluteconrel", "hinges", {}, "hinges"),
                                                  ("box3d_sphericalconrel", "ball_joints", {}, "ball_joints")])
-    note = f"""BRIDGE AND CHAINS: {p.count - 1} bodies, {planks + 1 + chains * n} of them joined by constraints.
+    note = """BRIDGE AND CHAINS: a rope bridge and four chains, held together by joints. The bridge planks hinge to each other
+and to two posts; the chain links ball-joint end to end, and the crates are just dropped on.
 
-The bridge's hinge points are a Line SOP bent into a parabola (bridge_sag) and cut into
-equal lengths by Resample (bridge_hinges); the planks sit between them. Each joint is a
-polyline (bridge_chain_line) copied onto a point that holds the body before it (name_a) and
-the body at it (name); an empty name pins to the world. The polyline's constraint_name picks which of the Box3D Solver's joint settings it uses:
-  - the bridge planks use 'hinges', the Revolute settings (hinges turning about the
-    joint's z axis);
-  - the chain links use 'ball_joints', the Spherical settings, in four chains side by side.
-The crates dropped onto the bridge are free bodies.
+The bridge's hinge points are a Line SOP bent into a parabola (bridge_sag) and cut into equal lengths by Resample
+(bridge_hinges); the planks sit between them. Each joint is a polyline (bridge_chain_line) copied onto a point that
+holds the body before it (name_a) and the body at it (name); an empty name pins to the world. The polyline's
+constraint_name picks which of the Box3D Solver's joint settings it uses: 'hinges' for the bridge (Revolute), and
+'ball_joints' for the chains (Spherical).
 
-Try: in the solver's Revolute settings, turn on Enable Spring or limits; turn on Breakable
-for the Spherical joints with a low Break Force and the chain snaps when it hits the tower."""
+Try: in the solver's Revolute settings, turn on Enable Spring or limits; turn on Breakable for the Spherical joints
+with a low Break Force and the chain snaps when it hits the tower."""
     return finish_scene(sop, 240, note)
 
 
@@ -418,18 +400,17 @@ v@Cd = set(0.7, 0.32, 0.22) * shade;
     pivot, ball_start = (0.0, 14.0, 0.0), (-9.0, 14.0, 0.0)
     p.stream("ball", p.shape_sphere("ball", 1.0, freq=4),
              f"v@P = {vec(ball_start)};\nv@Cd = {{0.2, 0.2, 0.22}};",
-             note="the wrecking ball: steel density, so about 33 tonnes", density=8000.0, georep="sphere")
+             note="the wrecking ball: steel density, heavy", density=8000.0, georep="sphere")
     p.finish()
     network = network_sop("wrecking_network", [("", pivot, "ball", ball_start, "rope")], parent=p.geo)
     sop = solver_sop(p, network=network, joints=[("box3d_distanceconrel", "rope", {}, "rope")])
-    note = f"""WRECKING BALL: a {bricks}-brick wall and a heavy ball on a rigid rope.
+    note = """WRECKING BALL: a ball on a rope swings into a brick wall.
 
-The rope is one Distance joint between the world (empty name) and the ball:
-it keeps the starting distance between its two ends (9 m) and lets the ball swing freely.
-The ball's density point attribute (8000) makes it much heavier than the bricks.
+The rope is one Distance joint between the world (empty name) and the ball: it keeps their starting distance and lets
+the ball swing freely. The ball is dense, so it hits much harder than the bricks can take.
 
-Try: in the solver's Distance settings, turn on Enable Spring for a bungee; change the
-ball's start height in wrecking_ball_sim; add Weld lines and weld the bricks together."""
+Try: turn on Enable Spring in the Distance settings for a bungee; change the ball's start height in
+wrecking_ball_sim; add Weld lines and weld the bricks together."""
     return finish_scene(sop, 240, note)
 
 
@@ -475,16 +456,12 @@ v@Cd = hsvtorgb(set(rand(@ptnum + 0.3), 0.6, 0.95));
     sop = solver_sop(p, network=network, joints=[
         ("box3d_revoluteconrel", "motor_hinge",
          {"enable_motor": 1, "motor_speed": speed, "max_motor_torque": 1.0e9}, "motor_hinge")])
-    note = f"""PADDLE MIXER: a motor-driven paddle churning {p.count - 6} balls.
-
-The paddle ({paddle[0]:g} m long) is hinged to the world by a Revolute joint (axis
-along z, out of the tank) with Enable Motor on: Motor Speed {speed:g} degrees/second, and Max
-Motor Torque high enough to push through hundreds of tonnes of balls. The front wall is
-drawn see-through.
+    note = """PADDLE MIXER: a motor-driven paddle churning balls in a tank. The paddle is hinged to the world with the motor on, and
+the front wall is see-through so you can watch it work.
 
 Try: in motor_hinge_properties (a Box3D Constraint Properties node), lower Max Motor Torque until the balls stall the
-paddle, reverse Motor Speed, or turn on Enable Limit to make it rock between two angles. In
-this script, half_x / half_z / height size the tank and the ball count follows."""
+paddle, reverse Motor Speed, or turn on Enable Limit to make it rock between two angles. In this script, half_x /
+half_z / height size the tank, and the ball count follows."""
     return finish_scene(sop, 480, note)
 
 
@@ -527,20 +504,17 @@ v@force += direction * 26.0 * exp(-distance / 12.0) * on_axis;
     forces.node("PRESOLVE").setInput(0, popforce)
     place_above(forces, "PRESOLVE", [popforce, fan])  # not layoutChildren: the asset's own FORCES layout stays
 
-    note = f"""FORCES: {p.count - 1} light boxes pushed by a fan and a POP force.
+    note = """FORCES: light boxes pushed by a fan and a turbulence force.
 
-fan_force (POP Wrangle, in the Box3D Solver's FORCES subnet on PRESOLVE): blows from the
-left edge of the field, writing a push into each box's 'force' point attribute.
+fan_force (POP Wrangle, in the Box3D Solver's FORCES subnet on PRESOLVE) blows from the left edge of the field,
+writing a push into each box's 'force' point attribute.
 
-pop_turbulence (POP Force, after it): adds noise to the same 'force' attribute. The
-Box3D Solver applies 'force' (and 'torque') for one step and then clears it, so the
-forces don't pile up.
+pop_turbulence (POP Force, after it) adds noise to the same 'force' attribute. The Box3D Solver applies 'force' (and
+'torque') for one step and then clears it, so the forces don't pile up. Forces Wake Bodies is on, so boxes that have
+fallen asleep wake when a force reaches them.
 
-Forces Wake Bodies is on, so boxes that have fallen asleep wake when a force reaches them.
-
-Try: change the fan's origin, direction or strength in its snippet; raise the POP Force's
-Amplitude, or set its Force for a steady push; dive into the solver and add a POP Wrangle
-for a vortex or an explosion."""
+Try: change the fan's origin, direction or strength in its snippet; raise the POP Force's Amplitude, or set its Force
+for a steady push; dive into the solver and add a POP Wrangle for a vortex or an explosion."""
     return finish_scene(sop, 240, note)
 
 
@@ -585,14 +559,11 @@ v@Cd = {vec(cd)};
     # The solver's Ground Type Height Field: the pieces collide with a Box3D height field made from the height layer.
     sop = solver_sop(p, ground_field=out_terrain.path())
 
-    note = f"""TERRAIN: {p.count} bodies tumble down hills made with a HeightField SOP.
+    note = """TERRAIN: bodies tumbling down hills made with a HeightField SOP. The Box3D Solver's Ground Type is Height Field,
+reading OUT_terrain: it takes the height field's grid and heights directly, no polygons needed.
 
-The Box3D Solver's Ground Type is Height Field, reading OUT_terrain, whose geometry is a
-height field (a 2D volume named 'height'). The solver turns it into a Box3D height field:
-the same grid and heights, no polygons needed.
-
-Try: change the hills wrangle, or add a HeightField Noise or HeightField Erode SOP before
-OUT_terrain; set the ground's Friction or Bounce in the solver's Collision tab."""
+Try: change the hills wrangle, or add a HeightField Noise or HeightField Erode SOP before OUT_terrain; set the
+ground's Friction or Bounce in the solver's Collision tab."""
     return finish_scene(sop, 240, note, also_shown=[terrain])
 
 
@@ -770,37 +741,28 @@ def scene_car_park():
     ]
     sop = solver_sop(p, network=network, joints=joints)
 
-    note = f"""CAR PARK: every Box3D joint type, each doing its real-world job. A car towing a
-trailer drives through a car park entrance and into a buffer stop.
+    note = """CAR PARK: every Box3D joint type doing its real-world job. A car towing a trailer drives through a car park
+entrance and into a buffer stop.
 
-  Wheel      the car's and trailer's wheels: suspension spring and limits; the rear
-             wheels have a spin motor (the drive), the front ones steering.
-  Weld       parts fixed together: the tow bar bolted to the car, the crate strapped
-             to the trailer.
-  Spherical  the tow ball (cone and twist limits stop the trailer jackknifing or
-             rolling over), and the rubber base of each flexible bollard: it bends
-             any way when the car runs it over and its spring stands it back up.
-  Filter     the trailer's coupler tucks under the car's bumper: their shapes overlap,
-             so a filter joint stops them colliding (no other effect).
-  Motor      the camera drone: a spring holds it at its place over the trailer, with
-             Max Spring Force (200 N) as its thrust, so it lags and sways.
-  Parallel   the drone's flight controller: keeps it level, free to turn about the
-             vertical.
+  Wheel      suspension and limits on the car's and trailer's wheels; the rear wheels drive, the front ones steer.
+  Weld       parts fixed together: the tow bar bolted to the car, the crate strapped to the trailer.
+  Spherical  the tow ball (cone and twist limits keep the trailer from jackknifing or rolling over), and the rubber
+             base of each flexible bollard: it bends when the car runs it over and springs back up.
+  Filter     the trailer's coupler tucks under the car's bumper: their shapes overlap, so a filter joint stops them
+             colliding (no other effect).
+  Motor      the camera drone: a spring holds it over the trailer, so it lags and sways.
+  Parallel   the drone's flight controller: keeps it level, free to turn about the vertical.
   Revolute   the entrance gates: spring hinges that swing shut behind the trailer.
-  Distance   the chains of the height bar: slack (Enable Spring with Stiffness 0) up
-             to Max Length ({chain:.2f} m). The car fits under; the crate knocks the bar.
-  Prismatic  the buffer stop: the plate slides along the road only, on a spring,
-             within its limits.
+  Distance   the chains of the height bar: slack, up to Max Length. The car fits under; the crate knocks the bar.
+  Prismatic  the buffer stop: the plate slides along the road only, on a spring, within its limits.
 
-constraint_lines holds one line per joint; its constraint_name picks the joint's settings
-(a Box3D Constraint Properties node per name writes them onto its lines) and its orient sets the joint's axes (a hinge
-turns about z, a slider moves along x, a wheel's suspension runs along x).
+constraint_lines holds one line per joint; constraint_name picks the joint's settings (a Box3D Constraint Properties
+node per name writes them onto its lines) and orient sets the joint's axes (a hinge turns about z, a slider moves
+along x, a wheel's suspension runs along x).
 
-Try: delete no_collide's lines (the overlap shoves the car's tail up and it barely moves);
-in front_wheels_properties set Target Steering Angle to 10; drop Max Spring Force in
-drone_follow_properties below the drone's weight (about 80 N); turn Enable Spring off in
-chains_properties (rigid rods); make Spin Speed more negative in rear_wheels_properties to
-drive faster."""
+Try: delete no_collide's lines and watch the overlap shove the car's tail up; set Target Steering Angle on
+front_wheels_properties; lower Max Spring Force on drone_follow_properties until the drone sags; turn Enable Spring
+off on chains_properties (rigid rods); make Spin Speed more negative on rear_wheels_properties to drive faster."""
     return finish_scene(sop, 360, note, note_width=11)
 
 

@@ -33,9 +33,9 @@ v@P = set(0.02 * (@ptnum & 1 ? 1.0 : -1.0), 0.5 + 1.0 * @ptnum, 0.0);
     # program linked with Box3D) to 0.1 mm at every frame and sleeps on frame 33 as Box3D's does. The height readout
     # is not drawn: the top box's P.y (5.492 in both) is it.
     return finish(s, b, about="""\
-A stack of six boxes, each shifted 2 cm the other way to the one below, on a ground 10,000 km from the origin.
-With double precision positions it settles exactly like a stack at the origin. With ordinary floats it would
-jitter, because positions that far out are a metre apart.""",
+A stack of boxes, each skewed the opposite way from the one below, on a ground 10,000 km from the origin. With
+double precision positions it settles exactly like a stack at the origin. With ordinary floats it would jitter,
+because positions that far out are a metre apart.""",
                   try_="another offset: far_offset's Python on the geometry object (0 for the origin). "
                        + FRAME_IT.format(where='10,000 km'))
 
@@ -64,7 +64,7 @@ def far_motion_lock(s):
     # Box3D) to 1 micrometre through frame 600. The lock error readout is not drawn: the held boxes' P stay on their
     # lines and planes (within 0.1 mm in y, as Box3D's).
     return finish(s, b, about="""\
-Four boxes held by motion locks 10,000 km out, each in its own way (left to right: on a line along z, on a
+Boxes held by motion locks far from the origin, each in its own way (left to right: on a line along z, on a
 plane, at a point on a corner, and planar). A small push swings back and forth along x and -z every step. Double
 precision keeps the locks accurate, so the boxes stay on their lines and planes.""",
                   try_='set lock_x, lock_y, lock_z or lock_angular_xy to 0 or 1 for the line, plane, corner and planar locks in their Box3D Constraint Properties nodes. '
@@ -96,9 +96,9 @@ v@P = set((i + 1.0) * shift + 2.0 * k * shift - h * {count}, (2.0 * i + 1.0) * s
     # Port notes: the bodies have a 64-bit P (the far_offset node), which the Box3D Packed Object and the solver keep.
     # It matches Box3D's (the sample built by a program linked with Box3D) to 0.1 mm at every frame and sleeps on
     # frame 103 as Box3D's does.
-    return finish(s, b, about=f"""\
-A pyramid of {count * (count + 1) // 2} boxes built 10,000 km from the origin. It stands as the same pyramid
-does at the origin, because double precision positions stay exact.""",
+    return finish(s, b, about="""\
+A pyramid of boxes built 10,000 km from the origin. It stands as the same pyramid does at the origin, because
+double precision positions stay exact.""",
                   try_=FRAME_IT.format(where='10,000 km'))
 
 
@@ -118,9 +118,9 @@ def far_ragdolls(s):
     # ragdoll as in Box3D, so their contacts are solved in another order from the first step: the heap parts from
     # Box3D's (a program linked with Box3D), half its bones coming to rest over 0.6 m from Box3D's, each bone as far
     # from its parent as in Box3D to 2 cm.
-    return finish(s, b, about=f"""\
-{count} ragdolls dropped in a rising diagonal line onto a grid mesh 1000 km from the origin: they fall one after
-another into a heap. The joints hold their bones together there just as at the origin.""",
+    return finish(s, b, about="""\
+Ragdolls dropped in a rising diagonal line onto a grid mesh 1000 km from the origin: they fall one after another
+into a heap. The joints hold their bones together there just as at the origin.""",
                   try_=RAGDOLL_TRY + ' Also, ' + FRAME_IT.format(where='1000 km'), joints=crowd.nodes(),
                   network=crowd.network())
 
@@ -136,7 +136,7 @@ def far_mesh_drop(s):
     # solver keep; the mesh's triangles are made relative to its first point. The boxes land exactly as in Determinism
     # / Mesh Drop (the same scene at the origin) and all sleep by frame 221 (Box3D's 223, at the origin too). The
     # failure readout is not drawn: every box is asleep (v and w 0) by frame 300.
-    return finish(s, b, about=f"""\
-The Mesh Drop determinism scene 1000 km from the origin: {grid * grid} thin boxes thrown down onto a 40 m wave
-mesh, colliding only with the mesh. They settle as they do at the origin.""",
+    return finish(s, b, about="""\
+The Mesh Drop determinism scene far from the origin: thin boxes thrown down onto a wave mesh, colliding only
+with the mesh. They settle as they do at the origin.""",
                   try_=FRAME_IT.format(where='1000 km'))

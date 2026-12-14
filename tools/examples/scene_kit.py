@@ -811,7 +811,6 @@ def tidy(frames, note, geo, note_width=9.0, shown=()):
     place_note_left(obj, sticky)
     inner = geo.createStickyNote("how_it_works")
     fit_note(inner, 6.0,
-             "The Box3D Solver SOP simulates the bodies built in this object (one packed primitive per body), "
-             "and its joints in its second input when it has them. Its tabs hold the world settings "
-             "(substeps, gravity, sleeping, friction / bounce mixing).")
+             "The Box3D Solver SOP simulates the bodies built in this object, and any joints in its second input. "
+             "Its tabs hold the world settings: substeps, gravity, sleeping, and how friction and bounce mix.")
     place_note_left(geo, inner)

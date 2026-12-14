@@ -155,6 +155,11 @@ vector4 along_x(vector4 q) { return qmultiply(q, quaternion(radians(-90.0), {0, 
 """
 
 
+def vex_functions(*snippets):
+    """VEX_FUNCTIONS when one of the snippets calls along_x: a wrangle never carries a function it does not use."""
+    return VEX_FUNCTIONS if any("along_x(" in snippet for snippet in snippets) else ""
+
+
 POLYGON_FUNCTIONS = """\
 // points(positions): adds one point per position; their point numbers, in order, for face() and tri(). A body's faces
 // are built on its points, so they share them as one connected piece (the Box3D Solver SOP re-assembles faces that
@@ -608,7 +613,7 @@ class Bodies(JointNetworks):
         build = create(self.geo, "attribwrangle", f"{tag}_shape")
         set_parm(build, "class", 0)
         listed = ", ".join(vec(p) for p in points)
-        set_parm(build, "snippet", (f"// {note}\n" if note else "") + VEX_FUNCTIONS + POLYGON_FUNCTIONS
+        set_parm(build, "snippet", (f"// {note}\n" if note else "") + POLYGON_FUNCTIONS
                  + MESH_FUNCTIONS + f"vector p[] = array({listed});\nhull_points(\"hull\", p);\n")
         return build, "convexhull"
 
@@ -689,7 +694,7 @@ class Bodies(JointNetworks):
         grid = self._grid(name, x_count, z_count, cell)
         wave = create(self.geo, "attribwrangle", f"{name}_wave")
         wave.setInput(0, grid)
-        set_parm(wave, "snippet", VEX_FUNCTIONS + f"""\
+        set_parm(wave, "snippet", f"""\
 // The heights of b3CreateWaveMesh( {x_count}, {z_count}, {num(cell)}, {num(amplitude)}, {num(row_frequency)}, \
 {num(column_frequency)} ): the Grid's points run along x, then z.
 int ix = @ptnum % {int(x_count) + 1};
@@ -821,9 +826,6 @@ float omega_z = 2.0 * PI * {num(row_frequency)} * {num(cell)};
         def header(offset, number):
             index = "@ptnum" if offset == 0 else f"@ptnum + {offset}"
             return f"""\
-// One Box3D body for each point: its position, turn, colour and velocities. Its shape and settings are the Box3D
-// Configure's, picked by the point group `static` or `kinematic` a body is in.
-{VEX_FUNCTIONS}
 s@name = sprintf("{tag}%d", {index});
 p@orient = {{0, 0, 0, 1}};
 v@Cd = {vec(cd)};
@@ -849,6 +851,7 @@ v@w = {{0, 0, 0}};
         prim = rest[0] if rest else {}  # a shape set by hand: its bullet_* attributes
         parts = vex if isinstance(vex, list) else [(count, vex)]
         text = "\n".join(v for _, v in parts)
+        parts = [(n, vex_functions(v) + v) for n, v in parts]
         kinds = [group for group in BODY_GROUPS if f"group_{group}" in text]
         entries = self._entries(rep, prim, defaults, groups, each, kinds)
         pts = make_points(self.geo, tag, parts, self._header(tag, cd, defaults), note)
@@ -903,7 +906,7 @@ v@w = {{0, 0, 0}};
         if build is None:
             build = create(self.geo, "attribwrangle", f"{tag}_polygons")
             set_parm(build, "class", 0)
-            set_parm(build, "snippet", (f"// {note}\n" if note else "") + VEX_FUNCTIONS + POLYGON_FUNCTIONS
+            set_parm(build, "snippet", (f"// {note}\n" if note else "") + vex_functions(vex) + POLYGON_FUNCTIONS
                      + MESH_FUNCTIONS + vex.strip() + "\n")
         if pack_by != "name":
             # The bodies are named by another attribute: packed by it, which becomes each body's name.
@@ -1006,7 +1009,7 @@ v@w = {{0, 0, 0}};
             split = create(self.geo, "attribwrangle", f"{tag}_pieces")
             split.setInput(0, last)
             set_parm(split, "class", 1)  # primitives
-            set_parm(split, "snippet", VEX_FUNCTIONS + f"vector4 rotation = {rotation};\n" + pieces.strip() + "\n")
+            set_parm(split, "snippet", vex_functions(pieces) + f"vector4 rotation = {rotation};\n" + pieces.strip() + "\n")
             last = split
         place = create(self.geo, "attribwrangle", f"{tag}_placed")
         place.setInput(0, last)
@@ -1015,7 +1018,7 @@ v@w = {{0, 0, 0}};
         if mirror:
             flip = " * set(" + ", ".join(f'chi("../{name}") ? -1 : 1' for name in mirror) + ")"
             flip_note = "// The mesh shape's scale: -1 along each axis whose mirror toggle (Sample tab) is on.\n"
-        set_parm(place, "snippet", VEX_FUNCTIONS + f"// LoadTempMesh( \"{file_name}\", scale {num(scale)}, zUp "
+        set_parm(place, "snippet", f"// LoadTempMesh( \"{file_name}\", scale {num(scale)}, zUp "
                                    f"{int(z_up)} )\nvector4 rotation = {rotation};\n{flip_note}"
                                    f"@P = qrotate(rotation, {axes} * {num(scale)}{flip}) + {vec(offset)};")
         last = place
@@ -1348,8 +1351,8 @@ def _flow(text):
 
 def _note_text(s, about, try_):
     """The scene's sticky note: what the scene shows, then what to try. For the person opening the scene: no code, no
-    Box3D source names. How the port differs from the sample, and how closely it follows it, goes in a code comment
-    above the sample's finish() call."""
+    Box3D source names, and no measurements unless the number is the point. How the port differs from the sample, and
+    how closely it follows it, goes in a code comment above the sample's finish() call."""
     text = _flow(about)
     if try_:
         text += f"\n\nTry: {_flow(try_)}"
@@ -1383,7 +1386,6 @@ def wind_step(speed, frames, lag, about):
     lag: the step that makes frame F takes Step() call F - lag; before call 1 there is no wind. frames: the noise
     stops changing after that many calls. about: the VEX comment heading it."""
     return f"""{about.strip()}
-{VEX_FUNCTIONS}
 // The noise before this Step() call: 0 before the first, then each call moves it 0.05 of the way to a new random
 // vector within 0.3 of 0 on each axis (rand() of the call number).
 float speed = {speed};

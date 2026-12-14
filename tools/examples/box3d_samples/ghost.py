@@ -265,9 +265,9 @@ float speed = {speed};
     # crests it starts turning about y in both, the other way here. The run ends at x = 56.5, where the sample
     # launches the probe again; (see GHOST_PORTED).
     sop, frames = finish(s, b, about="""\
-A probe slides along a triangle mesh over nine roof ridges whose crest angles run 1, 2, 3, 4, 5, 6, 8, 12 and 20
-degrees, with flat runs between. The default box slides without friction at 4 m/s, so any energy lost or any hop
-at a crest is the collision with the ridge, not friction. A good result crosses every ridge smoothly.""",
+A probe slides along a triangle mesh over a ladder of roof ridges, each steeper than the last, with flat runs
+between. The box slides without friction, so any energy lost or any hop at a crest is the collision with the
+ridge, not friction. A good result crosses every ridge smoothly.""",
                          try_=PROBE_TRY + ' Diagonals and Cell Size rebuild the mesh.')
     contact_points(sop)
     return sop, frames
@@ -313,9 +313,8 @@ float speed = {speed};
     # 0.40. The sample crosses along eight headings in turn, relaunching after each; here Heading picks one, and the
     # run ends where the sample's does. (see GHOST_PORTED).
     sop, frames = finish(s, b, about="""\
-A cone peak where 6 to 48 triangles meet at uneven angles, so some triangles near the tip are slivers. The
-default box slides without friction at 5 m/s over a 10 degree peak, through the tip and off the far side. It
-should cross smoothly.""",
+A cone peak where many triangles meet at uneven angles, so some near the tip are slivers. The box slides without
+friction over the peak, through the tip and off the far side. It should cross smoothly.""",
                          try_=PROBE_TRY + ' Hub (Pit, Saddle), Fan, Slope and Jitter rebuild the mesh.')
     contact_points(sop)
     return sop, frames
@@ -396,8 +395,8 @@ float speed = {speed};
     # the probe again; (see GHOST_PORTED).
     sop, frames = finish(s, b, about="""\
 A long run over grid vertices: at the default 45 degree heading the sphere crosses a vertex in every cell and
-runs along the cells' diagonals, over gentle crests. It should roll straight along its heading at about 5 m/s.
-Any sideways drift or hop comes from the triangles' edges and vertices.""",
+runs along the cells' diagonals, over gentle crests. It should roll straight along its heading. Any sideways
+drift or hop comes from the triangles' edges and vertices.""",
                          try_='Diagonals at Along +x+z, Wave off, or '
                               'a probe of another shape (restart the simulation). '
                               + PROBE_TRY)
@@ -463,9 +462,9 @@ p@orient = quaternion(0.37 * float(index), axis);
     # Box3D's after its 27 m slide and the capsule within 12 cm, both drifting the same way; the pile settles at the
     # same mean height (6.5 cm), the boxes landing within 4 cm of Box3D's.
     sop, frames = finish(s, b, about="""\
-A load test for collision against fine meshes. Large Bodies: a 4 m box and a 6 m capsule slide without friction
-over a flat mesh of 0.1 m cells, so each touches thousands of triangles at once. On a flat mesh nothing should
-tip or lift them. Pile: 4096 small boxes dropped onto a wavy mesh inside four walls.""",
+A load test for collision against fine meshes. Large Bodies: a big box and a long capsule slide without friction
+over a finely cut flat mesh, so each touches thousands of triangles at once - on a flat mesh nothing should tip
+or lift them. Pile: thousands of small boxes dropped onto a wavy mesh inside walls.""",
                          try_="set Mode to Pile, or Cell Size to 0.5 m, on the geometry object's Sample tab and restart.",
                          note_width=10)
     contact_points(sop, normal_length=0.3)
@@ -971,4 +970,4 @@ p@orient = {turn};
     return finish(s, b, about=f"""\
 A closed conveyor loop as one fixed triangle mesh ({tri_count} triangles): a belt channel with rails that climbs
 a spiral lift and a stepped escalator, then a banked slide trough back down. The belt carries things along the
-track. A box, capsule, sphere or cylinder is dropped on the belt every 15 frames, up to 120.""", emit=True)
+track, and boxes, capsules, spheres and cylinders are dropped onto it in turn.""", emit=True)
