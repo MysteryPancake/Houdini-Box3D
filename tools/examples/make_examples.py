@@ -447,7 +447,8 @@ def scene_paddle_mixer():
             ("tank_back", (2 * outer_x, height, wall), (0, height / 2, -half_z - wall / 2)),
             ("tank_front", (2 * outer_x, height, wall), (0, height / 2, half_z + wall / 2))]
     for tag, size, pos in tank:
-        p.boxes(tag, size, f"v@P = {vec(pos)};\nv@Cd = {{0.55, 0.65, 0.75}};", note="a static wall of the tank", active=0)
+        p.boxes(tag, size, f"v@P = {vec(pos)};\nv@Cd = {{0.55, 0.65, 0.75}};", note="a static wall of the tank",
+                active=0, alpha=0.15 if tag == "tank_front" else None)
     p.boxes("paddle", paddle, f"v@P = {vec(hub)};\nv@Cd = {{0.9, 0.5, 0.15}};",
             note="the paddle, hinged to the world at its middle")
     radius, pitch = 0.17, 0.4
@@ -468,9 +469,7 @@ s@name = sprintf("ball%d", @ptnum);
 v@Cd = hsvtorgb(set(rand(@ptnum + 0.3), 0.6, 0.95));
 """
     p.stream("balls", p.shape_sphere("balls", radius, freq=2), vex, nx * nz * ny, "the balls", georep="sphere")
-    p.finish(
-        "// See-through front wall (packed primitives draw with their point's Alpha).\n"
-        'f@Alpha = s@name == "tank_front" ? 0.15 : 1.0;')
+    p.finish()
     network = network_sop("mixer_network", [("", hub, "paddle", hub, "motor_hinge")], parent=p.geo)
     speed = 60.0
     sop = solver_sop(p, network=network, joints=[
@@ -802,7 +801,7 @@ in front_wheels_properties set Target Steering Angle to 10; drop Max Spring Forc
 drone_follow_properties below the drone's weight (about 80 N); turn Enable Spring off in
 chains_properties (rigid rods); make Spin Speed more negative in rear_wheels_properties to
 drive faster."""
-    return finish_scene(sop, 360, note, note_size=(11, 9))
+    return finish_scene(sop, 360, note, note_width=11)
 
 
 SCENES = {

@@ -28,5 +28,4 @@
 - Break Thresholds on the Box3D Solver SOP's Constraints tab break constraints past an `angle`, `distance`, `force`, `impact` or `torque`, or at a chosen frame, as in RBD Bullet Solver, for the constraints in each entry's Group. Only SideFX Glue has an `impact`. A Glue's `force` is its joint's, which is about twice Bullet's, and a Hard constraint reads a force only in Box3D. Plastic flow and the VEX snippet are not there.
 - On the Box3D Solver SOP, Collide As Static Object makes the Collision input one static mesh, or a height field. It uses the Material settings.
 - On the Box3D Solver SOP, Override Attributes from SOP (Properties tab) copies the listed attributes (active, animated, deforming and `__pin` by default) from the pieces every step, so changes to them reach the simulation. It costs time, so it is off by default.
-- Escape cancels a step in progress.
 - Positions are simulated in double precision. For scenes far from the origin, give the pieces' `P` 64-bit precision (Attribute Cast) to keep it, and use the Box3D Packed Object or the Box3D Solver SOP, not RBD Packed Object, which rounds P to float.

@@ -130,8 +130,7 @@ def simple(s):
     # placed in the body's frame, then turned and moved with the body.
     slab, _ = b.box("slab", 4.0, 0.5, 4.0)
     set_parm(slab, "t", (1.0, -0.5, 0.0))
-    piece = b._mesh_piece("slab", slab, "b3MakeBoxHull( 4, 0.5, 4 ) at (1, -0.5, 0), on a body at (2, -1, 0) turned 45 "
-                          "degrees about y.", turn=((0.0, 1.0, 0.0), 0.25 * PI), offset=(2.0, -1.0, 0.0))
+    piece = b._mesh_piece("slab", slab, turn=((0.0, 1.0, 0.0), 0.25 * PI), offset=(2.0, -1.0, 0.0))
     baked_compound(b, "slab", piece, note="a baked compound of one offset box hull on a static body at (2, -1, 0) "
                    "turned 45 degrees", cd=(0.55, 0.6, 0.65))
     b.stream("ball", b.sphere("ball", 0.25), "v@P = {0, 2, 0};", cd=(0.85, 0.45, 0.3))

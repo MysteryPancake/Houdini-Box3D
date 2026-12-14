@@ -18,7 +18,7 @@ import hou  # noqa: E402
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "tests", "houdini"))
 from b3dtest import SetupError, create, display, set_parm  # noqa: E402,F401  (the checks' helpers)
-from review import place_note_left  # noqa: E402
+from review import fit_note, place_note_left  # noqa: E402
 
 # ---------------------------------------------------------------------------
 # Small helpers
@@ -122,11 +122,12 @@ def configure(parent, name, source, entries):
     """A Box3D Configure node `name` after `source`: one entry per (group, {point attribute: value}), written in order,
     so a later entry wins where its group overlaps an earlier one. A group is a point group, or a pattern as the node's
     Group takes (`@name=box3`, a point number or a list of them); "" is every piece. Only the settings an entry names
-    are ticked. A source of unpacked polygons is packed by their `name`, as the node does; Cd goes with them."""
+    are ticked. A source of unpacked polygons is packed by their `name`, as the node does; Cd and Alpha go with them
+    (a packed point's Alpha alone is not drawn, but the packing keeps it on the geometry too)."""
     node = create(parent, "box3d_configure", name)
     node.setInput(0, source)
     set_parm(node, "attributes", len(entries))
-    set_parm(node, "transfer_renderattributes", "shop_materialpath path Cd")
+    set_parm(node, "transfer_renderattributes", "shop_materialpath path Cd Alpha")
     set_parm(node, "createpackedfragments", 0)  # one packed geometry for each piece, as the Pack SOP makes
     for i, (group, attrs) in enumerate(entries, 1):
         set_parm(node, f"group{i}", group)
@@ -359,19 +360,31 @@ class Pieces(JointNetworks):
         set_parm(turn, "r", (90.0, 0.0, 0.0))
         return turn
 
-    def stream(self, tag, shape, vex, count=1, note="", density=1000.0, georep="box", active=1, **settings):
+    def stream(self, tag, shape, vex, count=1, note="", density=1000.0, georep="box", active=1, alpha=None,
+               **settings):
         """Copies `shape` onto points made by nodes: `count` points (an int, an HScript expression, a list of
         positions, or a list of (count, vex) parts for a stream of several parts), each set by the point wrangle `vex`
         (`v@P`, `s@name`, `p@orient`, `v@Cd`; the wrangle starts with a name, no turn and grey). Then a Box3D
         Configure writes the stream's body settings: its shape (bullet_georep `georep`, fitted to the shape), Body
-        Type (active 0 is static), density and settings (point attributes by name: friction=0.5 ...)."""
+        Type (active 0 is static), density and settings (point attributes by name: friction=0.5 ...). alpha: the
+        shape is drawn see-through, set on its points before they are packed (a packed point's Alpha is not drawn)."""
         parts = vex if isinstance(vex, list) else [(count, vex)]
         pts = make_points(self.geo, tag, parts, pieces_header(tag), note)
         self.stream_points[tag] = pts
+        pack_copies = 1
+        if alpha is not None:
+            # A packed point's Alpha is not drawn: it must be on the shape's own points inside the packed
+            # primitive. So the shape is packed first (a Pack keeps it), and the copies are not packed again.
+            see = create(self.geo, "attribwrangle", f"{tag}_alpha")
+            see.setInput(0, shape)
+            set_parm(see, "snippet", "// See-through: kept inside the packed shape.\n" f"f@Alpha = {num(alpha)};")
+            shape = create(self.geo, "pack", f"{tag}_shape_packed")
+            shape.setInput(0, see)
+            pack_copies = 0
         copy = create(self.geo, "copytopoints", f"{tag}_copy")
         copy.setInput(0, shape)
         copy.setInput(1, pts)
-        set_parm(copy, ["pack", "packgeo"], 1)
+        set_parm(copy, ["pack", "packgeo"], pack_copies)
         # Copy to Points carries the template points' attributes onto the packed copies.
         set_parm(copy, "targetattribs", 1)
         set_parm(copy, "applyattribs1", COPY_ATTRIBUTES)
@@ -738,12 +751,12 @@ def solver_sop(pieces, network=None, joints=None, ground_field=None, parms=None)
     return sop
 
 
-def finish_scene(sop, frames, note, note_size=(9, 6), also_shown=()):
+def finish_scene(sop, frames, note, note_width=9.0, also_shown=()):
     """A scene's frame range, layout and notes (tidy), the Solver SOP's geometry object the one shown, with the
     geometry objects in `also_shown` (a height field's terrain_geo). Returns (the solver SOP, frames), what a scene
     builder returns."""
     geo = sop.parent()
-    tidy(frames, note, geo, note_size=note_size, shown=[geo, *also_shown])
+    tidy(frames, note, geo, note_width=note_width, shown=[geo, *also_shown])
     return sop, frames
 
 
@@ -779,7 +792,7 @@ def place_above(forces, output_name, chain, gap=1.5):
         node.setPosition(hou.Vector2(x, y + i * gap))
 
 
-def tidy(frames, note, geo, note_size=(9, 6), shown=()):
+def tidy(frames, note, geo, note_width=9.0, shown=()):
     """Frame range, layout, hide the other geometry objects and add the sticky notes. shown: geometry objects to keep
     visible (the scene's); the inner note goes in `geo`, the scene's geometry object."""
     try:
@@ -794,12 +807,11 @@ def tidy(frames, note, geo, note_size=(9, 6), shown=()):
             node.setDisplayFlag(False)
     layout_scene()
     sticky = obj.createStickyNote("about_this_scene")
-    sticky.setText(note.strip())
-    sticky.setSize(hou.Vector2(*note_size))
+    fit_note(sticky, note_width, note.strip())
     place_note_left(obj, sticky)
     inner = geo.createStickyNote("how_it_works")
-    inner.setText("The Box3D Solver SOP simulates the bodies built in this object (one packed primitive per body), "
-                  "and its joints in its second input when it has them. Its tabs hold the world settings "
-                  "(substeps, gravity, sleeping, friction / bounce mixing).")
-    inner.setSize(hou.Vector2(6, 2.5))
+    fit_note(inner, 6.0,
+             "The Box3D Solver SOP simulates the bodies built in this object (one packed primitive per body), "
+             "and its joints in its second input when it has them. Its tabs hold the world settings "
+             "(substeps, gravity, sleeping, friction / bounce mixing).")
     place_note_left(geo, inner)

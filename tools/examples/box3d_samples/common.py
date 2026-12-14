@@ -15,8 +15,8 @@ import shutil
 import hou
 
 from scene_kit import (Expr, JointNetworks, SetupError, apply_joint_settings, configurable, configure,
-                       cooked_geometry, create, display, make_points, network_sop, num, place_above, set_parm, sim_geo,
-                       terrain_geo, tidy, vec)
+                       cooked_geometry, create, display, fit_note, make_points, network_sop, num, place_above,
+                       set_parm, sim_geo, terrain_geo, tidy, vec)
 from b3dtest import set_menu_token  # on the path once scene_kit is imported
 
 # ---------------------------------------------------------------------------
@@ -523,7 +523,6 @@ class Bodies(JointNetworks):
         self.count = 0
         self.explosion = None  # explode()'s settings
         self.offset = None  # far()'s world offset
-        self.alphas = {}  # body name -> f@Alpha, from mesh(alpha=...)
         self.ground_box = None  # ground()'s Ground Box: its size, the height of its top and its material
 
     # --- shapes (SOPs), in Box3D's terms -------------------------------------------------------
@@ -961,10 +960,11 @@ v@w = {{0, 0, 0}};
         """Static triangle meshes (b3CreateMeshShape on a static body), each name one static body of bullet_georep
         "concave": the solver makes one Box3D mesh of its triangles. shapes: a list of SOPs from the mesh builders
         (grid_mesh, wave_mesh, box_mesh, torus_mesh, drum_mesh, cone_mesh), or VEX building other meshes with
-        points() and tri(), welded() (a triangle soup) (MESH_FUNCTIONS). alpha: the mesh is drawn with this
-        f@Alpha (see-through, to show what is inside); `tag` must be the body's name."""
-        if alpha is not None:
-            self.alphas[tag] = float(alpha)
+        points() and tri(), welded() (a triangle soup) (MESH_FUNCTIONS). alpha: the mesh is drawn see-through, to
+        show what is inside: set on its points before Box3D Configure packs it (a packed point's Alpha is not
+        drawn)."""
+        if alpha is not None and isinstance(shapes, str):
+            shapes += f"\nf@Alpha = {num(alpha)};  // see-through"
         if isinstance(shapes, str):
             return self.polygons(tag, shapes, cd=cd, active=0, note=note, rep="concave", **defaults)
         source = shapes[0]
@@ -972,6 +972,11 @@ v@w = {{0, 0, 0}};
             source = create(self.geo, "merge", f"{tag}_meshes")
             for i, sop in enumerate(shapes):
                 source.setInput(i, sop)
+        if alpha is not None:
+            see = create(self.geo, "attribwrangle", f"{tag}_alpha")
+            see.setInput(0, source)
+            set_parm(see, "snippet", "// See-through: kept inside the packed mesh.\n" f"f@Alpha = {num(alpha)};")
+            source = see
         return self.polygons(tag, "", cd=cd, active=0, rep="concave", source=source, **defaults)
 
     def mesh_file(self, tag, file_name, scale=1.0, z_up=False, weld=0.0, offset=(0.0, 0.0, 0.0),
@@ -1169,17 +1174,7 @@ v@w = {{0, 0, 0}};
                         **{k: v for k, v in box.items() if k in GROUND_MATERIAL})
         # A tap, not the object's output: OUT, an Output SOP, follows the solver (one output index per network).
         null = create(self.geo, "null", "OUT_bodies")
-        last = self.merge
-        if self.alphas:
-            see = create(self.geo, "attribwrangle", "see_through")
-            see.setInput(0, self.merge)
-            set_parm(see, "class", 2)  # points: Alpha is a point attribute, a detail wrangle would make a detail one
-            set_parm(see, "snippet", "// Packed primitives draw with their point's Alpha: the walls are see-through.\n"
-                     + "f@Alpha = 1.0;\n"
-                     + "".join(f'if (s@name == "{name}") f@Alpha = {num(alpha)};\n'
-                               for name, alpha in self.alphas.items()))
-            last = see
-        last = self._explosion(last) if self.explosion else last
+        last = self._explosion(self.merge) if self.explosion else self.merge
         null.setInput(0, far_shift(last, self.offset) if self.offset else last)
         display(null)
         geo = cooked_geometry(null)
@@ -1259,7 +1254,7 @@ SOLVER_NOTE = "The Box3D Solver is set up to match Box3D's own sample app, so th
 
 
 def finish(s, bodies, about, try_="", joints=None, lines=None, solver=None, gravity=GRAVITY,
-           note_size=(10, 6), emit=False, statics=(), step=None, keys=None, network_vex=None, after_step=None,
+           note_width=10.0, emit=False, statics=(), step=None, keys=None, network_vex=None, after_step=None,
            transfer="", network=None):
     """The scene around the bodies: the sample's one geometry object (sim_geo) holding the bodies, the joints and a Box3D
     Solver SOP (the bodies in, the joints in its second input, the simulated bodies out), set as Box3D runs, the frame
@@ -1326,13 +1321,13 @@ def finish(s, bodies, about, try_="", joints=None, lines=None, solver=None, grav
     out.setInput(0, sop)
     display(out)
     terrain = [hou.node(path).parent() for path in statics]  # the height field's object, shown beside the bodies'
-    tidy(s.frames, _note_text(s, about, try_), sim, note_size=note_size, shown=[sim, *terrain])
+    tidy(s.frames, _note_text(s, about, try_), sim, note_width=note_width, shown=[sim, *terrain])
     inner = sim.findStickyNote("how_it_works")
     if inner is not None:
-        inner.setText("The Box3D Solver SOP simulates the bodies built in this object (and its joints, in its "
-                      "second input, when it has them). Its Collision tab holds the ground, its other tabs the "
-                      "world settings.\n\n" + SOLVER_NOTE)
-        inner.setSize(hou.Vector2(6, 3.5))
+        fit_note(inner, 6.0,
+                 "The Box3D Solver SOP simulates the bodies built in this object (and its joints, in its "
+                 "second input, when it has them). Its Collision tab holds the ground, its other tabs the "
+                 "world settings.\n\n" + SOLVER_NOTE)
     return sop, s.frames
 
 
@@ -1355,7 +1350,7 @@ def _note_text(s, about, try_):
     """The scene's sticky note: what the scene shows, then what to try. For the person opening the scene: no code, no
     Box3D source names. How the port differs from the sample, and how closely it follows it, goes in a code comment
     above the sample's finish() call."""
-    text = f"{s.name.upper()}\nFrom the Box3D samples: {s.category} / {s.name}\n\n{_flow(about)}"
+    text = _flow(about)
     if try_:
         text += f"\n\nTry: {_flow(try_)}"
     return text

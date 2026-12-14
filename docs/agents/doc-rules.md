@@ -28,6 +28,8 @@ no TODO or "unverified" notes in code comments, the README or other docs.
   behaviour. If a sentence says how the code works, it goes in `docs/agents/`.
 - No semicolons: write separate sentences. No trailing asides with details a user does not need (which node sets a
   value, how it is stored, what else happens behind the scenes). Keep what they act on, cut the rest.
+- Do not write down behaviour Houdini users already expect, such as Escape cancelling a step or a parameter doing the
+  usual thing. Mention it only when it differs or surprises: what is missing, changed or done instead.
 - Do not rewrite or expand existing README text while making an unrelated change. Trim, don't pad.
 - Before finishing a task, re-read any README edit and cut it down.
 

@@ -646,8 +646,7 @@ def gear_lift(s):
     set_parm(triangles, "removesh", 0)
     set_parm(triangles, "convex", 1)
     set_parm(triangles, "numsides", 3)
-    b.mesh("stairwell", [b._mesh_piece("stairwell", triangles, "the stairwell: a static triangle mesh "
-                                       "(b3CreateMeshShape on a static body at the origin)")], cd=(0.56, 0.74, 0.56))
+    b.mesh("stairwell", [b._mesh_piece("stairwell", triangles)], cd=(0.56, 0.74, 0.56))
     xs, ys = [x for x, _ in STAIRWELL], [y for _, y in STAIRWELL]
     half = (0.5 * (max(xs) - min(xs)), 0.5 * (max(ys) - min(ys)), 0.05)
     centre = (0.5 * (max(xs) + min(xs)), 0.5 * (max(ys) + min(ys)), -2.05)

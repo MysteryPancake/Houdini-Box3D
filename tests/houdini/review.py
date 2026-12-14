@@ -25,6 +25,9 @@ import hou
 GAP = 4.0  # viewport units between neighbours
 MAX_WIDTH = 200.0  # a body that flew off must not push everything else far away
 NOTE_WIDTH = 90  # characters per line in the sticky notes
+NOTE_CHARS_PER_UNIT = 0.11  # network units per character, across a sticky note
+NOTE_LINE = 0.22  # network units per line of sticky note text
+NOTE_MARGIN = 0.6  # a sticky note's title bar and the space around its text
 
 
 def place_along_x(extents, gap=GAP):
@@ -215,11 +218,20 @@ def _make_view(node):
     return view
 
 
-def _wrap(text):
+def _wrap(text, width=NOTE_WIDTH):
     lines = []
     for para in text.split("\n"):
-        lines += textwrap.wrap(para, NOTE_WIDTH) or [""]
+        lines += textwrap.wrap(para, width) or [""]
     return lines
+
+
+def fit_note(note, width, text=None):
+    """Sets the note's text and sizes it to that text: width across, and as tall as the lines it wraps to. Also
+    used by tools/examples/scene_kit.py (the example scenes)."""
+    text = note.text() if text is None else text
+    note.setText(text)
+    lines = _wrap(text, max(1, int(width / NOTE_CHARS_PER_UNIT)))
+    note.setSize(hou.Vector2(width, max(1.0, NOTE_LINE * len(lines) + NOTE_MARGIN)))
 
 
 def place_note_left(net, note, gap=1.0):
@@ -238,10 +250,8 @@ def place_note_left(net, note, gap=1.0):
 def _sticky(net, name, lines):
     """A sticky note in net holding lines, placed to the left of its laid-out nodes."""
     note = net.createStickyNote(name)
-    note.setText("\n".join(lines))
-    width = max(6.0, min(18.0, 0.11 * max((len(s) for s in lines), default=20)))
-    height = max(1.5, 0.22 * len(lines) + 0.6)
-    note.setSize(hou.Vector2(width, height))
+    width = max(6.0, min(18.0, NOTE_CHARS_PER_UNIT * max((len(s) for s in lines), default=20)))
+    fit_note(note, width, "\n".join(lines))
     place_note_left(net, note)
     return note
 

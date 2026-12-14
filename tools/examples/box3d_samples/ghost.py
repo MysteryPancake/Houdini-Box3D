@@ -250,8 +250,7 @@ def crest_ladder(s):
     profile = profile_line(b, "ground_profile", crest_profile())
     ladder = cut_profile(b, "ground", profile, cell, tolerance=0.001, horizontal=True)
     rows = f"max(1, ceil(4 / ({hs(cell)}) - 0.001))"
-    b.mesh("ground", [b._mesh_piece("ground", strip_surface(b, "ground", ladder, 2.0, rows, mode),
-                                    "CrestLadder::BuildGround's mesh.")])
+    b.mesh("ground", [b._mesh_piece("ground", strip_surface(b, "ground", ladder, 2.0, rows, mode))])
     speed = b.slider("speed", "Speed", 4.0, 0.5, 15.0, "The probe's starting speed (m/s).")
     yaw = b.slider("yaw", "Yaw", 0.0, 0.0, 45.0, "A box or cylinder's turn about y from the way it moves (degrees).")
     probe(b, f"""\
@@ -294,7 +293,7 @@ if (r < 3.0) {{
 }}
 """
     mesh = fan_mesh(b, "ground", [6, 12, 24, 48], fan, 10, 1.0, jitter, height)
-    b.mesh("ground", [b._mesh_piece("ground", mesh, "HubPeak::BuildGround's mesh.")])
+    b.mesh("ground", [b._mesh_piece("ground", mesh)])
     heading = b.menu("heading", "Heading", [(str(45 * i), f"{45 * i} deg") for i in range(8)],
                      help_text="Which way the probe crosses the apex: the sample tries the eight in turn.")
     speed = b.slider("speed", "Speed", 5.0, 0.5, 15.0, "The probe's starting speed (m/s).")
@@ -338,7 +337,7 @@ float elevation = (i & 1) ? -({slope} + {gully}) : {gully} - {slope};
 h = k ? {hub} + 1.5 * tan(elevation * PI / 180.0) : {hub};
 """
     mesh = fan_mesh(b, "ground", [4, 6, 8, 12], spokes, 1, 1.5, jitter, height)
-    b.mesh("ground", [b._mesh_piece("ground", mesh, "SaddleVertex::BuildGround's mesh.")])
+    b.mesh("ground", [b._mesh_piece("ground", mesh)])
     upright = b.toggle("upright", "Upright", help_text="Stand a capsule on its end and a box or cylinder on its side.")
     drop = b.slider("drop_height", "Drop Height", 1.0, 0.0, 2.0, "How far above the hub the probe starts (m).")
     offset = b.slider("offset", "Offset", 0.0, 0.0, 0.5, "How far beside the hub the probe starts, along x (m).")
@@ -468,7 +467,7 @@ A load test for collision against fine meshes. Large Bodies: a 4 m box and a 6 m
 over a flat mesh of 0.1 m cells, so each touches thousands of triangles at once. On a flat mesh nothing should
 tip or lift them. Pile: 4096 small boxes dropped onto a wavy mesh inside four walls.""",
                          try_="set Mode to Pile, or Cell Size to 0.5 m, on the geometry object's Sample tab and restart.",
-                         note_size=(10, 5))
+                         note_width=10)
     contact_points(sop, normal_length=0.3)
     return sop, frames
 
@@ -627,9 +626,8 @@ def scenarios(s):
     friction = b.slider("friction", "Friction", 0.0, 0.0, 1.0, "The body's friction.")
     fixed = b.toggle("fixed_rotation", "Fixed Rotation", help_text="Keep the body from turning (fixedrotation).")
     ground, peel = ground_meshes(b, scene, preset, cell)
-    b.mesh("ground", [b._mesh_piece("ground", ground, "CreateGhostGround: the scene's profile as one mesh (b3MeshDef "
-                                    "identifyEdges, welded at 1 mm)")])
-    b.mesh("peel_mesh", [b._mesh_piece("peel_mesh", peel, "Internal: PEEL's mesh, frictionless")], friction=0.0)
+    b.mesh("ground", [b._mesh_piece("ground", ground)])
+    b.mesh("peel_mesh", [b._mesh_piece("peel_mesh", peel)], friction=0.0)
     b.stream("peel_floor", b.box("peel_floor", 140.0, 1.0, 30.0),
              "v@P = {65, -1, 0};\ni@group_static = 1;", f"{hs(scene)} == {INTERNAL}", cd=(0.35, 0.36, 0.38),
              note="Internal: b3MakeOffsetBoxHull( 140, 1, 30, (65, -1, 0) ), the plane under PEEL's mesh")
@@ -679,7 +677,7 @@ notches, a conveyor rail, beams over pits) cut into small cells. The body slides
 should cross every inner edge without a hop, a snag or a sideways kick. The solver draws a line at
 every contact point, so a ghost collision shows as a line leaning away from the surface.""",
                          try_="pick another Scene or Body on the geometry object's Sample tab and restart.",
-                         note_size=(10, 6))
+                         note_width=10)
     contact_points(sop)
     return sop, frames
 
