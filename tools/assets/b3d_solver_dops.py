@@ -16,6 +16,7 @@ from b3d_solver_common import (
     EMIT,
     CONTEXT_GEOMETRY,
     create,
+    fit_note,
     DOP_COLLISION,
     DOP_CONSTRAINTS,
     DOP_PIECES,
@@ -233,8 +234,7 @@ def layout_forces(forces, outs):
         item.setPosition(hou.Vector2(i * 1.5, 4.0))
     for i, (out, text) in enumerate(zip(outs, FORCES_NOTES)):
         note = forces.createStickyNote(f"{out.name().lower()}_note")
-        note.setText(text)
-        note.setSize(hou.Vector2(4.5, 1.6))
+        fit_note(note, 4.5, text)
         w, h = note.size()[0], note.size()[1]
         nw, nh = out.size()[0], out.size()[1]
         x = out.position()[0] - gap_left - w if i == 0 else out.position()[0] + nw + gap_right

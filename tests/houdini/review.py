@@ -18,16 +18,22 @@ simulations behave the same. Nothing here may change a result: run_tests.py igno
 
 import inspect
 import math
+import re
 import textwrap
 
 import hou
 
 GAP = 4.0  # viewport units between neighbours
 MAX_WIDTH = 200.0  # a body that flew off must not push everything else far away
-NOTE_WIDTH = 90  # characters per line in the sticky notes
+NOTE_WIDTH = 90  # target characters per line in the sticky notes: their width comes from this
+# Sticky note text metrics, measured in Houdini's network editor at the default text size (whose height is
+# unspecifiable from Python, so these are the fitted values): one character takes ~0.09 units in prose and
+# ~0.115 in digit tokens (w000, ...), so lines are estimated at NOTE_CHARS_PER_UNIT and a note in prose
+# comes out a little taller than it needs rather than cut off. A shorter line height leaves the last lines
+# out, shown as "..." at the note's foot.
 NOTE_CHARS_PER_UNIT = 0.11  # network units per character, across a sticky note
-NOTE_LINE = 0.22  # network units per line of sticky note text
-NOTE_MARGIN = 0.6  # a sticky note's title bar and the space around its text
+NOTE_LINE = 0.28  # network units per line of sticky note text (the measured pitch between lines)
+NOTE_MARGIN = 0.7  # a sticky note's title bar and space above the first line (~0.4) and below the last
 
 
 def place_along_x(extents, gap=GAP):
@@ -219,19 +225,34 @@ def _make_view(node):
 
 
 def _wrap(text, width=NOTE_WIDTH):
+    """The lines text wraps to at width characters: only an estimate for sizing (see NOTE_CHARS_PER_UNIT),
+    never written into a note."""
     lines = []
     for para in text.split("\n"):
         lines += textwrap.wrap(para, width) or [""]
     return lines
 
 
+def _flow(text):
+    """text as paragraphs on single lines (blank-line separated, each joined with spaces): a sticky note wraps
+    a paragraph to its own width, so the source's line breaks must not be written into it."""
+    return "\n\n".join(" ".join(p.split()) for p in re.split(r"\n\s*\n", text.strip()) if p.split())
+
+
+def note_height(text, width):
+    """Height for a sticky note of width holding text, from the lines it will wrap to at that width."""
+    lines = _wrap(text, max(1, int(width / NOTE_CHARS_PER_UNIT)))
+    return max(1.0, NOTE_LINE * len(lines) + NOTE_MARGIN)
+
+
 def fit_note(note, width, text=None):
-    """Sets the note's text and sizes it to that text: width across, and as tall as the lines it wraps to. Also
-    used by tools/examples/scene_kit.py (the example scenes)."""
+    """Sets the note's text and sizes it to that text: width across, and as tall as the lines it wraps to.
+    The text is stored as given -- one line per paragraph or list item, with a blank line between sections --
+    and Houdini wraps it; only the height is worked out here. Also used by tools/examples/scene_kit.py (the
+    example scenes), and mirrored for the Solver SOP asset's notes in tools/assets/b3d_solver_common.py."""
     text = note.text() if text is None else text
     note.setText(text)
-    lines = _wrap(text, max(1, int(width / NOTE_CHARS_PER_UNIT)))
-    note.setSize(hou.Vector2(width, max(1.0, NOTE_LINE * len(lines) + NOTE_MARGIN)))
+    note.setSize(hou.Vector2(width, note_height(text, width)))
 
 
 def place_note_left(net, note, gap=1.0):
@@ -247,11 +268,13 @@ def place_note_left(net, note, gap=1.0):
     note.setPosition(hou.Vector2(left - gap - note.size()[0], top - note.size()[1]))
 
 
-def _sticky(net, name, lines):
-    """A sticky note in net holding lines, placed to the left of its laid-out nodes."""
+def _sticky(net, name, text):
+    """A sticky note in net holding text, placed to the left of its laid-out nodes. Width from its longest
+    line, capped at NOTE_WIDTH characters, so a short note stays narrow and a long one does not sprawl."""
     note = net.createStickyNote(name)
-    width = max(6.0, min(18.0, NOTE_CHARS_PER_UNIT * max((len(s) for s in lines), default=20)))
-    fit_note(note, width, "\n".join(lines))
+    longest = max((len(s) for s in text.split("\n")), default=0)
+    width = max(6.0, min(18.0, NOTE_CHARS_PER_UNIT * min(NOTE_WIDTH, max(20, longest))))
+    fit_note(note, width, text)
     place_note_left(net, note)
     return note
 
@@ -340,37 +363,38 @@ def tidy_for_review(test_name, test_fn, results):
 
     _layout_all(obj)
 
-    # Notes.
-    doc = inspect.cleandoc(test_fn.__doc__ or "(no description)")
+    # Notes: one line per paragraph or list item (sections a blank line apart); the note wraps them itself.
+    doc = _flow(inspect.cleandoc(test_fn.__doc__ or "(no description)"))
     where = []
     for i, (n, moved, left) in enumerate(placed, 1):
         pos = f"starts at x = {left:.1f}" if left is not None else "not moved"
         where.append(f"  {_ordinal(i)} from the left: {n.name()} ({pos})")
     if views:
-        where += _wrap("Views (" + ", ".join(f"{v.name()} shows {n.name()}" for n, v in views.items()) + "): each "
-                       "object shown through a view stays where the test had it, because its simulation reads its "
-                       "object transform and moving it would change the result. Turn its display flag on to see it "
-                       "in place.")
+        where.append("Views (" + ", ".join(f"{v.name()} shows {n.name()}" for n, v in views.items()) + "): each "
+                     "object shown through a view stays where the test had it, because its simulation reads its "
+                     "object transform and moving it would change the result. Turn its display flag on to see it "
+                     "in place.")
     if pinned:
-        where += _wrap("Not moved (their simulation reads their object transform): "
-                       + ", ".join(n.name() for n in pinned))
+        where.append("Not moved (their simulation reads their object transform): "
+                     + ", ".join(n.name() for n in pinned))
     hidden = [n.name() for n in tops if n not in shown and n not in views and hasattr(n, "isDisplayFlagSet")]
-    lines = [f"TEST: {test_name}", ""] + _wrap(doc) + ["", "THIS RUN:"]
-    for status, message in results:
-        lines += _wrap(f"{status}  {message}")
-    lines += ["", "IN THE VIEWPORT (left to right along +X, play from frame 1):"] + where
+    run = "\n".join(f"{status}  {' '.join(str(message).split())}" for status, message in results)
+    viewport = "IN THE VIEWPORT (left to right along +X, play from frame 1):"
+    if where:
+        viewport += "\n" + "\n".join(where)
+    sections = [f"TEST: {test_name}", doc, "THIS RUN:" + (f"\n{run}" if run else ""), viewport]
     if hidden:
-        lines += _wrap("Hidden (they only feed the simulations; turn their display flag on to see the "
-                       "source geometry): " + ", ".join(hidden))
-    _sticky(obj, "about_this_test", lines)
+        sections.append("Hidden (they only feed the simulations; turn their display flag on to see the "
+                        "source geometry): " + ", ".join(hidden))
+    _sticky(obj, "about_this_test", "\n\n".join(sections))
 
     for i, (n, moved, left) in enumerate(placed, 1):
         if n not in dopnets:
             continue
         pos = f", starting at x = {left:.1f}" if left is not None else ""
-        note = [f"Part of test '{test_name}': the {_ordinal(i)} network from the left in the viewport{pos}.",
-                "What the test checks and expects: see the note at /obj."]
+        note = (f"Part of test '{test_name}': the {_ordinal(i)} network from the left in the viewport{pos}. "
+                "What the test checks and expects: see the note at /obj.")
         try:
-            _sticky(n, "about_this_network", sum((_wrap(s) for s in note), []))
+            _sticky(n, "about_this_network", note)
         except hou.Error:
             continue

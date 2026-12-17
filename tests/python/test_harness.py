@@ -158,6 +158,55 @@ class Helpers(unittest.TestCase):
         self.assertEqual(vex((1.0, 2.0, 3.0))[0], "v")
         self.assertEqual(vex("a")[0], "s")
 
+    def test_note_sizing(self):
+        """A sticky note keeps its text as given (one line per paragraph: Houdini wraps it) and is sized as
+        tall as the lines that text wraps to, so nothing is cut off behind a "..."."""
+        review = load("review")
+
+        class FakeNote:
+            def __init__(self):
+                self._text, self._size = "", None
+
+            def text(self):
+                return self._text
+
+            def setText(self, text):
+                self._text = text
+
+            def size(self):
+                return self._size
+
+            def setSize(self, size):
+                self._size = size
+
+            def setPosition(self, position):
+                self.position = position
+
+        class FakeNet:
+            def __init__(self):
+                self.note = FakeNote()
+
+            def children(self):
+                return []
+
+            def createStickyNote(self, name):
+                return self.note
+
+        para = " ".join(["word"] * 40)  # 199 characters: 3 lines at width 9 (81 estimated characters a line)
+        with mock.patch.object(review.hou, "Vector2", lambda w, h: (w, h)):
+            note = FakeNote()
+            review.fit_note(note, 9.0, para)
+            self.assertEqual(note.size(), (9.0, review.NOTE_MARGIN + 3 * review.NOTE_LINE))
+            self.assertEqual(note._text, para)  # stored unwrapped, not broken into lines
+            two = para + "\n\n" + para  # the blank line between paragraphs is a line of its own
+            self.assertAlmostEqual(review.note_height(two, 9.0), review.NOTE_MARGIN + 7 * review.NOTE_LINE)
+            net = FakeNet()  # _sticky: width from the longest line, capped, narrow when the text is short
+            review._sticky(net, "short", "Short text.")
+            self.assertEqual(net.note.size()[0], 6.0)
+            review._sticky(net, "long", para)
+            self.assertEqual(net.note.size()[0], review.NOTE_CHARS_PER_UNIT * review.NOTE_WIDTH)
+            self.assertEqual(net.note._text, para)
+
     def test_mixing_rules(self):
         common = load("checks_common")
         self.assertAlmostEqual(common.mix("Minimum", 0.2, 0.8), 0.2)
