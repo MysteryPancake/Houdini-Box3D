@@ -14,14 +14,24 @@
 # leaves it), so it is the user's pick even when it equals the value the search cached. One set in a cache editor
 # (cmake-gui, ccmake) keeps find_package's help string, but differs from the value the search cached.
 # A Houdini_DIR without HoudiniConfig.cmake (a folder that is gone, or the wrong one passed with -D) is dropped first,
-# so it is neither taken as the user's pick nor turns the search off.
+# so it is neither taken as the user's pick nor turns the search off. Dropping the search's own cached one (an upgrade
+# removed that install) is a STATUS; dropping a -D pick warns, as another install will be used instead.
 # hython (BOX3DDOP_HYTHON, cmake/Assets.cmake) is found again when Houdini_DIR changes, so the asset step runs the
 # new install's.
+get_property(B3DOP_HOUDINI_DIR_HELP CACHE Houdini_DIR PROPERTY HELPSTRING)
+set(B3DOP_HOUDINI_DIR_EXPLICIT OFF)
+if(B3DOP_HOUDINI_DIR_HELP MATCHES "specified on the command line"
+   OR (DEFINED B3DOP_AUTO_HOUDINI_DIR AND Houdini_DIR AND NOT "${Houdini_DIR}" STREQUAL "${B3DOP_AUTO_HOUDINI_DIR}"))
+    set(B3DOP_HOUDINI_DIR_EXPLICIT ON)
+endif()
 if(Houdini_DIR AND NOT EXISTS "${Houdini_DIR}/HoudiniConfig.cmake")
-    message(WARNING "Houdini_DIR (${Houdini_DIR}) has no HoudiniConfig.cmake: ignored, Houdini is looked for again")
+    if(B3DOP_HOUDINI_DIR_EXPLICIT)
+        message(WARNING "Houdini_DIR (${Houdini_DIR}) has no HoudiniConfig.cmake: ignored, Houdini is looked for again")
+    else()
+        message(STATUS "Houdini_DIR (${Houdini_DIR}) has no HoudiniConfig.cmake: ignored, Houdini is looked for again")
+    endif()
     unset(Houdini_DIR CACHE)
 endif()
-get_property(B3DOP_HOUDINI_DIR_HELP CACHE Houdini_DIR PROPERTY HELPSTRING)
 if(B3DOP_HOUDINI_DIR_HELP MATCHES "specified on the command line"
    OR (Houdini_DIR AND B3DOP_AUTO_HOUDINI_DIR AND NOT "${Houdini_DIR}" STREQUAL "${B3DOP_AUTO_HOUDINI_DIR}"))
     set(B3DOP_AUTO_HOUDINI_DIR "" CACHE INTERNAL "The Houdini_DIR the search cached itself")

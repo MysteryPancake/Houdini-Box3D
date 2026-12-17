@@ -244,12 +244,14 @@ TAB_LABELS = {"Solver": "Setup", "Pieces": "Properties"}
 
 
 def build(out_path, packed_hda=None):
+    hou.hipFile.clear(suppress_save_prompt=True)
+    # After the clear, not before: clearing drops a file installed with installFile when an earlier build in the
+    # same session uninstalled it (make_packed_object's create_asset replaces the previous build's file that way),
+    # which leaves the type uncreatable in the network below.
     if packed_hda:
         hou.hda.installFile(packed_hda, force_use_assets=True)
     if hou.nodeType(hou.dopNodeTypeCategory(), PACKED_OBJECT) is None:
         raise RuntimeError(f"the {PACKED_OBJECT} asset is not installed (build it with make_packed_object.py)")
-
-    hou.hipFile.clear(suppress_save_prompt=True)
     geo = hou.node("/obj").createNode("geo", "build")
     for child in geo.children():
         child.destroy()
