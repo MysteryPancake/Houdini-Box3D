@@ -1494,9 +1494,9 @@ private:
 		stampEntry( s, *entry );
 		if ( !ref.fresh )
 			updateExistingBody( myCtx, mySt, s, *entry, myCheckProps, myPlans, myC, writes, anyDriven );
-		// A static piece's `v` / `w` are zeroed. Not those of a piece held static for
-		// want of a shape.
-		if ( s.staticBody && hasVelocity( *entry ) )
+		// A static piece's `v` / `w` are zeroed, also one held static for want of a shape (not an animated one, whose
+		// `v` / `w` are its animation's).
+		if ( ( s.staticBody || ( entry->shapes.missing && !s.animated() ) ) && hasVelocity( *entry ) )
 			writes |= Box3DPointWrite::kStill;
 
 		if ( writes )

@@ -22,7 +22,8 @@ its state in the object's `Position` data instead of point attributes.
   Connected Primitives: box / sphere / capsule fitted to all points (`fitShapeOriented`, as for points; see
   bodies.md), convex one hull (or per connected set), concave one hull per primitive `name` (or per connected set; a moving one of a single piece
   gets `kSingleConcavePieceNote`), or, on a static body, one triangle mesh of the polygons (winding flipped as for packed pieces; none: hulls); unkeyed
-  hulls (by content); `none` or no points: shapeless static. The shape signature (`wholeObjectShapeSig`: geometry
+  hulls (by content); `none` or no points: shapeless static, carrying on
+  with its velocity once it has shapes, as in Bullet (`shapeless_object`). The shape signature (`wholeObjectShapeSig`: geometry
   identity, P / primitive list data ids, counts, own transform, pivot, shape settings, whether the body is static)
   changing rebuilds the shapes on the same body. A body becoming static is retyped before the rebuild (a mesh needs
   it); one leaving static is rebuilt as hulls first (`updateWholeObjectBody`). Tests `static_rbd_object_mesh`,

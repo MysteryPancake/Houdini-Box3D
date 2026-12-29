@@ -567,6 +567,7 @@ void updateWholeObjectBody( Box3DBodyMirror& entry, const WholeObjectScan& s )
 	// Always), or a new pivot (the body origin moves with it): compared below.
 	// Data that is still the one the mirror agrees with is not looked at.
 	const bool checkPose = !s.poseOurs || !std::equal( s.pivot, s.pivot + 3, entry.pivot );
+	const bool wasMissing = entry.shapes.missing;
 
 	// Geometry, transform, pivot or shape settings changed: new shapes on the
 	// same body.
@@ -637,6 +638,11 @@ void updateWholeObjectBody( Box3DBodyMirror& entry, const WholeObjectScan& s )
 			world.wake( entry.handle );
 		entry.setPose( s.cur );
 		++s.c.edited;
+	}
+	else if ( wasMissing && entry.dynamic() )
+	{
+		// It has shapes again: it carries on with the velocity its Position data kept.
+		world.setVelocity( entry.handle, entry.lin, entry.ang );
 	}
 }
 

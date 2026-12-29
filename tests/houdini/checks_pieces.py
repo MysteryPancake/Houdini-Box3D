@@ -1,20 +1,25 @@
 """A packed body's pieces with their own surface and collision filter (primitive attributes inside the packed geometry
-under the body's names), on moving pieces and on a static mesh, and their density scale through a shape rebuild."""
+under the body's names), on moving pieces and on a static mesh, and their density scale through a shape rebuild; bodies
+that lose their shapes and get them back."""
 
 from b3dtest import (
     Result,
+    box3d_solver,
     create,
     display,
+    finish,
     merge,
+    new_dopnet,
     new_geo,
     node_messages,
     packed_boxes,
     packed_positions,
     point_attributes,
+    rbd_object,
     set_parm,
     step,
 )
-from checks_sop_common import configured_boxes, edit_each_step, solver_net
+from checks_sop_common import configured_boxes, edit_each_step, solver_net, sop_glue
 
 _QUADS = (0, 2, 3, 1, 4, 5, 7, 6, 0, 1, 5, 4, 2, 6, 7, 3, 0, 4, 6, 2, 1, 3, 7, 5)
 
@@ -247,10 +252,86 @@ def test_piece_mesh_materials():
     return [Result("piece_mesh_materials", Result.PASS if ok else Result.FAIL, "; ".join(rows))]
 
 
+def test_shapeless_pieces():
+    """Moving pieces whose shapes go (`bullet_georep` "none" for frames 10 to 19) and come back are static meanwhile, with
+    `v` and `w` zeroed, and start from rest, as in Bullet. No gravity, v 1 along x. Alone: given the same shape, another
+    one, never one, and a `v` of 2 up on the frame the shape comes back, which it takes. Three pieces in a row glued
+    together, the first or the first and last without a shape: the whole row stops, and stays at rest and straight. Glue
+    as One Body off and on."""
+    tag = "shapeless_pieces"
+    results = []
+    alone = {"same": ("convexhull", 0.0), "other": ("sphere", 0.0), "never": ("none", 0.0), "pushed": ("convexhull", 2.0)}
+    vex = 'if (@name == "%s" && @Frame >= 10 && @Frame <= 20) {{ i@bullet_autofit_valid = 0; {} }}'
+    shape = 's@bullet_georep = @Frame < 20 ? "none" : "%s";'
+    attrs = {"bullet_georep": "convexhull", "active": 1, "v": (1.0, 0.0, 0.0)}
+    for compound in (0, 1):
+        pieces = [{"size": (1, 1, 1), "center": (0, 0, 4 * i + 4), "attrs": attrs} for i in range(len(alone))]
+        pieces += [{"size": (1, 1, 1), "center": (x, 0, -4 * row), "attrs": attrs} for row in (0, 1) for x in range(3)]
+        n = len(alone)
+        lines = [(n + 3 * row + x, (x + 0.5, 0, -4 * row), n + 3 * row + x + 1, (x + 0.5, 0, -4 * row))
+                 for row in (0, 1) for x in (0, 1)]
+        net, names = sop_glue(f"{tag}_{compound}", pieces, lines, -1.0,
+                              parms={"gluecompound": compound, "gravity": (0.0, 0.0, 0.0)})
+        edits = [vex.format(shape % back + (" if (@Frame == 20) v@v = {0, 2, 0};" if up else "")) % name
+                 for name, (back, up) in zip(names, alone.values())]
+        edits += [vex.format(shape % "convexhull") % names[i] for i in (n, n + 3, n + 5)]
+        edit_each_step(net, "\n".join(edits))
+        track = step(net, 30, lambda sim, f: {p: point_attributes(sim, "pieces", p, ["P", "v", "w"]) for p in names}
+                     if f in (1, 9, 15, 30) else None)
+        # Everything moves 8 steps before the gap; only the pushed piece moves after it, 11 steps.
+        groups = [(case, [i], up) for i, (case, (_, up)) in enumerate(alone.items())]
+        groups += [("glued, end", [n, n + 1, n + 2], 0.0), ("glued, both ends", [n + 3, n + 4, n + 5], 0.0)]
+        for case, members, up in groups:
+            off = max(abs(track[30][names[i]]["P"][k] - track[1][names[i]]["P"][k] - want) for i in members
+                      for k, want in enumerate((8 / 24.0, up * 11 / 24.0, 0.0)))
+            gap = max(abs(c) for i in members for a in ("v", "w") for c in track[15][names[i]][a])
+            end = [track[30][names[i]] for i in members]
+            speed = max(abs(c - want) for e in end for a, goal in (("v", (0.0, up, 0.0)), ("w", (0.0, 0.0, 0.0)))
+                        for c, want in zip(e[a], goal))
+            ok = off < 0.01 and gap < 0.01 and speed < 0.01
+            results.append(Result(tag, Result.PASS if ok else Result.FAIL,
+                                  f"Glue as One Body {compound}, {case}: {off:.3f} from where it should end, v / w off by "
+                                  f"{gap:.3f} in the gap and {speed:.3f} at the end (expected 0)"))
+    return results
+
+
+def test_shapeless_object():
+    """An RBD Object whose geometry is empty for frames 10 to 19 is held still and then carries on at its speed (v 1
+    along x, no gravity), as in Bullet."""
+    moved = {}
+    for kind in ("box3d", "bullet"):
+        tag = f"shapeless_object_{kind}"
+        geo = new_geo(tag)
+        box = create(geo, "box")
+        empty = create(geo, "switch")
+        empty.setInput(0, box)
+        empty.setInput(1, create(geo, "add"))
+        empty.parm("input").setExpression("$F >= 10 && $F < 20")
+        display(empty)
+        dop = new_dopnet(tag + "_dop")
+        obj = rbd_object(dop, "obj", empty.path(), vel=(1, 0, 0))
+        set_parm(obj, ["animategeo"], 1)
+        if kind == "box3d":
+            finish(dop, box3d_solver(dop, obj, gravity=(0, 0, 0)))
+        else:
+            solver = create(dop, "bulletrbdsolver", "bullet_solver")
+            solver.setInput(0, obj)
+            finish(dop, solver)
+        x = step(dop, 30, lambda sim, f: sim.findObject("obj").findSubData("Position").options().field("t")[0])
+        moved[kind] = (x[19] - x[1], x[30] - x[1])
+    want = (8 / 24.0, 19 / 24.0)
+    ok = all(abs(a - b) < 0.01 for got in moved.values() for a, b in zip(got, want))
+    return [Result("shapeless_object", Result.PASS if ok else Result.FAIL,
+                   "; ".join(f"{k}: moved {a:.3f} by frame 19, {b:.3f} by 30" for k, (a, b) in moved.items())
+                   + f" (expected {want[0]:.3f}, {want[1]:.3f})")]
+
+
 TESTS = {
     "piece_friction": test_piece_friction,
     "piece_settings_instances": test_piece_settings_instances,
     "piece_filters": test_piece_filters,
     "piece_density_rebuild": test_piece_density_rebuild,
     "piece_mesh_materials": test_piece_mesh_materials,
+    "shapeless_pieces": test_shapeless_pieces,
+    "shapeless_object": test_shapeless_object,
 }

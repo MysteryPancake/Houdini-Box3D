@@ -52,7 +52,8 @@ is updated: [bodies.md](bodies.md). Index and rules: [CLAUDE.md](../../CLAUDE.md
   step; `solver_sop_animated_velocity_bullet`). A dynamic body made animated again loses its velocity.
 * **Static** (`active = 0`, not `animated`): `v` and `w` are zeroed after the step whenever the sync reads any
   (`kStill`), so also one written again each step, and a piece made active starts from what is written that step
-  (`solver_sop_static_velocity_bullet`). A piece static only for want of a shape keeps them.
+  (`solver_sop_static_velocity_bullet`). A piece static for want of a shape too
+  (`shapeless_pieces`).
 * **Launch, source following, deforming pieces**: [source-following.md](source-following.md).
 * **Drag and speed limits** (`airresist` ... `angaccelmax`): [motion-limits.md](motion-limits.md).
 * **Fast object** (`fastobject`): Box3D's `isBullet`, renamed (Houdini's `isbullet` means something else).

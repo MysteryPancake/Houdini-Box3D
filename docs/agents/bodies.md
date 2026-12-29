@@ -69,7 +69,10 @@ equal to what its body was built with.
   first point's starting `v`, is not copied.
 * Notes become one node warning per kind, on the step a shape is built.
 * A rebuild adds all of a body's shapes or none (`addAllShapes`): a body is never left with some of them. When it gets
-  none it is static until a later rebuild gives it shapes (`Warning::PointFallback`).
+  none it is static until a later rebuild gives it shapes (`Warning::PointFallback`), as with `bullet_georep` `none`.
+  Its `v` / `w` are zeroed as an inactive piece's (`kStill`), so it, and what is glued to it, starts from rest once it
+  has shapes. So does Bullet, when the piece is `deforming` (with `bullet_autofit_valid` 0 alone it kept the old shape
+  in our tests); SideFX documents `none` as a static object that constraints can hold on to. Test `shapeless_pieces`.
 * Point attributes win over Box3D Data, as in Bullet. `noteOverriddenData` lists the attributes present that replace
   a Box3D Data value changed from its default (`nodeBodyDefaults`; once per object, `overridesReported`): a value left
   at its default is not reported, so the Box3D Packed Object's attributes over its default Box3D Data are not.
