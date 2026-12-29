@@ -22,9 +22,10 @@ How the project is built, tested and packaged. The digital assets' own notes are
     `tools/assets/make_constraint_properties_sop.py` (`box3d_constraint_properties.hda`), then `tools/assets/make_solver_sop.py`
     (`box3d_solver_sop.hda`, which contains the Packed Object). It is the custom target `Box3DAssets` (part of ALL),
     re-run when the plugin relinks or any `tools/assets/make_*.py` / `b3d_*.py` changes; a stamp file in the build folder
-    records it (OUTPUT cannot hold the dso-relative path). An asset or help card that cannot be built fails the build
-    (the plugin is already installed by then), and one that is missing fails the package. Without hython a configure
-    warning names the command to run by hand. The assets copy parameters from the plugin just built
+    records it (OUTPUT cannot hold the dso-relative path). Any problem in an asset
+    (`b3d_hda.AssetError`, [assets.md](assets.md)) or help card fails the build (the plugin is already installed by
+    then), and one that is missing fails the package. Without hython a configure warning names the command to run by
+    hand. The assets copy parameters from the plugin just built
     ([assets.md](assets.md)).
 * Warnings: `b3dop_warnings(target)` adds `-Wall -Wextra -Wshadow -Wconversion` (`/W4` on MSVC) to our targets, never to
   Box3D; Houdini's headers are system includes. `BOX3DDOP_WARNINGS_AS_ERRORS` (default OFF, on in CI) adds `-Werror` /

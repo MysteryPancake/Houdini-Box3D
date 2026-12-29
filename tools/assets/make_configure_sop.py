@@ -28,7 +28,7 @@ default (addpointattrib), then sets the point (setpointattrib). Never @ bindings
 its attribute on every point at compile time, even inside an if that never runs, and an attribute
 created that way gives every point 0 (active 0: static).
 
-An asset that cannot be built is an error (the script exits 1). A smaller problem prints a warning.
+Any problem is an error that names what is missing or wrong (b3d_hda.AssetError), and the script exits 1.
 """
 
 import os
@@ -42,6 +42,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import b3d_hda  # noqa: E402  (beside this script)
 import b3d_materials  # noqa: E402
+from b3d_hda import connect, expect, set_menu, set_named, set_parm, switch, wrangle  # noqa: E402
 from b3d_configure_help import HELP_CARD  # noqa: E402
 from b3d_layouts import CONFIGURE_LAYOUT  # noqa: E402
 import b3d_prepare  # noqa: E402
@@ -66,9 +67,6 @@ SPECIAL_LABELS = {
                        "Writes active and animated."),
     "startasleep": (None, "Pieces begin asleep until touched. Writes awake."),
 }
-
-
-warn = b3d_hda.warner("make_configure_sop")
 
 
 MULTIPARM = "attributes"  # Number of Attributes, as RBD Configure
@@ -442,7 +440,7 @@ def rewrite_condition(cond, names):
 
 def settings(data):
     """Box3D Data's folders as (folder label, [(template, kind)]) (b3d_settings.settings)."""
-    return b3d_settings.settings(data, warn, per_piece=True)
+    return b3d_settings.settings(data, per_piece=True)
 
 
 def setting_vex(pt, kind):
@@ -662,40 +660,31 @@ def build_network(sub, rows):
     packed = []
     for stream, attrs in ((geo_in, geo_attrs), (proxy_in, sim_attrs)):
         packed.append(b3d_prepare.prepare_input(
-            sub, stream, f"pack_{stream.name()[3:]}", True, warn, prefix_expr='chs("../../nameprefix")',
+            sub, stream, f"pack_{stream.name()[3:]}", True, prefix_expr='chs("../../nameprefix")',
             remove_unused_groups=True,  # RBD Configure's Split (RBD Bullet Solver leaves it off)
             assemble_parms={"transfer_groups": TRANSFER_GROUPS},
             assemble_exprs=dict(asset_parms, transfer_attributes=attrs)))
     geo_packed, proxy_packed = packed
 
     target = switch_on_proxy(sub, "target", geo_packed, proxy_packed, proxy_packed)  # what gets configured
-    setter = sub.createNode("attribwrangle", "set_attributes")
+    setter = wrangle(sub, "set_attributes", [], wrangle_vex(rows))
     setter.setInput(0, inside_bounds(sub, target, bounds_in))
-    setter.parm("snippet").set(wrangle_vex(rows))
     # Pins go onto the constraints, then the markers leave the pieces.
-    pins = sub.createNode("attribwrangle", "add_pin_constraints")
-    pins.setInput(0, con_in)
-    pins.setInput(1, setter)
-    pins.parm("class").set("detail")
-    pins.parm("snippet").set(PIN_VEX)
+    pins = wrangle(sub, "add_pin_constraints", [con_in, setter], PIN_VEX, run_over="detail")
     # The wrangle only runs while a piece is pinned: the largest pin marker (0 where there is none) is promoted to the
     # detail first, and a Switch passes the constraints straight through when it is 0.
-    pin_marker = b3d_hda.attribute_create(sub, "pin_marker", [(PIN_ATTRIB, "int", None)], warn, write=False)
+    pin_marker = b3d_hda.attribute_create(sub, "pin_marker", [(PIN_ATTRIB, "int", None)], write=False)
     pin_marker.setInput(0, setter)
     pin_any = sub.createNode("attribpromote", "pin_any")
     pin_any.setInput(0, pin_marker)
-    b3d_hda.set_token(pin_any.parm("inclass"), "point", warn)
-    b3d_hda.set_token(pin_any.parm("outclass"), "detail", warn)
-    b3d_hda.set_token(pin_any.parm("method"), "max", warn)
+    set_menu(pin_any, "inclass", "point")
+    set_menu(pin_any, "outclass", "detail")
+    set_menu(pin_any, "method", "max")
     pin_any.parm("inname").set(PIN_ATTRIB)
     pin_any.parm("useoutname").set(1)
     pin_any.parm("outname").set("__pin_any")
     pin_any.parm("deletein").set(0)
-    pins_on = sub.createNode("switch", "switch_pins")
-    pins_on.setInput(0, con_in)
-    pins_on.setInput(1, pins)
-    pins_on.parm("input").setExpression(
-        'detail("../pin_any", "__pin_any", 0) > 0', hou.exprLanguage.Hscript)
+    pins_on = switch(sub, "switch_pins", [con_in, pins], 'detail("../pin_any", "__pin_any", 0) > 0')
     strip = sub.createNode("attribdelete", "strip_pin_marker")
     strip.setInput(0, setter)
     strip.parm("ptdel").set(PIN_ATTRIB)
@@ -781,39 +770,27 @@ def visualize_network(sub, source, rows):
         if pt.name() in defaults and kind == "f":
             defaults[pt.name()] = float(pt.defaultValue()[0])
     range_vex, colour_vex = visualize_vex(defaults)
-    ranged = sub.createNode("attribwrangle", "vis_value")
-    ranged.setInput(0, source)
-    ranged.parm("class").set("point")
-    ranged.parm("snippet").set(range_vex)
-    upstream = ranged
+    upstream = wrangle(sub, "vis_value", [source], range_vex)
     for method, name in (("min", "vis_min"), ("max", "vis_max")):
         promote = b3d_hda.create(sub, "attribpromote", name)
         promote.setInput(0, upstream)
-        b3d_hda.set_token(promote.parm("inclass"), "point", warn)
-        b3d_hda.set_token(promote.parm("outclass"), "detail", warn)
-        b3d_hda.set_token(promote.parm("method"), method, warn)
+        set_menu(promote, "inclass", "point")
+        set_menu(promote, "outclass", "detail")
+        set_menu(promote, "method", method)
         promote.parm("inname").set("__vis")
         promote.parm("useoutname").set(1)
         promote.parm("outname").set("__vmin" if method == "min" else "__vmax")
         promote.parm("deletein").set(0)
         upstream = promote
-    coloured = sub.createNode("attribwrangle", "vis_color")
-    coloured.setInput(0, upstream)
-    coloured.parm("class").set("primitive")
-    coloured.parm("snippet").set(colour_vex)
+    coloured = wrangle(sub, "vis_color", [upstream], colour_vex, run_over="primitive")
 
     histogram_network(sub, coloured)
 
-    last = coloured
-    try:
-        exploded = b3d_hda.create(sub, ["explodedview::2.0", "explodedview"], "explode_pieces")
-    except RuntimeError as err:
-        warn(f"Exploded Scale will not work: {err}")
-    else:
-        exploded.setInput(0, coloured)
-        b3d_hda.set_token(exploded.parm("centroidmethod"), "bbox", warn)
-        exploded.parm("scale").setExpression('ch("../scale")', hou.exprLanguage.Hscript)
-        last = switch_on(sub, "use_explode", coloured, exploded, 'ch("../scale") > 0')
+    exploded = b3d_hda.create(sub, ["explodedview::2.0", "explodedview"], "explode_pieces")
+    exploded.setInput(0, coloured)
+    set_menu(exploded, "centroidmethod", "bbox")
+    set_parm(exploded, "scale", expr='ch("../scale")')
+    last = switch(sub, "use_explode", [coloured, exploded], 'ch("../scale") > 0')
 
     out = sub.createNode("output", "OUT_visualize")
     out.setInput(0, last)
@@ -864,11 +841,7 @@ def histogram_network(sub, coloured):
     grid.parmTuple("t").set((0.5, 0.0, 0.0))
     grid.parm("rows").set(HIST_ROWS)
     grid.parm("cols").set(HIST_COLS)
-    bars = sub.createNode("attribwrangle", "hist_color")
-    bars.setInput(0, grid)
-    bars.setInput(1, coloured)
-    bars.parm("class").set("primitive")
-    bars.parm("snippet").set(HISTOGRAM_VEX)
+    bars = wrangle(sub, "hist_color", [grid, coloured], HISTOGRAM_VEX, run_over="primitive")
     group = bars.parmTemplateGroup()
     group.append(hou.RampParmTemplate("color", "Color", hou.rampParmType.Color, default_value=3,
                                       default_basis=hou.rampBasis.Linear))
@@ -889,15 +862,6 @@ def histogram_network(sub, coloured):
     display.setInput(0, coloured)
 
 
-def switch_on(sub, name, off, on, expr):
-    """A Switch passing `on` while the HScript expression `expr` is true, else `off`."""
-    sw = sub.createNode("switch", name)
-    sw.setInput(0, off)
-    sw.setInput(1, on)
-    sw.parm("input").setExpression(expr, hou.exprLanguage.Hscript)
-    return sw
-
-
 def inside_bounds(sub, target, bounds_in):
     """RBD Configure's bounds: the point group INSIDE_GROUP holds the pieces inside the Bounds box, or
     inside the Static Bounds Geometry's bounding box or volume. With no bounds geometry, no group
@@ -906,35 +870,23 @@ def inside_bounds(sub, target, bounds_in):
     for parm, src in (("size", "bboxsize"), ("t", "bboxcenter"), ("r", "bboxr")):
         for c, axis in zip(box.parmTuple(parm), "xyz"):
             c.setExpression(f'ch("../{src}{axis}")', hou.exprLanguage.Hscript)
-    shape = sub.createNode("switch", "use_bounds_geometry")
-    shape.setInput(0, box)
-    shape.setInput(1, bounds_in)
-    shape.parm("input").setExpression('ch("../boundingtype") > 0', hou.exprLanguage.Hscript)
+    shape = switch(sub, "use_bounds_geometry", [box, bounds_in], 'ch("../boundingtype") > 0')
     groups = []
     for name, boundtype in (("bounds_object", "usebobject"), ("bounds_volume", "usebvolume")):
         g = sub.createNode("groupcreate", name)
-        g.setInput(0, target)
-        g.setInput(1, shape)
+        connect(g, [target, shape])
         for parm, value in (("groupname", INSIDE_GROUP), ("grouptype", "point"), ("groupbase", 0),
                             ("groupbounding", 1), ("boundtype", boundtype)):
-            if g.parm(parm) is None:
-                warn(f"{g.path()} has no {parm}: Use Bounds may not work")
-            else:
-                g.parm(parm).set(value)
+            set_parm(g, parm, value)
         groups.append(g)
-    kind = sub.createNode("switch", "bounding_type")
-    kind.setInput(0, groups[0])
-    kind.setInput(1, groups[1])
-    kind.parm("input").setExpression('ch("../boundingtype") == 2', hou.exprLanguage.Hscript)
-    any_bounds = sub.createNode("switch", "any_bounds")
-    any_bounds.setInput(0, target)
-    any_bounds.setInput(1, kind)
+    kind = switch(sub, "bounding_type", groups, 'ch("../boundingtype") == 2')
+    any_bounds = switch(sub, "any_bounds", [target, kind])
     any_bounds.addSpareParmTuple(hou.StringParmTemplate(
         "spare_input0", "Spare Input 0", 1, string_type=hou.stringParmType.NodeReference,
         help="The bounds geometry the expression reads as input -1.",
         tags={"opfilter": "!!SOP!!", "oprelative": "."}))
     any_bounds.parm("spare_input0").set(any_bounds.relativePathTo(shape))
-    any_bounds.parm("input").setExpression("nprims(-1) > 0", hou.exprLanguage.Hscript)
+    set_parm(any_bounds, "input", expr="nprims(-1) > 0")
     return any_bounds
 
 
@@ -942,9 +894,7 @@ def switch_on_proxy(sub, name, without, with_proxy, proxy, extra=None):
     """A Switch passing `with_proxy` while `proxy` has points, else `without`: `proxy` is its spare
     input, the selection npoints(-1) > 0 (as the Box3D Solver SOP and SideFX's solvers). `extra`
     (second spare input, -2) must have points too."""
-    sw = sub.createNode("switch", name)
-    sw.setInput(0, without)
-    sw.setInput(1, with_proxy)
+    sw = switch(sub, name, [without, with_proxy])
     expr = "npoints(-1) > 0"
     for i, node in enumerate([proxy] + ([extra] if extra is not None else [])):
         sw.addSpareParmTuple(hou.StringParmTemplate(
@@ -954,7 +904,7 @@ def switch_on_proxy(sub, name, without, with_proxy, proxy, extra=None):
         sw.parm(f"spare_input{i}").set(sw.relativePathTo(node))
     if extra is not None:
         expr += " && npoints(-2) > 0"
-    sw.parm("input").setExpression(expr, hou.exprLanguage.Hscript)
+    set_parm(sw, "input", expr=expr)
     return sw
 
 
@@ -986,7 +936,7 @@ def build(out_path):
     definition.setParmTemplateGroup(ui(folders))
     definition.setMaxNumOutputs(len(LABELS))
     definition.setIcon(ICON)
-    b3d_hda.set_tab_submenu(definition, warn)
+    b3d_hda.set_tab_submenu(definition)
     b3d_hda.add_python_module(definition, PYTHON_MODULE + MATERIAL_MODULE % {
         "table": b3d_materials.table(), "bounces": b3d_materials.bounces()})
     definition.setComment("Sets Box3D body settings as point attributes on the pieces in a group, "
@@ -995,7 +945,8 @@ def build(out_path):
     b3d_hda.add_viewer_state(definition, STATE_NAME, STATE_FILE)
     definition.updateFromNode(asset)
     definition.save(out_path, asset)
-    b3d_hda.edit_dialog_script(definition, INPUT_LABELS, LABELS, warn, BBOX_HANDLE)  # labels last, saved without the node (see make_solver_sop.py)
+    # Labels last, saved without the node (see make_solver_sop.py).
+    b3d_hda.edit_dialog_script(definition, INPUT_LABELS, LABELS, BBOX_HANDLE)
     definition.save(out_path)
 
     check(out_path)
@@ -1014,66 +965,59 @@ def check(out_path):
         box = geo.createNode("box", f"box{i}")
         box.parmTuple("t").set((2.0 * i, 0.0, 0.0))
         merge.setInput(i, box)
-    pts = geo.createNode("attribwrangle", "chosen")  # the first box's faces: group chosen
-    pts.setInput(0, merge)
-    pts.parm("class").set("primitive")
-    pts.parm("snippet").set('if (v@P.x < 1) setprimgroup(0, "chosen", i@primnum, 1);')
+    # The first box's faces: group chosen.
+    pts = wrangle(geo, "chosen", [merge], 'if (v@P.x < 1) setprimgroup(0, "chosen", i@primnum, 1);',
+                  run_over="primitive")
     cfg = geo.createNode(TYPE_NAME, "probe")
     cfg.setInput(0, pts)
     for n, v in (("group1", "chosen"), ("addfriction1", 1), ("friction1", 0.25), ("addbodytype1", 1),
                  ("bodytype1", 0)):
-        if cfg.parm(n) is None:
-            warn(f"the asset has no {n} parameter")
-            geo.destroy()
-            return
-        cfg.parm(n).set(v)
-    if cfg.geometry(2) is not None and len(cfg.geometry(2).points()):
-        warn("probe: the proxy output has points with no proxy connected")
+        set_parm(cfg, n, v)
+    proxy = cfg.geometry(2)
+    expect(proxy is None or not proxy.points(), "check: the proxy output has points with no proxy connected")
     g = cfg.geometry()
-    if g is None or len(g.prims()) != 2 or any("Packed" not in p.type().name() for p in g.prims()):
-        warn(f"probe: expected 2 packed pieces, got {[p.type().name() for p in g.prims()] if g else None}")
-    if g is not None and (g.findPointAttrib("name") is None or g.findPrimAttrib("name") is not None):
-        warn("probe: the packed pieces' name is not a point attribute only")
+    expect(g is not None, f"check: no geometry output ({cfg.errors()})")
+    kinds = [p.type().name() for p in g.prims()]
+    expect(len(kinds) == 2 and all("Packed" in kind for kind in kinds), f"check: expected 2 packed pieces, got {kinds}")
+    expect(g.findPointAttrib("name") is not None and g.findPrimAttrib("name") is None,
+           "check: the packed pieces' name is not a point attribute only")
     got = sorted((round(p.attribValue("friction"), 4), p.attribValue("active")) for p in g.points()) \
-        if g is not None and g.findPointAttrib("friction") else []
+        if g.findPointAttrib("friction") else []
     want = sorted([(0.25, 0),
                    (round(float(cfg.parmTuple("friction1").parmTemplate().defaultValue()[0]), 4), 1)])
-    if got != want:
-        warn(f"probe: (friction, active) per piece {got}, expected {want} (only the group's piece set, the "
-             "other Box3D Data's defaults)")
-    # Bounds and Pin: a box around the first piece only. Body Type Static with Use Bounds makes it static
-    # and the other Dynamic; Pin adds one Weld line from the world to it.
+    expect(got == want, f"check: (friction, active) per piece {got}, expected {want} (only the group's piece set, the "
+           "other Box3D Data's defaults)")
+    check_bounds(cfg)
+    # With a proxy: the settings go onto it, the geometry passes through untouched (packed).
+    set_parm(cfg, "group1", "chosen")
+    cfg.setInput(2, pts)
+    out0, out2 = cfg.geometry(0), cfg.geometry(2)
+    expect(out0 is not None and out0.findPointAttrib("friction") is None,
+           "check: with a proxy, the geometry output got the settings too")
+    expect(out2 is not None and out2.findPointAttrib("friction") is not None,
+           "check: with a proxy, the proxy output did not get the settings")
+    geo.destroy()
+
+
+def check_bounds(cfg):
+    """Bounds and Pin: a box around the first piece only. Body Type Static with Use Bounds makes it static
+    and the other Dynamic; Pin adds one Weld line from the world to it."""
     settings_to = (("group1", ""), ("boundingtype", 0), ("bboxcenter", (0.0, 0.0, 0.0)), ("bboxsize", (1.5, 1.5, 1.5)),
                    ("usebodytypebounds1", 1), ("addpin1", 1), ("usepinbounds1", 1))
     for n, v in settings_to:
-        target = cfg.parmTuple(n)
-        if target is None:
-            warn(f"the asset has no {n} parameter: bounds / pin not checked")
-            break
-        target.set(v if isinstance(v, tuple) else (v,))
-    else:
-        g = cfg.geometry()
-        actives = sorted(round(p.position()[0]) for p in g.points() if p.attribValue("active") == 0) if g else None
-        if actives != [0]:
-            warn(f"probe: Use Bounds made the pieces at x {actives} static, expected only x 0")
-        if g is not None and (g.findPointAttrib(PIN_ATTRIB) or g.findPointGroup(INSIDE_GROUP)):
-            warn("probe: the pin marker or the bounds group reached the output")
-        cons = cfg.geometry(1)
-        lines = [(pr.attribValue("constraint_name"), [pt.attribValue("name") for pt in pr.points()])
-                 for pr in cons.prims()] if cons is not None and cons.findPrimAttrib("constraint_name") else []
-        if len(lines) != 1 or lines[0][0] != "Weld" or lines[0][1][0] != "":
-            warn(f"probe: Pin gave constraint lines {lines}, expected one Weld line from the world to the piece")
-        for n, _ in settings_to:
-            cfg.parmTuple(n).revertToDefaults()
-        cfg.parm("group1").set("chosen")
-    # With a proxy: the settings go onto it, the geometry passes through untouched (packed).
-    cfg.setInput(2, pts)
-    out0, out2 = cfg.geometry(0), cfg.geometry(2)
-    if out0 is None or out0.findPointAttrib("friction") is not None:
-        warn("probe: with a proxy, the geometry output got the settings too")
-    if out2 is None or out2.findPointAttrib("friction") is None:
-        warn("probe: with a proxy, the proxy output did not get the settings")
-    geo.destroy()
+        set_named(cfg, n, v)
+    g = cfg.geometry()
+    actives = sorted(round(p.position()[0]) for p in g.points() if p.attribValue("active") == 0)
+    expect(actives == [0], f"check: Use Bounds made the pieces at x {actives} static, expected only x 0")
+    expect(not g.findPointAttrib(PIN_ATTRIB) and not g.findPointGroup(INSIDE_GROUP),
+           "check: the pin marker or the bounds group reached the output")
+    cons = cfg.geometry(1)
+    lines = [(pr.attribValue("constraint_name"), [pt.attribValue("name") for pt in pr.points()])
+             for pr in cons.prims()] if cons is not None and cons.findPrimAttrib("constraint_name") else []
+    expect(len(lines) == 1 and lines[0][0] == "Weld" and lines[0][1][0] == "",
+           f"check: Pin gave constraint lines {lines}, expected one Weld line from the world to the piece")
+    for n, _ in settings_to:
+        cfg.parmTuple(n).revertToDefaults()
 
 
 def main():

@@ -12,6 +12,7 @@ Enable Solver DOP, in the Multiple Solver before the break step.
 import hou
 
 import b3d_hda
+from b3d_hda import connect, set_named, set_parm
 from b3d_solver_common import (
     CONSTRAINT_ATTRIB_GROUP,
     CONSTRAINT_ATTRIBUTES,
@@ -20,8 +21,7 @@ from b3d_solver_common import (
     DOP_CONSTRAINTS,
     EMIT,
     ENABLE_CONSTRAINT_UPDATES,
-    set_named,
-    warn,
+    solver_output,
 )
 
 CONSTRAINT_GEOMETRY = "ConstraintGeometry"
@@ -58,13 +58,10 @@ def update_folder():
 def wire_constraint_updates(asset):
     """The Attribute Copy's attributes and group, read from the asset's parameters (set once it has them: the Enable
     Solver DOP warns about a path to a parameter that does not exist yet)."""
-    copy = asset.node(f"dopnet/{UPDATE_SOLVER}/{UPDATE_COPY}")
-    if copy is None:
-        warn(f"{asset.path()} has no {UPDATE_SOLVER}/{UPDATE_COPY}: Enable Attribute Update from SOPs does nothing")
-        return
+    copy = b3d_hda.find_node(asset, f"dopnet/{UPDATE_SOLVER}/{UPDATE_COPY}")
     rel = copy.relativePathTo(asset)
-    copy.parm("attribname").setExpression(f'chs("{rel}/{CONSTRAINT_ATTRIBUTES}")', hou.exprLanguage.Hscript)
-    copy.parm("destgroup").setExpression(f'chs("{rel}/{CONSTRAINT_ATTRIB_GROUP}")', hou.exprLanguage.Hscript)
+    set_parm(copy, "attribname", expr=f'chs("{rel}/{CONSTRAINT_ATTRIBUTES}")')
+    set_parm(copy, "destgroup", expr=f'chs("{rel}/{CONSTRAINT_ATTRIB_GROUP}")')
 
 
 def reload_template():
@@ -84,17 +81,12 @@ def build_constraint_updates(dopnet):
     solver = create(dopnet, "sopsolver", UPDATE_SOLVER)
     set_named(solver, "datapath", CONSTRAINT_GEOMETRY)
     set_named(solver, "dataname", "Constraint_Updates")
-    outputs = [c for c in solver.children() if c.type().name() == "output"]
-    if not outputs or not outputs[0].inputs():
-        warn(f"{solver.path()} has no Output fed by its geometry import: Enable Attribute Update from SOPs does "
-             "nothing")
-        return solver
+    out, existing = solver_output(solver)
     live = solver.createNode("object_merge", UPDATE_LIVE)
     live.parm("objpath1").set(f'`dopcontextgeo("..", {DOP_CONSTRAINTS})`')
     copy = solver.createNode("attribcopy", UPDATE_COPY)
-    copy.setInput(0, outputs[0].inputs()[0])
-    copy.setInput(1, live)
-    outputs[0].setInput(0, copy)
+    connect(copy, [existing, live])
+    out.setInput(0, copy)
     set_named(copy, "matchbyattribute", 1)
     set_named(copy, "attributetomatch", "__primid")
     set_named(copy, "class", 0)  # primitives
@@ -106,6 +98,6 @@ def build_constraint_updates(dopnet):
     enable.setInput(0, solver)
     erel = enable.relativePathTo(dopnet.parent())
     # Not while emitting either: the asset greys the toggle out then, but one already on would still apply.
-    enable.parm("enable").setExpression(f'ch("{erel}/{ENABLE_CONSTRAINT_UPDATES}") && ch("{erel}/{CONSTRAINT_RELOAD}") == 0 '
-                                        f'&& ch("{erel}/{EMIT}") == 0', hou.exprLanguage.Hscript)
+    set_parm(enable, "enable", expr=f'ch("{erel}/{ENABLE_CONSTRAINT_UPDATES}") && ch("{erel}/{CONSTRAINT_RELOAD}") == 0 '
+                                    f'&& ch("{erel}/{EMIT}") == 0')
     return enable

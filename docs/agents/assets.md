@@ -112,13 +112,19 @@ once the asset exists (`wire_stage`).
   over the asset's `createdObjects()` (the iteration from a metadata Block Begin), DOP Import of that object's points,
   Transform Pieces of Render SOP Path by them, matched by `name`. Python expressions, as SideFX's.
 * Collider Label `PackedObject`, as RBD Packed Object's: other solvers collide with it as packed pieces; the solver
-  still syncs it per point (`isWholeObject` takes any other label as one body). The script prints one line, or
-  warnings; its `check` cooks the stage of a fresh instance.
+  still syncs it per point (`isWholeObject` takes any other label as one body). The script's `check` cooks the
+  stage of a fresh instance.
 * Box3D Solver only: RBD Bullet Solver silently freezes a piece unless it has `Geometry/BulletData` and every point
   attribute RBD Packed Object writes, and writing them all would stop settings falling back to Box3D Data.
 
 All four assets list themselves under Box3D in the Tab menu (`b3d_hda.set_tab_submenu`: a Tools.shelf section as
 SideFX's, `doptoolutils` / `soptoolutils.genericTool`).
+
+Problems fail the build: a missing node type, parameter, menu item or folder, or a failed `check` of a fresh instance,
+raises `b3d_hda.AssetError`, and `make_assets.py` names the asset and exits 1. `b3d_hda.warn` prints and carries on. It is
+only for a problem that leaves a fully working asset: a node in no box of `b3d_layouts.py` (put in one named Other), and
+an Add SOP without the points-only toggle (`keep_points` in `b3d_solver_network.py`, a wrangle instead).
+Shared node steps are in `b3d_hda.py` too: `wrangle`, `switch`, `connect`, `set_parm`.
 
 Traps it handles:
 * SideFX parameters and menu items are set by name and token (`set_named`, `set_menu`, `b3d_hda.set_token`), never by

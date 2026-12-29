@@ -12,11 +12,8 @@ import re
 import hou
 
 import b3d_hda
-from b3d_hda import collapsible, value_templates, without_parmops
-from b3d_solver_common import RELATIONSHIPS, rename_templates, warn
-
-# What a DOP data node has of its own, left out when a node has no parameter folders to take the settings from.
-DATA_PARMS = {"activation", "group", "dataname", "data_name", "createobjectifmissing", "constraint_name"}
+from b3d_hda import AssetError, collapsible, find_parm, set_parm, value_templates, without_parmops
+from b3d_solver_common import RELATIONSHIPS, rename_templates
 
 # Settings whose default on this tab is RBD Bullet Solver's own, not the DOP node's (SideFX's Glue node has
 # Strength 10000 and Impulse Half-life 0.1, its SOP has 1 and 1): a float attribute multiplies the setting, so what
@@ -54,17 +51,12 @@ def is_setting(node, pt):
 
 def node_settings(node):
     """The value templates holding `node`'s settings: those in its parameter folders (a DOP data node's own
-    parameters, Activation and Data Name, sit outside them), else every one but DATA_PARMS. Only the ones
-    `is_setting` accepts."""
-    entries = without_parmops(node.parmTemplateGroup().entries())
-    found = [pt for e in entries if e.type() == hou.parmTemplateType.Folder
+    parameters, Activation and Data Name, sit outside them) that `is_setting` accepts."""
+    found = [pt for e in without_parmops(node.parmTemplateGroup().entries())
+             if e.type() == hou.parmTemplateType.Folder
              for pt in value_templates(e.parmTemplates()) if is_setting(node, pt)]
-    if found:
-        return found
-    found = [pt for pt in value_templates(entries) if pt.name().lower() not in DATA_PARMS and is_setting(node, pt)]
-    if found:
-        warn(f"{node.path()} has no parameter folders: promoted every setting but {sorted(DATA_PARMS)}: "
-             f"{[pt.name() for pt in found]}")
+    if not found:
+        raise AssetError(f"{node.path()} has no settings in parameter folders for the Constraints tab")
     return found
 
 
@@ -83,50 +75,33 @@ def default_op_name(name):
 
 def head_templates(node, name):
     """Enable, Data Name and Default Operation of relationship `name`, and the links of the last two."""
-    data_name = node.parm("dataname")
-    default_op = node.parm("defaultparmop")
-    items = [hou.ToggleParmTemplate(
+    enable = hou.ToggleParmTemplate(
         enable_name(name), "Enable", default_value=True,
-        help="When this is off, the constraint type is left out of the simulation.")]
-    links = []
-    if data_name is not None:
-        data_name_template = b3d_hda.menu_script(hou.StringParmTemplate(
-            f"{name}_dataname", "Data Name", 1, default_value=(SOP_DATA_NAMES.get(name, data_name.eval()),),
-            help="The name `constraint_name` uses to pick this type."), "buildConstraintNameMenu(kwargs, 1)",
-            toggle=False)
-        # One row with Default Operation, as RBD Bullet Solver's
-        data_name_template.setJoinWithNext(default_op is not None)
-        items.append(data_name_template)
-        links.append(("dataname", f"{name}_dataname"))
-    else:
-        warn(f"{node.path()} has no dataname: no Data Name on its folder")
-    if default_op is not None:
-        default_op_template = hou.MenuParmTemplate(
-            default_op_name(name), "Default Operation", ("0", "1", "2"),
-            menu_labels=("Set Initial", "Set Always", "Set Never"), default_value=0,
-            help="With Set Initial, the values are applied when a constraint is created. With Set Always, they're applied every step, so animated values work. With Set Never, they're ignored.")
-        default_op_template.hideLabel(True)
-        items.append(default_op_template)
-        links.append(("defaultparmop", default_op_name(name)))
-    else:
-        warn(f"{node.path()} has no defaultparmop: no Default Operation on its folder")
-    items.append(hou.FloatParmTemplate(
+        help="When this is off, the constraint type is left out of the simulation.")
+    own_name = find_parm(node, "dataname").eval()
+    data_name = b3d_hda.menu_script(hou.StringParmTemplate(
+        f"{name}_dataname", "Data Name", 1, default_value=(SOP_DATA_NAMES.get(name, own_name),),
+        help="The name `constraint_name` uses to pick this type."), "buildConstraintNameMenu(kwargs, 1)",
+        toggle=False)
+    data_name.setJoinWithNext(True)  # one row with Default Operation, as RBD Bullet Solver's
+    default_op = hou.MenuParmTemplate(
+        default_op_name(name), "Default Operation", ("0", "1", "2"),
+        menu_labels=("Set Initial", "Set Always", "Set Never"), default_value=0,
+        help="With Set Initial, the values are applied when a constraint is created. With Set Always, they're applied every step, so animated values work. With Set Never, they're ignored.")
+    default_op.hideLabel(True)
+    guide_scale = hou.FloatParmTemplate(
         guide_scale_name(name), "Guide Scale", 1, default_value=(1.0,), min=0.0, max=10.0, min_is_strict=True,
-        help="Multiplies Guide Radius for this type's constraint lines with Show Constraints."))
-    return items, links
+        help="Multiplies Guide Radius for this type's constraint lines with Show Constraints.")
+    links = [("dataname", data_name.name()), ("defaultparmop", default_op.name())]
+    return [enable, data_name, default_op, guide_scale], links
 
 
 def constraint_items(dopnet, sub):
     """The Constraints tab's folders and the links [(inner path relative to `sub`, inner name, outer name)]."""
     folders, links = [], []
     for _, name in RELATIONSHIPS:
-        node = dopnet.node(name)
-        if node is None:
-            continue
+        node = b3d_hda.find_node(dopnet, name)
         found = node_settings(node)
-        if not found:
-            warn(f"{node.path()}: no settings found, not on the Constraints tab")
-            continue
         for pt in found:
             value = SOP_DEFAULTS.get((name, pt.name()))
             if value is None:
@@ -156,11 +131,7 @@ def finish_constraints(asset, links):
     for inner_path, inner_name, outer in links:
         if inner_name in ("dataname", "defaultparmop"):
             continue
-        node = asset.node(inner_path)
-        menu = node.parm(f"parmop_{inner_name}") if node is not None else None
-        if menu is None:
-            warn(f"{inner_path} has no parmop_{inner_name}")
-            continue
+        node = b3d_hda.find_node(asset, inner_path)
         relationship = inner_path.rsplit("/", 1)[-1]
-        menu.setExpression(f'ch("{node.relativePathTo(asset)}/{default_op_name(relationship)}")',
-                           hou.exprLanguage.Hscript)
+        set_parm(node, f"parmop_{inner_name}",
+                 expr=f'ch("{node.relativePathTo(asset)}/{default_op_name(relationship)}")')

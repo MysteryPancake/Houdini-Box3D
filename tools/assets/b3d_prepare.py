@@ -20,7 +20,7 @@ Not a build script: imported by the two builders (run with hython, so this folde
 import hou
 
 import b3d_hda
-from b3d_hda import tidy
+from b3d_hda import set_menu, set_parm, switch, tidy, wrangle
 
 PACKED_GROUP = "__packed"
 DEFAULT_PREFIX = "piece"  # Assemble's and RBD Configure's Name Prefix
@@ -186,26 +186,7 @@ ALREADY_PREPARED_EXPR = (
 PACK_PATH = "op:`opfullpath('.')`/pack"
 
 
-def _set(node, warn, parms=None, exprs=None):
-    """Values, then HScript expressions, onto `node`'s parameters; a missing one is a warning."""
-    for k, v in (parms or {}).items():
-        p = node.parm(k)
-        if p is None:
-            warn(f"{node.path()} has no parameter {k!r}")
-            continue
-        try:
-            p.set(v)
-        except (TypeError, hou.Error) as e:
-            warn(f"{p.path()} = {v!r}: {e}")
-    for k, v in (exprs or {}).items():
-        p = node.parm(k)
-        if p is None:
-            warn(f"{node.path()} has no parameter {k!r}")
-            continue
-        p.setExpression(v, hou.exprLanguage.Hscript)
-
-
-def collision_names(parent, name, src, other, warn):
+def collision_names(parent, name, src, other):
     """A subnet `name` in `parent` that maps `src`'s collisiongroup / collisionignore onto collision_categorybits /
     collision_maskbits (COLLISION_NAMES_VEX); `other` is the simulation's other geometry. Each geometry's group names
     come from an Attribute Promote (unique), `__used` joins them once, and a point wrangle works out each point's
@@ -220,50 +201,40 @@ def collision_names(parent, name, src, other, warn):
     def groups(source, label):
         """`source`'s unique collisiongroup names as the detail attribute `__groups` (an empty one where the
         attribute is missing)."""
-        have = b3d_hda.attribute_create(net, f"has_group_{label}", [("collisiongroup", "string", None)], warn,
+        have = b3d_hda.attribute_create(net, f"has_group_{label}", [("collisiongroup", "string", None)],
                                         write=False)
         have.setInput(0, source)
         promote = net.createNode("attribpromote", f"unique_groups_{label}")
         promote.setInput(0, have)
-        b3d_hda.set_token(promote.parm("inclass"), "point", warn)
-        b3d_hda.set_token(promote.parm("outclass"), "detail", warn)
-        b3d_hda.set_token(promote.parm("method"), "unique", warn)
+        set_menu(promote, "inclass", "point")
+        set_menu(promote, "outclass", "detail")
+        set_menu(promote, "method", "unique")
         promote.parm("inname").set("collisiongroup")
         promote.parm("useoutname").set(1)
         promote.parm("outname").set("__groups")
         promote.parm("deletein").set(0)
         return promote
 
-    used = net.createNode("attribwrangle", "used_groups")
-    used.setInput(0, groups(inputs[0], "source"))
-    used.setInput(1, groups(inputs[1], "other"))
-    used.parm("class").set("detail")
-    used.parm("snippet").set(COLLISION_USED_VEX)
+    used = wrangle(net, "used_groups", [], COLLISION_USED_VEX, run_over="detail")
+    b3d_hda.connect(used, [groups(inputs[0], "source"), groups(inputs[1], "other")])
     bits = b3d_hda.attribute_create(net, "make_bits", [("collision_categorybits", "int", None),
-                                                       ("collision_maskbits", "int", None)], warn, write=False)
+                                                       ("collision_maskbits", "int", None)], write=False)
     bits.setInput(0, inputs[0])
     for k, default in (("1", 1), ("2", -1)):
         bits.parm(f"default{k}v1").set(default)
-    names = net.createNode("attribwrangle", "set_bits")
-    names.setInput(0, bits)
-    names.setInput(1, used)
-    names.parm("class").set("point")
-    names.parm("snippet").set(COLLISION_NAMES_VEX)
-    switch = net.createNode("switch", "switch_names")
-    switch.setInput(0, inputs[0])
-    switch.setInput(1, names)
-    switch.parm("input").setExpression(
-        'haspointattrib(opinputpath(".", 0), "collisiongroup") || haspointattrib(opinputpath(".", 0), "collisionignore")',
-        hou.exprLanguage.Hscript)
+    names = wrangle(net, "set_bits", [bits, used], COLLISION_NAMES_VEX)
+    pick = switch(net, "switch_names", [inputs[0], names],
+                  'haspointattrib(opinputpath(".", 0), "collisiongroup") || '
+                  'haspointattrib(opinputpath(".", 0), "collisionignore")')
     out = net.createNode("output", "output0")
-    out.setInput(0, switch)
+    out.setInput(0, pick)
     out.setDisplayFlag(True)
     out.setRenderFlag(True)
     tidy(net)
     return net
 
 
-def prepare_input(parent, src, name, pack, warn, prefix=DEFAULT_PREFIX, prefix_expr=None,
+def prepare_input(parent, src, name, pack, prefix=DEFAULT_PREFIX, prefix_expr=None,
                   assemble_parms=None, assemble_exprs=None, collision=False, remove_unused_groups=False):
     """A subnet `name` in `parent` fed by `src` that prepares it (pack, collision or names mode, see
     the module docstring). Returns the subnet.
@@ -282,12 +253,11 @@ def prepare_input(parent, src, name, pack, warn, prefix=DEFAULT_PREFIX, prefix_e
 
     def node(type_name, node_name, inputs=(), parms=None, exprs=None):
         n = net.createNode(type_name, node_name)
-        for i, item in enumerate(inputs):
-            if isinstance(item, tuple):
-                n.setInput(i, item[0], item[1])
-            else:
-                n.setInput(i, item)
-        _set(n, warn, parms, exprs)
+        b3d_hda.connect(n, inputs)
+        for parm, value in (parms or {}).items():
+            set_parm(n, parm, value)
+        for parm, expr in (exprs or {}).items():
+            set_parm(n, parm, expr=expr)
         return n
 
     def with_prefix(n):

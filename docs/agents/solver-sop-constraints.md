@@ -7,9 +7,9 @@ and rules: [CLAUDE.md](../../CLAUDE.md).
 `tools/assets/make_solver_sop.py` and the `b3d_solver_*.py` modules build these.
 
 * Advanced > Constraints (`b3d_solver_constraints.py`, as RBD Bullet Solver's joint settings): every relationship in
-  `RELATIONSHIPS` gets a closed folder with its settings (those in the node's parameter folders, else all but
-  `DATA_PARMS`, that have a `parmop_*` menu: SideFX's colour, radius, link and `guide_*` display settings have none
-  and stay off), named `<node>_<setting>`, linked to the inner node and Set Initial (`finish_constraints`).
+  `RELATIONSHIPS` gets a closed folder with its settings (those in the node's parameter folders that have a
+  `parmop_*` menu: SideFX's colour, radius, link and `guide_*` display settings have none and stay off),
+  named `<node>_<setting>`, linked to the inner node and Set Initial (`finish_constraints`).
   `scale_joint_settings` wraps the existing channel reference instead of replacing it, so World Scale multiplies the
   promoted value. Each folder leads with Enable (`use<name>`, read by a Switch `switch_use_<name>` in front of the
   relationship node), Data Name (the node's `dataname`, which `constraint_name` matches) and Default Operation

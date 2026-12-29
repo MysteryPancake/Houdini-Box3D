@@ -7,7 +7,7 @@ Not a build script: imported by the builders (run with hython, so this folder is
 
 import hou
 
-from b3d_hda import NO_VALUE, without_parmops
+from b3d_hda import AssetError, NO_VALUE, without_parmops
 
 # Box3D Data parameter -> how it is written. "same": the attribute of the same name. Anything
 # else is a special case (setting_vex in make_configure_sop.py, packed_defaults_vex here).
@@ -29,7 +29,7 @@ PER_PIECE = {"hullperconnected"}
 GEOREP_VALUES = ["box", "sphere", "convexhull", "concave", "capsule", "none", "plane", "cylinder", "compound"]
 DYNAMIC = 2  # Body Type's Dynamic (Static, Kinematic, Dynamic)
 
-def settings(data, warn, per_piece=False):
+def settings(data, per_piece=False):
     """Box3D Data's folders as (folder label, [(template, kind)]): kind is the attribute type
     for same-name settings (f, i, v) or the MAPPING entry. SKIP is left out, except PER_PIECE
     with per_piece on."""
@@ -53,7 +53,7 @@ def settings(data, warn, per_piece=False):
             elif pt.type() == hou.parmTemplateType.Int:
                 rows.append((pt, "i"))
             else:
-                warn(f"Box3D Data's {pt.name()} ({pt.type()}) has no point attribute mapping; left out")
+                raise AssetError(f"Box3D Data's {pt.name()} ({pt.type()}) has no point attribute mapping")
         if rows:
             folders.append((f.label(), rows))
     return folders

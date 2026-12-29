@@ -9,7 +9,8 @@ One process, so Houdini starts and checks out its license once. The build runs t
 plugin or any script in tools/assets/ changes.
 
 Every asset is tried even when an earlier one fails. If any could not be built the script lists them and exits 1,
-which fails the build.
+which fails the build. The builders raise b3d_hda.AssetError for anything missing or wrong in an asset, and check a
+fresh instance of each before it counts as built.
 """
 
 import os
@@ -30,9 +31,9 @@ def run(failed, label, fn, *args):
     """fn(*args), with `label` added to the list `failed` if it raises, so the other assets are still built."""
     try:
         fn(*args)
-    except Exception:  # noqa: BLE001 - reported here, and main() exits 1
+    except Exception as err:  # noqa: BLE001 - reported here, and main() exits 1
         failed.append(label)
-        print(f"make_assets: ERROR: {label} not built:\n" + traceback.format_exc())
+        print(f"make_assets: ERROR: {label} not built: {err}\n" + traceback.format_exc())
 
 
 def main():

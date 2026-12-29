@@ -10,7 +10,7 @@ rolling resistance and conveyor velocity. Size is the solver's Box Size."""
 import hou
 
 import b3d_hda
-from b3d_hda import collapsible
+from b3d_hda import AssetError, collapsible, set_parm, switch
 from b3d_solver_common import (
     create,
     GROUND_OBJECT,
@@ -19,7 +19,6 @@ from b3d_solver_common import (
     USE_GROUND,
     WORLD_SCALE,
     WORLD_SCALE_TOGGLE,
-    warn,
 )
 
 GROUND_POS = "ground_pos"
@@ -45,39 +44,18 @@ def scale_here(depth):
     return f'if(ch("{up}{WORLD_SCALE_TOGGLE}"), ch("{up}{WORLD_SCALE}"), 1)'
 
 
-def setp(node, name, value=None, expr=None):
-    """Sets a parameter, or its Hscript expression, with a warning for a missing one."""
-    p = node.parm(name)
-    if p is None:
-        warn(f"{node.path()} has no parameter {name}")
-        return
-    if expr is not None:
-        p.setExpression(expr, hou.exprLanguage.Hscript)
-    else:
-        p.set(value)
-
-
 def build_ground_sops(sub):
     """The Height Field chain in the asset: an Object Merge of the node named by the Height Field
     parameter, scaled by World Scale (a HeightField Transform, as RBD Bullet Solver), ending in the null
     the Static Object reads."""
     merge = create(sub, "object_merge", GROUND_MERGE)
-    last = merge
-    try:
-        xform = create(sub, "heightfield_xform", "ground_heightfield_scale")
-    except RuntimeError as e:
-        warn(f"{e}; World Scale does not scale the ground height field")
-        xform = None
-    if xform is not None:
-        xform.setInput(0, merge)
-        setp(xform, "scale", expr=scale_here(1))
-        use = create(sub, "switch", "switch_ground_scale")
-        use.setInput(0, xform)
-        use.setInput(1, merge)
-        setp(use, "input", expr=f'if(ch("../{WORLD_SCALE_TOGGLE}"), ch("../{WORLD_SCALE}") == 1, 1)')
-        last = use
+    xform = create(sub, "heightfield_xform", "ground_heightfield_scale")
+    xform.setInput(0, merge)
+    set_parm(xform, "scale", expr=scale_here(1))
+    scaled = switch(sub, "switch_ground_scale", [xform, merge],
+                    f'if(ch("../{WORLD_SCALE_TOGGLE}"), ch("../{WORLD_SCALE}") == 1, 1)')
     null = create(sub, "null", GROUND_HF_NULL)
-    null.setInput(0, last)
+    null.setInput(0, scaled)
     return null
 
 
@@ -100,40 +78,32 @@ def ground_visualization():
 def finish_ground(asset):
     """Once the asset has its Height Field parameter: the Object Merge reads it. (Not earlier: a reference
     to a parameter that does not exist yet is a warning.)"""
-    merge = asset.node(GROUND_MERGE)
-    if merge is None:
-        warn(f"{asset.path()} has no {GROUND_MERGE}: the ground height field is not read")
-        return
-    setp(merge, "objpath1", f'`chsop("../{GROUND_HEIGHTFIELD}")`')
+    set_parm(b3d_hda.find_node(asset, GROUND_MERGE), "objpath1", f'`chsop("../{GROUND_HEIGHTFIELD}")`')
 
 
 def build_ground_dops(dopnet):
     """None / Ground Plane / Height Field behind a Switch, then the Box3D Data. Returns the last node."""
     none = create(dopnet, "null", "ground_none")
     plane = create(dopnet, "groundplane", "groundplane")
-    setp(plane, "objname", GROUND_OBJECT)
+    set_parm(plane, "objname", GROUND_OBJECT)
     for axis in "xyz":
-        setp(plane, f"t{axis}", expr=f'ch("../../{GROUND_POS}{axis}") * {scale_here(2)}')
-        setp(plane, f"r{axis}", expr=f'ch("../../{GROUND_ROT}{axis}")')
+        set_parm(plane, f"t{axis}", expr=f'ch("../../{GROUND_POS}{axis}") * {scale_here(2)}')
+        set_parm(plane, f"r{axis}", expr=f'ch("../../{GROUND_ROT}{axis}")')
 
     height = create(dopnet, "staticobject", "ground_heightfield")
-    setp(height, "object_name", GROUND_OBJECT)
-    setp(height, "soppath", f"../../{GROUND_HF_NULL}")
-    setp(height, "animategeo", expr=f'ch("../../{GROUND_DEFORMING}")')
+    set_parm(height, "object_name", GROUND_OBJECT)
+    set_parm(height, "soppath", f"../../{GROUND_HF_NULL}")
+    set_parm(height, "animategeo", expr=f'ch("../../{GROUND_DEFORMING}")')
     # Volume collision in heightfield mode (indices of the Static Object's menus, as RBD Bullet Solver's),
     # so no distance field is built from the terrain.
-    setp(height, "collisiondetection", 1)
-    setp(height, "mode", 7)
+    set_parm(height, "collisiondetection", 1)
+    set_parm(height, "mode", 7)
 
-    choose = create(dopnet, "switch", "switch_ground")
-    choose.setInput(0, none)
-    choose.setInput(1, plane)
-    choose.setInput(2, height)
-    setp(choose, "input", expr=f'ch("../../{USE_GROUND}")')
+    choose = switch(dopnet, "switch_ground", [none, plane, height], f'ch("../../{USE_GROUND}")')
 
     data = create(dopnet, "box3d_data", GROUND_DATA)
     data.setInput(0, choose)
-    b3d_hda.set_operations(data, "initial", warn)
+    b3d_hda.set_operations(data, "initial")
     return data
 
 
@@ -143,8 +113,7 @@ def material_templates(data):
     folder = next((pt for pt in data.parmTemplateGroup().entries()
                    if pt.type() == hou.parmTemplateType.Folder and pt.label() == MATERIAL_FOLDER), None)
     if folder is None:
-        warn(f"{data.path()} has no {MATERIAL_FOLDER} folder: the ground has no material settings")
-        return [], []
+        raise AssetError(f"{data.path()} has no {MATERIAL_FOLDER} folder for the ground's material settings")
     templates, names = [], []
     for pt in folder.parmTemplates():
         if pt.name() in GROUND_MATERIAL:
@@ -178,12 +147,9 @@ def ground_items(data):
                                        help="Rebuilds the ground every step. Turn it on if the height field changes.")
     for pt in (field, deforming):
         pt.setConditional(hou.parmCondType.HideWhen, f"{{ {USE_GROUND} != 2 }}")
-    contents = [menu, pos, rot, field, deforming]
-    if material:
-        physical = collapsible("b3dsop_ground_physical", "Physical", material)
-        physical.setConditional(hou.parmCondType.HideWhen, f"{{ {USE_GROUND} == 0 }}")
-        contents.append(physical)
-    folder = collapsible("b3dsop_ground", "Ground Collision", contents)
+    physical = collapsible("b3dsop_ground_physical", "Physical", material)
+    physical.setConditional(hou.parmCondType.HideWhen, f"{{ {USE_GROUND} == 0 }}")
+    folder = collapsible("b3dsop_ground", "Ground Collision", [menu, pos, rot, field, deforming, physical])
     folder.setTags({**folder.tags(), "sidefx::header_parm": USE_GROUND})
     links = [(f"dopnet/{GROUND_DATA}", inner, outer) for inner, outer in names]
     return folder, links

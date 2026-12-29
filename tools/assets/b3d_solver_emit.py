@@ -28,22 +28,19 @@ several simulation points then share a name and a source piece. Only the outputs
   renamed to the copy's new name, and the copies join the render pieces before Transform Pieces moves them.
 """
 
-import hou
-
 import b3d_hda
 import b3d_settings
+from b3d_hda import connect, set_menu, set_named, set_parm, switch, wrangle
 from b3d_solver_common import (
     CONSTRAINTS_TOGGLES,
     create,
+    dop_import,
     DOP_CONSTRAINTS,
     DOP_PIECES,
     EMIT,
     FETCH_GEOMETRY,
     REPLICATE,
-    set_menu,
-    set_named,
-    set_toggles,
-    warn,
+    solver_output,
 )
 
 EMIT_ATTRIB = "rbdbullet_emit"  # RBD Bullet Solver's: 0 keeps a piece from being emitted
@@ -51,6 +48,7 @@ SOLVE_FIRST = "solvefirstframe"  # the asset's Solve on Creation Frame (b3d_solv
 PIECES_OBJECT = "pieces"
 # Per output: the SOP null holding the emitting render pieces of this step, renamed, and the DOP data keeping them.
 RENDER = {"geometry": ("EMIT_GEOMETRY", "EmittedGeometry"), "proxy": ("EMIT_PROXY", "EmittedProxy")}
+EMIT_ON, REPLICATE_ON = f'ch("../{EMIT}")', f'ch("../{REPLICATE}")'  # for a Switch in the asset's own network
 RENDER_FLAG = "__b3d_emit"  # a render piece's primitives: 1 when its simulated piece emits
 
 SUFFIX = 'string suffix = "_" + itoa(int(@Frame * 100));'
@@ -108,23 +106,9 @@ if (again || findattribval(1, "point", "name", name) < 0)
 '''
 
 
-def _switch(sub, name, off, on):
-    """A Switch on Emit RBDs (a node in the asset's own network)."""
-    sw = create(sub, "switch", name)
-    sw.setInput(0, off)
-    sw.setInput(1, on)
-    sw.parm("input").setExpression(f'ch("../{EMIT}")', hou.exprLanguage.Hscript)
-    return sw
-
-
 def _wrangle(parent, name, inputs, snippet, run_over="point"):
-    wr = create(parent, "attribwrangle", name)
-    for i, src in enumerate(inputs):
-        wr.setInput(i, src)
-    wr.parm("class").set(run_over)
-    wr.parm("snippet").set(snippet)
-    wr.parm("vex_precision").set("64")  # Auto rounds P to float: pieces far from the origin keep their position
-    return wr
+    """b3d_hda.wrangle in 64 bits, as every wrangle of this module."""
+    return wrangle(parent, name, inputs, snippet, run_over, double=True)
 
 
 def _blast(parent, name, src, group, grouptype, keep=False):
@@ -141,20 +125,17 @@ def _blast(parent, name, src, group, grouptype, keep=False):
 def emit_pieces(sub, src):
     """The pieces with `rbdbullet_emit` (1 where missing) and the emitting ones renamed, behind a Switch on Emit RBDs.
     Returns (the switch, the flagged pieces before the rename, which the constraints and outputs look up)."""
-    flag = b3d_hda.attribute_create(sub, "emit_flag", [(EMIT_ATTRIB, "int", None)], warn, write=False)
+    flag = b3d_hda.attribute_create(sub, "emit_flag", [(EMIT_ATTRIB, "int", None)], write=False)
     flag.setInput(0, src)
-    if flag.parm("default1v1") is None:
-        warn(f"{flag.path()} has no Default: pieces without {EMIT_ATTRIB} are not emitted")
-    else:
-        flag.parm("default1v1").set(1)
+    set_parm(flag, "default1v1", 1)
     rename = _wrangle(sub, "rename_emitted", [flag], RENAME_VEX)
-    return _switch(sub, "switch_emit_pieces", src, rename), flag
+    return switch(sub, "switch_emit_pieces", [src, rename], EMIT_ON), flag
 
 
 def emit_constraints(sub, src, flags):
     """The constraint points naming an emitting piece renamed as it is, behind a Switch on Emit RBDs."""
     rename = _wrangle(sub, "rename_emitted_constraints", [src, flags], RENAME_CONSTRAINTS_VEX)
-    return _switch(sub, "switch_emit_constraints", src, rename)
+    return switch(sub, "switch_emit_constraints", [src, rename], EMIT_ON)
 
 
 def emit_render(sub, named, current, flags, flags_rest, kind):
@@ -177,19 +158,14 @@ def emit_render(sub, named, current, flags, flags_rest, kind):
     set_named(clean, "primdel", RENDER_FLAG)
     create(sub, "null", null_name).setInput(0, clean)
     rest = _blast(sub, f"emit_rest_{kind}", flagged, f"@{RENDER_FLAG}=1", "prims")
-    stored = create(sub, "dopimport", f"import_emitted_{kind}")
-    stored.parm("doppath").set("../dopnet")
-    stored.parm("objpattern").set(PIECES_OBJECT)
-    set_menu(stored, "importstyle", FETCH_GEOMETRY)
-    set_named(stored, "geodatapath", data)
-    set_toggles(stored, CONSTRAINTS_TOGGLES)  # as stored: nothing transformed, packed or tagged
+    # As stored: nothing transformed, packed or tagged.
+    stored = dop_import(sub, f"import_emitted_{kind}", PIECES_OBJECT, data, CONSTRAINTS_TOGGLES)
     both = create(sub, "merge", f"merge_emitted_{kind}")
-    both.setInput(0, rest)
-    both.setInput(1, stored)
+    connect(both, [rest, stored])
     done = create(sub, "attribdelete", f"emit_clean_{kind}")
     done.setInput(0, both)
     set_named(done, "primdel", RENDER_FLAG)
-    return _switch(sub, f"switch_emit_{kind}", named, done)
+    return switch(sub, f"switch_emit_{kind}", [named, done], EMIT_ON)
 
 
 def emission_objects(dopnet, pieces):
@@ -202,11 +178,7 @@ def emission_objects(dopnet, pieces):
         set_named(geo, "soppath", f"../../{null_name}")
         set_named(geo, "dataname", data)
         last = geo
-    sw = create(dopnet, "switch", "use_emission")
-    sw.setInput(0, pieces)
-    sw.setInput(1, last)
-    sw.parm("input").setExpression(f'ch("{sw.relativePathTo(dopnet.parent())}/{EMIT}")', hou.exprLanguage.Hscript)
-    return sw
+    return switch(dopnet, "use_emission", [pieces, last], f'ch("../../{EMIT}")')
 
 
 def _emit_solver(dopnet, name, data, add):
@@ -216,15 +188,11 @@ def _emit_solver(dopnet, name, data, add):
     set_named(solver, "datapath", data)
     set_named(solver, "dataname", name)
     set_named(solver, "group", PIECES_OBJECT)  # not the collider and ground
-    outputs = [c for c in solver.children() if c.type().name() == "output"]
-    if not outputs or not outputs[0].inputs():
-        warn(f"{solver.path()} has no Output fed by its geometry import: Emit RBDs does not add {data}")
-        return solver
-    kept, new = add(solver, outputs[0].inputs()[0])
+    out, existing = solver_output(solver)
+    kept_and_new = add(solver, existing)
     both = solver.createNode("merge", "merge_emitted")
-    both.setInput(0, kept)
-    both.setInput(1, new)
-    outputs[0].setInput(0, both)
+    connect(both, kept_and_new)
+    out.setInput(0, both)
     b3d_hda.tidy(solver)
     return solver
 
@@ -272,8 +240,7 @@ def _add_render(null_name):
         set_named(pieces, "geodatapath", "Geometry")
         set_named(pieces, "donotsim", 1)
         names = solver.createNode("merge", "piece_names")
-        names.setInput(0, pieces)
-        names.setInput(1, _context(solver, "pieces_input", DOP_PIECES))
+        connect(names, [pieces, _context(solver, "pieces_input", DOP_PIECES)])
         return _wrangle(solver, "prune_render", [existing, names, new], PRUNE_RENDER_VEX, run_over="primitive"), new
     return add
 
@@ -302,7 +269,7 @@ def build_emission(dopnet):
             expr = f'ch("{asset}/{EMIT}") && ch("{asset}/{SOLVE_FIRST}") == {first}'
             if condition:
                 expr += f" && {condition.format(asset=asset)}"
-            enable.parm("enable").setExpression(expr, hou.exprLanguage.Hscript)
+            set_parm(enable, "enable", expr=expr)
             merge.setInput(i, enable)
         merges.append(merge)
     return tuple(merges)
@@ -342,18 +309,10 @@ if (haspointattrib(0, "name"))
 """
 
 
-def _replicate_switch(sub, name, off, on):
-    """A Switch on Replicate RBDs (a node in the asset's own network)."""
-    sw = create(sub, "switch", name)
-    sw.setInput(0, off)
-    sw.setInput(1, on)
-    sw.parm("input").setExpression(f'ch("../{REPLICATE}")', hou.exprLanguage.Hscript)
-    return sw
-
-
 def replicate_source(sub, src):
     """The pieces with `__sourcename` (their name), behind a Switch on Replicate RBDs."""
-    return _replicate_switch(sub, "switch_set_sourcename", src, _wrangle(sub, "set_sourcename", [src], SOURCE_VEX))
+    named = _wrangle(sub, "set_sourcename", [src], SOURCE_VEX)
+    return switch(sub, "switch_set_sourcename", [src, named], REPLICATE_ON)
 
 
 def replicate_points(sub, points):
@@ -367,27 +326,24 @@ def replicate_points(sub, points):
     bare = create(sub, "attribdelete", "replica_attribs")
     bare.setInput(0, points)
     set_named(bare, "ptdel", f"name {SOURCE_NAME} {SOURCE_XFORM}")
-    if not set_named(bare, "negate", 1):  # Delete Non Selected
-        bare.parm("ptdel").set("")
+    set_named(bare, "negate", 1)  # Delete Non Selected
     replicas = _wrangle(sub, "replica_points", [bare], REPLICA_VEX)
-    return _replicate_switch(sub, "switch_rename_copies", points, clean), replicas
+    return switch(sub, "switch_rename_copies", [points, clean], REPLICATE_ON), replicas
 
 
 def replicate_render(sub, named, replicas, kind):
     """For the Geometry or Proxy output: the render pieces with a copy of its source's piece for every copy, renamed,
     behind a Switch on Replicate RBDs."""
     copies = create(sub, ["copytopoints::2.0", "copytopoints"], f"replicate_{kind}")
-    copies.setInput(0, named)
-    copies.setInput(1, replicas)
+    connect(copies, [named, replicas])
     set_named(copies, "useidattrib", 1)  # Piece Attribute
     set_named(copies, "idattrib", "name")
     set_named(copies, "targetattribs", 1)
     set_named(copies, "applyattribs1", "__newname")
     renamed = _wrangle(sub, f"rename_replicas_{kind}", [copies], RENAME_REPLICAS_VEX, run_over="primitive")
     both = create(sub, "merge", f"merge_replicas_{kind}")
-    both.setInput(0, named)
-    both.setInput(1, renamed)
+    connect(both, [named, renamed])
     clean = create(sub, "attribdelete", f"replica_clean_{kind}")
     clean.setInput(0, both)
     set_named(clean, "ptdel", "__newname")
-    return _replicate_switch(sub, f"switch_replicate_{kind}", named, clean)
+    return switch(sub, f"switch_replicate_{kind}", [named, clean], REPLICATE_ON)

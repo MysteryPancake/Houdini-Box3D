@@ -51,7 +51,7 @@ constraint attribute updates: [solver-sop-constraints.md](solver-sop-constraints
   `sidefx::header_toggle`), every one open except Output's Impact Data, the Solver tab's Sleeping and the joint
   folders; Collision is one Collision Geometry folder with the collider's folders simple inside it (each disabled with
   Enable Collision Geometry off), Pieces is Shape, Body, Material, CCD & Contacts, Sleep and Wind (the Packed Object's Start
-  Asleep, taken out of its Sleep tab and put first, `moved_settings`), and Add Impact Data (taken out of its Shape
+  Asleep, taken out of its Sleep tab and put first, `pieces_tab`), and Add Impact Data (taken out of its Shape
   tab) is on Output. Test `solver_sop_layout`.
 * Viewer state (`tools/assets/b3d_solver_state.py`, `STATE_NAME` / `STATE_FILE`, installed by `b3d_hda.add_viewer_state`),
   RBD Bullet Solver's trimmed: an Option Menu with Output for View Flags (Geometry / Constraint / Proxy,

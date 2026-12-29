@@ -46,13 +46,29 @@ def labels(node):
                              if not pt.name().startswith("parmop") and pt.type() not in NO_VALUE}))
 
 
-def edit_dialog_script(definition, input_labels, output_labels, warn, handles=()):
+class AssetError(RuntimeError):
+    """A problem that would leave an asset incomplete or wrong. It stops that asset's build, and make_assets.py names
+    the asset, prints the message and fails the build."""
+
+
+def warn(msg):
+    """Prints a problem that still leaves a fully working asset, because the builder has another way to make it.
+    Anything else is an AssetError."""
+    print(f"asset build: WARNING: {msg}")
+
+
+def expect(ok, msg):
+    """An AssetError saying `msg` unless `ok`: what the builders' checks on a fresh instance of the asset use."""
+    if not ok:
+        raise AssetError(msg)
+
+
+def edit_dialog_script(definition, input_labels, output_labels, handles=()):
     """Input / output labels, and `handles` (parameter, handle type, handle name, handle parameter) bindings, in the
     DialogScript (hou has no setter for them)."""
     section = definition.sections().get("DialogScript")
     if section is None:
-        warn("the asset has no DialogScript section: input / output labels not set")
-        return
+        raise AssetError("no DialogScript section to set the input / output labels in")
     lines = [ln for ln in section.contents().splitlines()
              if not re.match(r"\s*(inputlabel|outputlabel|bindhandle)\b", ln)]
     extra = [f'    inputlabel\t{i + 1}\t"{lab}"' for i, lab in enumerate(input_labels)]
@@ -60,16 +76,6 @@ def edit_dialog_script(definition, input_labels, output_labels, warn, handles=()
     extra += [f'    bindhandle {parm} {kind} "{name}" {hparm} ""' for parm, kind, name, hparm in handles]
     at = next((i + 1 for i, ln in enumerate(lines) if re.match(r"\s*label\b", ln)), 1)
     section.setContents("\n".join(lines[:at] + extra + lines[at:]) + "\n")
-
-
-def warner(tool):
-    """A warn(msg) function that prints `msg` as a warning from `tool`: for a problem that still leaves a
-    working asset. Anything worse is raised, which fails the build."""
-
-    def warn(msg):
-        print(f"{tool}: WARNING: {msg}")
-
-    return warn
 
 
 def create_asset(sub, out_path, type_name, label, min_inputs, max_inputs):
@@ -101,26 +107,112 @@ def create(parent, type_names, name):
             return parent.createNode(t, name)
         except hou.OperationFailed as err:
             last = err
-    raise RuntimeError(f"none of the node types {type_names} exist in {parent.path()}: {last}")
+    raise AssetError(f"none of the node types {type_names} exist in {parent.path()}: {last}")
 
 
-def set_token(p, token, warn):
-    """Sets the menu parameter `p` to its item `token`. False (with a warning) when it has no such item."""
+def connect(node, inputs):
+    """Wires `inputs` into `node`'s inputs from the first on: each a node, or (node, output index)."""
+    for i, source in enumerate(inputs):
+        if isinstance(source, tuple):
+            node.setInput(i, *source)
+        else:
+            node.setInput(i, source)
+
+
+def wrangle(parent, name, inputs, snippet, run_over="point", double=False):
+    """An Attribute Wrangle SOP `name` in `parent` running the VEX `snippet` over `run_over` (point, primitive, vertex,
+    detail) of the first of `inputs`. `double`: 64-bit VEX, as Auto rounds P to float and a piece far from the origin
+    would move."""
+    node = create(parent, "attribwrangle", name)
+    connect(node, inputs)
+    node.parm("class").set(run_over)
+    node.parm("snippet").set(snippet)
+    if double:
+        node.parm("vex_precision").set("64")
+    return node
+
+
+def switch(parent, name, inputs, expr=None):
+    """A Switch (SOP or DOP) `name` in `parent` picking one of `inputs` by the HScript expression `expr`: false is the
+    first, true the second."""
+    node = create(parent, "switch", name)
+    connect(node, inputs)
+    if expr is not None:
+        set_parm(node, "input", expr=expr)
+    return node
+
+
+def find_node(parent, path):
+    """The node at `path` inside `parent`."""
+    node = parent.node(path)
+    if node is None:
+        raise AssetError(f"no {path} inside {parent.path()}")
+    return node
+
+
+def find_parm(node, name):
+    """`node`'s parameter `name`."""
+    p = node.parm(name)
+    if p is None:
+        raise AssetError(f"{node.path()} has no parameter {name}; its parameters: {labels(node)}")
+    return p
+
+
+def set_parm(node, name, value=None, expr=None, lang=hou.exprLanguage.Hscript):
+    """Sets `node`'s parameter `name` to `value`, or to the expression `expr`."""
+    p = find_parm(node, name)
+    if expr is not None:
+        p.setExpression(expr, lang)
+    else:
+        p.set(value)
+
+
+def find_tuple(node, name):
+    """`node`'s parameter tuple `name`."""
+    pt = node.parmTuple(name)
+    if pt is None:
+        raise AssetError(f"{node.path()} has no parameter {name}; its parameters: {labels(node)}")
+    return pt
+
+
+def set_named(node, name, value):
+    """Sets `node`'s parameter tuple `name` (a single value for a tuple of one)."""
+    find_tuple(node, name).set(value if isinstance(value, (tuple, list)) else (value,))
+
+
+def own_expression(p):
+    """The parameter `p`'s expression, or "" when it has none."""
     try:
-        if p.parmTemplate().type() == hou.parmTemplateType.String:
-            p.set(token)
-            return True
-        items = list(p.menuItems())
-        if token in items:
-            p.set(items.index(token))
-            return True
-        warn(f"{p.path()}: no {token!r} item in {items}")
-    except hou.Error as e:
-        warn(f"{p.path()}: {e}")
-    return False
+        return p.expression()
+    except hou.OperationFailed:
+        return ""
 
 
-def attribute_create(parent, name, entries, warn, cls="point", write=True):
+def channel_reference(p):
+    """The expression of the parameter `p`, which has to be linked to the asset by now."""
+    expr = own_expression(p)
+    if not expr:
+        raise AssetError(f"{p.path()} is not a channel reference")
+    return expr
+
+
+def set_menu(node, name, token):
+    """Sets `node`'s menu `name` to the item `token`."""
+    set_token(find_parm(node, name), token)
+
+
+def set_token(p, token):
+    """Sets the menu parameter `p` to its item `token`."""
+    if p.parmTemplate().type() == hou.parmTemplateType.String:
+        p.set(token)
+        return
+    items = list(p.menuItems())
+    if token not in items:
+        raise AssetError(f"{p.path()}: no {token!r} item in {items}")
+    p.set(items.index(token))
+
+
+def attribute_create(parent, name, entries, cls="point", write=True):
     """An Attribute Create SOP in `parent` making `cls` attributes: entries are (name, "int" | "float" | "vector" |
     "string", value expressions, one per component, or None for the default 0). A string's value is one HScript
     expression. With `write` every element gets the value (an existing attribute is replaced); without it the
@@ -130,9 +222,9 @@ def attribute_create(parent, name, entries, warn, cls="point", write=True):
     node.parm("numattr").set(len(entries))
     for i, (attr, kind, values) in enumerate(entries, 1):
         node.parm(f"name{i}").set(attr)
-        set_token(node.parm(f"class{i}"), cls, warn)
-        set_token(node.parm(f"type{i}"), "index" if kind == "string" else kind, warn)
-        set_token(node.parm(f"existing{i}"), "replace" if write else "better", warn)
+        set_menu(node, f"class{i}", cls)
+        set_menu(node, f"type{i}", "index" if kind == "string" else kind)
+        set_menu(node, f"existing{i}", "replace" if write else "better")
         node.parm(f"writevalues{i}").set(1 if write else 0)
         if kind == "string":
             if values:
@@ -143,38 +235,34 @@ def attribute_create(parent, name, entries, warn, cls="point", write=True):
     return node
 
 
-def set_operation(node, name, token, warn):
+def set_operation(node, name, token):
     """Sets the Parameter Operation menu of `node`'s parameter `name` (parmop_<name>) to `token`, as
-    set_operations does for all of them. False (with a warning) when it cannot."""
-    p = node.parm(f"parmop_{name}")
-    if p is None:
-        warn(f"{node.path()} has no parmop_{name}")
-        return False
-    return set_token(p, token, warn)
+    set_operations does for all of them."""
+    set_menu(node, f"parmop_{name}", token)
 
 
-def set_operations(node, token, warn):
-    """Sets every Parameter Operation menu (parmop_*) of `node` to the item `token` (default /
-    initial / always / never) and returns how many it set; each one it cannot set is a warning.
+def set_operations(node, token):
+    """Sets every Parameter Operation menu (parmop_*) of `node` to the item `token` (default / initial / always /
+    never).
 
     A new DOP data node starts at Use Default and a channel reference does not switch it to Set
     Initial, so without this the node keeps its built-in defaults whatever the referenced values."""
-    return sum(1 for p in node.parms() if p.name().startswith("parmop") and set_token(p, token, warn))
+    for p in node.parms():
+        if p.name().startswith("parmop"):
+            set_token(p, token)
 
 
-def menu_token_expr(parm, cond, on_token, off_token, warn):
+def menu_token_expr(parm, cond, on_token, off_token):
     """Drives the menu `parm` with an HScript expression: the item `on_token` while `cond` is true, else
-    `off_token`. False if either item is missing."""
+    `off_token`."""
     items = list(parm.menuItems())
     if on_token not in items or off_token not in items:
-        warn(f"{parm.path()}: no items {on_token!r} / {off_token!r} in {items}")
-        return False
+        raise AssetError(f"{parm.path()}: no items {on_token!r} / {off_token!r} in {items}")
     if parm.parmTemplate().type() == hou.parmTemplateType.String:
         expr = f'ifs({cond}, "{on_token}", "{off_token}")'
     else:
         expr = f"if({cond}, {items.index(on_token)}, {items.index(off_token)})"
     parm.setExpression(expr, hou.exprLanguage.Hscript)
-    return True
 
 
 TAB_SUBMENU = "Box3D"  # the Tab menu folder every Box3D asset is listed under
@@ -372,28 +460,21 @@ def add_viewer_state(definition, state_name, source_file):
         definition.setExtraFileOption(f"{name}/IsScript", True)
 
 
-def set_tab_submenu(definition, warn):
+def set_tab_submenu(definition):
     """Lists the asset under TAB_SUBMENU in the Tab menu (its Tools.shelf section)."""
     ctx = definition.nodeTypeCategory().name().upper()  # "Dop" / "Sop"
-    utils = {"DOP": "doptoolutils", "SOP": "soptoolutils"}.get(ctx)
-    if utils is None:
-        warn(f"{definition.nodeTypeName()}: no Tab menu tool for a {ctx} asset")
-        return
+    utils = {"DOP": "doptoolutils", "SOP": "soptoolutils"}[ctx]
     definition.addSection("Tools.shelf", TOOLS_SHELF.format(ctx=ctx, utils=utils, submenu=TAB_SUBMENU))
 
 
-def set_message_nodes(asset, paths, warn):
+def set_message_nodes(asset, paths):
     """The asset's Message Nodes (Node tab of its Type Properties): the nodes inside, as paths relative to
     `asset`, whose errors and warnings show on the asset itself. Without them a message from inside only
-    shows after diving in. A path with no node is a warning and left out."""
-    found = []
-    for path in paths:
-        if asset.node(path) is None:
-            warn(f"{asset.type().name()}: no node {path} for Message Nodes")
-        else:
-            found.append(path)
-    if found:
-        asset.type().definition().addSection("MessageNodes", " ".join(found))
+    shows after diving in."""
+    missing = [path for path in paths if asset.node(path) is None]
+    if missing:
+        raise AssetError(f"no {', '.join(missing)} inside the asset for Message Nodes")
+    asset.type().definition().addSection("MessageNodes", " ".join(paths))
 
 
 def pull(entries, pred):
@@ -630,7 +711,7 @@ def layout(net, rows, gap=2.0, row_gap=1.1, colors=None):
                 boxes.append((r, title, members, options))
     rest = [c for c in net.children() if c.path() not in listed]
     if rest:
-        print(f"b3d_hda.layout: {net.path()}: not in any box: {', '.join(c.name() for c in rest)}")
+        warn(f"{net.path()}: in no box of b3d_layouts.py, so put in one named Other: {', '.join(c.name() for c in rest)}")
         boxes.append((len(rows), "Other", rest, {}))
 
     def label_width(item):

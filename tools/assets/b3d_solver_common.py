@@ -6,7 +6,7 @@ import re
 import hou
 
 import b3d_hda
-from b3d_hda import collapsible, labels, value_templates
+from b3d_hda import AssetError, collapsible, find_parm, set_menu, set_named, set_parm, value_templates
 
 
 TYPE_NAME = "box3d_solver"  # a SOP; the DOP of the same name lives in another node table
@@ -199,7 +199,6 @@ SHAPE_CONVEX = "2"
 # Solver folders that are not promoted (the guide's toggle and colour are on the Visualization tab).
 SKIP_SOLVER_FOLDERS = {"guide options"}
 
-warn = b3d_hda.warner("make_solver_sop")
 create = b3d_hda.create
 
 
@@ -217,25 +216,6 @@ def row_of(node, name):
             hi += 1
         return [e.clone() for e in entries[lo:hi + 1]]
     return []
-
-
-def set_named(node, name, value):
-    """Sets `node`'s parameter (tuple) `name`; warns when it has none."""
-    pt = node.parmTuple(name)
-    if pt is None:
-        warn(f"{node.path()} has no parameter {name}; its parameters: {labels(node)}")
-        return False
-    pt.set(value if isinstance(value, (tuple, list)) else (value,))
-    return True
-
-
-def set_menu(node, name, token):
-    """Sets `node`'s menu `name` to the item `token`; warns when either is missing."""
-    p = node.parm(name)
-    if p is None:
-        warn(f"{node.path()} has no menu {name}; its parameters: {labels(node)}")
-        return False
-    return b3d_hda.set_token(p, token, warn)
 
 
 def solver_folders(entries):
@@ -340,54 +320,56 @@ def rename_templates(entries, renames):
     return out
 
 
-def switch_on_spare_input(switch, source):
-    """`switch` picks its second input while `source` has points: `source` is its spare input
-    (spare_input0, read as -1 in expressions), the selection `npoints(-1) > 0`."""
-    template = hou.StringParmTemplate(
+def switch_on_spare_input(sub, name, inputs, source, expr="npoints(-1) > 0"):
+    """A Switch over `inputs` that picks the second while `source` has points: `source` is its spare input
+    (spare_input0, read as -1 in `expr`)."""
+    node = b3d_hda.switch(sub, name, inputs)
+    node.addSpareParmTuple(hou.StringParmTemplate(
         "spare_input0", "Spare Input 0", 1, string_type=hou.stringParmType.NodeReference,
         help="Geometry the expressions on this node read as input -1.",
-        tags={"opfilter": "!!SOP!!", "oprelative": "."})
-    switch.addSpareParmTuple(template)
-    switch.parm("spare_input0").set(switch.relativePathTo(source))
-    p = switch.parm("input")
-    if p is None:
-        warn(f"{switch.path()} has no Select Input parameter")
-        return
-    p.setExpression("npoints(-1) > 0", hou.exprLanguage.Hscript)
-
-
-def switch_on_context_geo(switch, index):
-    """A DOP Switch inside the DOP network picking its second input while the network's input
-    `index` has points (as RBD Bullet Solver: npoints(opinputpath("..", i)) > 0)."""
-    p = switch.parm("input")
-    if p is None:
-        warn(f"{switch.path()} has no Select Input parameter; its parameters: {labels(switch)}")
-        return
-    p.setExpression(f'npoints(opinputpath("..", {index})) > 0', hou.exprLanguage.Hscript)
+        tags={"opfilter": "!!SOP!!", "oprelative": "."}))
+    node.parm("spare_input0").set(node.relativePathTo(source))
+    set_parm(node, "input", expr=expr)
+    return node
 
 
 def copy_attributes(xform, toggle_parm):
     """Transform Pieces' Attributes to Copy, as RBD Bullet Solver's: always on, the asset's Transfer
     Attributes while its `toggle_parm` is on, else just w. The toggle is the one named in the list's
     disable condition."""
-    attribs = xform.parmTemplateGroup().find(ATTRIBS_TO_COPY)
-    if attribs is None:
-        warn(f"{xform.path()} has no {ATTRIBS_TO_COPY}; its parameters: {labels(xform)}")
-        return
-    xform.parm(ATTRIBS_TO_COPY).set(f'`ifs(ch("../{toggle_parm}"), chs("../{TRANSFER_ATTRIBUTES}"), "w")`')
-    toggle = None
-    for cond in attribs.conditionals().values():
+    find_parm(xform, ATTRIBS_TO_COPY).set(f'`ifs(ch("../{toggle_parm}"), chs("../{TRANSFER_ATTRIBUTES}"), "w")`')
+    for cond in xform.parmTemplateGroup().find(ATTRIBS_TO_COPY).conditionals().values():
         m = re.search(r"(\w+)\s*==\s*0", cond)
         if m and xform.parm(m.group(1)) is not None:
-            toggle = m.group(1)
-            break
-    if toggle is None:
-        warn(f"{xform.path()}: no toggle for Attributes to Copy found; it copies always")
-        return
-    xform.parm(toggle).set(1)
+            xform.parm(m.group(1)).set(1)
+            return
+    raise AssetError(f"{xform.path()}: no toggle for Attributes to Copy found in its disable condition")
 
 
 def set_toggles(node, toggles):
     """Each toggle named by a key of `toggles` to its value."""
     for name, value in toggles.items():
         set_named(node, name, int(value))
+
+
+def dop_import(sub, name, objects, data_path=None, toggles=None, no_simulate=False):
+    """A DOP Import fetching the geometry of the DOP network's `objects`: the data at `data_path` (their Geometry when
+    None), with `toggles` set. `no_simulate`: it does not make the simulation cook."""
+    node = create(sub, "dopimport", name)
+    set_parm(node, "doppath", "../dopnet")
+    set_parm(node, "objpattern", objects)
+    set_menu(node, "importstyle", FETCH_GEOMETRY)
+    if data_path is not None:
+        set_named(node, "geodatapath", data_path)
+    if no_simulate:
+        set_named(node, "donotsim", 1)
+    set_toggles(node, toggles or {})
+    return node
+
+
+def solver_output(solver):
+    """A new SOP Solver DOP's Output SOP and the node feeding it, which imports the data solved."""
+    out = next((c for c in solver.children() if c.type().name() == "output"), None)
+    if out is None or not out.inputs():
+        raise AssetError(f"{solver.path()} has no Output fed by its geometry import")
+    return out, out.inputs()[0]

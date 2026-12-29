@@ -31,7 +31,7 @@ says how a constraint's piece is found (Cluster Attribute Name) and combined (Tr
 
 Never @ bindings in the wrangle: a binding creates its attribute on every primitive at compile time.
 
-An asset that cannot be built is an error (the script exits 1). A smaller problem prints a warning.
+Any problem is an error that names what is missing or wrong (b3d_hda.AssetError), and the script exits 1.
 """
 
 import os
@@ -45,7 +45,8 @@ import hou
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import b3d_hda  # noqa: E402  (beside this script)
-from b3d_hda import without_parmops  # noqa: E402
+from b3d_hda import (AssetError, connect, expect, set_menu, set_parm, switch, without_parmops,  # noqa: E402
+                     wrangle)
 from b3d_settings import num  # noqa: E402
 from b3d_constraint_properties_help import HELP_CARD  # noqa: E402
 from b3d_layouts import CONSTRAINT_PROPERTIES_LAYOUT  # noqa: E402
@@ -81,8 +82,6 @@ VEX_DEFAULT = "// Second Input: Geometry\n// Third Input: Proxy Geometry"  # RBD
 UNSET_FLOAT = "-3.4028235e38"  # kUnsetFloat (Box3DJoints.h)
 UNSET_INT = "-1"
 
-warn = b3d_hda.warner("make_constraint_properties_sop")
-
 # Nodes inside whose errors and warnings show on the asset (b3d_hda.set_message_nodes).
 MESSAGE_NODES = ["warn_if_no_constraints"]
 
@@ -110,7 +109,7 @@ def collect(dopnet):
                 elif pt.type() == hou.parmTemplateType.Float:
                     rows.append((pt, "v" if pt.numComponents() == 3 else "f"))
                 else:
-                    warn(f"{node.name()}'s {pt.name()} ({pt.type()}) has no attribute mapping; left out")
+                    raise AssetError(f"{node.name()}'s {pt.name()} ({pt.type()}) has no attribute mapping")
             if f.label() == "Joint":
                 if name == "weld":
                     common = rows
@@ -708,40 +707,36 @@ if (findattribval(1, "point", "%(idx)s", idx) < 0) removeprim(0, i@primnum, 1);
 """ % {"idx": INDEX_ATTRIB}
 
 
+# The constraints the settings go to: Filter by Pieces' group, else Constraint Group.
+GROUP_EXPR = f'ifs(ch("../groupfromgeo"), "{GROUP_ATTRIB}", chs("../constraintgroup"))'
+
+
 def viewer_network(sub, edited, stash):
     """The nodes the viewer state reads (b3d_constraint_properties_state.py): CONSTRAINT (the selected lines),
     HANDLE (the handle's transform), GUIDES (the anchor frames), GLOW (the edited lines) and `widgets` (what the
     selector picks from, a viewer-only output). None is wired to a real output."""
-    group = 'ifs(ch("../groupfromgeo"), "{}", chs("../constraintgroup"))'.format(GROUP_ATTRIB)
     lines = sub.createNode("blast", "edit_lines")  # the lines in the Constraint Group: the ones the state edits
     lines.setInput(0, edited)
-    lines.parm("group").setExpression(group, hou.exprLanguage.Hscript)
+    set_parm(lines, "group", expr=GROUP_EXPR)
     lines.parm("grouptype").set("prims")
     lines.parm("negate").set(1)
 
     picked = sub.createNode("blast", "selected_lines")  # the ones picked in the viewport
     picked.setInput(0, lines)
-    picked.parm("group").setExpression(
-        'ifs(strlen(chs("../__sel")) > 0, chs("../__sel"), "@{}=-2")'.format(INDEX_ATTRIB), hou.exprLanguage.Hscript)
+    set_parm(picked, "group", expr=f'ifs(strlen(chs("../__sel")) > 0, chs("../__sel"), "@{INDEX_ATTRIB}=-2")')
     picked.parm("grouptype").set("prims")
     picked.parm("negate").set(1)
     sub.createNode("null", "CONSTRAINT").setInput(0, picked)
 
-    xform = sub.createNode("attribwrangle", "get_xform")
-    xform.setInput(0, picked)
-    xform.parm("class").set("detail")
-    xform.parm("snippet").set(HANDLE_VEX)
+    xform = wrangle(sub, "get_xform", [picked], HANDLE_VEX, run_over="detail")
     sub.createNode("null", "HANDLE").setInput(0, xform)
 
-    size = sub.createNode("attribwrangle", "guide_size")
-    size.setInput(0, lines)
-    size.parm("class").set("primitive")
-    size.parm("snippet").set(GUIDE_SIZE_VEX)
+    size = wrangle(sub, "guide_size", [lines], GUIDE_SIZE_VEX, run_over="primitive")
     to_points = sub.createNode("attribpromote", "guide_pscale")
     to_points.setInput(0, size)
-    b3d_hda.set_token(to_points.parm("inclass"), "primitive", warn)
-    b3d_hda.set_token(to_points.parm("outclass"), "point", warn)
-    b3d_hda.set_token(to_points.parm("method"), "max", warn)
+    set_menu(to_points, "inclass", "primitive")
+    set_menu(to_points, "outclass", "point")
+    set_menu(to_points, "method", "max")
     to_points.parm("inname").set("pscale")
     frame = sub.createNode("merge", "guide_frame")
     for axis, (name, colour) in enumerate((("x", (1.0, 0.0, 0.0)), ("y", (0.0, 1.0, 0.0)), ("z", (0.0, 0.0, 1.0)))):
@@ -751,24 +746,16 @@ def viewer_network(sub, edited, stash):
         line.parm("points").set(2)
         tint = sub.createNode("color", f"guide_color_{name}")
         tint.setInput(0, line)
-        b3d_hda.set_token(tint.parm("class"), "primitive", warn)
+        set_menu(tint, "class", "primitive")
         tint.parmTuple("color").set(colour)
         frame.setInput(axis, tint)
     copies = sub.createNode("copytopoints::2.0", "guide_frames")
-    copies.setInput(0, frame)
-    copies.setInput(1, to_points)
+    connect(copies, [frame, to_points])
     nothing = sub.createNode("null", "no_guides")
-    guides = sub.createNode("switch", "switch_guides")  # Guide Scale 0 draws nothing
-    guides.setInput(0, nothing)
-    guides.setInput(1, copies)
-    guides.parm("input").setExpression('ch("../guidescale") > 0', hou.exprLanguage.Hscript)
+    guides = switch(sub, "switch_guides", [nothing, copies], 'ch("../guidescale") > 0')  # Guide Scale 0 draws nothing
     sub.createNode("null", "GUIDES").setInput(0, guides)
 
-    glow = sub.createNode("attribwrangle", "glow_lines")
-    glow.setInput(0, lines)
-    glow.setInput(1, stash)
-    glow.parm("class").set("primitive")
-    glow.parm("snippet").set(GLOW_VEX)
+    glow = wrangle(sub, "glow_lines", [lines, stash], GLOW_VEX, run_over="primitive")
     sub.createNode("null", "GLOW").setInput(0, glow)
 
     # The selector picks lines, and a pick of a line's point or edge finds its number on the points too.
@@ -801,8 +788,8 @@ def build_network(sub, rows):
     check = sub.createNode("error", "warn_if_no_constraints")
     check.setInput(0, index)
     check.parm("errormsg1").set("No Constraint Geometry")
-    b3d_hda.set_token(check.parm("severity1"), "warn", warn)
-    check.parm("enable1").setExpression("nprims(-1) < 1", hou.exprLanguage.Hscript)
+    set_menu(check, "severity1", "warn")
+    set_parm(check, "enable1", expr="nprims(-1) < 1")
     check.addSpareParmTuple(hou.StringParmTemplate(
         "spare_input0", "Spare Input 0", 1, string_type=hou.stringParmType.NodeReference,
         help="The geometry the expression reads as input -1.", tags={"opfilter": "!!SOP!!", "oprelative": "."}))
@@ -810,52 +797,25 @@ def build_network(sub, rows):
 
     # Filter by Pieces: SideFX's RBD Group Constraints makes the group of the constraints between the
     # pieces. Its output 1 is the constraint geometry with the group.
-    picked = check
-    try:
-        grouper = sub.createNode("rbdgroupconstraints", "group_constraints")
-    except hou.OperationFailed:
-        warn("the rbdgroupconstraints node does not exist: Filter by Pieces will not work")
-    else:
-        grouper.setInput(0, geo_in)
-        grouper.setInput(1, check)
-        grouper.setInput(2, proxy_in)
-        for parm, expr in (("inputgroup", 'chs("../constraintgroup")'), ("usegroups", 'ch("../usegroups")'),
-                           ("group1", 'chs("../group1")'), ("group2", 'chs("../group2")')):
-            if grouper.parm(parm) is None:
-                warn(f"{grouper.path()} has no {parm}: Filter by Pieces may not work")
-            else:
-                grouper.parm(parm).setExpression(expr, hou.exprLanguage.Hscript)
-        if grouper.parm("group") is not None:
-            grouper.parm("group").set(GROUP_ATTRIB)
-        picked = sub.createNode("switch", "pick_constraints")
-        picked.setInput(0, check)
-        picked.setInput(1, grouper, 1)
-        picked.parm("input").setExpression('ch("../groupfromgeo")', hou.exprLanguage.Hscript)
+    grouper = b3d_hda.create(sub, "rbdgroupconstraints", "group_constraints")
+    connect(grouper, [geo_in, check, proxy_in])
+    for parm, expr in (("inputgroup", 'chs("../constraintgroup")'), ("usegroups", 'ch("../usegroups")'),
+                       ("group1", 'chs("../group1")'), ("group2", 'chs("../group2")')):
+        set_parm(grouper, parm, expr=expr)
+    set_parm(grouper, "group", GROUP_ATTRIB)
+    picked = switch(sub, "pick_constraints", [check, (grouper, 1)], 'ch("../groupfromgeo")')
 
     creating_vex, setting_vex = wrangle_vex(rows)
-    creator = sub.createNode("attribwrangle", "create_settings")
-    creator.setInput(0, picked)
-    creator.parm("class").set("detail")
-    creator.parm("snippet").set(creating_vex)
-    setter = sub.createNode("attribwrangle", "set_properties")
-    setter.setInput(0, creator)
-    setter.setInput(1, geo_in)  # the pieces a scaling attribute can come from
-    setter.setInput(2, proxy_in)
-    setter.parm("class").set("primitive")
-    setter.parm("group").setExpression(f'ifs(ch("../groupfromgeo"), "{GROUP_ATTRIB}", chs("../constraintgroup"))',
-                                       hou.exprLanguage.Hscript)
-    b3d_hda.set_token(setter.parm("grouptype"), "prims", warn)
-    setter.parm("snippet").set(setting_vex)
+    creator = wrangle(sub, "create_settings", [picked], creating_vex, run_over="detail")
+    # (The pieces on its other inputs: a scaling attribute can come from them.)
+    setter = wrangle(sub, "set_properties", [creator, geo_in, proxy_in], setting_vex, run_over="primitive")
+    set_parm(setter, "group", expr=GROUP_EXPR)
+    set_menu(setter, "grouptype", "prims")
     # Use VEXpressions: the snippet of the type in Constraint Type, run over the constraints in the group after the
     # settings, when that type's toggle is on (a Switch passes the settings straight through otherwise).
-    vexer = sub.createNode("attribwrangle", "run_vexpressions")
-    vexer.setInput(0, setter)
-    vexer.setInput(1, geo_in)
-    vexer.setInput(2, proxy_in)
-    vexer.parm("class").set("primitive")
-    vexer.parm("group").setExpression(f'ifs(ch("../groupfromgeo"), "{GROUP_ATTRIB}", chs("../constraintgroup"))',
-                                      hou.exprLanguage.Hscript)
-    b3d_hda.set_token(vexer.parm("grouptype"), "prims", warn)
+    vexer = wrangle(sub, "run_vexpressions", [setter, geo_in, proxy_in], "", run_over="primitive")
+    set_parm(vexer, "group", expr=GROUP_EXPR)
+    set_menu(vexer, "grouptype", "prims")
     snippet, enabled = '""', "0"
     with_settings = {r[4] for r in rows if r[4] >= 0}  # the types that have a folder, so a VEXpression (Filter has none)
     for i in reversed(range(len(JOINT_TYPES))):
@@ -864,44 +824,30 @@ def build_network(sub, rows):
         name = JOINT_TYPES[i][0]
         snippet = f'ifs(ch("../constrainttype") == {i}, chs("../{name}_localexpression"), {snippet})'
         enabled = f'if(ch("../constrainttype") == {i}, ch("../{name}_uselocalproperties"), {enabled})'
-    vexer.parm("snippet").setExpression(snippet, hou.exprLanguage.Hscript)
-    use_vex = sub.createNode("switch", "switch_vexpressions")
-    use_vex.setInput(0, setter)
-    use_vex.setInput(1, vexer)
-    use_vex.parm("input").setExpression(enabled, hou.exprLanguage.Hscript)
+    set_parm(vexer, "snippet", expr=snippet)
+    use_vex = switch(sub, "switch_vexpressions", [setter, vexer], enabled)
     # The viewport edits (the node's stash: one point per edited line) go on top of what the settings write.
     stash = sub.createNode("stash", "stash")
     stash.parm("stash").set(sub.parm("stash"))
     # Only while something is edited (the stash has points): the attributes the edits write, then the wrangle over the
     # lines, as RBD Constraint Properties' copy_motors, then the lines without any of it otherwise.
-    point_attribs = b3d_hda.attribute_create(sub, "edit_point_attribs", [("orient", "float", None)], warn, write=False)
+    point_attribs = b3d_hda.attribute_create(sub, "edit_point_attribs", [("orient", "float", None)], write=False)
     point_attribs.setInput(0, use_vex)
     point_attribs.parm("size1").set(4)
     for c, value in enumerate((0.0, 0.0, 0.0, 1.0), 1):
         point_attribs.parm(f"default1v{c}").set(value)
-    b3d_hda.set_token(point_attribs.parm("typeinfo1"), "quaternion", warn)
+    set_menu(point_attribs, "typeinfo1", "quaternion")
     line_attribs = b3d_hda.attribute_create(sub, "edit_line_attribs", [("enable_motor", "int", None),
                                                                       ("motor_velocity", "vector", None)],
-                                            warn, cls="primitive", write=False)
+                                            cls="primitive", write=False)
     line_attribs.setInput(0, point_attribs)
     line_attribs.parm("default1v1").set(-1)
     for c, value in enumerate((float(UNSET_FLOAT), 0.0, 0.0), 1):
         line_attribs.parm(f"default2v{c}").set(value)
-    apply_edits = sub.createNode("attribwrangle", "apply_edits")
-    apply_edits.setInput(0, line_attribs)
-    apply_edits.setInput(1, stash)
-    apply_edits.parm("class").set("primitive")
-    apply_edits.parm("snippet").set(APPLY_EDITS_VEX)
-    edits = sub.createNode("switch", "switch_edits")
-    edits.setInput(0, use_vex)
-    edits.setInput(1, apply_edits)
-    edits.parm("input").setExpression(
-        'npoints("../stash") > 0', hou.exprLanguage.Hscript)
+    apply_edits = wrangle(sub, "apply_edits", [line_attribs, stash], APPLY_EDITS_VEX, run_over="primitive")
+    edits = switch(sub, "switch_edits", [use_vex, apply_edits], 'npoints("../stash") > 0')
     # A wrangle, not a Group Delete: that warns on every cook while the group does not exist (Filter by Pieces off).
-    strip = sub.createNode("attribwrangle", "strip_group")
-    strip.setInput(0, edits)
-    strip.parm("class").set("detail")
-    strip.parm("snippet").set(f'removeprimgroup(0, "{GROUP_ATTRIB}");')
+    strip = wrangle(sub, "strip_group", [edits], f'removeprimgroup(0, "{GROUP_ATTRIB}");', run_over="detail")
     strip_index = sub.createNode("attribdelete", "strip_index")
     strip_index.setInput(0, strip)
     strip_index.parm("primdel").set(INDEX_ATTRIB)
@@ -939,23 +885,24 @@ def build(out_path):
     definition.setParmTemplateGroup(ui(common, per_type))
     definition.setMaxNumOutputs(len(LABELS))
     definition.setIcon(ICON)
-    b3d_hda.set_tab_submenu(definition, warn)
+    b3d_hda.set_tab_submenu(definition)
     b3d_hda.add_python_module(definition)
     b3d_hda.add_viewer_state(definition, STATE_NAME, STATE_FILE)
-    b3d_hda.set_message_nodes(asset, MESSAGE_NODES, warn)
+    b3d_hda.set_message_nodes(asset, MESSAGE_NODES)
     definition.setComment("Sets Box3D constraint settings as primitive attributes on the constraints in a "
                           "group, like RBD Constraint Properties.")
     definition.addSection("Help", HELP_CARD)  # the help card (F1 on the node)
     definition.updateFromNode(asset)
     definition.save(out_path, asset)
-    b3d_hda.edit_dialog_script(definition, LABELS, LABELS, warn)  # labels last, saved without the node (see make_solver_sop.py)
+    # Labels last, saved without the node (see make_solver_sop.py).
+    b3d_hda.edit_dialog_script(definition, LABELS, LABELS)
     definition.save(out_path)
 
-    probe(out_path)
+    check(out_path)
     print(f"Box3D Constraint Properties asset: {os.path.normpath(out_path)}")
 
 
-def probe(out_path):
+def check(out_path):
     """On a fresh instance: two Revolute lines, the first in a group. Ticking Stiffness (7) and Enable
     Spring on the Revolute folder and the constraint name writes them on that line only, the other keeps
     the "not set" values."""
@@ -963,9 +910,8 @@ def probe(out_path):
     geo = hou.node("/obj").createNode("geo", "probe_geo")
     for child in geo.children():
         child.destroy()
-    lines = geo.createNode("attribwrangle", "lines")
-    lines.parm("class").set("detail")
-    lines.parm("snippet").set(
+    lines = wrangle(
+        geo, "lines", [],
         'for (int i = 0; i < 2; i++) {\n'
         'int a = addpoint(0, set(i, 0, 0));\n'
         'int b = addpoint(0, set(i, 1, 0));\n'
@@ -973,7 +919,7 @@ def probe(out_path):
         'if (!hasprimattrib(0, "constraint_name")) addprimattrib(0, "constraint_name", "");\n'
         'setprimattrib(0, "constraint_name", pr, "Revolute");\n'
         'if (i == 0) setprimgroup(0, "chosen", pr, 1);\n'
-        '}')
+        '}', run_over="detail")
     cfg = geo.createNode(TYPE_NAME, "probe")
     cfg.setInput(1, lines)
     wanted = (("action", 0), ("constraintgroup", "chosen"), ("doconstrainttype", 1), ("constrainttype", 2),
@@ -981,25 +927,18 @@ def probe(out_path):
               ("revolute_stiffness", 7.0), ("addrevolute_enable_spring", 1), ("revolute_enable_spring", 1),
               ("doconstraintname", 1), ("constraintname", "Weld"))
     for n, v in wanted:
-        if cfg.parm(n) is None:
-            warn(f"the asset has no {n} parameter")
-            geo.destroy()
-            return
-        cfg.parm(n).set(v)
+        set_parm(cfg, n, v)
     g = cfg.geometry(1)
-    if g is None or g.findPrimAttrib("stiffness") is None:
-        warn("probe: the constraint output has no stiffness attribute")
-        geo.destroy()
-        return
+    expect(g is not None and g.findPrimAttrib("stiffness") is not None,
+           "check: the constraint output has no stiffness attribute")
     prims = g.prims()
     got = [(round(p.attribValue("stiffness"), 3), p.attribValue("enable_spring"), p.attribValue("constraint_name"))
            for p in prims]
-    unset = prims[1].attribValue("stiffness") <= -3.0e38 and prims[1].attribValue("enable_spring") < 0
-    if (len(got) != 2 or got[0] != (7.0, 1, "Weld") or not unset or got[1][2] != "Revolute"):
-        warn(f"probe: (stiffness, enable_spring, constraint_name) per line {got}, expected the first "
-             "(7, 1, Weld) and the second not set (stiffness below -3e38, enable_spring -1, Revolute)")
-    if g.findPrimGroup(GROUP_ATTRIB) is not None:
-        warn("probe: the temporary group reached the output")
+    expect(len(got) == 2 and got[0] == (7.0, 1, "Weld") and got[1][2] == "Revolute"
+           and prims[1].attribValue("stiffness") <= -3.0e38 and prims[1].attribValue("enable_spring") < 0,
+           f"check: (stiffness, enable_spring, constraint_name) per line {got}, expected the first "
+           "(7, 1, Weld) and the second not set (stiffness below -3e38, enable_spring -1, Revolute)")
+    expect(g.findPrimGroup(GROUP_ATTRIB) is None, "check: the temporary group reached the output")
     geo.destroy()
 
 

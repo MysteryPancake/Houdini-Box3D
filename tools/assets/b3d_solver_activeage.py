@@ -15,16 +15,13 @@ every step.
 
 import hou
 
-import b3d_hda
+from b3d_hda import attribute_create, set_menu, set_named, set_parm, switch, wrangle
 from b3d_solver_common import (
     ADD_ACTIVE_AGE,
     create,
     ENABLE_AGING,
     JUST_ACTIVATED,
     JUST_ACTIVATED_TYPE,
-    set_menu,
-    set_named,
-    warn,
 )
 
 ACTIVE_AGE_ATTRIB = "active_age"
@@ -115,67 +112,43 @@ def active_age_templates():
 def build_age_sop(sub, upstream):
     """The pieces with an `age` of 0 where they have none (a Switch, used while Enable Aging is on). Returns the
     Switch."""
-    create_age = b3d_hda.attribute_create(sub, AGE_SOP, [("age", "float", None)], warn, write=False)
+    create_age = attribute_create(sub, AGE_SOP, [("age", "float", None)], write=False)
     create_age.setInput(0, upstream)
-    switch = create(sub, "switch", AGE_SWITCH)
-    switch.setInput(0, upstream)
-    switch.setInput(1, create_age)
-    switch.parm("input").setExpression(f'ch("../{ENABLE_AGING}")', hou.exprLanguage.Hscript)
-    return switch
+    return switch(sub, AGE_SWITCH, [upstream, create_age], f'ch("../{ENABLE_AGING}")')
 
 
 def build_constraint_age_sop(sub, upstream):
     """The constraints with an `age` of 0 where they have none, as RBD Bullet Solver's second Attribute Create (a
-    Switch, used while Enable Aging is on). Returns the Switch."""
-    create_age = b3d_hda.attribute_create(sub, CONSTRAINT_AGE_SOP, [("age", "float", None)], warn, cls="primitive",
-                                          write=False)
+    Switch, used while Enable Aging is on), then numbered. Returns the wrangle that numbers them."""
+    create_age = attribute_create(sub, CONSTRAINT_AGE_SOP, [("age", "float", None)], cls="primitive", write=False)
     create_age.setInput(0, upstream)
-    switch = create(sub, "switch", CONSTRAINT_AGE_SWITCH)
-    switch.setInput(0, upstream)
-    switch.setInput(1, create_age)
-    switch.parm("input").setExpression(f'ch("../{ENABLE_AGING}")', hou.exprLanguage.Hscript)
+    aged = switch(sub, CONSTRAINT_AGE_SWITCH, [upstream, create_age], f'ch("../{ENABLE_AGING}")')
     # Each constraint's number, as RBD Bullet Solver's store_primid: the break step finds it again in the live input.
-    primid = create(sub, "attribwrangle", PRIMID_SOP)
-    primid.setInput(0, switch)
-    primid.parm("class").set("primitive")
-    primid.parm("snippet").set("i@__primid = i@primnum;")
-    return primid
+    return wrangle(sub, PRIMID_SOP, [aged], "i@__primid = i@primnum;", run_over="primitive")
 
 
 def build_active_age_sop(sub, upstream):
     """The SOP stage in front of the DOP network (a Switch, used while Enable Aging and Add Active Age Attribute are
     on). Returns the Switch."""
-    prepare = create(sub, "attribwrangle", f"{ACTIVE_AGE_SOP}_prepare")
-    prepare.setInput(0, upstream)
-    prepare.parm("class").set("detail")
-    prepare.parm("snippet").set(SOP_PREPARE_VEX)
-    first = create(sub, "attribwrangle", ACTIVE_AGE_SOP)
-    first.setInput(0, prepare)
-    first.parm("class").set("point")
-    first.parm("snippet").set(SOP_VEX)
-    switch = create(sub, "switch", ACTIVE_AGE_SWITCH)
-    switch.setInput(0, upstream)
-    switch.setInput(1, first)
-    switch.parm("input").setExpression(f'ch("../{ENABLE_AGING}") * ch("../{ADD_ACTIVE_AGE}")',
-                                       hou.exprLanguage.Hscript)
-    return switch
+    prepare = wrangle(sub, f"{ACTIVE_AGE_SOP}_prepare", [upstream], SOP_PREPARE_VEX, run_over="detail")
+    first = wrangle(sub, ACTIVE_AGE_SOP, [prepare], SOP_VEX)
+    return switch(sub, ACTIVE_AGE_SWITCH, [upstream, first], f'ch("../{ENABLE_AGING}") * ch("../{ADD_ACTIVE_AGE}")')
 
 
 def build_active_age_dop(dopnet, object_name):
     """The Geometry Wrangle DOP over the pieces and the Enable Solver DOP in front of it (the node to wire into the
     Multiple Solver)."""
-    wrangle = create(dopnet, "geometrywrangle", ACTIVE_AGE_WRANGLE)
-    set_named(wrangle, "bindclass", 2)  # points
-    set_menu(wrangle, "bindinputmenu1", "self")  # the VEX's input 0 is the object's own geometry, as RBD's
-    wrangle.addSpareParmTuple(hou.StringParmTemplate("justactivatedgroup", "Just Activated", 1))
-    wrangle.addSpareParmTuple(hou.IntParmTemplate("type", "Type", 1))
-    rel = wrangle.relativePathTo(dopnet.parent())
-    wrangle.parm("justactivatedgroup").set(f'`chs("{rel}/{JUST_ACTIVATED}")`')
-    wrangle.parm("type").setExpression(f'ch("{rel}/{JUST_ACTIVATED_TYPE}")', hou.exprLanguage.Hscript)
-    wrangle.parm("snippet").set(DOP_VEX)
+    update = create(dopnet, "geometrywrangle", ACTIVE_AGE_WRANGLE)
+    set_named(update, "bindclass", 2)  # points
+    set_menu(update, "bindinputmenu1", "self")  # the VEX's input 0 is the object's own geometry, as RBD's
+    update.addSpareParmTuple(hou.StringParmTemplate("justactivatedgroup", "Just Activated", 1))
+    update.addSpareParmTuple(hou.IntParmTemplate("type", "Type", 1))
+    rel = update.relativePathTo(dopnet.parent())
+    update.parm("justactivatedgroup").set(f'`chs("{rel}/{JUST_ACTIVATED}")`')
+    set_parm(update, "type", expr=f'ch("{rel}/{JUST_ACTIVATED_TYPE}")')
+    update.parm("snippet").set(DOP_VEX)
     enable = create(dopnet, "enablesolver", ACTIVE_AGE_ENABLE)
     set_named(enable, "group", object_name)  # the pieces only, not the collider
-    enable.setInput(0, wrangle)
-    enable.parm("enable").setExpression(
-        f'ch("{rel}/{ENABLE_AGING}") * ch("{rel}/{ADD_ACTIVE_AGE}")', hou.exprLanguage.Hscript)
+    enable.setInput(0, update)
+    set_parm(enable, "enable", expr=f'ch("{rel}/{ENABLE_AGING}") * ch("{rel}/{ADD_ACTIVE_AGE}")')
     return enable

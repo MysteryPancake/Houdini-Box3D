@@ -3,12 +3,12 @@
 import hou
 
 import b3d_hda
-from b3d_hda import labels
+from b3d_hda import connect, find_parm, set_menu, set_named, set_parm, switch
 from b3d_solver_activeage import build_active_age_dop
 from b3d_solver_emit import build_emission, emission_objects
 from b3d_solver_updates import build_constraint_updates
 from b3d_notes import fit_note
-from b3d_solver_ground import build_ground_dops, setp
+from b3d_solver_ground import build_ground_dops
 from b3d_solver_common import (
     COLLISION_SOURCE,
     COLLISION_TYPE,
@@ -31,13 +31,9 @@ from b3d_solver_common import (
     RELATIONSHIPS,
     BODY_KINEMATIC,
     BODY_STATIC,
-    set_menu,
-    set_named,
     STATIC_DATA,
     STATIC_NULL,
-    switch_on_context_geo,
     USE_COLLISIONS,
-    warn,
 )
 
 
@@ -60,23 +56,11 @@ def animate_collision(collision):
     (the Packed Object's SourceObject data, followSourceSops); Deforming reads the whole SOP every step (Overwrite
     Attributes from SOP and Read SOP Every Step), as the shapes change. All are the Packed Object's own parameters:
     the nested asset stays locked."""
-    kind = collision.parm("initialstate")
-    if kind is None:
-        warn(f"{collision.path()} has no Initial Object Type: its Body Type may be ignored")
-    else:
-        kind.set("custom")  # Body Type below is ours
-    p = collision.parm("bodytype")
-    if p is None:
-        warn(f"{collision.path()} has no Body Type; its parameters: {labels(collision)}")
-    else:
-        b3d_hda.menu_token_expr(p, f'ch("../../{COLLISION_TYPE}") > 0', BODY_KINEMATIC, BODY_STATIC, warn)
-    deforming = f'ch("../../{COLLISION_TYPE}") == 2'
+    set_parm(collision, "initialstate", "custom")  # Body Type below is ours
+    b3d_hda.menu_token_expr(find_parm(collision, "bodytype"), f'ch("../../{COLLISION_TYPE}") > 0', BODY_KINEMATIC,
+                            BODY_STATIC)
     for name in (OVERWRITE_FROM_SOP, "reimportsop"):
-        parm = collision.parm(name)
-        if parm is None:
-            warn(f"{collision.path()} has no {name}: a deforming collision cannot follow its SOP")
-        else:
-            parm.setExpression(deforming, hou.exprLanguage.Hscript)
+        set_parm(collision, name, expr=f'ch("../../{COLLISION_TYPE}") == 2')
 
 
 def build_dops(dopnet):
@@ -94,16 +78,13 @@ def build_dops(dopnet):
     # a height field a height field), static. Only Deforming rebuilds it every step. A Box3D Data after it takes
     # the collider's Material settings.
     static = create(dopnet, "staticobject", "collision_static")
-    setp(static, "object_name", "collision")
-    setp(static, "soppath", f"../../{STATIC_NULL}")
-    setp(static, "animategeo", expr=f'ch("../../{COLLISION_TYPE}") == 2')
+    set_parm(static, "object_name", "collision")
+    set_parm(static, "soppath", f"../../{STATIC_NULL}")
+    set_parm(static, "animategeo", expr=f'ch("../../{COLLISION_TYPE}") == 2')
     static_data = create(dopnet, "box3d_data", STATIC_DATA)
     static_data.setInput(0, static)
-    b3d_hda.set_operations(static_data, "initial", warn)
-    collider = create(dopnet, "switch", "collision_source")
-    collider.setInput(0, collision)
-    collider.setInput(1, static_data)
-    setp(collider, "input", expr=f'ch("../../{COLLISION_SOURCE}")')
+    b3d_hda.set_operations(static_data, "initial")
+    collider = switch(dopnet, "collision_source", [collision, static_data], f'ch("../../{COLLISION_SOURCE}")')
 
     # Constraints: every supported relationship, the network from the second context geometry,
     # attached to the pieces object as its ConstraintGeometry (as RBD Bullet Solver does), so the
@@ -115,63 +96,44 @@ def build_dops(dopnet):
     # A Switch's inputs close up when input 0 is empty, so the "off" input is a Null: input 1 is the relationship.
     no_relationship = create(dopnet, "null", "no_relationship")
     for type_names, name in RELATIONSHIPS:
-        try:
-            rel = create(dopnet, type_names, name)
-        except RuntimeError as e:
-            warn(f"{e}; constraints of that type will not work in the Box3D Solver SOP")
-            continue
-        enable = create(dopnet, "switch", f"switch_use_{name}")
-        enable.setInput(0, no_relationship)
-        enable.setInput(1, rel)
-        enable.parm("input").setExpression(f'ch("../../use{name}")', hou.exprLanguage.Hscript)
-        rels.append(enable)
+        rel = create(dopnet, type_names, name)
+        rels.append(switch(dopnet, f"switch_use_{name}", [no_relationship, rel], f'ch("../../use{name}")'))
     rel_merge = create(dopnet, "merge", "relationships")
-    for i, r in enumerate(rels):
-        rel_merge.setInput(i, r)
+    connect(rel_merge, rels)
     # What a Constraint Network DOP does with Attach Internal Constraints to Object, without its Modify Data, which
     # sets two options we never read on the ConstraintGeometry every step and so copies the whole network each step
     # under the simulation cache: a SOP Geometry DOP named ConstraintGeometry, the relationships attached as its data.
     network = create(dopnet, "sopgeo", "constraint_geometry")
-    network.setInput(0, pieces)
-    network.setInput(1, rel_merge)
+    connect(network, [pieces, rel_merge])
     set_named(network, "dataname", "ConstraintGeometry")
-    setp(network, "soppath", expr=f'dopcontextgeo(".", {DOP_CONSTRAINTS})')
+    set_parm(network, "soppath", expr=f'dopcontextgeo(".", {DOP_CONSTRAINTS})')
     # Reload from SOPs is Overwrite with SOP (Set Always), off by default (Set Initial), as RBD Bullet Solver's: the
     # constraints are read once, so an attribute that changes on the input afterwards only reaches the simulation
     # through Update from Input or Enable Attribute Update from SOPs. Never while emitting (as RBD Bullet Solver's):
     # reading the input again drops the emitted constraints. The asset greys the toggle out then, but one already on
     # would still apply.
-    setp(network, "defaultparmop", expr=f'ch("../../{CONSTRAINT_RELOAD}") && !ch("../../{EMIT}")')
-    constrained = create(dopnet, "switch", "use_constraints")
-    constrained.setInput(0, pieces)
-    constrained.setInput(1, network)
-    switch_on_context_geo(constrained, DOP_CONSTRAINTS)
+    set_parm(network, "defaultparmop", expr=f'ch("../../{CONSTRAINT_RELOAD}") && !ch("../../{EMIT}")')
+    # Used while the network's constraints input has points (npoints(opinputpath("..", i)) > 0, as RBD Bullet Solver).
     # Also while the pieces have a `__pin`, with nothing wired into Constraints: the solver adds the pins' lines to the
     # ConstraintGeometry, whose Glue, Hard and Soft data make them into joints (RBD Bullet Solver's pin solver makes its
     # own ConstraintGeometry). And while Overwrite with SOP is on with something wired into Constraints: an input
     # emptied during the simulation has to replace the constraints read before, as RBD Bullet Solver's does. With
     # nothing wired there is no network, so sticky collisions warn instead of writing lines the next step drops.
-    constrained.parm("input").setExpression(
+    constrained = switch(
+        dopnet, "use_constraints", [pieces, network],
         f'npoints(opinputpath("..", {DOP_CONSTRAINTS})) > 0 || '
         f'haspointattrib(opinputpath("..", {DOP_PIECES}), "{PIN_ATTRIB}") || '
         f'(ch("../../{CONSTRAINT_RELOAD}") && !ch("../../{EMIT}") && '
-        f'strlen(opinputpath("../..", {CONSTRAINTS})) > 0)', hou.exprLanguage.Hscript)
+        f'strlen(opinputpath("../..", {CONSTRAINTS})) > 0)')
 
     both = create(dopnet, "merge", "pieces_and_collision")
-    both.setInput(0, constrained)
-    both.setInput(1, collider)
-    objects = create(dopnet, "switch", "use_collision")
-    objects.setInput(0, constrained)
-    objects.setInput(1, both)
-    p = objects.parm("input")
-    if p is None:
-        warn(f"{objects.path()} has no Select Input parameter")
-    else:  # Enable Collision Geometry on, and the collision input has points (as RBD Bullet Solver), or, as a
-        # Static Object, primitives (a height field has no points)
-        p.setExpression(
-            f'ch("../../{USE_COLLISIONS}") && if(ch("../../{COLLISION_SOURCE}"), '
-            f'nprims(opinputpath("..", {DOP_STATIC})) > 0, npoints(opinputpath("..", {DOP_COLLISION})) > 0)',
-            hou.exprLanguage.Hscript)
+    connect(both, [constrained, collider])
+    # Enable Collision Geometry on, and the collision input has points (as RBD Bullet Solver), or, as a Static Object,
+    # primitives (a height field has no points).
+    objects = switch(
+        dopnet, "use_collision", [constrained, both],
+        f'ch("../../{USE_COLLISIONS}") && if(ch("../../{COLLISION_SOURCE}"), '
+        f'nprims(opinputpath("..", {DOP_STATIC})) > 0, npoints(opinputpath("..", {DOP_COLLISION})) > 0)')
 
     # Forces: a FORCES subnet (the asset's dive target) with PRESOLVE and POSTSOLVE outputs, run by
     # a Multiple Solver around the Box3D Solver: PRESOLVE, Box3D Solver, POSTSOLVE. POP forces
@@ -186,13 +148,12 @@ def build_dops(dopnet):
     # Emit RBDs: the new pieces join before the step with Solve on Creation Frame (so forces act on them too), else
     # after it (b3d_solver_emit.py).
     emit_before, emit_after = build_emission(dopnet)
-    for i, (node, out) in enumerate([
-            (with_ground, 0), (emit_before, 0), (forces, FORCES_OUTPUTS.index("PRESOLVE")), (solver, 0),
-            (forces, FORCES_OUTPUTS.index("POSTSOLVE")),
-            (build_active_age_dop(dopnet, "pieces"), 0),  # Add Active Age Attribute, Just Activated
-            (emit_after, 0),
-            (build_constraint_updates(dopnet), 0)]):  # Enable Attribute Update from SOPs
-        multi.setInput(i, node, out)
+    connect(multi, [
+        with_ground, emit_before, (forces, FORCES_OUTPUTS.index("PRESOLVE")), solver,
+        (forces, FORCES_OUTPUTS.index("POSTSOLVE")),
+        build_active_age_dop(dopnet, "pieces"),  # Add Active Age Attribute, Just Activated
+        emit_after,
+        build_constraint_updates(dopnet)])  # Enable Attribute Update from SOPs
     out = create(dopnet, "output", "output")
     out.setInput(0, multi)
     out.setDisplayFlag(True)
@@ -215,10 +176,7 @@ def build_forces(dopnet):
     for i, name in enumerate(FORCES_OUTPUTS):
         out = create(forces, SUBNET_OUTPUT_TYPE, name)
         outs.append(out)
-        if out.parm("outputidx") is None:
-            warn(f"{out.path()} has no Output Index: FORCES outputs are not set")
-            continue
-        out.parm("outputidx").set(i)
+        set_parm(out, "outputidx", i)
     layout_forces(forces, outs)
     return forces
 
