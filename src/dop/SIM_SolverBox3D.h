@@ -20,11 +20,13 @@
 class SIM_Box3DWorld;
 class SIM_Guide;
 class SIM_Engine;
+struct Box3DSharedState;
 struct StepProgress;
 namespace box3dsolver
 {
 class Diagnostics;
-}
+struct PointForceCarry;
+} // namespace box3dsolver
 class SIM_Object;
 class SIM_ObjectArray;
 
@@ -126,6 +128,26 @@ private:
 	// The step itself; solveObjectsSubclass runs it inside UTisolate.
 	SIM_Result solveStep( SIM_ObjectArray& allObjects, SIM_ObjectArray& newobjects, const SIM_Time& timestep,
 						  SIM_Engine& engine );
+
+	// solveStep's parts, in order. The state this step continues from: the cached
+	// world's, or a fresh world's when that one is of no use. Null (with a node
+	// error): Box3D could not create one.
+	Box3DSharedState* continuedState( SIM_Box3DWorld& worldData, SIM_ObjectArray& objects,
+									  const b3dop::WorldSettings& tuning, double now, double dt );
+	// The scene as it is now into the world. False if the user cancelled (Escape).
+	bool syncStep( SIM_Box3DWorld& worldData, Box3DSharedState& st, SIM_ObjectArray& objects,
+				   const b3dop::WorldSettings& tuning, double now, double dt, StepProgress& progress );
+	// What is driven, broken or refreshed once per frame before Box3D steps: the
+	// joints, the glue, the motion limits, the sticky points and pins.
+	void prepareStep( Box3DSharedState& st, SIM_ObjectArray& objects );
+	// The frame's Box3D steps (Substeps).
+	void runSubsteps( Box3DSharedState& st, SIM_ObjectArray& objects );
+	// The forces of one Box3D step of `dt`. `carry`: across a frame's steps, else null.
+	void applyForces( Box3DSharedState& st, SIM_ObjectArray& objects, float dt, box3dsolver::PointForceCarry* carry );
+	void exportResults( SIM_Box3DWorld& worldData, Box3DSharedState& st, SIM_ObjectArray& objects );
+	void updateConstraintStates( Box3DSharedState& st, SIM_ObjectArray& objects );
+	void recordContacts( Box3DSharedState& st, SIM_ObjectArray& objects, double time );
+	void updatePoints( Box3DSharedState& st, SIM_ObjectArray& objects, double dt );
 
 	b3dop::WorldSettings currentWorldSettings() const;
 	// The parameters and times a step is run with (Box3DStepOptions): `now` and `dt` are the step's.

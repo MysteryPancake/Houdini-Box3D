@@ -50,6 +50,55 @@ namespace
 // Performance Monitor shows {Category} with {Stage} below it. A plain "A/B" or
 // "A/{B}" gives unbalanced braces.
 
+// Calls `f` when the scope ends, however it ends.
+template <typename F> struct OnExit
+{
+	F f;
+	~OnExit()
+	{
+		f();
+	}
+};
+template <typename F> OnExit( F ) -> OnExit<F>;
+
+// The objects of this step. Objects created this timestep keep their initial
+// state unless their object node has Solve On Creation Frame on: the others are
+// left out of the whole step (no body, no write-back) and are solved from the
+// next one. Works whether or not `newobjects` is also part of `allObjects`.
+void gatherObjects( const SIM_ObjectArray& allObjects, const SIM_ObjectArray& newobjects, SIM_ObjectArray& objects )
+{
+	std::unordered_set<int> waitIds; // new, not solved on their creation frame
+	for ( int i = 0; i < newobjects.entries(); ++i )
+		if ( !newobjects( i )->getSolveFirstFrame() )
+			waitIds.insert( newobjects( i )->getObjectId() );
+	std::unordered_set<int> kept;
+	for ( int i = 0; i < allObjects.entries(); ++i )
+		if ( waitIds.find( allObjects( i )->getObjectId() ) == waitIds.end() &&
+			 kept.insert( allObjects( i )->getObjectId() ).second )
+			objects.add( allObjects( i ) );
+	for ( int i = 0; i < newobjects.entries(); ++i )
+		if ( newobjects( i )->getSolveFirstFrame() && kept.insert( newobjects( i )->getObjectId() ).second )
+			objects.add( newobjects( i ) );
+}
+
+// Why the cached world cannot continue into this step. Empty: it can.
+std::string rebuildReason( Box3DSharedState* st, int workerCount, double now, double dt )
+{
+	if ( !st || !st->world.isValid() )
+		return "no valid world (first step, reset, or copied from empty)";
+	const std::lock_guard<std::mutex> lock( st->mutex );
+	// The pool is sized at creation; a rebuild only loses warm starting and
+	// sleep.
+	if ( st->world.settings().workerCount != workerCount )
+		return "thread count changed";
+	if ( st->canContinue( now, dt ) )
+		return {};
+	char reason[200];
+	std::snprintf( reason, sizeof( reason ), "stamp mismatch: stamped=%d stamp=%g now=%g dt=%g (now-stamp=%g)",
+				   static_cast<int>( st->stamped ), st->stampTime, now, dt, now - st->stampTime );
+	return reason;
+}
+
 // Steps the world inside an event of its own, so the profile shows the time of
 // Box3D's step apart from the plugin's own stages.
 void stepWorld( const SIM_Solver* solver, b3dop::Box3DWorld& world, float dt )
@@ -459,43 +508,19 @@ SIM_Solver::SIM_Result SIM_SolverBox3D::solveStep( SIM_ObjectArray& allObjects, 
 	// Start or end of the step: canContinue() does not care.
 	const double now = engine.getSimulationTime();
 	const double dt = timestep;
-
-	// Objects created this timestep keep their initial state unless their object
-	// node has Solve On Creation Frame on: the others are left out of the whole
-	// step (no body, no write-back) and are solved from the next one. Works
-	// whether or not `newobjects` is also part of `allObjects`.
-	std::unordered_set<int> waitIds; // new, not solved on their creation frame
-	for ( int i = 0; i < newobjects.entries(); ++i )
-		if ( !newobjects( i )->getSolveFirstFrame() )
-			waitIds.insert( newobjects( i )->getObjectId() );
 	SIM_ObjectArray objects;
-	std::unordered_set<int> kept;
-	for ( int i = 0; i < allObjects.entries(); ++i )
-		if ( waitIds.find( allObjects( i )->getObjectId() ) == waitIds.end() &&
-			 kept.insert( allObjects( i )->getObjectId() ).second )
-			objects.add( allObjects( i ) );
-	for ( int i = 0; i < newobjects.entries(); ++i )
-		if ( newobjects( i )->getSolveFirstFrame() && kept.insert( newobjects( i )->getObjectId() ).second )
-			objects.add( newobjects( i ) );
-
+	gatherObjects( allObjects, newobjects, objects );
 	if ( objects.entries() == 0 )
 		return SIM_SOLVER_SUCCESS;
 
 	// Box3D assertions logged during this solve (RelWithDebInfo builds; see
 	// Box3DWorld).
 	const int assertsBefore = b3dop::Box3DWorld::assertCount();
-	struct AssertReport
-	{
-		SIM_SolverBox3D& solver;
-		SIM_ObjectArray& objects;
-		int before;
-		~AssertReport()
-		{
-			Diagnostics asserts;
-			asserts.add( Warning::Box3DAssertion, b3dop::Box3DWorld::assertCount() - before );
-			solver.report( objects, asserts );
-		}
-	} assertReport{ *this, objects, assertsBefore };
+	const OnExit reportAsserts{ [&] {
+		Diagnostics asserts;
+		asserts.add( Warning::Box3DAssertion, b3dop::Box3DWorld::assertCount() - assertsBefore );
+		report( objects, asserts );
+	} };
 
 	// Escape (see StepProgress).
 	StepProgress progress;
@@ -510,308 +535,40 @@ SIM_Solver::SIM_Result SIM_SolverBox3D::solveStep( SIM_ObjectArray& allObjects, 
 		message( objects, "could not create world data", UT_ERROR_ABORT );
 		return SIM_SOLVER_FAIL;
 	}
-
 	// The solver parameters now. Animated ones reach the live world through
 	// applyTuning; only the thread count needs a new world.
 	const b3dop::WorldSettings tuning = currentWorldSettings();
-
-	// ---- is the cached world usable? ---------------------------------------
-	char reasonBuf[200];
-	const char* reason = nullptr;
-	{
-		Box3DSharedState* st = worldData->state();
-		if ( !st || !st->world.isValid() )
-		{
-			reason = "no valid world (first step, reset, or copied from empty)";
-		}
-		else
-		{
-			std::lock_guard<std::mutex> lock( st->mutex );
-			if ( st->world.settings().workerCount != tuning.workerCount )
-			{
-				// The pool is sized at creation; a rebuild only loses warm starting and
-				// sleep.
-				reason = "thread count changed";
-			}
-			else if ( !st->canContinue( now, dt ) )
-			{
-				std::snprintf( reasonBuf, sizeof( reasonBuf ),
-							   "stamp mismatch: stamped=%d stamp=%g now=%g dt=%g (now-stamp=%g)",
-							   static_cast<int>( st->stamped ), st->stampTime, now, dt, now - st->stampTime );
-				reason = reasonBuf;
-			}
-		}
-	}
-
-	// Performance Monitor: one solve event per stage (below), under the
-	// Pre-Solve, Stepping Simulation and Post-Solve categories (a "/" in the name
-	// nests). Each category also gets an empty event of its own where its phase
-	// starts: a nested name alone leaves {Category} without one, and Houdini
-	// 22.0.508 then crashed in FUSE_Performance::handleHipClearEvent on the next
-	// scene clear after a profile was recorded and the Performance Monitor closed.
-	{
-		UT_PerfMonAutoSolveEvent category( this, "Pre-Solve" );
-	}
-
-	// A failed rebuild leaves the old state in place, valid but from another
-	// time: never continue it.
-	if ( reason )
-	{
-		UT_PerfMonAutoSolveEvent perf( this, "Pre-Solve}/{Rebuilding World" );
-		if ( !createFreshWorld( *worldData, tuning, reason ) )
-		{
-			reportWorldCreationFailure( objects );
-			return SIM_SOLVER_FAIL;
-		}
-	}
-	Box3DSharedState* st = worldData->state();
-	if ( !st || !st->world.isValid() )
-	{
-		reportWorldCreationFailure( objects );
+	Box3DSharedState* st = continuedState( *worldData, objects, tuning, now, dt );
+	if ( !st )
 		return SIM_SOLVER_FAIL;
-	}
 
-	std::lock_guard<std::mutex> lock( st->mutex );
-
+	const std::lock_guard<std::mutex> lock( st->mutex );
 	// The step's warnings, shown when it ends however it ends (still under the lock).
 	st->diagnostics.clear();
-	struct WarningReport
-	{
-		SIM_SolverBox3D& solver;
-		SIM_ObjectArray& objects;
-		const Diagnostics& diagnostics;
-		~WarningReport()
-		{
-			solver.report( objects, diagnostics );
-		}
-	} warningReport{ *this, objects, st->diagnostics };
+	const OnExit reportWarnings{ [&] { report( objects, st->diagnostics ); } };
 
 	st->options = currentStepOptions( engine, now, dt );
-	st->writtenObjects.clear(); // before the step's first write (followSourceSops)
+	if ( !syncStep( *worldData, *st, objects, tuning, now, dt, progress ) )
 	{
-		UT_PerfMonAutoSolveEvent perf( this, "Pre-Solve}/{Updating Animated Objects" );
-		followSourceSops( *st, objects, now, dt, this );
-	}
-	if ( !b3dop::finite3( tuning.gravity ) )
-		message( objects, "Gravity is not a finite number; the previous gravity is kept" );
-	st->world.applyTuning( tuning ); // ignores non-finite gravity
-
-	// Cancelled mid-sync, or before the (uninterruptible) Box3D step: the world
-	// may be half updated, so no step may continue from it. Unstamped, the next
-	// solve that would have continued it builds a fresh world from its geometry
-	// instead.
-	auto cancel = [&]() {
+		// The world may be half updated, so no step may continue from it.
+		// Unstamped, the next solve that would have continued it builds a fresh
+		// world from its geometry instead.
 		st->stamped = false;
 		message( objects, "step cancelled", UT_ERROR_MESSAGE );
 		return SIM_SOLVER_FAIL;
-	};
-	if ( !syncFromGeometry( *worldData, objects, progress ) )
-		return cancel();
-	if ( progress.check() )
-		return cancel();
-	// Impacts and Glue's hits read Box3D's impulse events, made only while
-	// something wants them.
-	st->world.enableContactImpulseEvents( wantsImpacts( *st ) || !st->glue.nodes.empty() );
-
-	// Substeps: the frame is split into n whole Box3D steps of subDt, each with
-	// its own collision detection and Constraint Iterations. st->options.stepDt stays the
-	// whole frame's time: a kinematic target and a Glue's break force are per
-	// frame.
-	const int n = st->options.stepDt > 0.0f ? std::max( static_cast<int>( getSubsteps() ), 1 ) : 1;
-	const float subDt = st->options.stepDt / static_cast<float>( n );
-	{
-		UT_PerfMonAutoSolveEvent perf( this, "Pre-Solve}/{Updating Animated Objects" );
-		startSourceVelocities( *st ); // after the sync made their bodies
 	}
-	{
-		UT_PerfMonAutoSolveEvent perf( this, "Pre-Solve}/{Driving Joints" );
-		reaimJoints( *st );		  // joints whose anchors are together aim along their line
-		driveJointMotors( *st );  // Cone Twist motors toward this frame's targets
-		driveWorldAnchors( *st ); // world anchors that move, over the frame
-	}
-	{
-		// Bullet's order: the glue's estimates from the contacts as the frame
-		// begins, spread, and the bonds they put over their Strength broken
-		// before the steps. Before the motion limits, so the compounds and pieces
-		// a break makes get theirs this frame.
-		{
-			UT_PerfMonAutoSolveEvent perf( this, "Pre-Solve}/{Estimating Glue Breaks" );
-			estimateGlueBreaks( *st, this );
-		}
-		{
-			UT_PerfMonAutoSolveEvent perf( this, "Pre-Solve}/{Advancing Glue" );
-			advanceGlue( *st, st->options.stepDt, true );
-		}
-		breakGlueBeforeStep( *st, this );
-	}
-	{
-		UT_PerfMonAutoSolveEvent perf( this, "Pre-Solve}/{Updating Motion Limits" );
-		refreshMotion( *st, objects ); // drag, speed limit and wind attributes
-		refreshCompoundMotion( *st );  // ... combined for Glue as One Body
-		refreshAccelLimits( *st );	   // the bodies with accelmax / angaccelmax
-	}
-	{
-		UT_PerfMonAutoSolveEvent perf( this, "Pre-Solve}/{Updating Sticky Collisions" );
-		refreshSticky( *st ); // the points that ask for sticky collisions
-		refreshPins( *st );	  // ... and those with a `__pin`
-		beginSticky( *st, objects );
-	}
+	prepareStep( *st, objects );
 
 	// From here the step runs to the end (the write-back is quick), so the cached
 	// result is always a whole step.
-
-	// Box3D clears its move, joint and hit events and its forces at the start of
-	// every step, so a frame of several carries them across its steps. A frame of
-	// one has nothing to merge: its moves are read straight into st->moves, and
-	// its joints and impacts are read after the step.
-	const bool substepped = n > 1;
-	// Hit events: only the Impact Min Speed filter reads them.
-	const bool wantHits = st->world.settings().impactMinSpeed > 0.0f;
-	st->joints.beginFrame( substepped );
-	st->impacts.beginFrame( wantHits, substepped );
-	st->touch.beginFrame();
-	if ( substepped )
-		st->moves.clear();
-	st->moveSlots.clear();
-	// One step's move events: the frame's own when there is only one.
-	std::vector<b3dop::BodyMove>& events = substepped ? st->stepEvents : st->moves;
-	PointForceCarry carry;
-	const bool collectImpactHits = substepped && wantsImpacts( *st );
-	{
-		UT_PerfMonAutoSolveEvent category( this, "Stepping Simulation" );
-	}
-	for ( int i = 0; i < n; ++i )
-	{
-		// Force DOPs go into the bodies for one Box3D step only, so every step
-		// applies them again, the point forces (read and cleared by the first) from
-		// `carry`.
-		beginAccelLimits( *st );
-		if ( getUseForces() )
-		{
-			UT_PerfMonAutoSolveEvent perf( this, "Stepping Simulation}/{Applying Forces" );
-			carry.replay = i > 0;
-			const ForceStats fs =
-				applyExternalForces( *st, objects, getForcesWake(), subDt, this, substepped ? &carry : nullptr );
-			st->diagnostics.atLeast( Warning::NonFiniteForce, fs.nonFinite );
-		}
-		stepWorld( this, st->world, subDt );
-		// Before the glue reads them; appended across the frame's steps.
-		if ( wantHits )
-			st->world.updateHitEvents( i > 0 );
-		{
-			UT_PerfMonAutoSolveEvent e( this, "Stepping Simulation}/{Glue Hits" );
-			collectGlueHits( *st, this );
-		}
-		collectTouches( *st ); // every step's events: Box3D clears them
-		// Every step's contacts (one step's impulse is what counts), welded at once before the last step.
-		collectSticky( *st, objects, i + 1 < n, this );
-		{
-			UT_PerfMonAutoSolveEvent e( this, "Stepping Simulation}/{Reading Moves" );
-			st->world.getMoveEvents( events );
-			applyAccelLimits( *st, events, subDt );
-			applySpeedLimits( *st, events );
-		}
-		if ( !substepped )
-			break;
-		// A joint over its threshold must not hold through the frame's later steps:
-		// it is destroyed now and kept for jointsAfterStep (once each).
-		breakJointsInStep( *st );
-		// This step's contacts are impacts too (their impulses add up over the
-		// frame).
-		if ( collectImpactHits )
-		{
-			UT_PerfMonAutoSolveEvent e( this, "Stepping Simulation}/{Collecting Contacts" );
-			collectImpacts( *st, i > 0 );
-		}
-		// The last event of a body is its final pose (and its fell-asleep flag).
-		UT_PerfMonAutoSolveEvent e( this, "Stepping Simulation}/{Merging Moves" );
-		mergeMoveEvents( *st, events, st->moveSlots );
-	}
-	B3D_DEBUG_LOG_VERBOSE( "  step: %d contact(s) recycled", st->world.recycledContactCount() );
+	runSubsteps( *st, objects );
 	{
 		UT_PerfMonAutoSolveEvent category( this, "Post-Solve" );
 	}
-	{
-		UT_PerfMonAutoSolveEvent perf( this, "Post-Solve}/{Exporting Simulation Results" );
-		{
-			UT_PerfMonAutoSolveEvent e( this, "Post-Solve}/{Exporting Simulation Results}/{Compound Pieces" );
-			expandCompoundMoves( *st ); // the pieces of moved compounds
-		}
-		// Before the write-back, which finds a point by its id: new points of an object with solver-made ids have
-		// theirs now.
-		{
-			UT_PerfMonAutoSolveEvent e( this, "Post-Solve}/{Exporting Simulation Results}/{Writing Ids" );
-			writeAutoIds( *st, objects );
-		}
-		{
-			UT_PerfMonAutoSolveEvent e( this, "Post-Solve}/{Exporting Simulation Results}/{Writing Back" );
-			writeResultsBack( *worldData, objects );
-		}
-	}
-	{
-		UT_PerfMonAutoSolveEvent perf( this, "Post-Solve}/{Updating Constraint States" );
-		{
-			// The frame's hits make each bond's `impact` (no decay: that was
-			// before the steps).
-			UT_PerfMonAutoSolveEvent e( this, "Post-Solve}/{Updating Constraint States}/{Advancing Glue" );
-			advanceGlue( *st, 0.0f, false );
-		}
-		{
-			UT_PerfMonAutoSolveEvent e( this, "Post-Solve}/{Updating Constraint States}/{Writing Joints" );
-			if ( const int broke = jointsAfterStep( *st, objects, this ) )
-			{
-				B3D_DEBUG_LOG( "  joints: %d broke", broke );
-				st->sticky.countsKnown = false; // a sticky line that broke no longer counts
-			}
-		}
-		{
-			UT_PerfMonAutoSolveEvent e( this, "Post-Solve}/{Updating Constraint States}/{Writing Sticky Collisions" );
-			// The frame's Glue lines, made into joints by the next step's sync.
-			writeSticky( *st, objects );
-		}
-		{
-			UT_PerfMonAutoSolveEvent e( this, "Post-Solve}/{Updating Constraint States}/{Updating Pins" );
-			// The lines are made into joints by the next step's sync.
-			updatePins( *st, objects );
-		}
-	}
-	// Contacts are read before the queued point writes, aging and deletions.
-	{
-		UT_PerfMonAutoSolveEvent perf( this, "Post-Solve}/{Recording Impacts" );
-		recordImpacts( *st, objects, engine.getSimulationTime(), this );
-	}
-	{
-		UT_PerfMonAutoSolveEvent perf( this, "Post-Solve}/{Recording Touches" );
-		recordTouches( *st, objects );
-	}
-	// The contact points name their pieces by point number: before the deletions.
-	if ( getExportContacts() )
-	{
-		UT_PerfMonAutoSolveEvent perf( this, "Post-Solve}/{Exporting Contact Points" );
-		exportContactPoints( *st, objects );
-	}
-	else
-	{
-		removeContactPoints( objects );
-	}
-	{
-		UT_PerfMonAutoSolveEvent perf( this, "Post-Solve}/{Updating Points" );
-		{
-			UT_PerfMonAutoSolveEvent e( this, "Post-Solve}/{Updating Points}/{Writing Attributes" );
-			queueCompoundIds( *st );
-			clearMotionInputs( *st, objects );
-			writePointAttrs( *st, objects );
-		}
-		if ( getEnableAging() )
-		{
-			UT_PerfMonAutoSolveEvent e( this, "Post-Solve}/{Updating Points}/{Aging" );
-			ageObjects( *st, objects, static_cast<float>( dt ) );
-		}
-		{
-			UT_PerfMonAutoSolveEvent e( this, "Post-Solve}/{Updating Points}/{Deleting Dead Points" );
-			deleteDeadPoints( *st, objects );
-		}
-	}
+	exportResults( *worldData, *st, objects );
+	updateConstraintStates( *st, objects );
+	recordContacts( *st, objects, engine.getSimulationTime() );
+	updatePoints( *st, objects, dt );
 	if ( getExportShapes() )
 	{
 		UT_PerfMonAutoSolveEvent perf( this, "Post-Solve}/{Exporting Collision Shapes" );
@@ -831,6 +588,274 @@ SIM_Solver::SIM_Result SIM_SolverBox3D::solveStep( SIM_ObjectArray& allObjects, 
 		worldData->claimMemory();
 	}
 	return SIM_SOLVER_SUCCESS;
+}
+
+Box3DSharedState* SIM_SolverBox3D::continuedState( SIM_Box3DWorld& worldData, SIM_ObjectArray& objects,
+												   const b3dop::WorldSettings& tuning, double now, double dt )
+{
+	const std::string reason = rebuildReason( worldData.state(), tuning.workerCount, now, dt );
+
+	// Performance Monitor: one solve event per stage (below), under the
+	// Pre-Solve, Stepping Simulation and Post-Solve categories (a "/" in the name
+	// nests). Each category also gets an empty event of its own where its phase
+	// starts: a nested name alone leaves {Category} without one, and Houdini
+	// 22.0.508 then crashed in FUSE_Performance::handleHipClearEvent on the next
+	// scene clear after a profile was recorded and the Performance Monitor closed.
+	{
+		UT_PerfMonAutoSolveEvent category( this, "Pre-Solve" );
+	}
+
+	// A failed rebuild leaves the old state in place, valid but from another
+	// time: never continue it.
+	if ( !reason.empty() )
+	{
+		UT_PerfMonAutoSolveEvent perf( this, "Pre-Solve}/{Rebuilding World" );
+		if ( !createFreshWorld( worldData, tuning, reason.c_str() ) )
+		{
+			reportWorldCreationFailure( objects );
+			return nullptr;
+		}
+	}
+	Box3DSharedState* st = worldData.state();
+	if ( !st || !st->world.isValid() )
+	{
+		reportWorldCreationFailure( objects );
+		return nullptr;
+	}
+	return st;
+}
+
+bool SIM_SolverBox3D::syncStep( SIM_Box3DWorld& worldData, Box3DSharedState& st, SIM_ObjectArray& objects,
+								const b3dop::WorldSettings& tuning, double now, double dt, StepProgress& progress )
+{
+	st.writtenObjects.clear(); // before the step's first write (followSourceSops)
+	{
+		UT_PerfMonAutoSolveEvent perf( this, "Pre-Solve}/{Updating Animated Objects" );
+		followSourceSops( st, objects, now, dt, this );
+	}
+	if ( !b3dop::finite3( tuning.gravity ) )
+		message( objects, "Gravity is not a finite number; the previous gravity is kept" );
+	st.world.applyTuning( tuning ); // ignores non-finite gravity
+
+	return syncFromGeometry( worldData, objects, progress ) && !progress.check();
+}
+
+void SIM_SolverBox3D::prepareStep( Box3DSharedState& st, SIM_ObjectArray& objects )
+{
+	// Impacts and Glue's hits read Box3D's impulse events, made only while
+	// something wants them.
+	st.world.enableContactImpulseEvents( wantsImpacts( st ) || !st.glue.nodes.empty() );
+
+	{
+		UT_PerfMonAutoSolveEvent perf( this, "Pre-Solve}/{Updating Animated Objects" );
+		startSourceVelocities( st ); // after the sync made their bodies
+	}
+	{
+		UT_PerfMonAutoSolveEvent perf( this, "Pre-Solve}/{Driving Joints" );
+		reaimJoints( st );		 // joints whose anchors are together aim along their line
+		driveJointMotors( st );	 // Cone Twist motors toward this frame's targets
+		driveWorldAnchors( st ); // world anchors that move, over the frame
+	}
+	{
+		// Bullet's order: the glue's estimates from the contacts as the frame
+		// begins, spread, and the bonds they put over their Strength broken
+		// before the steps. Before the motion limits, so the compounds and pieces
+		// a break makes get theirs this frame.
+		{
+			UT_PerfMonAutoSolveEvent perf( this, "Pre-Solve}/{Estimating Glue Breaks" );
+			estimateGlueBreaks( st, this );
+		}
+		{
+			UT_PerfMonAutoSolveEvent perf( this, "Pre-Solve}/{Advancing Glue" );
+			advanceGlue( st, st.options.stepDt, true );
+		}
+		breakGlueBeforeStep( st, this );
+	}
+	{
+		UT_PerfMonAutoSolveEvent perf( this, "Pre-Solve}/{Updating Motion Limits" );
+		refreshMotion( st, objects ); // drag, speed limit and wind attributes
+		refreshCompoundMotion( st );  // ... combined for Glue as One Body
+		refreshAccelLimits( st );	  // the bodies with accelmax / angaccelmax
+	}
+	{
+		UT_PerfMonAutoSolveEvent perf( this, "Pre-Solve}/{Updating Sticky Collisions" );
+		refreshSticky( st ); // the points that ask for sticky collisions
+		refreshPins( st );	 // ... and those with a `__pin`
+		beginSticky( st, objects );
+	}
+}
+
+void SIM_SolverBox3D::applyForces( Box3DSharedState& st, SIM_ObjectArray& objects, float dt, PointForceCarry* carry )
+{
+	if ( !getUseForces() )
+		return;
+	UT_PerfMonAutoSolveEvent perf( this, "Stepping Simulation}/{Applying Forces" );
+	const ForceStats fs = applyExternalForces( st, objects, getForcesWake(), dt, this, carry );
+	st.diagnostics.atLeast( Warning::NonFiniteForce, fs.nonFinite );
+}
+
+void SIM_SolverBox3D::runSubsteps( Box3DSharedState& st, SIM_ObjectArray& objects )
+{
+	// Substeps: the frame is split into n whole Box3D steps of subDt, each with
+	// its own collision detection and Constraint Iterations. st.options.stepDt stays the
+	// whole frame's time: a kinematic target and a Glue's break force are per
+	// frame.
+	const int n = st.options.stepDt > 0.0f ? std::max( static_cast<int>( getSubsteps() ), 1 ) : 1;
+	const float subDt = st.options.stepDt / static_cast<float>( n );
+
+	// Box3D clears its move, joint and hit events and its forces at the start of
+	// every step, so a frame of several carries them across its steps. A frame of
+	// one has nothing to merge: its moves are read straight into st.moves, and
+	// its joints and impacts are read after the step.
+	const bool substepped = n > 1;
+	// Hit events: only the Impact Min Speed filter reads them.
+	const bool wantHits = st.world.settings().impactMinSpeed > 0.0f;
+	st.joints.beginFrame( substepped );
+	st.impacts.beginFrame( wantHits, substepped );
+	st.touch.beginFrame();
+	if ( substepped )
+		st.moves.clear();
+	st.moveSlots.clear();
+	// One step's move events: the frame's own when there is only one.
+	std::vector<b3dop::BodyMove>& events = substepped ? st.stepEvents : st.moves;
+	PointForceCarry carry;
+	const bool collectImpactHits = substepped && wantsImpacts( st );
+	{
+		UT_PerfMonAutoSolveEvent category( this, "Stepping Simulation" );
+	}
+	for ( int i = 0; i < n; ++i )
+	{
+		// Force DOPs go into the bodies for one Box3D step only, so every step
+		// applies them again, the point forces (read and cleared by the first) from
+		// `carry`.
+		beginAccelLimits( st );
+		carry.replay = i > 0;
+		applyForces( st, objects, subDt, substepped ? &carry : nullptr );
+		stepWorld( this, st.world, subDt );
+		// Before the glue reads them; appended across the frame's steps.
+		if ( wantHits )
+			st.world.updateHitEvents( i > 0 );
+		{
+			UT_PerfMonAutoSolveEvent e( this, "Stepping Simulation}/{Glue Hits" );
+			collectGlueHits( st, this );
+		}
+		collectTouches( st ); // every step's events: Box3D clears them
+		// Every step's contacts (one step's impulse is what counts), welded at once before the last step.
+		collectSticky( st, objects, i + 1 < n, this );
+		{
+			UT_PerfMonAutoSolveEvent e( this, "Stepping Simulation}/{Reading Moves" );
+			st.world.getMoveEvents( events );
+			applyAccelLimits( st, events, subDt );
+			applySpeedLimits( st, events );
+		}
+		if ( !substepped )
+			break;
+		// A joint over its threshold must not hold through the frame's later steps:
+		// it is destroyed now and kept for jointsAfterStep (once each).
+		breakJointsInStep( st );
+		// This step's contacts are impacts too (their impulses add up over the
+		// frame).
+		if ( collectImpactHits )
+		{
+			UT_PerfMonAutoSolveEvent e( this, "Stepping Simulation}/{Collecting Contacts" );
+			collectImpacts( st, i > 0 );
+		}
+		// The last event of a body is its final pose (and its fell-asleep flag).
+		UT_PerfMonAutoSolveEvent e( this, "Stepping Simulation}/{Merging Moves" );
+		mergeMoveEvents( st, events, st.moveSlots );
+	}
+	B3D_DEBUG_LOG_VERBOSE( "  step: %d contact(s) recycled", st.world.recycledContactCount() );
+}
+
+void SIM_SolverBox3D::exportResults( SIM_Box3DWorld& worldData, Box3DSharedState& st, SIM_ObjectArray& objects )
+{
+	UT_PerfMonAutoSolveEvent perf( this, "Post-Solve}/{Exporting Simulation Results" );
+	{
+		UT_PerfMonAutoSolveEvent e( this, "Post-Solve}/{Exporting Simulation Results}/{Compound Pieces" );
+		expandCompoundMoves( st ); // the pieces of moved compounds
+	}
+	// Before the write-back, which finds a point by its id: new points of an object with solver-made ids have
+	// theirs now.
+	{
+		UT_PerfMonAutoSolveEvent e( this, "Post-Solve}/{Exporting Simulation Results}/{Writing Ids" );
+		writeAutoIds( st, objects );
+	}
+	{
+		UT_PerfMonAutoSolveEvent e( this, "Post-Solve}/{Exporting Simulation Results}/{Writing Back" );
+		writeResultsBack( worldData, objects );
+	}
+}
+
+void SIM_SolverBox3D::updateConstraintStates( Box3DSharedState& st, SIM_ObjectArray& objects )
+{
+	UT_PerfMonAutoSolveEvent perf( this, "Post-Solve}/{Updating Constraint States" );
+	{
+		// The frame's hits make each bond's `impact` (no decay: that was
+		// before the steps).
+		UT_PerfMonAutoSolveEvent e( this, "Post-Solve}/{Updating Constraint States}/{Advancing Glue" );
+		advanceGlue( st, 0.0f, false );
+	}
+	{
+		UT_PerfMonAutoSolveEvent e( this, "Post-Solve}/{Updating Constraint States}/{Writing Joints" );
+		if ( const int broke = jointsAfterStep( st, objects, this ) )
+		{
+			B3D_DEBUG_LOG( "  joints: %d broke", broke );
+			st.sticky.countsKnown = false; // a sticky line that broke no longer counts
+		}
+	}
+	{
+		UT_PerfMonAutoSolveEvent e( this, "Post-Solve}/{Updating Constraint States}/{Writing Sticky Collisions" );
+		// The frame's Glue lines, made into joints by the next step's sync.
+		writeSticky( st, objects );
+	}
+	{
+		UT_PerfMonAutoSolveEvent e( this, "Post-Solve}/{Updating Constraint States}/{Updating Pins" );
+		// The lines are made into joints by the next step's sync.
+		updatePins( st, objects );
+	}
+}
+
+void SIM_SolverBox3D::recordContacts( Box3DSharedState& st, SIM_ObjectArray& objects, double time )
+{
+	// Contacts are read before the queued point writes, aging and deletions.
+	{
+		UT_PerfMonAutoSolveEvent perf( this, "Post-Solve}/{Recording Impacts" );
+		recordImpacts( st, objects, time, this );
+	}
+	{
+		UT_PerfMonAutoSolveEvent perf( this, "Post-Solve}/{Recording Touches" );
+		recordTouches( st, objects );
+	}
+	// The contact points name their pieces by point number: before the deletions.
+	if ( getExportContacts() )
+	{
+		UT_PerfMonAutoSolveEvent perf( this, "Post-Solve}/{Exporting Contact Points" );
+		exportContactPoints( st, objects );
+	}
+	else
+	{
+		removeContactPoints( objects );
+	}
+}
+
+void SIM_SolverBox3D::updatePoints( Box3DSharedState& st, SIM_ObjectArray& objects, double dt )
+{
+	UT_PerfMonAutoSolveEvent perf( this, "Post-Solve}/{Updating Points" );
+	{
+		UT_PerfMonAutoSolveEvent e( this, "Post-Solve}/{Updating Points}/{Writing Attributes" );
+		queueCompoundIds( st );
+		clearMotionInputs( st, objects );
+		writePointAttrs( st, objects );
+	}
+	if ( getEnableAging() )
+	{
+		UT_PerfMonAutoSolveEvent e( this, "Post-Solve}/{Updating Points}/{Aging" );
+		ageObjects( st, objects, static_cast<float>( dt ) );
+	}
+	{
+		UT_PerfMonAutoSolveEvent e( this, "Post-Solve}/{Updating Points}/{Deleting Dead Points" );
+		deleteDeadPoints( st, objects );
+	}
 }
 
 // ---------------------------------------------------------------------------

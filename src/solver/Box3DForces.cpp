@@ -660,30 +660,52 @@ bool applyPointForcesParallel( Box3DSharedState& st, const SIM_Solver* solver, B
 	return true;
 }
 
-// Force DOPs and point forces onto the object's dynamic bodies, in three
-// phases: the bodies' inputs are read (serial: it reads Box3D), the Force DOPs
-// are evaluated (the thread-safe ones in parallel when there are many bodies),
-// and the results go into Box3D (in parallel when nothing is shared).
-void applyToObjectBodies( Box3DSharedState& st, const SIM_Solver* solver, const SIM_Object& obj, Box3DObjectSync& os,
-						  PointForceCarry::ObjectForces& of, const std::vector<PointForce>& pointForces, bool wake,
-						  float dt, ForceStats& stats )
+// What acts on body `e` this step, its state read when something needs it: a
+// Force DOP on the object (`anyForceDop`), the drag or the wind, or its own
+// point force (`own`). False: nothing does, or it is asleep and `wake` is off
+// (Box3D would ignore the force anyway).
+bool buildForceJob( Box3DSharedState& st, const Box3DObjectSync& os, Box3DBodyMirror& e, const PointForce* own,
+					bool anyForceDop, bool wake, ForceJob& job )
 {
-	if ( applyPointForcesParallel( st, solver, os, of, pointForces, wake, stats ) )
-		return;
-	const std::vector<const SIM_Force*>& forces = of.forces;
-	b3dop::Box3DWorld& world = st.world;
+	const b3dop::Box3DWorld& world = st.world;
+	job.body = &e;
+	// A piece of a compound (Box3DCompoundSync.h) is parked: its state is read
+	// from the compound.
+	const bool piece = e.inCompound;
+	// Drag and wind: a compound's pieces are parked and the compound has no
+	// point: its combined drag and wind are applied to it
+	// (applyCompoundDrag, applyCompoundWind), not theirs.
+	if ( !piece && !os.motion.empty() && !e.wholeObject )
+	{
+		const Box3DMotionEntry* m = os.motion.find( e.pointOff );
+		if ( m && m->params.hasDrag() )
+			job.drag = m;
+		if ( m && m->params.hasWind() )
+			job.wind = m;
+	}
+	if ( anyForceDop || job.drag || job.wind )
+	{
+		const bool read = piece ? compoundPieceState( st, e, job.state ) : world.bodyState( e.handle, job.state );
+		if ( !read || ( !wake && !job.state.awake ) )
+			return false;
+	}
+	else if ( !own || ( !wake && !( piece ? compoundPieceAwake( st, e ) : world.isAwake( e.handle ) ) ) )
+		return false;
+	if ( own )
+	{
+		addPointForce( *own, job.force, job.torque );
+		e.pointForced = !e.inCompound;
+	}
+	return true;
+}
 
-	// Kept between calls (every object, every substep): no allocation.
-	thread_local std::vector<ForceJob> jobs;
+// The jobs of the object's bodies that a force acts on. Serial: it reads Box3D
+// and wakes bodies.
+void readForceJobs( Box3DSharedState& st, Box3DObjectSync& os, const std::vector<PointForce>& pointForces,
+					bool anyForceDop, bool wake, std::vector<ForceJob>& jobs )
+{
 	jobs.clear();
 	jobs.reserve( os.bodies.size() );
-	// One stage at a time: the old event ends before the next one starts.
-	std::unique_ptr<UT_PerfMonAutoSolveEvent> perf;
-	const auto stage = [&]( const char* name ) {
-		perf.reset();
-		perf = std::make_unique<UT_PerfMonAutoSolveEvent>( solver, name );
-	};
-	stage( "Stepping Simulation}/{Applying Forces}/{Reading Bodies" );
 	PointForceCursor cursor( pointForces );
 	for ( Box3DBodyMirror* e : os.bodies )
 	{
@@ -694,89 +716,56 @@ void applyToObjectBodies( Box3DSharedState& st, const SIM_Solver* solver, const 
 		{
 			e->pointForced = false;
 			if ( e->handle && e->dynamic() && !e->inCompound )
-				world.wake( e->handle );
+				st.world.wake( e->handle );
 		}
 		if ( !e->handle || !e->dynamic() || !e->props.enabled )
 			continue;
-		// Built in place (a failed check takes it out again). The body's state is
-		// read once, and only when a Force DOP needs it.
-		ForceJob& job = jobs.emplace_back();
-		job.body = e;
-		// A piece of a compound (Box3DCompoundSync.h) is parked: its state is read
-		// from the compound.
-		const bool piece = e->inCompound;
-		// Drag and wind: a compound's pieces are parked and the compound has no
-		// point: its combined drag and wind are applied to it
-		// (applyCompoundDrag, applyCompoundWind), not theirs.
-		if ( !piece && !os.motion.empty() && !e->wholeObject )
-		{
-			const Box3DMotionEntry* m = os.motion.find( e->pointOff );
-			if ( m && m->params.hasDrag() )
-				job.drag = m;
-			if ( m && m->params.hasWind() )
-				job.wind = m;
-		}
-		// Nothing acts on this body: no point force, no Force DOP, no drag or wind.
-		if ( forces.empty() && !own && !job.drag && !job.wind )
-		{
+		// Built in place, and taken out again if there is nothing to do.
+		if ( !buildForceJob( st, os, *e, own, anyForceDop, wake, jobs.emplace_back() ) )
 			jobs.pop_back();
-			continue;
-		}
-		if ( !forces.empty() || job.drag || job.wind )
-		{
-			const bool read = piece ? compoundPieceState( st, *e, job.state ) : world.bodyState( e->handle, job.state );
-			if ( !read || ( !wake && !job.state.awake ) ) // Box3D would ignore the force anyway
-			{
-				jobs.pop_back();
-				continue;
-			}
-		}
-		else if ( !wake && !( piece ? compoundPieceAwake( st, *e ) : world.isAwake( e->handle ) ) )
-		{
-			jobs.pop_back();
-			continue;
-		}
-		if ( own )
-		{
-			addPointForce( *own, job.force, job.torque );
-			e->pointForced = !e->inCompound;
-		}
 	}
 	os.pointForcedAny =
 		std::any_of( os.bodies.begin(), os.bodies.end(), []( const Box3DBodyMirror* e ) { return e->pointForced; } );
+}
 
-	stage( "Stepping Simulation}/{Applying Forces}/{Evaluating Forces" );
-	if ( !forces.empty() && !jobs.empty() )
+// The object's Force DOPs, added to each job: the thread-safe ones in parallel
+// when there are many bodies.
+void evaluateForceDops( const b3dop::Box3DWorld& world, const SIM_Object& obj, PointForceCarry::ObjectForces& of,
+						std::vector<ForceJob>& jobs )
+{
+	if ( of.forces.empty() || jobs.empty() )
+		return;
+	// The split is made once per frame (the resolvers copy the forces' state
+	// when made, which does not change between steps).
+	const bool many = jobs.size() >= minParallelForces();
+	if ( many && !of.split )
 	{
-		// The split is made once per frame (the resolvers copy the forces' state
-		// when made, which does not change between steps).
-		const bool many = jobs.size() >= minParallelForces();
-		if ( many && !of.split )
-		{
-			splitForces( obj, forces, of.parallel, of.serial );
-			of.split = true;
-		}
-		const std::vector<const SIM_Force*>& serial = many ? of.serial : forces;
-		if ( many && !of.parallel.empty() )
-		{
-			const bool sized = std::any_of( of.parallel.begin(), of.parallel.end(), []( const ResolvedForce& r ) {
-				return r.sampling != SIM_Force::SIM_FORCE_SAMPLEPOINT;
-			} );
-			if ( sized )
-				for ( ForceJob& job : jobs )
-					readExtent( world, job );
-			evaluateResolvers( of.parallel, jobs );
-		}
-		if ( !serial.empty() )
-			for ( ForceJob& job : jobs )
-				addForceDops( obj, world, serial, job );
+		splitForces( obj, of.forces, of.parallel, of.serial );
+		of.split = true;
 	}
+	if ( many && !of.parallel.empty() )
+	{
+		const bool sized = std::any_of( of.parallel.begin(), of.parallel.end(), []( const ResolvedForce& r ) {
+			return r.sampling != SIM_Force::SIM_FORCE_SAMPLEPOINT;
+		} );
+		if ( sized )
+			for ( ForceJob& job : jobs )
+				readExtent( world, job );
+		evaluateResolvers( of.parallel, jobs );
+	}
+	const std::vector<const SIM_Force*>& serial = many ? of.serial : of.forces;
+	if ( !serial.empty() )
+		for ( ForceJob& job : jobs )
+			addForceDops( obj, world, serial, job );
+}
 
-	// Box3D's wind, a force like the others: before the drag.
+// Box3D's wind, a force like the others, then the drag, which works on the sum
+// of everything else.
+void addWindAndDrag( const Box3DSharedState& st, float dt, std::vector<ForceJob>& jobs )
+{
+	const b3dop::Box3DWorld& world = st.world;
 	if ( std::any_of( jobs.begin(), jobs.end(), []( const ForceJob& j ) { return j.wind != nullptr; } ) )
 		addWind( world, st.options.ambientWind, jobs );
-
-	// Drag, last: it works on the sum of everything else.
 	if ( std::any_of( jobs.begin(), jobs.end(), []( const ForceJob& j ) { return j.drag != nullptr; } ) )
 	{
 		const float* g = world.settings().gravity;
@@ -784,111 +773,121 @@ void applyToObjectBodies( Box3DSharedState& st, const SIM_Solver* solver, const 
 			if ( job.drag )
 				addDrag( world, g, dt, job );
 	}
+}
 
-	stage( "Stepping Simulation}/{Applying Forces}/{Applying to Box3D" );
-	const auto zero = []( const float v[3] ) { return v[0] == 0.0f && v[1] == 0.0f && v[2] == 0.0f; };
-	enum class Prep
-	{
-		Nothing,
-		NonFinite,
-		Ready
-	};
-	// What the body takes: its sums as floats, checked. Reads and writes only the
-	// job, so it runs on any thread.
-	const auto prepare = [&zero]( ForceJob& job ) {
-		for ( int k = 0; k < 3; ++k )
-		{
-			job.fv[k] = job.force[k];
-			job.tv[k] = job.torque[k];
-			job.dfv[k] = job.dragForce[k];
-			job.dtv[k] = job.dragTorque[k];
-		}
-		if ( !b3dop::finite3( job.fv ) || !b3dop::finite3( job.tv ) || !b3dop::finite3( job.dfv ) ||
-			 !b3dop::finite3( job.dtv ) )
-			return Prep::NonFinite;
-		if ( zero( job.fv ) && zero( job.tv ) && zero( job.dfv ) && zero( job.dtv ) )
-			return Prep::Nothing;
-		job.target = job.body->handle;
-		job.hasForce = !zero( job.fv ) || !zero( job.tv );
-		// The drag never wakes a sleeping body.
-		job.hasDrag = !zero( job.dfv ) || !zero( job.dtv );
-		return Prep::Ready;
-	};
-	// Into Box3D. Each body takes its own, and with `wake` off a call only adds to
-	// the force of a body in the awake set (nothing is woken, so the set does not
-	// change), so the bodies can go on several threads.
-	const auto toBox3D = [&]( const ForceJob& job ) {
-		if ( job.hasForce )
-			world.applyForce( job.target, job.fv, job.tv, wake );
-		if ( job.hasDrag )
-			world.applyForce( job.target, job.dfv, job.dtv, false );
-	};
-	const bool threaded = !wake && jobs.size() >= minParallelForces();
-	// `jobs` is thread_local: the workers need this thread's, not their own.
-	ForceJob* const all = jobs.data();
-	constexpr size_t kGrain = 64;
+bool isZero3( const float v[3] )
+{
+	return v[0] == 0.0f && v[1] == 0.0f && v[2] == 0.0f;
+}
 
-	// With no compound piece (one pushes its compound, which several pieces share)
-	// and no acceleration limit, a body's work touches nothing shared: one pass.
-	const bool simple =
-		st.motion.accelSlots.empty() &&
-		std::none_of( jobs.begin(), jobs.end(), []( const ForceJob& j ) { return j.body->inCompound; } );
-	if ( simple )
+enum class Prep
+{
+	Nothing,
+	NonFinite,
+	Ready
+};
+
+// What the body takes: its sums as floats, checked. Reads and writes only the
+// job, so it runs on any thread.
+Prep prepareJob( ForceJob& job )
+{
+	for ( int k = 0; k < 3; ++k )
 	{
-		std::atomic<int> applied( 0 ), nonFinite( 0 );
-		const auto range = [&]( size_t begin, size_t end ) {
-			int a = 0, n = 0;
-			for ( size_t i = begin; i != end; ++i )
-			{
-				const Prep p = prepare( all[i] );
-				if ( p == Prep::Ready )
-				{
-					toBox3D( all[i] );
-					++a;
-				}
-				else if ( p == Prep::NonFinite )
-					++n;
-			}
-			applied += a;
-			nonFinite += n;
-		};
-		if ( threaded )
-			UTparallelFor( UT_BlockedRange<size_t>( 0, jobs.size(), kGrain ),
-						   [&]( const UT_BlockedRange<size_t>& r ) { range( r.begin(), r.end() ); } );
-		else
-			range( 0, jobs.size() );
-		stats.bodies += applied;
-		stats.nonFinite += nonFinite;
-		return;
+		job.fv[k] = job.force[k];
+		job.tv[k] = job.torque[k];
+		job.dfv[k] = job.dragForce[k];
+		job.dtv[k] = job.dragTorque[k];
 	}
+	if ( !b3dop::finite3( job.fv ) || !b3dop::finite3( job.tv ) || !b3dop::finite3( job.dfv ) ||
+		 !b3dop::finite3( job.dtv ) )
+		return Prep::NonFinite;
+	job.hasForce = !isZero3( job.fv ) || !isZero3( job.tv );
+	job.hasDrag = !isZero3( job.dfv ) || !isZero3( job.dtv );
+	if ( !job.hasForce && !job.hasDrag )
+		return Prep::Nothing;
+	job.target = job.body->handle;
+	return Prep::Ready;
+}
 
-	// First pass, serial: the bookkeeping that touches shared state (a compound's
-	// sums, the acceleration limits).
+// Each body takes its own, and with `wake` off a call only adds to the force of
+// a body in the awake set (nothing is woken, so the set does not change), so the
+// bodies can go on several threads.
+void giveToBox3D( b3dop::Box3DWorld& world, const ForceJob& job, bool wake )
+{
+	if ( job.hasForce )
+		world.applyForce( job.target, job.fv, job.tv, wake );
+	// The drag never wakes a sleeping body.
+	if ( job.hasDrag )
+		world.applyForce( job.target, job.dfv, job.dtv, false );
+}
+
+constexpr size_t kApplyGrain = 64;
+
+// Jobs that touch nothing shared (no compound piece, no acceleration limit):
+// each checked and applied in one pass.
+void applyOwnJobs( b3dop::Box3DWorld& world, std::vector<ForceJob>& jobs, bool wake, bool threaded, ForceStats& stats )
+{
+	std::atomic<int> applied( 0 ), nonFinite( 0 );
+	const auto range = [&]( size_t begin, size_t end ) {
+		int a = 0, n = 0;
+		for ( size_t i = begin; i != end; ++i )
+		{
+			const Prep p = prepareJob( jobs[i] );
+			if ( p == Prep::Ready )
+			{
+				giveToBox3D( world, jobs[i], wake );
+				++a;
+			}
+			else if ( p == Prep::NonFinite )
+				++n;
+		}
+		applied += a;
+		nonFinite += n;
+	};
+	if ( threaded )
+		UTparallelFor( UT_BlockedRange<size_t>( 0, jobs.size(), kApplyGrain ),
+					   [&]( const UT_BlockedRange<size_t>& r ) { range( r.begin(), r.end() ); } );
+	else
+		range( 0, jobs.size() );
+	stats.bodies += applied;
+	stats.nonFinite += nonFinite;
+}
+
+// A piece of a compound pushes its compound, about the compound's centre.
+void redirectToCompound( Box3DSharedState& st, ForceJob& job )
+{
+	compoundPieceForce( st, *job.body, job.fv, job.tv, job.target );
+	job.hasForce = !isZero3( job.fv ) || !isZero3( job.tv );
+	if ( job.target == job.body->handle )
+		return;
+	// What the pieces put on their compound, for its drag.
+	const auto c = st.compound.placeOf.find( job.body->handle );
+	if ( c == st.compound.placeOf.end() )
+		return;
+	for ( int k = 0; k < 3; ++k )
+	{
+		c->second.compound->pieceForce[k] += job.fv[k];
+		c->second.compound->pieceTorque[k] += job.tv[k];
+	}
+}
+
+// Jobs with compound pieces or acceleration limits, in two passes: first,
+// serial, the bookkeeping that touches shared state (a compound's sums, the
+// acceleration limits), then into Box3D.
+void applySharedJobs( Box3DSharedState& st, std::vector<ForceJob>& jobs, bool wake, bool threaded, ForceStats& stats )
+{
 	bool anyPiece = false;
 	for ( ForceJob& job : jobs )
 	{
-		const Prep p = prepare( job );
+		const Prep p = prepareJob( job );
 		if ( p == Prep::NonFinite )
 			++stats.nonFinite;
 		if ( p != Prep::Ready )
 			continue;
-		// A piece of a compound pushes its compound, about the compound's centre.
 		if ( job.body->inCompound )
 		{
 			anyPiece = true;
-			compoundPieceForce( st, *job.body, job.fv, job.tv, job.target );
-			job.hasForce = !zero( job.fv ) || !zero( job.tv );
-		}
-		// What the pieces put on their compound, for its drag.
-		if ( job.body->inCompound && job.target != job.body->handle )
-		{
-			const auto c = st.compound.placeOf.find( job.body->handle );
-			if ( c != st.compound.placeOf.end() )
-				for ( int k = 0; k < 3; ++k )
-				{
-					c->second.compound->pieceForce[k] += job.fv[k];
-					c->second.compound->pieceTorque[k] += job.tv[k];
-				}
+			redirectToCompound( st, job );
 		}
 		// accelmax / angaccelmax take the forces out of the step's change.
 		if ( !st.motion.accelSlots.empty() )
@@ -899,18 +898,54 @@ void applyToObjectBodies( Box3DSharedState& st, const SIM_Solver* solver, const 
 		}
 		++stats.bodies;
 	}
-	// Second pass: into Box3D, serial for the pieces of a compound, which add to
-	// the compound they share.
+	// Serial for the pieces of a compound, which add to the compound they share.
 	if ( !threaded || anyPiece )
 	{
 		for ( const ForceJob& job : jobs )
-			toBox3D( job );
+			giveToBox3D( st.world, job, wake );
 		return;
 	}
-	UTparallelFor( UT_BlockedRange<size_t>( 0, jobs.size(), kGrain ), [&]( const UT_BlockedRange<size_t>& r ) {
+	UTparallelFor( UT_BlockedRange<size_t>( 0, jobs.size(), kApplyGrain ), [&]( const UT_BlockedRange<size_t>& r ) {
 		for ( size_t i = r.begin(); i != r.end(); ++i )
-			toBox3D( all[i] );
+			giveToBox3D( st.world, jobs[i], wake );
 	} );
+}
+
+// The jobs' forces into Box3D, in parallel when nothing is shared or woken.
+void applyJobs( Box3DSharedState& st, std::vector<ForceJob>& jobs, bool wake, ForceStats& stats )
+{
+	const bool threaded = !wake && jobs.size() >= minParallelForces();
+	const bool shared = !st.motion.accelSlots.empty() ||
+						std::any_of( jobs.begin(), jobs.end(), []( const ForceJob& j ) { return j.body->inCompound; } );
+	if ( shared )
+		applySharedJobs( st, jobs, wake, threaded, stats );
+	else
+		applyOwnJobs( st.world, jobs, wake, threaded, stats );
+}
+
+// Force DOPs and point forces onto the object's dynamic bodies, in three
+// phases: the bodies' inputs are read, the forces on each are summed, and the
+// sums go into Box3D.
+void applyToObjectBodies( Box3DSharedState& st, const SIM_Solver* solver, const SIM_Object& obj, Box3DObjectSync& os,
+						  PointForceCarry::ObjectForces& of, const std::vector<PointForce>& pointForces, bool wake,
+						  float dt, ForceStats& stats )
+{
+	if ( applyPointForcesParallel( st, solver, os, of, pointForces, wake, stats ) )
+		return;
+	// Kept between calls (every object, every substep): no allocation. The phases
+	// take it as a parameter, as a worker naming it would get its own, empty one.
+	thread_local std::vector<ForceJob> jobs;
+	{
+		UT_PerfMonAutoSolveEvent perf( solver, "Stepping Simulation}/{Applying Forces}/{Reading Bodies" );
+		readForceJobs( st, os, pointForces, !of.forces.empty(), wake, jobs );
+	}
+	{
+		UT_PerfMonAutoSolveEvent perf( solver, "Stepping Simulation}/{Applying Forces}/{Evaluating Forces" );
+		evaluateForceDops( st.world, obj, of, jobs );
+		addWindAndDrag( st, dt, jobs );
+	}
+	UT_PerfMonAutoSolveEvent perf( solver, "Stepping Simulation}/{Applying Forces}/{Applying to Box3D" );
+	applyJobs( st, jobs, wake, stats );
 }
 
 // Clear what was read (every body, applied or not), or a POP Force that only
