@@ -63,8 +63,8 @@ def edit_dialog_script(definition, input_labels, output_labels, warn, handles=()
 
 
 def warner(tool):
-    """A warn(msg) function that prints `msg` as a warning from `tool` (a build never fails over
-    an asset: problems are warnings)."""
+    """A warn(msg) function that prints `msg` as a warning from `tool`: for a problem that still leaves a
+    working asset. Anything worse is raised, which fails the build."""
 
     def warn(msg):
         print(f"{tool}: WARNING: {msg}")

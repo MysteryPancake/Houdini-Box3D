@@ -22,15 +22,14 @@ foreach(node IN LISTS BOX3DDOP_NODES)
 endforeach()
 install(FILES "${CMAKE_BINARY_DIR}/package/Box3D.json" DESTINATION .)
 if(BOX3DDOP_MAKE_HDA AND BOX3DDOP_HYTHON)
-    # The assets the build step made (absent if one failed: OPTIONAL).
+    # The assets the build step made. A missing one fails the package.
     foreach(hda IN LISTS BOX3DDOP_HDAS)
-        install(FILES "${BOX3DDOP_OTLS_DIR}/${hda}" DESTINATION Box3D/otls OPTIONAL)
+        install(FILES "${BOX3DDOP_OTLS_DIR}/${hda}" DESTINATION Box3D/otls)
     endforeach()
     # The compiled DOP nodes' help cards (the Packed Object is an asset: its help is inside it).
     foreach(node IN LISTS BOX3DDOP_NODES)
         if(NOT node STREQUAL "box3d_packedobject")
-            install(FILES "${BOX3DDOP_OTLS_DIR}/../help/nodes/dop/${node}.txt" DESTINATION Box3D/help/nodes/dop
-                    OPTIONAL)
+            install(FILES "${BOX3DDOP_OTLS_DIR}/../help/nodes/dop/${node}.txt" DESTINATION Box3D/help/nodes/dop)
         endif()
     endforeach()
 endif()

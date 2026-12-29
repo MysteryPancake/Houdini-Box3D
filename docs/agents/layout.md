@@ -135,7 +135,8 @@ tools/                A folder per job:
                       states b3d_*_state.py, read as text by the builders, the assets' help cards
                       b3d_*_help.py, and make_dop_help.py for the compiled DOP nodes), b3d_hda.py (helpers the
                       builders share), b3d_prepare.py (input packing), b3d_materials.py, b3d_settings.py,
-                      b3d_layouts.py (node placement)
+                      b3d_layouts.py (node placement), b3d_notes.py (sticky note sizes, also for the examples
+                      and the checks' saved scenes)
   examples/           make_examples.py (the example scenes; its helpers scene_kit.py, and box3d_samples/: Box3D's
                       samples as scenes, a module per sample file)
   dev/                b3d.py (takes Houdini from HFS, the build's CMake cache or the install search; runs the checks,

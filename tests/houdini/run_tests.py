@@ -81,7 +81,7 @@ import checks_sources  # noqa: E402
 import checks_wind  # noqa: E402
 import review  # noqa: E402
 import b3dtest  # noqa: E402
-from b3dtest import Result, SetupError  # noqa: E402
+from b3dtest import hython_path, Result, SetupError  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 # Each test's saved scene, beside the example scenes (examples/ is git-ignored).
@@ -138,16 +138,6 @@ def run_child(name, hip_dir, result_file):
     with open(result_file, "w") as f:
         json.dump([[r.status, r.message] for r in got], f)
     return 0
-
-
-def hython_path():
-    hfs = os.environ.get("HFS")
-    if hfs:
-        for exe in ("hython.exe", "hython"):
-            path = os.path.join(hfs, "bin", exe)
-            if os.path.exists(path):
-                return path
-    return sys.executable
 
 
 def run_isolated(name, hip_dir):

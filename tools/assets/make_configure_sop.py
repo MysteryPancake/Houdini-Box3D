@@ -28,13 +28,12 @@ default (addpointattrib), then sets the point (setpointattrib). Never @ bindings
 its attribute on every point at compile time, even inside an if that never runs, and an attribute
 created that way gives every point 0 (active 0: static).
 
-Never fails the build: problems are printed as warnings and the script exits 0.
+An asset that cannot be built is an error (the script exits 1). A smaller problem prints a warning.
 """
 
 import os
 import re
 import sys
-import traceback
 
 import hou
 
@@ -1081,10 +1080,7 @@ def main():
     if len(sys.argv) != 2:
         print(__doc__)
         return 0
-    try:
-        build(sys.argv[1])
-    except Exception:  # noqa: BLE001 - never fail the plugin build over the asset
-        warn("the Box3D Configure asset was not built:\n" + traceback.format_exc())
+    build(sys.argv[1])
     return 0
 
 

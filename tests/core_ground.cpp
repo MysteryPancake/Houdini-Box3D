@@ -118,8 +118,7 @@ int main()
 		CHECK( std::fabs( ( p[1] - std::tan( 0.4f ) * p[0] ) * std::cos( 0.4f ) - 0.5 ) < 0.05 );
 	}
 
-	// ---- two planes make a trough: a sphere settles in the middle at r /
-	// cos(45) ----
+	// ---- two planes make a trough: a sphere settles in the middle at r / cos(45) ----
 	{
 		KeyedWorld w;
 		CHECK( w.create( WorldSettings() ) );
@@ -153,8 +152,8 @@ int main()
 		CHECK( p[1] > 0.05 );
 	}
 
-	// ---- convex hulls tumbling onto the ground end up resting on it, not sunk
-	// into it or stuck: a lopsided hull from several turns and spins ----
+	// ---- convex hulls tumbling onto the ground end up resting on it, not sunk into it or stuck: a lopsided hull
+	// from several turns and spins ----
 	{
 		const float pts[] = { -0.6f, -0.3f, -0.4f, 0.7f, -0.2f, -0.3f, 0.1f, 0.5f,	-0.5f, -0.2f, 0.4f,
 							  0.6f,	 0.3f,	-0.4f, 0.5f, 0.9f,	0.3f,  0.4f, -0.8f, 0.2f,  0.1f };
@@ -200,8 +199,8 @@ int main()
 		}
 	}
 
-	// ---- the size is the user's: a ball inside a narrow ground rests, one past
-	// its edge falls; a thin ground is as deep as it is set ----
+	// ---- the size is the user's: a ball inside a narrow ground rests, one past its edge falls; a thin ground is as
+	// deep as it is set ----
 	{
 		KeyedWorld w;
 		CHECK( w.create( WorldSettings() ) );

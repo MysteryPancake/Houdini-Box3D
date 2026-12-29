@@ -162,6 +162,7 @@ class Helpers(unittest.TestCase):
         """A sticky note keeps its text as given (one line per paragraph: Houdini wraps it) and is sized as
         tall as the lines that text wraps to, so nothing is cut off behind a "..."."""
         review = load("review")
+        notes = load("b3d_notes")
 
         class FakeNote:
             def __init__(self):
@@ -196,10 +197,10 @@ class Helpers(unittest.TestCase):
         with mock.patch.object(review.hou, "Vector2", lambda w, h: (w, h)):
             note = FakeNote()
             review.fit_note(note, 9.0, para)
-            self.assertEqual(note.size(), (9.0, review.NOTE_MARGIN + 3 * review.NOTE_LINE))
+            self.assertEqual(note.size(), (9.0, notes.NOTE_MARGIN + 3 * notes.NOTE_LINE))
             self.assertEqual(note._text, para)  # stored unwrapped, not broken into lines
             two = para + "\n\n" + para  # the blank line between paragraphs is a line of its own
-            self.assertAlmostEqual(review.note_height(two, 9.0), review.NOTE_MARGIN + 7 * review.NOTE_LINE)
+            self.assertAlmostEqual(notes.note_height(two, 9.0), notes.NOTE_MARGIN + 7 * notes.NOTE_LINE)
             net = FakeNet()  # _sticky: width from the longest line, capped, narrow when the text is short
             review._sticky(net, "short", "Short text.")
             self.assertEqual(net.note.size()[0], 6.0)

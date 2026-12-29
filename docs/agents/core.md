@@ -57,11 +57,10 @@ reads a body's manifold points with how fast each closes over `dt` (each body's 
 `otherPos`: its centre of mass plus its anchor, apart for a swept contact; plus a step of gravity for each awake dynamic
 body, also given apart as `fall` / `otherFall`; `ClosingPoint`, `tests/core_compound.cpp`). `getContactImpulseSums` gives the impulses as one
 `ContactImpulseSum` per body pair (the points of a contact are adjacent, so runs of the same two bodies are added).
-`contactImpulsesByShape` sums the same impulses per shape in creation order (Box3D lists a body's shapes newest first,
-so it reverses them), and `contactImpulsesByShapeKey` the same for the touched shapes alone, by shape key, without
-listing the body's shapes; a compound's pieces are its shapes, copied with `copyShapes`
-(`bakeShapes` moves their hulls ahead, and may run on several threads). They share a
-`thread_local` shape-id scratch and are called serially. Box3D accepts all of them on a disabled body (proxies are
+`contactImpulsesByShapeKey` gives them for the body's touched shapes alone, by shape key, without listing its shapes
+(`shapeKeys` lists those in creation order: Box3D has them newest first, so it reverses them); a compound's pieces are
+its shapes, copied with `copyShapes` (`bakeShapes` moves their hulls ahead, and may run on several threads). They share
+a `thread_local` shape-id scratch and are called serially. Box3D accepts all of them on a disabled body (proxies are
 only touched when they exist).
 
 **Wind.** `computeWind` sums the fork's `b3Shape_ComputeWind` over a body's shapes (spheres, capsules, hulls)

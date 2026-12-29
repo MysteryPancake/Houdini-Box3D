@@ -2,7 +2,6 @@
 switches, node-parameter setters)."""
 
 import re
-import textwrap
 
 import hou
 
@@ -85,25 +84,6 @@ FORCES_NOTES = [
     "Wire post-solve operations into POSTSOLVE.\n\n"
     "If you're scaling the sim, remember to scale these as well.",
 ]
-# Note text metrics, measured in Houdini's network editor at the default text size (as in
-# tests/houdini/review.py's fit_note, which this mirrors because the asset builders cannot import the
-# tests): estimated at NOTE_CHARS_PER_UNIT a character (prose fits ~0.09 units per character, digit
-# tokens ~0.115, so this errs taller), NOTE_LINE per wrapped line, plus NOTE_MARGIN for the title bar
-# above the first line and the space below the last. A shorter height cuts the last lines off ("...").
-NOTE_CHARS_PER_UNIT = 0.11
-NOTE_LINE = 0.28
-NOTE_MARGIN = 0.7
-
-
-def fit_note(note, width, text):
-    """Sets note's text (stored as given) and sizes it to fit that text at width: as tall as the lines it
-    wraps to."""
-    note.setText(text)
-    lines = []
-    for para in text.split("\n"):
-        lines += textwrap.wrap(para, max(1, int(width / NOTE_CHARS_PER_UNIT))) or [""]
-    note.setSize(hou.Vector2(width, max(1.0, NOTE_LINE * len(lines) + NOTE_MARGIN)))
-
 
 INPUT_LABELS = ["Geometry", "Constraint Geometry", "Proxy Geometry", "Collision Geometry"]
 OUTPUT_LABELS = ["Geometry", "Constraint Geometry", "Proxy Geometry", "Simulation Points"]

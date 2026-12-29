@@ -116,6 +116,14 @@ inline SIM_Object* box3dObjectById( const SIM_ObjectArray& objects, int id )
 	return nullptr;
 }
 
+// The writable Geometry of the object with this id, and the object itself in `obj` (null when it is gone). Null when
+// it is gone or has no Geometry.
+inline SIM_GeometryCopy* box3dObjectGeometry( const SIM_ObjectArray& objects, int id, SIM_Object*& obj )
+{
+	obj = box3dObjectById( objects, id );
+	return obj ? box3dWritableGeometry( *obj, SIM_GEOMETRY_DATANAME ) : nullptr;
+}
+
 // The part of a geometry's identity that every hash of it shares: P's data id,
 // the primitive list's data id, the point and primitive counts and, with
 // `withUniqueId`, the detail's unique id. Callers mix their own markers on top.

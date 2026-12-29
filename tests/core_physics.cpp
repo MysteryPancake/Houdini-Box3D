@@ -730,7 +730,6 @@ const TestCase kTests[] = {
 	{ "sleep_enable", testSleepEnable },
 	{ "bulk_create", testBulkCreate },
 	{ "lazy_pose", testLazyPose },
-	{ "step_profile", testStepProfile },
 };
 
 // Usage: b3dop_core_physics [--list | <case>...]

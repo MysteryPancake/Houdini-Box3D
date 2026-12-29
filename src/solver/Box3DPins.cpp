@@ -447,8 +447,8 @@ void zeroHeldPieces( Box3DSharedState& st, SIM_ObjectArray& objects )
 		size_t end = i;
 		while ( end < moving.size() && moving[end]->objectId == objectId )
 			++end;
-		SIM_Object* obj = box3dObjectById( objects, objectId );
-		SIM_GeometryCopy* geo = obj ? box3dWritableGeometry( *obj, SIM_GEOMETRY_DATANAME ) : nullptr;
+		SIM_Object* obj = nullptr;
+		SIM_GeometryCopy* geo = box3dObjectGeometry( objects, objectId, obj );
 		if ( geo )
 		{
 			{

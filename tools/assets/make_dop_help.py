@@ -8,7 +8,7 @@ theirs as a Help section instead: b3d_*_help.py). Only the words around the para
 parameters, their folders and their help are read from the node types the plugin registers, so the cards follow the
 code. Needs the plugin loaded (the build runs it from make_assets.py, after the plugin).
 
-Never fails the build: problems print a warning, as the asset builders do.
+A node the plugin did not register is an error: the plugin is not loaded, or its nodes changed.
 """
 
 import os
@@ -193,8 +193,7 @@ def build(help_dir):
     for spec in specs():
         node_type = hou.nodeType(hou.dopNodeTypeCategory(), spec["name"])
         if node_type is None:
-            print(f"make_dop_help: WARNING: no DOP node {spec['name']} (is the plugin loaded?): no help card")
-            continue
+            raise RuntimeError(f"no DOP node {spec['name']} (is the plugin loaded?): no help card")
         path = os.path.join(out_dir, spec["name"] + ".txt")
         with open(path, "w", encoding="utf-8", newline="\n") as f:
             f.write(card(spec, node_type))

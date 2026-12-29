@@ -64,12 +64,11 @@ except Impact Data and Sleeping and the joint folders. Each inner parameter is a
 one.
 A Box3D Data parameter whose name the solver already uses gets a "piece_" prefix.
 
-Never fails the build: problems are printed as warnings and the script exits 0.
+An asset that cannot be built is an error (the script exits 1). A smaller problem prints a warning.
 """
 
 import os
 import sys
-import traceback
 
 import hou
 
@@ -987,10 +986,7 @@ def main():
     if len(sys.argv) not in (2, 3):
         print(__doc__)
         return 0
-    try:
-        build(sys.argv[1], sys.argv[2] if len(sys.argv) == 3 else None)
-    except Exception:  # noqa: BLE001 - never fail the plugin build over the asset
-        warn("the Box3D Solver SOP asset was not built:\n" + traceback.format_exc())
+    build(sys.argv[1], sys.argv[2] if len(sys.argv) == 3 else None)
     return 0
 
 

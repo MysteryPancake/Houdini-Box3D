@@ -1,6 +1,6 @@
 // A compound body (several shapes on one body) as a stand-in for glued pieces:
 // its mass is the pieces' sum, a beam of it does not sag the way a chain of
-// weld joints can, and contactImpulsesByShape tells which piece a contact hit.
+// weld joints can, and contactImpulsesByShapeKey tells which piece a contact hit.
 #include "TestUtil.h"
 #include "core/Box3DCompound.h"
 #include "core/Box3DMath.h"
@@ -9,7 +9,9 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
+#include <functional>
 #include <vector>
 
 using namespace b3dop;
@@ -18,6 +20,37 @@ namespace
 {
 
 const float kQid[4] = { 0, 0, 0, 1 };
+
+// The last step's impulse on each shape of the body, in creation order
+// (contactImpulsesByShapeKey, placed by shapeKeys).
+std::vector<float> shapeImpulses( const Box3DWorld& w, BodyHandle h,
+								  const std::function<bool( BodyHandle )>* ignore = nullptr )
+{
+	std::vector<uint64_t> keys;
+	w.shapeKeys( h, keys );
+	std::vector<ShapeImpulse> byKey;
+	w.contactImpulsesByShapeKey( h, byKey, ignore );
+	std::vector<float> out( keys.size(), 0.0f );
+	for ( const ShapeImpulse& s : byKey )
+	{
+		const auto it = std::find( keys.begin(), keys.end(), s.shape );
+		CHECK( it != keys.end() );
+		if ( it != keys.end() )
+			out[static_cast<size_t>( it - keys.begin() )] += s.impulse;
+	}
+	return out;
+}
+
+// The last step's impulse on the body, from its contact points.
+float bodyImpulse( const Box3DWorld& w, BodyHandle h )
+{
+	std::vector<ContactPoint> points;
+	w.getContacts( h, points );
+	float total = 0.0f;
+	for ( const ContactPoint& p : points )
+		total += p.impulse;
+	return total;
+}
 const float kDt = 1.0f / 60.0f;
 const float kHalf = 0.25f; // pieces are cubes of 0.5, touching along x
 
@@ -196,7 +229,7 @@ int main()
 			for ( int s = 0; s < 120 && !found; ++s )
 			{
 				w.step( kDt );
-				w.contactImpulsesByShape( h, per );
+				per = shapeImpulses( w, h );
 				total = 0.0f;
 				for ( const float v : per )
 					total += v;
@@ -208,7 +241,7 @@ int main()
 				for ( int i = 0; i < 3; ++i )
 					CHECK( i == hit ? per[static_cast<size_t>( i )] > 0.0f : per[static_cast<size_t>( i )] == 0.0f );
 				// The per-piece impulses add up to the body's.
-				CHECK( near( total, w.contactImpulse( h, nullptr, 0 ), 1e-4 * total + 1e-6 ) );
+				CHECK( near( total, bodyImpulse( w, h ), 1e-4 * total + 1e-6 ) );
 			}
 		}
 	}
@@ -318,7 +351,7 @@ int main()
 		for ( ; steps < 120 && !hit; ++steps )
 		{
 			w.step( kDt );
-			w.contactImpulsesByShape( compound, impulses );
+			impulses = shapeImpulses( w, compound );
 			for ( const float i : impulses )
 				hit = hit || i > 0.0f;
 			w.getContactImpulseEvents( events );
@@ -335,16 +368,6 @@ int main()
 		}
 		CHECK( keys.size() == 4 );
 		CHECK( touched == 0 ); // the nearest piece, as the impulses by shape say
-		// contactImpulsesByShapeKey: the same impulses, for the touched shapes
-		// alone, by key.
-		std::vector<b3dop::ShapeImpulse> byKey;
-		w.contactImpulsesByShapeKey( compound, byKey );
-		std::vector<float> fromKeys( keys.size(), 0.0f );
-		for ( const b3dop::ShapeImpulse& si : byKey )
-			for ( size_t k = 0; k < keys.size(); ++k )
-				if ( keys[k] == si.shape )
-					fromKeys[k] += si.impulse;
-		CHECK( !byKey.empty() && fromKeys == impulses );
 		CHECK( hit && impulses.size() == 4 );
 		if ( hit && impulses.size() == 4 )
 		{
@@ -375,33 +398,8 @@ int main()
 		(void)compSpin;
 	}
 
-	// ---- contactImpulse: contacts the caller ignores are left out ----
-	{
-		Box3DWorld w;
-		CHECK( w.create( ws ) );
-		staticBox( w, 0.0, -0.5, 5.0, 0.5 );
-		BodySettings b;
-		const double pa[3] = { 0, 0.26, 0 }, pb[3] = { 0, 0.77, 0 };
-		const BodyHandle lower = w.createBody( b, pa, kQid );
-		CHECK( w.createShape( lower, b, cube( 0.0f ) ) );
-		const BodyHandle upper = w.createBody( b, pb, kQid );
-		CHECK( w.createShape( upper, b, cube( 0.0f ) ) );
-		for ( int i = 0; i < 60; ++i )
-			w.step( kDt );
-		// The lower cube presses on the ground and carries the upper one.
-		const float all = w.contactImpulse( lower, nullptr, 0 );
-		const std::function<bool( BodyHandle )> notUpper = [upper]( BodyHandle h ) { return h == upper; };
-		const std::function<bool( BodyHandle )> everything = []( BodyHandle ) { return true; };
-		const float ground = w.contactImpulse( lower, nullptr, 0, &notUpper );
-		CHECK( all > 0.0f && ground > 0.0f && ground < all );
-		// Skipping the upper cube by handle comes to the same.
-		CHECK( near( ground, w.contactImpulse( lower, &upper, 1 ), 1e-5 * all ) );
-		CHECK( w.contactImpulse( lower, nullptr, 0, &everything ) == 0.0f );
-	}
-
-	// ---- the impulse events add up, body by body, to contactImpulse
-	// for the awake bodies (what the Glue's hits read; a body asleep has no
-	// events, and the Glue gives it no hits) ----
+	// ---- the impulse events add up, body by body, to its contact points for the awake bodies (what the Glue's hits
+	// read; a body asleep has no events, and the Glue gives it no hits) ----
 	{
 		Box3DWorld w;
 		CHECK( w.create( ws ) );
@@ -443,7 +441,7 @@ int main()
 			if ( w.isAwake( h ) )
 			{
 				++awake;
-				const double perBody = w.contactImpulse( h, nullptr, 0 );
+				const double perBody = bodyImpulse( w, h );
 				agree = agree && perBody > 0.0 && near( fromEvents, perBody, 1e-4 * perBody );
 			}
 			else
@@ -454,7 +452,7 @@ int main()
 		CHECK( awake >= 2 && agree );
 	}
 
-	// ---- contactImpulsesByShape: contacts the caller ignores are left out ----
+	// ---- contactImpulsesByShapeKey: contacts the caller ignores are left out ----
 	{
 		Box3DWorld w;
 		CHECK( w.create( ws ) );
@@ -467,22 +465,13 @@ int main()
 		CHECK( w.createShape( upper, b, cube( 0.0f ) ) );
 		for ( int i = 0; i < 60; ++i )
 			w.step( kDt );
-		std::vector<float> all, groundOnly, none;
-		w.contactImpulsesByShape( lower, all );
 		const std::function<bool( BodyHandle )> notUpper = [upper]( BodyHandle h ) { return h == upper; };
 		const std::function<bool( BodyHandle )> everything = []( BodyHandle ) { return true; };
-		w.contactImpulsesByShape( lower, groundOnly, &notUpper );
-		w.contactImpulsesByShape( lower, none, &everything );
+		const std::vector<float> all = shapeImpulses( w, lower ), groundOnly = shapeImpulses( w, lower, &notUpper );
+		const std::vector<float> none = shapeImpulses( w, lower, &everything );
 		CHECK( all.size() == 1 && groundOnly.size() == 1 && none.size() == 1 );
 		CHECK( all[0] > 0.0f && groundOnly[0] > 0.0f && groundOnly[0] < all[0] );
 		CHECK( none[0] == 0.0f );
-		std::vector<b3dop::ShapeImpulse> keyed, keyedNone;
-		w.contactImpulsesByShapeKey( lower, keyed, &notUpper );
-		w.contactImpulsesByShapeKey( lower, keyedNone, &everything );
-		float keyedSum = 0.0f;
-		for ( const b3dop::ShapeImpulse& si : keyed )
-			keyedSum += si.impulse;
-		CHECK( keyedNone.empty() && keyedSum == groundOnly[0] );
 	}
 
 	// ---- copying the shapes of two bodies onto a third (a compound) ----
@@ -547,8 +536,8 @@ int main()
 		CHECK( w.copyShapes( a, a, none, kQid ) == -1 );
 	}
 
-	// ---- taking pieces out of a compound: the shapes that stay keep their
-	// order, and the rest moves on as one rigid body ----
+	// ---- taking pieces out of a compound: the shapes that stay keep their order, and the rest moves on as one rigid
+	// body ----
 	{
 		Box3DWorld w;
 		CHECK( w.create( ws ) );
@@ -707,8 +696,8 @@ int main()
 		CHECK( floor != 0 );
 	}
 
-	// ---- many groups: 2500 chains of 4 pieces, numbered interleaved so that a
-	// group's nodes are far apart, bonds in reverse order ----
+	// ---- many groups: 2500 chains of 4 pieces, numbered interleaved so that a group's nodes are far apart, bonds in
+	// reverse order ----
 	{
 		const int groups = 2500, per = 4;
 		std::vector<GlueBond> bonds;
@@ -884,8 +873,7 @@ int main()
 		CHECK( v1[1] > 1e-3f && near( v2[1], 2.0 * v1[1], 1e-3 * v1[1] ) );
 	}
 
-	// ---- a disabled (parked) body's joints: enabling one piece leaves it free
-	// ----
+	// ---- a disabled (parked) body's joints: enabling one piece leaves it free ----
 	{
 		Box3DWorld w;
 		CHECK( w.create( ws ) );
@@ -912,8 +900,7 @@ int main()
 		CHECK( near( bodyY( w, bb ), 5.0, 1e-4 ) );
 	}
 
-	// ---- collideMarked: the contacts of marked bodies before the step, with how
-	// fast they close (Glue's hits) ----
+	// ---- collideMarked: the contacts of marked bodies before the step, with how fast they close (Glue's hits) ----
 	{
 		Box3DWorld w;
 		CHECK( w.create( ws ) );
@@ -962,9 +949,8 @@ int main()
 		CHECK( near( bodyY( w, falling ), kHalf, 0.01 ) );
 	}
 
-	// ---- collideMarked looks ahead a time step: a fast cube that reaches a
-	// marked one within it is in its closing points before the step; the step
-	// then lets it sink into the marked cube as an unmarked one would ----
+	// ---- collideMarked looks ahead a time step: a fast cube that reaches a marked one within it is in its closing
+	// points before the step; the step then lets it sink into the marked cube as an unmarked one would ----
 	{
 		const float frame = 1.0f / 24.0f;
 		Box3DWorld w;
@@ -1001,8 +987,8 @@ int main()
 		CHECK( bodyY( w, fast ) < 3 * kHalf - 0.1 );
 	}
 
-	// ---- a marked body bounces as high as an unmarked one: the look-ahead
-	// leaves the step's contacts as they would be ----
+	// ---- a marked body bounces as high as an unmarked one: the look-ahead leaves the step's contacts as they would
+	// be ----
 	{
 		const float frame = 1.0f / 24.0f;
 		double peak[2] = { 0, 0 };
@@ -1033,9 +1019,8 @@ int main()
 		CHECK( peak[0] > 0.5 && near( peak[1], peak[0], 1e-3 * peak[0] ) );
 	}
 
-	// ---- glancing hits past a marked body: a fast cube passing 0.02 beside
-	// it, and one clipping its top edge, move as they do when it is unmarked
-	// (the look-ahead's longer reach stops nothing) ----
+	// ---- glancing hits past a marked body: a fast cube passing 0.02 beside it, and one clipping its top edge, move
+	// as they do when it is unmarked (the look-ahead's longer reach stops nothing) ----
 	{
 		const float frame = 1.0f / 24.0f;
 		// Beside: the gap along z. Clipping: 0.05 into its top edge along y and z.

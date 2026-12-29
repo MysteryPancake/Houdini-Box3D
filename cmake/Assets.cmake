@@ -2,7 +2,8 @@
 # hython session: Box3D Packed Object, Box3D Configure, Box3D Constraint Properties, then the Box3D Solver
 # SOP, which contains the Packed Object), then the compiled DOP nodes' help cards into houdiniX.Y/help/nodes/dop
 # (tools/assets/make_dop_help.py). All copy parameters from the plugin just built, so they are remade whenever the
-# plugin is relinked or any script in tools/assets/ changes. Problems print a warning and never fail the build.
+# plugin is relinked or any script in tools/assets/ changes. One that cannot be made fails the build, after the plugin
+# is built and installed. -DBOX3DDOP_MAKE_HDA=OFF builds the plugin without them.
 option(BOX3DDOP_MAKE_HDA "Build the Box3D digital assets (Packed Object, Configure, Constraint Properties, Solver SOP) with hython after the plugin" ON)
 if(BOX3DDOP_MAKE_HDA)
     # A hython the search cached (B3DOP_AUTO_HYTHON) belongs to the install it was found for: find it again when

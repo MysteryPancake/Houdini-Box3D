@@ -5,6 +5,7 @@ folder (build.bat puts it there)."""
 import math
 import os
 import re
+import sys
 import tempfile
 
 import hou
@@ -20,6 +21,17 @@ class Result:
 
     def __init__(self, test, status, message):
         self.test, self.status, self.message = test, status, message
+
+
+def hython_path():
+    """The hython a runner starts its child processes with: the one in HFS, else this one."""
+    hfs = os.environ.get("HFS")
+    if hfs:
+        for exe in ("hython.exe", "hython"):
+            path = os.path.join(hfs, "bin", exe)
+            if os.path.exists(path):
+                return path
+    return sys.executable
 
 
 # ---------------------------------------------------------------------------

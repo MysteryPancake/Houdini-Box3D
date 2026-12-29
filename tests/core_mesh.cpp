@@ -83,8 +83,7 @@ int main()
 	CHECK( w.createMeshShape( f2, st, verts, 4, tris, 2, 0.001f ) );
 	w.destroy();
 
-	// ---- mesh scale: a floor at y = 1 scaled by 2 in y sits at y = 2; rescaling
-	// moves it ----
+	// ---- mesh scale: a floor at y = 1 scaled by 2 in y sits at y = 2; rescaling moves it ----
 	{
 		KeyedWorld sw;
 		CHECK( sw.create( WorldSettings() ) );
@@ -108,8 +107,7 @@ int main()
 		CHECK( std::fabs( p[1] - 1.5 ) < 0.05 );
 	}
 
-	// ---- decomposeScaledRigid: S * R + T splits back; shear and mirror are
-	// refused ----
+	// ---- decomposeScaledRigid: S * R + T splits back; shear and mirror are refused ----
 	{
 		const double c = std::cos( 0.6 ), sn = std::sin( 0.6 );
 		const double sx = 2, sy = 3, sz = 0.5;
@@ -129,9 +127,8 @@ int main()
 		CHECK( !decomposeScaledRigid( flat, pos, quat, sc ) );
 	}
 
-	// ---- rigidFromThreePoints / pickRigidAnchors: a rotated and moved point
-	// cloud's move is read back from three of its points; a line gives none
-	// ----
+	// ---- rigidFromThreePoints / pickRigidAnchors: a rotated and moved point cloud's move is read back from three of
+	// its points; a line gives none ----
 	{
 		// About z by 0.6, then about x by -0.4, then moved: row-vector rows.
 		const double c = std::cos( 0.6 ), sn = std::sin( 0.6 ), c2 = std::cos( -0.4 ), s2 = std::sin( -0.4 );
@@ -171,8 +168,7 @@ int main()
 		CHECK( !rigidFromThreePoints( onLine, to, fit ) );
 	}
 
-	// ---- decomposeRigid: row-vector matrices round-trip a rotation +
-	// translation ----
+	// ---- decomposeRigid: row-vector matrices round-trip a rotation + translation ----
 	{
 		// Rotation of 70 degrees about the axis (1, 2, 3) (row-vector layout, as
 		// UT_DMatrix4).
@@ -315,8 +311,7 @@ int main()
 		CHECK( mw.meshCount() == 0 );
 	}
 
-	// ---- a floor grid built with setMeshesChange (a changing collider): a box
-	// rests on it as on any other ----
+	// ---- a floor grid built with setMeshesChange (a changing collider): a box rests on it as on any other ----
 	{
 		constexpr int kSide = 33;
 		constexpr int kHalf = kSide / 2;
@@ -354,10 +349,9 @@ int main()
 		CHECK( std::fabs( landed[1] - 0.5 ) < 0.05 );
 	}
 
-	// ---- a floor whose vertices change every step, its body made again each time
-	// as a deforming collider's is: the tree is kept (setMeshesChange), and a box
-	// rides the ripple as on a floor built anew. A floor whose vertices are scrambled, so that
-	// neighbours end up far apart, or one with other triangles is built anew. ----
+	// ---- a floor whose vertices change every step, its body made again each time as a deforming collider's is: the
+	// tree is kept (setMeshesChange), and a box rides the ripple as on a floor built anew. A floor whose vertices are
+	// scrambled, so that neighbours end up far apart, or one with other triangles is built anew. ----
 	{
 		constexpr int kSide = 33;
 		constexpr int kHalf = kSide / 2;
@@ -426,8 +420,8 @@ int main()
 		CHECK( rest[1] > 0.3 && rest[1] < 0.8 );
 	}
 
-	// ---- which meshes are refitted, with the shapes of one body made again as a
-	// deforming piece's are (destroyShapes): a quad and a sliver on its edge ----
+	// ---- which meshes are refitted, with the shapes of one body made again as a deforming piece's are
+	// (destroyShapes): a quad and a sliver on its edge ----
 	{
 		KeyedWorld mw;
 		CHECK( mw.create( WorldSettings() ) );
@@ -473,8 +467,8 @@ int main()
 		CHECK( refitted( 0.0f, second ) );
 	}
 
-	// ---- a kinematic mesh floor driven up into a resting cube (no gravity):
-	// the cube is pushed whatever the starting gap, as by a kinematic box ----
+	// ---- a kinematic mesh floor driven up into a resting cube (no gravity): the cube is pushed whatever the
+	// starting gap, as by a kinematic box ----
 	for ( const bool useMesh : { true, false } )
 		for ( const double gap : { 0.02, 0.1, 0.3 } )
 		{

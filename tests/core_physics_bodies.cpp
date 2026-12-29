@@ -396,8 +396,16 @@ void testCollisionFiltering()
 		fromGroundSide += g.other == d1 ? 1 : 0;
 	CHECK( fromD1Side == fromGroundSide );
 
-	// the lighter call adds up the same impulses, and leaves out the bodies it is
+	// the impulses by shape add up to the same, and leave out the bodies they are
 	// told to
+	const auto byShape = [&]( const std::function<bool( BodyHandle )>* ignore ) {
+		std::vector<ShapeImpulse> impulses;
+		fw.contactImpulsesByShapeKey( gh, impulses, ignore );
+		float sum = 0.0f;
+		for ( const ShapeImpulse& s : impulses )
+			sum += s.impulse;
+		return sum;
+	};
 	float total = 0.0f, fromD1 = 0.0f;
 	for ( const ContactPoint& c : cps )
 	{
@@ -405,8 +413,9 @@ void testCollisionFiltering()
 		if ( c.other == d1 )
 			fromD1 += c.impulse;
 	}
-	CHECK( std::fabs( fw.contactImpulse( gh, nullptr, 0 ) - total ) <= 1e-3f * total + 1e-6f );
-	CHECK( std::fabs( fw.contactImpulse( gh, &d1, 1 ) - ( total - fromD1 ) ) <= 1e-3f * total + 1e-6f );
+	const std::function<bool( BodyHandle )> isD1 = [&]( BodyHandle h ) { return h == d1; };
+	CHECK( std::fabs( byShape( nullptr ) - total ) <= 1e-3f * total + 1e-6f );
+	CHECK( std::fabs( byShape( &isD1 ) - ( total - fromD1 ) ) <= 1e-3f * total + 1e-6f );
 
 	// live tuning is harmless and applied
 	WorldSettings tuned;
@@ -1525,45 +1534,6 @@ void testBulkCreate()
 	for ( int i = 0; i < 10; ++i )
 		e.step( 1.0f / 60.0f );
 	std::printf( "bulk create checks done\n" );
-}
-
-// Box3D's own timing of a step (stepProfile).
-void testStepProfile()
-{
-	using namespace b3dop;
-	KeyedWorld w;
-	CHECK( w.create( WorldSettings() ) );
-	const float qid[4] = { 0, 0, 0, 1 };
-	ShapeSpec cube;
-	BodySettings dyn;
-	for ( int i = 0; i < 200; ++i )
-	{
-		const int row = i / 10;
-		const double p[3] = { ( i % 10 ) * 0.9, 1.0 + row * 0.9, 0.0 };
-		const BodyHandle h = w.createBody( dyn, p, qid );
-		CHECK( w.createShape( h, dyn, cube ) );
-	}
-	// Nothing has stepped yet.
-	CHECK( w.stepProfile().step == 0.0f );
-	for ( int i = 0; i < 20; ++i )
-		w.step( 1.0f / 60.0f );
-	const Box3DWorld::StepProfile p = w.stepProfile();
-	const float parts[] = { p.pairs, p.collide, p.solverSetup, p.constraints,  p.transforms, p.events,
-							p.refit, p.bullets, p.sensorHits,  p.sleepIslands, p.sensors };
-	CHECK( p.step > 0.0f && p.step < 1000.0f );
-	for ( const float ms : parts )
-		CHECK( ms >= 0.0f && ms <= p.step );
-	// Pairs, collide and the solver's constraints are most of a busy step.
-	CHECK( p.pairs + p.collide + p.constraints > 0.0f );
-	// The solve's parts are inside the constraints' time.
-	const float solveParts = p.prepareConstraints + p.integrateVelocities + p.warmStart + p.solveImpulses +
-							 p.integratePositions + p.relaxImpulses + p.restitution + p.storeImpulses;
-	CHECK( solveParts > 0.0f && solveParts <= p.constraints * 1.05f + 0.001f );
-	const Box3DWorld none;
-	CHECK( none.stepProfile().step == 0.0f );
-	std::printf( "step profile: step %.3f ms (pairs %.3f, collide %.3f, "
-				 "constraints %.3f)\n",
-				 p.step, p.pairs, p.collide, p.constraints );
 }
 
 // Lazy poses (setLazyPose, the transform of a body parked in a compound): a

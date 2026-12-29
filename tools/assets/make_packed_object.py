@@ -39,7 +39,7 @@ Its parameters: the Object tab (object name, creation frame, solve on creation f
 object transform, overwrite from SOP, deforming, Add Impact Data, display geometry), Initial State (with
 Start Asleep), then every Box3D Data folder as a tab. The asset is listed under Box3D in the Tab menu.
 
-Never fails the build: problems are printed as warnings and the script exits 0.
+An asset that cannot be built is an error (the script exits 1). A smaller problem prints a warning.
 """
 
 import os
@@ -734,10 +734,7 @@ def main():
     if len(sys.argv) != 2:
         print(__doc__)
         return 0
-    try:
-        build(sys.argv[1])
-    except Exception:  # noqa: BLE001 - never fail the plugin build over the asset
-        warn("the Box3D Packed Object asset was not built:\n" + traceback.format_exc())
+    build(sys.argv[1])
     return 0
 
 

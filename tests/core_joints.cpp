@@ -246,9 +246,8 @@ int main()
 	WorldSettings ws;
 	ws.workerCount = 1;
 
-	// ---- Hold Separation: a weld between two pieces' centres 2 apart holds
-	// them there (frames offset as the sync does), a plain one pulls them
-	// together ----
+	// ---- Hold Separation: a weld between two pieces' centres 2 apart holds them there (frames offset as the sync
+	// does), a plain one pulls them together ----
 	{
 		WorldSettings zeroG = ws;
 		zeroG.gravity[0] = zeroG.gravity[1] = zeroG.gravity[2] = 0.0f;
@@ -486,8 +485,7 @@ int main()
 		}
 	}
 
-	// ---- spherical with a cone limit, motor joint, parallel, wheel: made,
-	// stepped, no asserts ----
+	// ---- spherical with a cone limit, motor joint, parallel, wheel: made, stepped, no asserts ----
 	{
 		Box3DWorld w;
 		CHECK( w.create( ws ) );
@@ -523,11 +521,10 @@ int main()
 		CHECK( std::fabs( av[2] - 3.0f ) < 0.1f ); // the wheel spins about frame B's z
 	}
 
-	// ---- spherical cone shapes: a pendulum hung from the world (frame z down,
-	// x along world x, y along world z), kicked toward x, toward y and between.
-	// A round cone, an elliptical one, and a box (one angle under a quarter of
-	// the other) holding a 0 angle as a hinge; the last made round and changed
-	// live. Box3D's limits are soft, so a kick overshoots by a few degrees ----
+	// ---- spherical cone shapes: a pendulum hung from the world (frame z down, x along world x, y along world z),
+	// kicked toward x, toward y and between. A round cone, an elliptical one, and a box (one angle under a quarter of
+	// the other) holding a 0 angle as a hinge; the last made round and changed live. Box3D's limits are soft, so a
+	// kick overshoots by a few degrees ----
 	{
 		struct Case
 		{
@@ -601,11 +598,9 @@ int main()
 		}
 	}
 
-	// ---- a hinge (box cone 0, 50) that starts leaning 1 degree toward +x and
-	// is kicked toward -x: its locked side holds both ways, so the bob crosses
-	// to -x by the lean's correction and the soft limit's give under a hard kick
-	// (2.8 degrees in the box case above), not by a step of free swing (3.8 more
-	// at this speed) ----
+	// ---- a hinge (box cone 0, 50) that starts leaning 1 degree toward +x and is kicked toward -x: its locked side
+	// holds both ways, so the bob crosses to -x by the lean's correction and the soft limit's give under a hard kick
+	// (2.8 degrees in the box case above), not by a step of free swing (3.8 more at this speed) ----
 	{
 		Box3DWorld w;
 		CHECK( w.create( ws ) );
@@ -687,8 +682,7 @@ int main()
 		CHECK( w.brokenJoints( broken ) == 0 );
 	}
 
-	// ---- frames are kept relative to the bodies: a joint made on moved bodies
-	// starts at rest ----
+	// ---- frames are kept relative to the bodies: a joint made on moved bodies starts at rest ----
 	{
 		WorldSettings nog = ws;
 		nog.gravity[1] = 0.0f;
@@ -722,9 +716,8 @@ int main()
 		CHECK( std::fabs( fb.angularSeparation - 0.785398f ) < 1e-3f );
 	}
 
-	// ---- live frames: a joint remade from jointWorldFrames on bodies where they
-	// are now is the
-	//      same joint (what a world rebuilt mid-simulation does) ----
+	// ---- live frames: a joint remade from jointWorldFrames on bodies where they are now is the same joint (what a
+	// world rebuilt mid-simulation does) ----
 	{
 		Box3DWorld w;
 		CHECK( w.create( ws ) );
@@ -779,10 +772,8 @@ int main()
 		CHECK( std::fabs( pw[0] - pr[0] ) < 0.01 && std::fabs( pw[1] - pr[1] ) < 0.01 );
 	}
 
-	// ---- local frames: a joint remade from jointLocalFrames is exactly the same
-	// joint, far from the
-	//      origin too, and localToWorld puts them where jointWorldFrames does
-	//      ----
+	// ---- local frames: a joint remade from jointLocalFrames is exactly the same joint, far from the origin too, and
+	// localToWorld puts them where jointWorldFrames does ----
 	{
 		WorldSettings nog = ws;
 		nog.gravity[1] = 0.0f;

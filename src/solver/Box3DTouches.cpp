@@ -173,19 +173,11 @@ GA_RWHandleIA ensureArray( GU_Detail* gdp, const char* name )
 	return GA_RWHandleIA( gdp, GA_ATTRIB_POINT, name );
 }
 
-// The objects whose Geometry is written, and the attributes the solver made on
-// them.
-SIM_GeometryCopy* touchGeometry( Box3DSharedState& st, SIM_ObjectArray& objects, int objectId, SIM_Object*& obj )
-{
-	obj = box3dObjectById( objects, objectId );
-	return obj ? box3dWritableGeometry( *obj, SIM_GEOMETRY_DATANAME ) : nullptr;
-}
-
 // An object that no longer asks: its attributes go.
 void removeTouchData( Box3DSharedState& st, SIM_ObjectArray& objects, int objectId )
 {
 	SIM_Object* obj = nullptr;
-	SIM_GeometryCopy* geo = touchGeometry( st, objects, objectId, obj );
+	SIM_GeometryCopy* geo = box3dObjectGeometry( objects, objectId, obj );
 	if ( !geo )
 		return;
 	{
@@ -387,7 +379,7 @@ void recordTouches( Box3DSharedState& st, SIM_ObjectArray& objects )
 	// Write them, an object at a time.
 	forEachObjectRun( work, [&]( size_t begin, size_t end ) {
 		SIM_Object* obj = nullptr;
-		SIM_GeometryCopy* geo = touchGeometry( st, objects, work[begin].objectId, obj );
+		SIM_GeometryCopy* geo = box3dObjectGeometry( objects, work[begin].objectId, obj );
 		if ( !geo )
 			return;
 		bool wrote = false;

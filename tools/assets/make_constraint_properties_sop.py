@@ -31,13 +31,12 @@ says how a constraint's piece is found (Cluster Attribute Name) and combined (Tr
 
 Never @ bindings in the wrangle: a binding creates its attribute on every primitive at compile time.
 
-Never fails the build: problems are printed as warnings and the script exits 0.
+An asset that cannot be built is an error (the script exits 1). A smaller problem prints a warning.
 """
 
 import os
 import re
 import sys
-import traceback
 import zlib
 
 import hou
@@ -1008,10 +1007,7 @@ def main():
     if len(sys.argv) != 2:
         print(__doc__)
         return 0
-    try:
-        build(sys.argv[1])
-    except Exception:  # noqa: BLE001 - never fail the plugin build over the asset
-        warn("the Box3D Constraint Properties asset was not built:\n" + traceback.format_exc())
+    build(sys.argv[1])
     return 0
 
 

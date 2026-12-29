@@ -7,6 +7,7 @@ from b3d_hda import labels
 from b3d_solver_activeage import build_active_age_dop
 from b3d_solver_emit import build_emission, emission_objects
 from b3d_solver_updates import build_constraint_updates
+from b3d_notes import fit_note
 from b3d_solver_ground import build_ground_dops, setp
 from b3d_solver_common import (
     COLLISION_SOURCE,
@@ -16,7 +17,6 @@ from b3d_solver_common import (
     EMIT,
     CONTEXT_GEOMETRY,
     create,
-    fit_note,
     DOP_COLLISION,
     DOP_CONSTRAINTS,
     DOP_PIECES,

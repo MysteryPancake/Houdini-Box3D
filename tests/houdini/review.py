@@ -18,22 +18,19 @@ simulations behave the same. Nothing here may change a result: run_tests.py igno
 
 import inspect
 import math
+import os
 import re
-import textwrap
+import sys
 
 import hou
+
+sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "tools", "assets"))
+
+from b3d_notes import fit_note, NOTE_CHARS_PER_UNIT  # noqa: E402
 
 GAP = 4.0  # viewport units between neighbours
 MAX_WIDTH = 200.0  # a body that flew off must not push everything else far away
 NOTE_WIDTH = 90  # target characters per line in the sticky notes: their width comes from this
-# Sticky note text metrics, measured in Houdini's network editor at the default text size (whose height is
-# unspecifiable from Python, so these are the fitted values): one character takes ~0.09 units in prose and
-# ~0.115 in digit tokens (w000, ...), so lines are estimated at NOTE_CHARS_PER_UNIT and a note in prose
-# comes out a little taller than it needs rather than cut off. A shorter line height leaves the last lines
-# out, shown as "..." at the note's foot.
-NOTE_CHARS_PER_UNIT = 0.11  # network units per character, across a sticky note
-NOTE_LINE = 0.28  # network units per line of sticky note text (the measured pitch between lines)
-NOTE_MARGIN = 0.7  # a sticky note's title bar and space above the first line (~0.4) and below the last
 
 
 def place_along_x(extents, gap=GAP):
@@ -224,35 +221,10 @@ def _make_view(node):
     return view
 
 
-def _wrap(text, width=NOTE_WIDTH):
-    """The lines text wraps to at width characters: only an estimate for sizing (see NOTE_CHARS_PER_UNIT),
-    never written into a note."""
-    lines = []
-    for para in text.split("\n"):
-        lines += textwrap.wrap(para, width) or [""]
-    return lines
-
-
 def _flow(text):
     """text as paragraphs on single lines (blank-line separated, each joined with spaces): a sticky note wraps
     a paragraph to its own width, so the source's line breaks must not be written into it."""
     return "\n\n".join(" ".join(p.split()) for p in re.split(r"\n\s*\n", text.strip()) if p.split())
-
-
-def note_height(text, width):
-    """Height for a sticky note of width holding text, from the lines it will wrap to at that width."""
-    lines = _wrap(text, max(1, int(width / NOTE_CHARS_PER_UNIT)))
-    return max(1.0, NOTE_LINE * len(lines) + NOTE_MARGIN)
-
-
-def fit_note(note, width, text=None):
-    """Sets the note's text and sizes it to that text: width across, and as tall as the lines it wraps to.
-    The text is stored as given -- one line per paragraph or list item, with a blank line between sections --
-    and Houdini wraps it; only the height is worked out here. Also used by tools/examples/scene_kit.py (the
-    example scenes), and mirrored for the Solver SOP asset's notes in tools/assets/b3d_solver_common.py."""
-    text = note.text() if text is None else text
-    note.setText(text)
-    note.setSize(hou.Vector2(width, note_height(text, width)))
 
 
 def place_note_left(net, note, gap=1.0):

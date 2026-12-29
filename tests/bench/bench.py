@@ -288,21 +288,11 @@ def write_hip(spec, result_file):
 # ---------------------------------------------------------------------------
 
 
-def hython_path():
-    hfs = os.environ.get("HFS")
-    if hfs:
-        for exe in ("hython.exe", "hython"):
-            path = os.path.join(hfs, "bin", exe)
-            if os.path.exists(path):
-                return path
-    return sys.executable
-
-
 def run_isolated(spec):
     fd, result_file = tempfile.mkstemp(suffix=".json")
     os.close(fd)
     os.remove(result_file)
-    cmd = [hython_path(), os.path.abspath(__file__), "--child", json.dumps(spec), "--result-file", result_file]
+    cmd = [b3dtest.hython_path(), os.path.abspath(__file__), "--child", json.dumps(spec), "--result-file", result_file]
     env = dict(os.environ)
     if spec.get("threads"):
         env["HOUDINI_MAXTHREADS"] = str(spec["threads"])

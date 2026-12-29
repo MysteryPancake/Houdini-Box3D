@@ -8,8 +8,8 @@ comes last), then the plugin's DOP nodes' help cards into help/ beside the folde
 One process, so Houdini starts and checks out its license once. The build runs this (cmake/Assets.cmake, BOX3DDOP_MAKE_HDA) whenever the
 plugin or any script in tools/assets/ changes.
 
-Never fails the build: each asset's problems are printed as warnings and the script exits 0, as
-the make_*.py scripts do on their own.
+Every asset is tried even when an earlier one fails. If any could not be built the script lists them and exits 1,
+which fails the build.
 """
 
 import os
@@ -26,11 +26,13 @@ CONSTRAINT_PROPERTIES = "box3d_constraint_properties.hda"
 SOLVER_SOP = "box3d_solver_sop.hda"
 
 
-def run(label, fn, *args):
+def run(failed, label, fn, *args):
+    """fn(*args), with `label` added to the list `failed` if it raises, so the other assets are still built."""
     try:
         fn(*args)
-    except Exception:  # noqa: BLE001 - never fail the plugin build over an asset
-        print(f"make_assets: WARNING: the {label} asset was not built:\n" + traceback.format_exc())
+    except Exception:  # noqa: BLE001 - reported here, and main() exits 1
+        failed.append(label)
+        print(f"make_assets: ERROR: {label} not built:\n" + traceback.format_exc())
 
 
 def main():
@@ -46,13 +48,17 @@ def main():
     out = sys.argv[1]
     os.makedirs(out, exist_ok=True)
     packed = os.path.join(out, PACKED)
-    run("Box3D Packed Object", make_packed_object.build, packed)
-    run("Box3D Configure", make_configure_sop.build, os.path.join(out, CONFIGURE))
-    run("Box3D Constraint Properties", make_constraint_properties_sop.build,
+    failed = []
+    run(failed, "Box3D Packed Object", make_packed_object.build, packed)
+    run(failed, "Box3D Configure", make_configure_sop.build, os.path.join(out, CONFIGURE))
+    run(failed, "Box3D Constraint Properties", make_constraint_properties_sop.build,
         os.path.join(out, CONSTRAINT_PROPERTIES))
-    run("Box3D Solver SOP", make_solver_sop.build, os.path.join(out, SOLVER_SOP), packed)
+    run(failed, "Box3D Solver SOP", make_solver_sop.build, os.path.join(out, SOLVER_SOP), packed)
     # The compiled DOP nodes' help cards, in help/ next to otls/ (on HOUDINI_PATH there too).
-    run("DOP help", make_dop_help.build, os.path.join(os.path.dirname(os.path.abspath(out)), "help"))
+    run(failed, "DOP help", make_dop_help.build, os.path.join(os.path.dirname(os.path.abspath(out)), "help"))
+    if failed:
+        print(f"make_assets: ERROR: not built: {', '.join(failed)}")
+        return 1
     return 0
 
 

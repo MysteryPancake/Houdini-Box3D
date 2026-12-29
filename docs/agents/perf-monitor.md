@@ -53,6 +53,6 @@ An event costs about 2 µs to open and close while a profile records, charged to
 is opened only on the per-point path: on `bench.py objects` (1536 RBD Objects) one per object in Applying Forces read
 2.7 ms there, and nothing outside a profile.
 Functions outside the solver class take it as a `solver` argument (`syncObject` from `StepProgress::solver`). Box3D's
-own per-part step timing (`Box3DWorld::stepProfile`, `b3World_GetProfile`) is not reported to the monitor: an overridden
+own per-part step timing (`b3World_GetProfile`) is not reported to the monitor: an overridden
 event adds its time to the solver node's, so the parts would count the step twice (a negative
 event cancelling them was rejected).

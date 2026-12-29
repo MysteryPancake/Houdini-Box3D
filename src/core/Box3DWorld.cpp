@@ -999,36 +999,6 @@ bool Box3DWorld::contactRecycling( BodyHandle h ) const
 	return h && b3Body_IsContactRecyclingEnabled( b3LoadBodyId( h ) );
 }
 
-Box3DWorld::StepProfile Box3DWorld::stepProfile() const
-{
-	StepProfile out;
-	if ( !isValid() )
-		return out;
-	const b3Profile p = b3World_GetProfile( myImpl->worldId );
-	out.step = p.step;
-	out.pairs = p.pairs;
-	out.collide = p.collide;
-	out.solverSetup = p.solverSetup;
-	out.constraints = p.constraints;
-	out.prepareConstraints = p.prepareConstraints;
-	out.integrateVelocities = p.integrateVelocities;
-	out.warmStart = p.warmStart;
-	out.solveImpulses = p.solveImpulses;
-	out.integratePositions = p.integratePositions;
-	out.relaxImpulses = p.relaxImpulses;
-	out.restitution = p.restitution;
-	out.storeImpulses = p.storeImpulses;
-	out.splitIslands = p.splitIslands;
-	out.transforms = p.transforms;
-	out.events = p.jointEvents + p.hitEvents;
-	out.refit = p.refit;
-	out.bullets = p.bullets;
-	out.sensorHits = p.sensorHits;
-	out.sleepIslands = p.sleepIslands;
-	out.sensors = p.sensors;
-	return out;
-}
-
 int Box3DWorld::recycledContactCount() const
 {
 	return isValid() ? b3World_GetCounters( myImpl->worldId ).recycledContactCount : 0;

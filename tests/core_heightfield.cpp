@@ -70,8 +70,8 @@ int main()
 		w.destroy();
 	}
 
-	// ---- scale and pose: spacing 2 in x and z, heights x3, body moved and
-	// turned 90 degrees about y: still a floor at 3 + 3 = 6 over its area ----
+	// ---- scale and pose: spacing 2 in x and z, heights x3, body moved and turned 90 degrees about y: still a floor
+	// at 3 + 3 = 6 over its area ----
 	{
 		KeyedWorld w;
 		CHECK( w.create( WorldSettings() ) );

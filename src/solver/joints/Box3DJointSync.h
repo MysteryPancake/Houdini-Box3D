@@ -3,26 +3,16 @@
 // Constraint networks: the geometry of a Constraint Network DOP's relationship
 // (or an object's ConstraintGeometry, with Attach Internal Constraints to
 // Object). Each two-point primitive is one Box3D joint:
-//   prim  constraint_name   the Data Name of a Box3D constraint relationship
-//   wired into the
-//                           Constraint Network: it gives the joint type and
-//                           settings. SideFX's Glue / Hard / Spring / Bullet
-//                           Soft / Cone Twist data are mapped onto Box3D joints
-//                           (b3dop::mapSideFX)
-//   prim  constraint_type   position / rotation / all (missing: position),
-//                           SideFX data only
-//   prim  <setting>         modifies that node's value (b3dop::jointParams
-//   names, or
-//                           b3dop::sideFXParams for SideFX data): floats
-//                           multiply, toggles / vectors / Euler angles
-//                           (degrees) replace
-//   prim  next_constraint_name   switched to when the joint breaks
-//   point name              the body: a piece's `name` in any solved object,
-//   "object/piece", an
-//                           object with one body, or an affector object; empty:
-//                           the world
-//   point P, orient         that body's joint frame in world space when the
-//   joint is made
+//   prim  constraint_name       the Data Name of a Box3D constraint relationship wired into the Constraint Network: it
+//                               gives the joint type and settings. SideFX's Glue / Hard / Spring / Bullet Soft / Cone
+//                               Twist data are mapped onto Box3D joints (b3dop::mapSideFX)
+//   prim  constraint_type       position / rotation / all (missing: position), SideFX data only
+//   prim  <setting>             modifies that node's value (b3dop::jointParams names, or b3dop::sideFXParams for
+//                               SideFX data): floats multiply, toggles / vectors / Euler angles (degrees) replace
+//   prim  next_constraint_name  switched to when the joint breaks
+//   point name                  the body: a piece's `name` in any solved object, "object/piece", an object with one
+//                               body, or an affector object; empty: the world
+//   point P, orient             that body's joint frame in world space when the joint is made
 // The solver calls syncJoints() once per step after the bodies are synced, and
 // jointsAfterStep() after the step (breaking, feedback). Both run with
 // Box3DSharedState::mutex held.

@@ -173,19 +173,6 @@ void forceScan( Box3DSharedState& st, int objectId )
 namespace
 {
 
-// The writable Geometry of an object, and the object itself in `obj` (null
-// when it is gone, or its Geometry cannot be written).
-SIM_GeometryCopy* runGeometry( Box3DSharedState& st, SIM_ObjectArray& objects, int objectId, SIM_Object*& obj )
-{
-	obj = box3dObjectById( objects, objectId );
-	return obj ? box3dWritableGeometry( *obj, SIM_GEOMETRY_DATANAME ) : nullptr;
-}
-
-} // namespace
-
-namespace
-{
-
 // The detail attribute that says the `id`s are the solver's own, and holds the next unused one.
 void writeNextAutoId( GU_Detail* gdp, int64_t next )
 {
@@ -207,7 +194,7 @@ void writeAutoIds( Box3DSharedState& st, SIM_ObjectArray& objects )
 		if ( os.visited != st.syncStamp || ( !os.idsCreate && os.idWrites.empty() ) )
 			continue;
 		SIM_Object* obj = nullptr;
-		SIM_GeometryCopy* geo = runGeometry( st, objects, objectId, obj );
+		SIM_GeometryCopy* geo = box3dObjectGeometry( objects, objectId, obj );
 		const bool create = os.idsCreate;
 		std::vector<std::pair<GA_Offset, int64_t>> writes;
 		writes.swap( os.idWrites );
@@ -257,7 +244,7 @@ void writePointAttrs( Box3DSharedState& st, SIM_ObjectArray& objects )
 		return;
 	forEachObjectRun( items, [&]( size_t begin, size_t end ) {
 		SIM_Object* obj = nullptr;
-		SIM_GeometryCopy* geo = runGeometry( st, objects, items[begin].objectId, obj );
+		SIM_GeometryCopy* geo = box3dObjectGeometry( objects, items[begin].objectId, obj );
 		if ( !geo )
 			return; // the object is gone, or writeResultsBack warned already
 		unsigned want = 0;
@@ -482,7 +469,7 @@ void deleteDeadPoints( Box3DSharedState& st, SIM_ObjectArray& objects )
 		return;
 	forEachObjectRun( items, [&]( size_t begin, size_t end ) {
 		SIM_Object* obj = nullptr;
-		SIM_GeometryCopy* geo = runGeometry( st, objects, items[begin].objectId, obj );
+		SIM_GeometryCopy* geo = box3dObjectGeometry( objects, items[begin].objectId, obj );
 		if ( !geo )
 			return;
 		bool deleted = false;

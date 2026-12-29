@@ -30,27 +30,6 @@ thread_local std::vector<b3ShapeId> tShapes;
 namespace
 {
 
-// Shape id -> creation index of the first `got` of `shapes` (newest first),
-// sorted by id and searched with findShapeIndex. (A hash map cleared for every
-// call costs its bucket count, which a large compound left behind.)
-using ShapeIndex = std::vector<std::pair<uint64_t, int>>;
-
-void indexShapes( const std::vector<b3ShapeId>& shapes, int got, ShapeIndex& out )
-{
-	out.clear();
-	for ( int i = 0; i < got; ++i )
-		out.emplace_back( b3StoreShapeId( shapes[static_cast<size_t>( i )] ), got - 1 - i );
-	std::sort( out.begin(), out.end() );
-}
-
-// The entry of `key` in `index`, or null.
-const std::pair<uint64_t, int>* findShapeIndex( const ShapeIndex& index, uint64_t key )
-{
-	const auto it = std::lower_bound( index.begin(), index.end(), key,
-									  []( const std::pair<uint64_t, int>& e, uint64_t k ) { return e.first < k; } );
-	return it == index.end() || it->first != key ? nullptr : &*it;
-}
-
 void toBodyMove( const b3BodyMoveEvent& e, BodyMove& out )
 {
 	out.userData = e.userData;
@@ -75,82 +54,6 @@ int fetchContacts( b3BodyId id, std::vector<b3ContactData>& data )
 }
 
 } // namespace
-
-float Box3DWorld::contactImpulse( BodyHandle h, const BodyHandle* skip, size_t skipCount,
-								  const std::function<bool( BodyHandle )>* ignore ) const
-{
-	if ( !h )
-		return 0.0f;
-	const b3BodyId id = b3LoadBodyId( h );
-	thread_local std::vector<b3ContactData> data;
-	const int n = fetchContacts( id, data );
-	float total = 0.0f;
-	for ( int i = 0; i < n; ++i )
-	{
-		const b3ContactData& cd = data[static_cast<size_t>( i )];
-		if ( skipCount > 0 || ignore )
-		{
-			const b3BodyId a = b3Shape_GetBody( cd.shapeIdA );
-			const b3BodyId other = B3_ID_EQUALS( a, id ) ? b3Shape_GetBody( cd.shapeIdB ) : a;
-			const BodyHandle otherHandle = b3StoreBodyId( other );
-			if ( std::find( skip, skip + skipCount, otherHandle ) != skip + skipCount )
-				continue;
-			if ( ignore && ( *ignore )( otherHandle ) )
-				continue;
-		}
-		for ( int m = 0; m < cd.manifoldCount; ++m )
-		{
-			const b3Manifold& man = cd.manifolds[m];
-			for ( int k = 0; k < man.pointCount; ++k )
-				if ( man.points[k].totalNormalImpulse > 0.0f )
-					total += man.points[k].totalNormalImpulse;
-		}
-	}
-	return total;
-}
-
-int Box3DWorld::contactImpulsesByShape( BodyHandle h, std::vector<float>& out,
-										const std::function<bool( BodyHandle )>* ignore ) const
-{
-	out.clear();
-	if ( !h )
-		return 0;
-	const b3BodyId id = b3LoadBodyId( h );
-	thread_local std::vector<b3ShapeId> shapes;
-	const int got = bodyShapes( id, shapes );
-	if ( got <= 0 )
-		return 0;
-	out.assign( static_cast<size_t>( got ), 0.0f );
-	thread_local std::vector<b3ContactData> data;
-	const int n = fetchContacts( id, data );
-	if ( n <= 0 )
-		return got; // no contacts: no need to index the shapes
-	thread_local ShapeIndex indexOf;
-	indexShapes( shapes, got, indexOf );
-	for ( int i = 0; i < n; ++i )
-	{
-		const b3ContactData& cd = data[static_cast<size_t>( i )];
-		const b3BodyId a = b3Shape_GetBody( cd.shapeIdA );
-		const bool aIsMine = B3_ID_EQUALS( a, id );
-		const b3ShapeId mine = aIsMine ? cd.shapeIdA : cd.shapeIdB;
-		const uint64_t mineKey = b3StoreShapeId( mine );
-		const auto* it = findShapeIndex( indexOf, mineKey );
-		if ( !it )
-			continue;
-		if ( ignore && ( *ignore )( b3StoreBodyId( b3Shape_GetBody( aIsMine ? cd.shapeIdB : cd.shapeIdA ) ) ) )
-			continue;
-		float total = 0.0f;
-		for ( int m = 0; m < cd.manifoldCount; ++m )
-		{
-			const b3Manifold& man = cd.manifolds[m];
-			for ( int k = 0; k < man.pointCount; ++k )
-				if ( man.points[k].totalNormalImpulse > 0.0f )
-					total += man.points[k].totalNormalImpulse;
-		}
-		out[static_cast<size_t>( it->second )] += total;
-	}
-	return got;
-}
 
 int Box3DWorld::contactImpulsesByShapeKey( BodyHandle h, std::vector<ShapeImpulse>& out,
 										   const std::function<bool( BodyHandle )>* ignore ) const

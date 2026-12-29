@@ -113,7 +113,7 @@ once the asset exists (`wire_stage`).
   Transform Pieces of Render SOP Path by them, matched by `name`. Python expressions, as SideFX's.
 * Collider Label `PackedObject`, as RBD Packed Object's: other solvers collide with it as packed pieces; the solver
   still syncs it per point (`isWholeObject` takes any other label as one body). The script prints one line, or
-  warnings, and never fails the build; its `check` cooks the stage of a fresh instance.
+  warnings; its `check` cooks the stage of a fresh instance.
 * Box3D Solver only: RBD Bullet Solver silently freezes a piece unless it has `Geometry/BulletData` and every point
   attribute RBD Packed Object writes, and writing them all would stop settings falling back to Box3D Data.
 

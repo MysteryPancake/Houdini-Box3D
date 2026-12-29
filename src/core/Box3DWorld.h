@@ -136,9 +136,9 @@ public:
 // are Box3D's, except gravity (standard gravity instead of 10).
 struct WorldSettings
 {
-	// How the friction / restitution of two touching materials is combined. The
-	// enumerators are in the order of the solver's menus (SIM_SolverBox3D), so a
-	// menu index casts straight to them.
+	// How the friction / restitution of two touching materials is combined. The solver's two menus are both in
+	// FrictionMixing's order, which RestitutionMixing's is not: SIM_SolverBox3D::currentWorldSettings maps a menu index
+	// to its rule, so never cast one.
 	enum class FrictionMixing : int
 	{
 		GeometricMean,
@@ -932,31 +932,17 @@ public:
 	// apart.
 	int manifoldPoints( BodyHandle h, std::vector<ManifoldPointInfo>& out ) const;
 
-	// The total normal impulse (N*s) of the body's contacts in the last step,
-	// leaving out those with the `skipCount` bodies at `skip` (a body's glued
-	// neighbours): what getContacts's records add up to, without
-	// building them. `ignore` (optional) is asked about the other body of each
-	// contact that is not skipped: true leaves that contact out too.
-	float contactImpulse( BodyHandle h, const BodyHandle* skip, size_t skipCount,
-						  const std::function<bool( BodyHandle )>* ignore = nullptr ) const;
-
-	// The total normal impulse (N*s) of the last step's contacts on each shape of
-	// the body, in the order the shapes were created (a compound's pieces). `out`
-	// is resized to the shape count; returns it. A contact between two shapes of
-	// the same body cannot exist, so nothing is skipped. `ignore` (optional) is
+	// The normal impulse (N*s) of the body's contacts in the last step, for the
+	// shapes that have one only: an entry per contact that pushed (a shape with
+	// several contacts has several). It reads the body's contacts and never lists
+	// its shapes, so a compound of thousands of shapes that touches little costs
+	// little. `out` is cleared first; returns the count. `ignore` (optional) is
 	// asked about the other body of each contact: true leaves that contact out.
-	int contactImpulsesByShape( BodyHandle h, std::vector<float>& out,
-								const std::function<bool( BodyHandle )>* ignore = nullptr ) const;
-
-	// The same impulses for the shapes that have them only: one entry per
-	// contact that pushed (a shape with several contacts has several). It reads
-	// the body's contacts and never lists its shapes, so a compound of thousands
-	// of shapes that touches little costs little. Returns the count.
 	int contactImpulsesByShapeKey( BodyHandle h, std::vector<ShapeImpulse>& out,
 								   const std::function<bool( BodyHandle )>* ignore = nullptr ) const;
 
-	// The body's shapes in the order they were created (the order of
-	// contactImpulsesByShape), each as the key a ContactImpulse names it by.
+	// The body's shapes in the order they were created (a compound's pieces),
+	// each as the key a ContactImpulse names it by.
 	// `out` is resized to the shape count; returns it.
 	int shapeKeys( BodyHandle h, std::vector<uint64_t>& out ) const;
 
@@ -1043,40 +1029,22 @@ public:
 	// new world).
 	void applyTuning( const WorldSettings& s );
 
-	// Box3D's own timing of the most recent step, in milliseconds (all 0 if no
-	// world). Some stages sit inside others: `step` is the whole step, and the
-	// solver's setup, constraints, transforms, events and refit are part of it,
-	// and the constraint parts are inside `constraints`.
-	struct StepProfile
-	{
-		float step = 0.0f;
-		float pairs = 0.0f;
-		float collide = 0.0f;
-		float solverSetup = 0.0f;
-		float constraints = 0.0f;
-		// The parts of the constraint solve, summed over the sub-steps.
-		float prepareConstraints = 0.0f;
-		float integrateVelocities = 0.0f;
-		float warmStart = 0.0f;
-		float solveImpulses = 0.0f;
-		float integratePositions = 0.0f;
-		float relaxImpulses = 0.0f;
-		float restitution = 0.0f;
-		float storeImpulses = 0.0f;
-		float splitIslands = 0.0f; // runs beside the solve, not inside it
-		float transforms = 0.0f;
-		float events = 0.0f; // joint and hit events
-		float refit = 0.0f;
-		float bullets = 0.0f; // continuous collision of fast bodies
-		float sensorHits = 0.0f;
-		float sleepIslands = 0.0f;
-		float sensors = 0.0f;
-	};
-	StepProfile stepProfile() const;
-
 	int recycledContactCount() const; // contacts recycled in the most recent step (0 if no world)
 	bool isAwake( BodyHandle h ) const;
 	bool anyAwake() const; // any dynamic or kinematic body awake
+
+	// Read back what was set. Material is the body's: each field from the first
+	// shape whose ShapeOverrides leaves it to the body (the first shape's when
+	// all set it); 0 / false if unknown.
+	bool getMaterial( BodyHandle h, float& friction, float& restitution ) const;
+	bool isEnabled( BodyHandle h ) const;
+	bool fixedRotation( BodyHandle h ) const;
+	float mass( BodyHandle h ) const;
+	int shapeCount( BodyHandle h ) const;
+	int bodyCount() const; // all live bodies
+	// The distinct triangle meshes this world holds (bodies with the same mesh
+	// share one).
+	int meshCount() const;
 
 	// ---- test-only inspection ---------------------------------------------
 	// Only the tests call these; the plugin does not.
@@ -1086,36 +1054,24 @@ public:
 	// Replaces the user data createBody stored (returned in BodyMove /
 	// ContactPoint).
 	void setBodyUserData( BodyHandle h, void* userData );
-	// Read back what was set. Material is the body's: each field from the first
-	// shape whose ShapeOverrides leaves it to the body (the first shape's when
-	// all set it); 0 / false if unknown.
-	bool getMaterial( BodyHandle h, float& friction, float& restitution ) const;
+	// Read back what was set (getSurface as getMaterial).
 	bool getSurface( BodyHandle h, float& rollingResistance, float tangentVelocity[3] ) const;
 	bool getDamping( BodyHandle h, float& linear, float& angular ) const;
 	float gravityScale( BodyHandle h ) const;
 	bool contactRecycling( BodyHandle h ) const;
 	bool isSleepEnabled( BodyHandle h ) const;
-	bool isEnabled( BodyHandle h ) const;
 	bool fastRotation( BodyHandle h ) const;
-	bool fixedRotation( BodyHandle h ) const;
 	float sleepThreshold( BodyHandle h ) const;
 	float ccdThreshold( BodyHandle h ) const;
-	float mass( BodyHandle h ) const;
-	int shapeCount( BodyHandle h ) const;
 	// Hulls this world holds, hull builds / attempts (b3CreateHull calls) and the
 	// shared cache's bytes.
 	int hullCacheSize() const;
-	// The distinct triangle meshes this world holds (bodies with the same mesh
-	// share one).
-	int meshCount() const;
 	// How many meshes kept a destroyed one's tree (setMeshesChange).
 	int meshRefitCount() const;
 	// The distinct ShapeOverrides the live shapes use (each held once).
 	int overrideSetCount() const;
 	static size_t sharedHullBytes();
 	static int hullBuildAttempts();
-
-	int bodyCount() const; // all live bodies
 
 	// ---- convex hulls ----------------------------------------------------
 	// Two steps, so the volume is known (mass -> density) before a shape exists:

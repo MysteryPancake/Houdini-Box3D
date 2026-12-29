@@ -60,7 +60,7 @@ times smaller than the estimate of a landing, as Bullet's `impact` is (`glue_imp
 
 * `collectGlueHits` adds the normal impulse the glued bodies' contacts carried: the step's impulse events (on while
   there are glued bodies), read in one pass as one record per body pair (`getContactImpulseSums`;
-  `contactImpulse` agrees with them for awake bodies in `core_compound`). A compound's pieces take theirs from
+  a body's contact points agree with them for awake bodies in `core_compound`). A compound's pieces take theirs from
   `addCompoundGlueHits` (`contactImpulsesByShapeKey`), then the nodes in no compound (`glue.looseNodes`) take the rest.
 * Left out: contacts between glued neighbours or within one group (`glueSameGroup`, which joins through static pieces
   too), and a moving kinematic body's (`glueIgnoresContact`: Bullet's Glue counts nothing of a SOP Solver's pusher at
