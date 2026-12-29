@@ -60,7 +60,7 @@ through. No Bullet settings.
   Constraint Type (`next_constrainttype`, which type's folder shows) and the next settings, a folder per type with the
   same checkboxes (`next_<type>_<setting>`, written as `next_<setting>`, no scaling). In Set the next name is always
   written while the master is on, and the next settings that differ from the node's defaults. The solver turns them
-  into the settings when the constraint switches ([joint-networks.md](joint-networks.md)). Scaling, as RBD Constraint Properties':
+  into the settings when the constraint switches ([joint-breaking.md](joint-breaking.md)). Scaling, as RBD Constraint Properties':
   every single-number setting (`kind` f) has `<name>scaling` (No Scaling, Scale by Attribute, Scale by Value, Scale by
   Both) and `<name>attribute` (default the setting's own name; hidden for No Scaling and Scale by Value, with
   `buildScaleAttribMenu`). `set_properties` takes the Geometry (input 1) and Proxy (input 2) too and writes

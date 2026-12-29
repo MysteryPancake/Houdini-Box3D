@@ -24,11 +24,11 @@ void refreshMotion( Box3DSharedState& st, SIM_ObjectArray& objects );
 // maximum. Once a frame, after refreshMotion and syncCompounds.
 void refreshCompoundMotion( Box3DSharedState& st );
 
-// accelmax / angaccelmax, as Bullet: the change in velocity and spin a Box3D
-// step's constraints (contacts and joints) make is limited, after the step, so
-// the velocity carried on is changed and the step's motion is not. The change
-// is the velocity after the step less what the one before it would be with
-// only gravity, the forces put on the body and its damping
+// accelmax / angaccelmax: the change in velocity and spin a Box3D step's
+// constraints (contacts and joints) make is limited, after the step, so the
+// velocity carried on is changed and the step's motion is not. The change is
+// the velocity after the step less what the one before it would be with only
+// gravity, the forces put on the body and its damping
 // (b3dop::undisturbedVelocity: Box3D has no separate constraint change).
 // refreshAccelLimits: once a frame, after refreshCompoundMotion, the bodies
 // with a limit (a compound by its combined one). beginAccelLimits: before each
@@ -40,9 +40,9 @@ void beginAccelLimits( Box3DSharedState& st );
 void noteAccelForce( Box3DSharedState& st, b3dop::BodyHandle body, const float force[3], const float torque[3] );
 void applyAccelLimits( Box3DSharedState& st, std::vector<b3dop::BodyMove>& events, float dt );
 
-// After the frame's steps: zeroes airresist, spinresist, targetv and targetw
-// on the objects that had some, as Bullet does after its solve (a POP Drag
-// writes them again every step; drag, dragexp and the limits stay).
+// After the frame's steps: zeroes airresist, spinresist, targetv and targetw on
+// the objects that had some (a POP Drag writes them again every step; drag,
+// dragexp and the limits stay).
 void clearMotionInputs( Box3DSharedState& st, SIM_ObjectArray& objects );
 
 // After a Box3D step: the moved bodies whose point has a speed or spin limit

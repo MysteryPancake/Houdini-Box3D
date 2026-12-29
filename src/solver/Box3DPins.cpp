@@ -421,8 +421,8 @@ void planPins( Box3DSharedState& st, SIM_ObjectArray& objects )
 	st.pins.lines = lines.size() - released + added > 0;
 }
 
-// The pieces the pins hold stop, as Bullet's pin solver zeroes `v` and `w` after its step: in Box3D, the mirror and
-// the point, so the next sync sees no edit. A sleeping piece already has none; a glued piece's compound moves it.
+// The pieces the pins hold stop: their `v` and `w` are zeroed in Box3D, the mirror and the point, so the next sync
+// sees no edit. A sleeping piece already has none; a glued piece's compound moves it.
 void zeroHeldPieces( Box3DSharedState& st, SIM_ObjectArray& objects )
 {
 	std::vector<Box3DBodyMirror*> moving;

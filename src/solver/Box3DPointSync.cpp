@@ -36,10 +36,10 @@ inline constexpr size_t kPlanChunk = 256;	 // shape plans between Escape checks 
 } // namespace
 
 // P / rotation / v / w of one point. A packed point's rotation: its
-// `restxform`'s times `orient` (the rotation since, as Bullet) once restxform
-// is set, else its primitive's. False if P is not finite. A non-finite v or w
-// is read as zero (Box3D asserts on it, and a NaN velocity would spread to the
-// body's position); *badVelocity says so.
+// `restxform`'s times `orient` (the rotation since) once restxform is set, else
+// its primitive's. False if P is not finite. A non-finite v or w is read as
+// zero (Box3D asserts on it, and a NaN velocity would spread to the body's
+// position); *badVelocity says so.
 bool readPointState( const GU_Detail* gdp, const PointAttrs& a, GA_Offset off, const PackedInfo& pk, Box3DBodyPose& out,
 					 bool* badVelocity, Box3DRestCache* cache )
 {
@@ -234,8 +234,6 @@ std::string describeFingerprintDifference( const Box3DSyncFingerprint& was, cons
 } // namespace
 #endif
 
-// pscale / scale (a packed point's size is its transform; these only size its
-// fallback box).
 void readPscaleScale( const PointAttrs& a, GA_Offset off, float& ps, float sc[3] )
 {
 	ps = a.pscale.isValid() ? static_cast<float>( a.pscale.get( off ) ) : 1.0f;
@@ -267,8 +265,6 @@ bool sameSizeKey( const double a[3], const double b[3] )
 
 } // namespace
 
-// The scale convex / concave shapes depend on: packed row lengths, else pscale
-// * scale.
 bool sizeKey( bool packed, const double m3[9], float ps, const float sc[3], double out[3] )
 {
 	if ( packed )
@@ -298,13 +294,13 @@ void storePlan( Box3DBodyMirror& m, const ShapePlan& plan )
 	b3dop::copy3( m.sizeKey, plan.sizeKey );
 }
 
-// A new packed body's rest (docs/agents/bodies.md, "Rest transform"):
-// the point's `restxform` where the packed transform is it times `orient`;
-// else, as RBD Bullet Solver, one worked out from the packed transform, which
-// the solver then writes as `restxform` with `pivot` (writeRest, kRest), and
-// the body starts at the packed rotation (repose). Plain data with no
-// initializers, made in the parallel plan pass (the array of them is not
-// cleared first, so its pages are first touched by the threads that fill it).
+// A new packed body's rest (docs/agents/bodies.md, "Rest transform"): the
+// point's `restxform` where the packed transform is it times `orient`; else one
+// worked out (bulletRest) from the packed transform, which the solver then
+// writes as `restxform` with `pivot` (writeRest, kRest), and the body starts at
+// the packed rotation (repose). Plain data with no initializers, made in the
+// parallel plan pass (the array of them is not cleared first, so its pages are
+// first touched by the threads that fill it).
 struct RestInit
 {
 	bool hasRest;
@@ -1495,8 +1491,8 @@ private:
 		stampEntry( s, *entry );
 		if ( !ref.fresh )
 			updateExistingBody( myCtx, mySt, s, *entry, s.animated, myCheckProps, myPlans, myC, writes, anyDriven );
-		// A static piece's `v` / `w` are zeroed, as RBD Bullet Solver's. Not those of
-		// a piece held static for want of a shape.
+		// A static piece's `v` / `w` are zeroed. Not those of a piece held static for
+		// want of a shape.
 		if ( s.staticBody && hasVelocity( *entry ) )
 			writes |= Box3DPointWrite::kStill;
 
@@ -1622,9 +1618,9 @@ void syncObject( Box3DSharedState& st, const SIM_Object& obj, SyncCounts& c, Ste
 		readSlots( ctx, objectId, snaps );
 	}
 	// Unpacked primitives: their points get no body. With no packed point at all
-	// the object is not simulated (a warning, as with RBD Bullet Solver): nothing
-	// is stamped, so bodies it had are removed, and canSkip stays false, so it is
-	// checked (and reported) again every step. With some, those points only.
+	// the object is not simulated (a warning): nothing is stamped, so bodies it
+	// had are removed, and canSkip stays false, so it is checked (and reported)
+	// again every step. With some, those points only.
 	{
 		int unpacked = 0;
 		bool anyPacked = false;

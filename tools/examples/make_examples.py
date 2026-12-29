@@ -197,7 +197,7 @@ def scene_building(start_x=-32.0):
     copies = create(geo, "copytopoints", "building_copy")
     copies.setInput(0, unit)
     copies.setInput(1, layout)
-    set_parm(copies, ["pack", "packgeo"], 0)
+    set_parm(copies, "pack", 0)
     named = create(geo, "attribwrangle", "name_parts")
     named.setInput(0, copies)
     set_parm(named, "class", 1)  # primitives

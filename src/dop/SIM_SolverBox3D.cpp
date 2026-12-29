@@ -47,8 +47,8 @@ namespace
 
 // Event names are written "Category}/{Stage": Houdini wraps a name in braces
 // and nests the event under its parent at each "/" outside them, so the
-// Performance Monitor shows {Category} with {Stage} below it, as the Bullet
-// solver's tree does. A plain "A/B" or "A/{B}" gives unbalanced braces.
+// Performance Monitor shows {Category} with {Stage} below it. A plain "A/B" or
+// "A/{B}" gives unbalanced braces.
 
 // Steps the world inside an event of its own, so the profile shows the time of
 // Box3D's step apart from the plugin's own stages.
@@ -414,8 +414,8 @@ Box3DStepOptions SIM_SolverBox3D::currentStepOptions( SIM_Engine& engine, double
 	o.stepDt = static_cast<float>( dt * timeScale );
 	o.constraintAgeDt = getEnableAging() ? static_cast<float>( dt ) : 0.0f;
 	{
-		// Break Thresholds, as the SOP Solver Bullet breaks in: the frame at the
-		// end of the step, and At Frame's window half a time step.
+		// Break Thresholds: the frame at the end of the step, and At Frame's
+		// window half a time step.
 		const CH_Manager* ch = CHgetManager();
 		Box3DBreakClock& clock = o.breakClock;
 		clock.time = engine.getGlobalTime( SIM_Time( now ) );
@@ -586,7 +586,6 @@ SIM_Solver::SIM_Result SIM_SolverBox3D::solveStep( SIM_ObjectArray& allObjects, 
 		}
 	} warningReport{ *this, objects, st->diagnostics };
 
-	// The parameters and times every stage below reads.
 	st->options = currentStepOptions( engine, now, dt );
 	st->writtenObjects.clear(); // before the step's first write (followSourceSops)
 	{
@@ -772,7 +771,7 @@ SIM_Solver::SIM_Result SIM_SolverBox3D::solveStep( SIM_ObjectArray& allObjects, 
 		}
 		{
 			UT_PerfMonAutoSolveEvent e( this, "Post-Solve}/{Updating Constraint States}/{Updating Pins" );
-			// After the step, as Bullet's pin solver: the lines are made into joints by the next step's sync.
+			// The lines are made into joints by the next step's sync.
 			updatePins( *st, objects );
 		}
 	}

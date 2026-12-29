@@ -339,7 +339,7 @@ class Pieces(JointNetworks):
     def shape_platonic(self, tag, kind, radius):
         pl = create(self.geo, "platonic", f"{tag}_shape")
         set_token(pl, "type", kind)
-        set_parm(pl, ["rad", "radius"], radius)
+        set_parm(pl, "radius", radius)
         return pl
 
     def shape_parts(self, tag, parts):
@@ -385,7 +385,7 @@ class Pieces(JointNetworks):
         copy = create(self.geo, "copytopoints", f"{tag}_copy")
         copy.setInput(0, shape)
         copy.setInput(1, pts)
-        set_parm(copy, ["pack", "packgeo"], pack_copies)
+        set_parm(copy, "pack", pack_copies)
         # Copy to Points carries the template points' attributes onto the packed copies.
         set_parm(copy, "targetattribs", 1)
         set_parm(copy, "applyattribs1", COPY_ATTRIBUTES)

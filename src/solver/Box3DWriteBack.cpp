@@ -301,8 +301,8 @@ private:
 			myP.set( off, box3dVec3D( mv.pos ) );
 		if ( myQ.isValid() )
 		{
-			// Packed with a rest: the rotation since rest (Bullet's orient); the
-			// packed transform below carries the absolute one.
+			// Packed with a rest: the rotation since rest; the packed transform
+			// below carries the absolute one.
 			float q[4] = { mv.rot[0], mv.rot[1], mv.rot[2], mv.rot[3] };
 			if ( w.entry->packed && w.entry->hasRest )
 				box3dAbsoluteToRest( w.entry->restRot, mv.rot, q );

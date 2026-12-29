@@ -289,7 +289,7 @@ def test_cache():
 
     # Cache off: every frame continues from the previous one (or rebuilds).
     dop2, _ = stack_scene("cache_off", kind=PORTED)
-    set_parm(dop2.sop if isinstance(dop2, SopNet) else dop2, ["cacheenabled", "cache_enabled"], 0)
+    set_parm(dop2.sop if isinstance(dop2, SopNet) else dop2, ["cacheenabled"], 0)
     off = step(dop2, 48, lambda sim, f: packed_positions(sim, "pieces"))
     d_off = max_difference(off[48], straight[48])
     results.append(Result("cache", Result.PASS if d_off < 1e-3 else Result.FAIL,
@@ -297,7 +297,7 @@ def test_cache():
 
     # Tiny cache: past its memory limit.
     dop3, _ = stack_scene("cache_tiny", kind=PORTED)
-    set_parm(dop3.sop if isinstance(dop3, SopNet) else dop3, ["cachemaxsize", "cache_max_size"], 1)
+    set_parm(dop3.sop if isinstance(dop3, SopNet) else dop3, ["cachemaxsize"], 1)
     tiny = step(dop3, 48, lambda sim, f: packed_positions(sim, "pieces"))
     d_tiny = max_difference(tiny[48], straight[48])
     results.append(Result("cache", Result.PASS if d_tiny < 1e-3 else Result.FAIL,
@@ -373,7 +373,7 @@ def joint_scene(tag, at):
     dop = new_dopnet(f"memory_{tag}")
     net = create(dop, "constraintnetwork", "constraint_network")
     net.setInput(0, packed_object(dop, "pieces", path))
-    set_parm(net, ["soppath", "constraintsoppath", "geosoppath"], append_sop(lines, "attribwrangle", later))
+    set_parm(net, ["soppath"], append_sop(lines, "attribwrangle", later))
     net.setInput(1, create(dop, "box3d_weldconrel", "Weld"))
     finish(dop, box3d_solver(dop, net, gravity=(0, 0, 0)))
     return dop
@@ -425,25 +425,11 @@ def test_remove_world_object():
     a = packed_object(dop, "first", path_a)
     b = packed_object(dop, "second", path_b)
     solver = box3d_solver(dop, merge(dop, [a, b]))
-    deleter = None
-    for type_name in ("deleteobjects", "delete"):
-        try:
-            deleter = dop.createNode(type_name, "delete_first")
-            break
-        except hou.OperationFailed:
-            continue
-    if deleter is None:
-        raise SetupError("no Delete Objects DOP found (tried 'deleteobjects', 'delete')")
+    deleter = create(dop, "delete", "delete_first")
     deleter.setInput(0, solver)
-    try:
-        set_parm(deleter, ["numdeletes"], 1)
-    except SetupError:
-        pass
-    set_parm(deleter, ["objgroup0", "group", "objpattern", "objects"], "first")
-    try:
-        set_parm(deleter, ["deleteobjects0"], 1)
-    except SetupError:
-        pass
+    set_parm(deleter, ["numdeletes"], 1)
+    set_parm(deleter, ["objgroup0"], "first")
+    set_parm(deleter, ["deleteobjects0"], 1)
     set_expression(deleter, ["activation"], "$SF >= 20")
     finish(dop, deleter)
 
@@ -624,7 +610,7 @@ def test_messages_clear():
             set_parm(node, ["snippet"], 's@constraint_name = @Frame < 10 ? "nothing" : "Weld";')
         return append_sop(path, "attribwrangle", setup)
 
-    overwrite = {("reloadfromsops", "overwrite", "overwritewithsop"): 1}
+    overwrite = {"reloadfromsops": 1}
     # On the Solver SOP the lines keep their own names (no properties node writes them), and Overwrite with SOP is its
     # own parameter.
     dop, names = hanging_pair("messages_clear", "Weld", conrels=[("box3d_weldconrel", {})], network_edit=animate_name,

@@ -25,8 +25,8 @@ inline constexpr const char* kAnchorScaleName = "box3d_anchorscale";
 // The point attribute followSourceSops keeps on the pieces that follow or are `deforming`, so that a world made anew
 // still knows it. kSourceFollowed: P and `orient` hold the source's motion since rest (the piece followed it), none of
 // which is the piece's own once it deforms without following. kSourceDeformMoved: its source has moved it while
-// `deforming`, so inactive it is kinematic and carries what rests on it, as in Bullet. kSourceReleased: it stopped
-// following without deforming, so where it is by now is its own: deforming later, it stays there.
+// `deforming`, so inactive it is kinematic and carries what rests on it. kSourceReleased: it stopped following without
+// deforming, so where it is by now is its own: deforming later, it stays there.
 inline constexpr const char* kSourceStateName = "box3d_sourcestate";
 inline constexpr int kSourceFollowed = 1;
 inline constexpr int kSourceDeformMoved = 2;

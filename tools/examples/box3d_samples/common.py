@@ -865,7 +865,7 @@ v@w = {{0, 0, 0}};
         copy = create(self.geo, "copytopoints", f"{tag}_copy")
         copy.setInput(0, sop)
         copy.setInput(1, pts)
-        set_parm(copy, ["pack", "packgeo"], 1)
+        set_parm(copy, "pack", 1)
         # The packed pivot is the body's origin: at the point, as Box3D's body position, not the shape's centroid
         # (a cylinder's base, an offset box: b3MakeOffsetBoxHull, shifted()).
         set_parm(copy, "pivot", 0)
@@ -914,7 +914,7 @@ v@w = {{0, 0, 0}};
             pack.setInput(0, build)
             set_parm(pack, ["packbyname"], 1)
             set_parm(pack, ["nameattribute"], pack_by)
-            set_parm(pack, ["transfer_attributes", "transferattributes", "transferattribs", "transfer"], pack_by)
+            set_parm(pack, "transfer_attributes", pack_by)
             named = create(self.geo, "attribpromote", f"{tag}_named")
             named.setInput(0, pack)
             set_parm(named, "inname", pack_by)
@@ -1033,7 +1033,7 @@ v@w = {{0, 0, 0}};
         if weld > 0.0:
             fuse = create(self.geo, "fuse", f"{tag}_welded")
             fuse.setInput(0, last)
-            set_parm(fuse, ["tol3d", "dist"], float(weld))
+            set_parm(fuse, "tol3d", float(weld))
             last = fuse
         named_pieces = bool(pieces or path)
         if named_pieces:  # the pieces keep their own names: the body's is another attribute

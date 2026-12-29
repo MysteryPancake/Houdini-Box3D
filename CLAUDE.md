@@ -42,7 +42,7 @@ Load only the file for the area you are changing.
 | File | Covers |
 |---|---|
 | [docs/agents/doc-rules.md](docs/agents/doc-rules.md) | Rules for editing the README, `docs/` and these notes |
-| [docs/agents/layout.md](docs/agents/layout.md) | File-by-file source layout, the network dump tool |
+| [docs/agents/layout.md](docs/agents/layout.md), [layout-solver.md](docs/agents/layout-solver.md) | File-by-file source layout (`src/solver/` in the second), the network dump tool |
 | [docs/agents/layout-tests.md](docs/agents/layout-tests.md) | File-by-file layout of `tests/` |
 | [docs/agents/build.md](docs/agents/build.md) | CMake options, build scripts, tests, the package |
 | [docs/agents/houdini-install.md](docs/agents/houdini-install.md) | Which Houdini the build and test scripts use, the compiler check |
@@ -55,8 +55,10 @@ Load only the file for the area you are changing.
 | [docs/agents/perf-monitor.md](docs/agents/perf-monitor.md) | The solver's Performance Monitor stages and how to name new ones |
 | [docs/agents/solver-sync.md](docs/agents/solver-sync.md) | `syncObject`, the skip fingerprint, threading |
 | [docs/agents/write-back.md](docs/agents/write-back.md) | `writeResultsBack`: point attributes, packed transforms, the mirror |
-| [docs/agents/bodies.md](docs/agents/bodies.md) | Mid-simulation updates, building shapes, the rest transform, double precision |
+| [docs/agents/bodies.md](docs/agents/bodies.md) | Mid-simulation updates, building shapes, the rest transform |
+| [docs/agents/double-precision.md](docs/agents/double-precision.md) | What stays exact far from the world origin |
 | [docs/agents/body-features.md](docs/agents/body-features.md) | Per-attribute features: sleep, CCD, locks, filters, impacts, ... |
+| [docs/agents/source-following.md](docs/agents/source-following.md) | Animated, launched and `deforming` pieces following their source SOP |
 | [docs/agents/touch-data.md](docs/agents/touch-data.md) | Add Touch Data: `touchids` and its siblings from begin / end touch events |
 | [docs/agents/sticky.md](docs/agents/sticky.md) | Sticky collisions: contact points that stick pieces, written as Glue lines |
 | [docs/agents/pins.md](docs/agents/pins.md) | Pins (`__pin`): constraint lines from the world, as Bullet's pin solver |
@@ -65,17 +67,22 @@ Load only the file for the area you are changing.
 | [docs/agents/static-colliders.md](docs/agents/static-colliders.md) | Static Object colliders: meshes, moving and deforming ones, height fields, particles, ground |
 | [docs/agents/whole-object.md](docs/agents/whole-object.md) | RBD Object style bodies (one body per DOP object) |
 | [docs/agents/agent-ragdolls.md](docs/agents/agent-ragdolls.md) | Crowd agents as ragdolls: bodies per rig transform, the arrays written back |
+| [docs/agents/agent-ragdolls-bullet.md](docs/agents/agent-ragdolls-bullet.md) | What Bullet does with ragdoll agents, where ours differ, the tests |
 | [docs/agents/joints.md](docs/agents/joints.md) | Joint types, settings table, `Box3DWorld` joint API |
-| [docs/agents/joint-networks.md](docs/agents/joint-networks.md) | Constraint relationship nodes, networks, break and write-back |
+| [docs/agents/joint-networks.md](docs/agents/joint-networks.md) | Constraint relationship nodes, networks, the fingerprint |
+| [docs/agents/joint-breaking.md](docs/agents/joint-breaking.md) | Joints after the step: write-back, `next_constraint_name`, Break Thresholds |
 | [docs/agents/joint-live-frames.md](docs/agents/joint-live-frames.md) | Live and local frames on the networks, upstream edits, moving world anchors |
 | [docs/agents/joints-sidefx.md](docs/agents/joints-sidefx.md) | SideFX data (Glue, Hard, Spring, Soft, Cone Twist) mapped to joints |
 | [docs/agents/glue-impulse.md](docs/agents/glue-impulse.md) | Glue's bond graph, break estimate, hits, spread and break |
 | [docs/agents/cone-twist-motor.md](docs/agents/cone-twist-motor.md) | SideFX Cone Twist motors (crowd ragdoll motors and stiffness) |
 | [docs/agents/glue-compound.md](docs/agents/glue-compound.md) | Glue as One Body (`gluecompound`) |
 | [docs/agents/reference.md](docs/agents/reference.md) | Parameters, point attributes, node warnings, unsupported features |
-| [docs/agents/assets.md](docs/agents/assets.md) | The digital assets' shared notes and the Box3D Packed Object |
+| [docs/agents/assets.md](docs/agents/assets.md) | The digital assets' shared notes |
+| [docs/agents/packed-object.md](docs/agents/packed-object.md) | Box3D Packed Object asset |
 | [docs/agents/solver-sop.md](docs/agents/solver-sop.md) | Solver SOP: inner DOP network, collision, ground, forces |
-| [docs/agents/solver-sop-io.md](docs/agents/solver-sop-io.md) | Solver SOP: input preparation, outputs, World Scale, guide |
+| [docs/agents/solver-sop-io.md](docs/agents/solver-sop-io.md) | Solver SOP: input preparation, World Scale, guide |
+| [docs/agents/solver-sop-outputs.md](docs/agents/solver-sop-outputs.md) | Solver SOP: the outputs and `box3d_move_pieces` |
+| [docs/agents/solver-sop-emit.md](docs/agents/solver-sop-emit.md) | Solver SOP: Emit RBDs and Replicate RBDs |
 | [docs/agents/solver-sop-ui.md](docs/agents/solver-sop-ui.md) | Solver SOP: parameter tabs, Visualization, Output, viewer state |
 | [docs/agents/solver-sop-constraints.md](docs/agents/solver-sop-constraints.md) | Solver SOP: joint settings, Break Thresholds, constraint attribute updates |
 | [docs/agents/constraint-properties.md](docs/agents/constraint-properties.md) | Box3D Constraint Properties asset |
@@ -84,7 +91,7 @@ Load only the file for the area you are changing.
 | [docs/agents/todo.md](docs/agents/todo.md) | TODO, features to add to the Box3D fork |
 | [docs/agents/sop-tests.md](docs/agents/sop-tests.md) | Writing Houdini tests on the Solver SOP, and what stays on the DOP |
 | [docs/agents/piece-settings.md](docs/agents/piece-settings.md) | A piece's own shape, density, surface and filter; per-triangle mesh materials |
-| [docs/agents/sample-ports.md](docs/agents/sample-ports.md), [code](docs/agents/sample-ports-code.md) | Box3D's samples as example scenes: what is not ported, mapping a sample, checking a port, the helpers |
+| [docs/agents/sample-ports.md](docs/agents/sample-ports.md), [code](docs/agents/sample-ports-code.md), [bodies](docs/agents/sample-ports-bodies.md) | Box3D's samples as example scenes: what is not ported, mapping a sample, checking a port, the helpers |
 
 **Values that live in code stay in code.** Defaults, counts, thresholds and sizes are not copied into the docs: name
 the constant or table and its file (`kMinParallelPoints` in `Box3DSolverInternal.h`, `kPropAttribNames` in
@@ -93,7 +100,8 @@ not hold. `python tools/dev/check_docs.py` checks that the `k...` constants and 
 
 ## Layout
 
-The full file-by-file map is [docs/agents/layout.md](docs/agents/layout.md) (the tests:
+The full file-by-file map is [docs/agents/layout.md](docs/agents/layout.md) (the solver:
+[layout-solver.md](docs/agents/layout-solver.md), the tests:
 [layout-tests.md](docs/agents/layout-tests.md)). In short:
 
 * `src/core/` is Houdini-free (built as `b3dop_core`, covered by the C++ tests); `Box3DWorld` wraps one Box3D world.

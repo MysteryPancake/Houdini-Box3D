@@ -34,9 +34,6 @@
 #include <unordered_map>
 #include <vector>
 
-// Houdini's quaternion product composes in the order of the row-vector
-// matrices: M(a * b) = M(b) * M(a). So Bullet's packed convention, absolute =
-// rest * since as matrices, is the product `since * rest` here.
 // f(i) for i in [0, n), on Houdini's TBB pool when n >= minParallel. f may only
 // read shared data and write element i of its own output.
 template <class F> void box3dParallelFor( size_t n, const F& f, size_t minParallel, size_t grain = 1 )
@@ -72,7 +69,8 @@ inline void box3dStoreQuat( UT_QuaternionD q, float out[4] )
 
 // Bullet's packed convention: absolute = rest * since (row-vector matrices,
 // rest first), `since` being the point's `orient` and `rest` its restxform's
-// rotation.
+// rotation. Houdini's quaternion product composes in the order of those
+// matrices, M(a * b) = M(b) * M(a), so here it is the product `since * rest`.
 inline void box3dRestToAbsolute( const float rest[4], const float since[4], float out[4] )
 {
 	box3dStoreQuat( box3dQuatD( since ) * box3dQuatD( rest ), out );

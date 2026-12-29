@@ -249,8 +249,8 @@ void collectGlueHits( Box3DSharedState& st, const SIM_Solver* solver )
 			const size_t i = static_cast<size_t>( node );
 			if ( !( eventHits[i] > 0.0f ) )
 				continue;
-			// A sleeping dynamic body has none this step. A static or animated piece takes them too, as in Bullet: its
-			// only hits, since it takes no estimate.
+			// A sleeping dynamic body has none this step. A static or animated piece takes them too: its only hits,
+			// since it takes no estimate.
 			Box3DGlueNode& n = st.glue.nodes[i];
 			if ( world.type( n.body ) != b3dop::BodySettings::Type::Dynamic || world.isAwake( n.body ) )
 				n.hits += eventHits[i];
@@ -612,7 +612,6 @@ bool writeBrokenJoints( const b3dop::Box3DWorld& world, GU_Detail* gdp, const Pr
 	return switched;
 }
 
-// Every joint is quiet (markQuietJoints): nothing of it needs writing.
 // The bodies' relative rotation since rest, in radians (Bullet's `angle`): 0
 // while the joint holds them as they started, however they were rotated then.
 // Box3D's own reading compares the bodies' absolute rotations instead. `now`
@@ -1134,8 +1133,8 @@ void writeJointResults( const b3dop::Box3DWorld& world, const Box3DSharedState& 
 				return;
 			angle = angleSinceRest( world, *e, rd.angularSeparation );
 		}
-		// As RBD Bullet Solver: how far apart the two anchors are now (the ones
-		// written to current_P), not how far the joint is from satisfied.
+		// How far apart the two anchors are now (the ones written to
+		// current_P), not how far the joint is from satisfied.
 		float distance = rd.linearSeparation;
 		if ( e->wrote )
 		{
@@ -1147,7 +1146,6 @@ void writeJointResults( const b3dop::Box3DWorld& world, const Box3DSharedState& 
 			forceH->set( primOff, b3dop::length3( rd.force ) );
 		if ( distH )
 			distH->set( primOff, distance );
-		// As RBD Bullet Solver: the force's moment about the first piece's centre.
 		if ( torqueH )
 			torqueH->set( primOff, b3dop::length3( rd.forceMoment ) );
 		if ( angleH )
@@ -1289,8 +1287,8 @@ int applyThresholdBreaks( Box3DSharedState& st, GU_Detail* gdp, const std::vecto
 	return broke;
 }
 
-// Enable Aging, as RBD Bullet Solver: every constraint primitive's `age` (made
-// if missing) grows by the time step.
+// Enable Aging: every constraint primitive's `age` (made if missing) grows by
+// the time step.
 void ageConstraints( GU_Detail* gdp, float dt )
 {
 	if ( !gdp->findPrimitiveAttribute( "age" ) )

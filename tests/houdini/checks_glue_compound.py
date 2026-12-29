@@ -59,7 +59,7 @@ def glue_scene(name, pieces, lines, strength, compound=True, keep_velocity=False
     spec = [(names[a], pa, names[b], pb, "Glue") for a, pa, b, pb in lines]
     net = create(dop, "constraintnetwork", "constraint_network")
     net.setInput(0, obj)
-    set_parm(net, ["soppath", "constraintsoppath", "geosoppath"], constraint_lines(name + "_network", spec))
+    set_parm(net, ["soppath"], constraint_lines(name + "_network", spec))
     net.setInput(1, glue)
     solver = solver_for("box3d", dop, net)
     set_parm(solver, ["gluecompound"], 1 if compound else 0)
@@ -84,7 +84,7 @@ def kinematic_glue_scene(kind, name, pieces, lines, strength, mover_x, compound=
     set_parm(glue, ["strength"], strength)
     net = create(dop, "constraintnetwork", "constraint_network")
     net.setInput(0, obj)
-    set_parm(net, ["soppath", "constraintsoppath", "geosoppath"], constraint_lines(
+    set_parm(net, ["soppath"], constraint_lines(
         name + "_network", [(names[a], pa, names[b], pb, "Glue") for a, pa, b, pb in lines]))
     net.setInput(1, glue)
     mover = sop_solver(dop, f'if (s@name == "{names[-1]}") @P.x = {mover_x};')

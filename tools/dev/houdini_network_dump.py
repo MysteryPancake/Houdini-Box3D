@@ -26,10 +26,14 @@ How to run:
 
 By default it works on a temporary COPY of your node (unlocked, then deleted),
 so your scene's HDA stays locked and untouched.
+
+A part that cannot be read (a parameter, a node, a wire) is written as <... not read: why>, and all of them are listed
+again at the end. The rest is still dumped.
 """
 
-import os
+import contextlib
 import datetime
+import os
 
 import hou
 
@@ -55,12 +59,13 @@ SKIP_SECTIONS_EXT = (".png", ".svg", ".jpg", ".jpeg", ".gif", ".pic", ".rat", ".
 
 # ----------------------------------------------------------------------------- helpers
 class Dumper(object):
-    def __init__(self, root, source_node, originally_locked):
+    def __init__(self, root, source_node, originally_locked, still_locked=()):
         self.root = root
         self.source = source_node
         self.orig_locked = originally_locked
         self.lines = []
         self.nested_defs = {}
+        self.not_read = ["contents of %s" % what for what in still_locked]
 
     # ---- output
     def w(self, s=""):
@@ -76,15 +81,24 @@ class Dumper(object):
         self.w(title)
         self.w(char * 100)
 
+    @contextlib.contextmanager
+    def reading(self, what, indent="    "):
+        """Around the reading of one part of the dump: a failure loses that part alone, and is written in its place."""
+        try:
+            yield
+        except hou.OperationInterrupted:  # Escape stops the dump
+            raise
+        except Exception as e:  # noqa: BLE001 - whatever it is, it is in the dump
+            why = " ".join(str(e).split())
+            self.not_read.append("%s: %s: %s" % (what, type(e).__name__, why))
+            self.w("%s<%s not read: %s: %s>" % (indent, what, type(e).__name__, why))
+
     # ---- naming
     def rel(self, item):
         """Path relative to the dumped root (absolute if outside it)."""
         if item is None:
             return "<none>"
-        try:
-            p = item.path()
-        except Exception:
-            return str(item)
+        p = item.path()
         rp = self.root.path()
         if p == rp:
             return "<ROOT>"
@@ -118,71 +132,50 @@ class Dumper(object):
                           ("BYPASS", "isBypassed"), ("TEMPLATE", "isTemplateFlagSet"),
                           ("HARDLOCK", "isHardLocked"), ("SOFTLOCK", "isSoftLocked"),
                           ("UNLOAD", "isUnloadFlagSet")):
-            f = getattr(n, fn, None)
-            if f is None:
-                continue
-            try:
-                if f():
-                    out.append(label)
-            except Exception:
-                pass
+            f = getattr(n, fn, None)  # not every kind of node has every flag
+            if f is not None and f():
+                out.append(label)
         return out
+
+    @staticmethod
+    def subnet_inputs(net):
+        try:
+            return net.indirectInputs()
+        except hou.InvalidNodeType:  # not a subnet: a DOP network, a VOP network, ...
+            return ()
 
     # ------------------------------------------------------------------ parameters
     def fmt_parm(self, p):
         t = p.parmTemplate()
         ttype = t.type()
-        try:
-            kfs = p.keyframes()
-        except Exception:
-            kfs = ()
+        kfs = p.keyframes()
         if kfs:
             try:
-                lang = p.expressionLanguage().name()
-            except Exception:
-                lang = "?"
-            try:
-                expr = p.expression()
-            except Exception:
-                expr = "?"
+                lang, expr = p.expressionLanguage().name(), p.expression()
+            except hou.OperationFailed:  # keys that hold values, no expression
+                lang, expr = "?", "?"
             if len(kfs) == 1:
                 return "EXPR(%s): %s" % (lang, expr)
             return "ANIMATED %d keys, first EXPR(%s): %s" % (len(kfs), lang, expr)
 
         if ttype == hou.parmTemplateType.Ramp:
-            try:
-                r = p.evalAsRamp()
-                basis = [b.name() for b in r.basis()]
-                keys = [self.fnum(k) for k in r.keys()]
-                vals = r.values()
-                if vals and isinstance(vals[0], tuple):
-                    vals = ["(" + ",".join(self.fnum(c) for c in v) + ")" for v in vals]
-                else:
-                    vals = [self.fnum(v) for v in vals]
-                return "RAMP basis=%s keys=[%s] values=[%s]" % (
-                    basis, ", ".join(keys), ", ".join(vals))
-            except Exception as e:
-                return "RAMP <%s>" % e
+            r = p.evalAsRamp()
+            basis = [b.name() for b in r.basis()]
+            keys = [self.fnum(k) for k in r.keys()]
+            vals = r.values()
+            if vals and isinstance(vals[0], tuple):
+                vals = ["(" + ",".join(self.fnum(c) for c in v) + ")" for v in vals]
+            else:
+                vals = [self.fnum(v) for v in vals]
+            return "RAMP basis=%s keys=[%s] values=[%s]" % (basis, ", ".join(keys), ", ".join(vals))
 
         if ttype == hou.parmTemplateType.String:
-            try:
-                return p.unexpandedString()
-            except Exception:
-                try:
-                    return p.evalAsString()
-                except Exception as e:
-                    return "<err %s>" % e
+            return p.unexpandedString()
 
         if ttype == hou.parmTemplateType.Menu:
-            try:
-                return "%s (index %s)" % (p.evalAsString(), p.eval())
-            except Exception:
-                pass
+            return "%s (index %s)" % (p.evalAsString(), p.eval())
 
-        try:
-            return self.fnum(p.eval())
-        except Exception as e:
-            return "<err %s>" % e
+        return self.fnum(p.eval())
 
     def is_skippable_template(self, t):
         ttype = t.type()
@@ -190,205 +183,141 @@ class Dumper(object):
                      hou.parmTemplateType.Label, hou.parmTemplateType.Button):
             return True
         if ttype == hou.parmTemplateType.Folder:
-            try:
-                ft = t.folderType()
-                return ft not in (hou.folderType.MultiparmBlock,
-                                  hou.folderType.ScrollingMultiparmBlock,
-                                  hou.folderType.TabbedMultiparmBlock)
-            except Exception:
-                return True
+            return t.folderType() not in (hou.folderType.MultiparmBlock,
+                                          hou.folderType.ScrollingMultiparmBlock,
+                                          hou.folderType.TabbedMultiparmBlock)
         return False
 
     def dump_parms(self, node):
-        written = 0
+        before = len(self.lines)
         for pt in node.parmTuples():
-            try:
-                t = pt.parmTemplate()
-                if self.is_skippable_template(t):
-                    continue
-                # ramp point sub-parms are noise: the ramp line covers them
-                try:
-                    parent = pt[0].parentMultiParm()
-                    if parent is not None and parent.parmTemplate().type() == hou.parmTemplateType.Ramp:
-                        continue
-                except Exception:
-                    pass
-                try:
-                    at_default = pt.isAtDefault()
-                except Exception:
-                    at_default = False
-                if at_default:
-                    continue
-
-                vals = [self.fmt_parm(p) for p in pt]
-                extras = []
-                # channel references to other parms
-                for p in pt:
-                    try:
-                        rp = p.getReferencedParm()
-                        if rp is not None and rp.path() != p.path():
-                            extras.append("chref %s -> %s/%s" % (
-                                p.name(), self.rel(rp.node()), rp.name()))
-                    except Exception:
-                        pass
-                # node paths in string parms
-                if t.type() == hou.parmTemplateType.String:
-                    for v in vals:
-                        vv = v.strip()
-                        if vv and "\n" not in vv and len(vv) < 300 and vv[0] in "/." and "`" not in vv:
-                            try:
-                                target = node.node(vv)
-                                if target is not None:
-                                    extras.append("node ref -> %s" % self.rel(target))
-                            except Exception:
-                                pass
-                spare = ""
-                try:
-                    if pt[0].isSpare():
-                        spare = " [spare]"
-                except Exception:
-                    pass
-
-                label = t.label()
-                name = pt.name()
-                if len(vals) == 1:
-                    v = vals[0]
-                    if "\n" in v or len(v) > MAX_STRING_INLINE:
-                        self.w("    %s '%s'%s =" % (name, label, spare))
-                        self.block(v)
-                    else:
-                        self.w("    %s '%s'%s = %s" % (name, label, spare, v))
-                else:
-                    self.w("    %s '%s'%s = (%s)" % (name, label, spare, ", ".join(vals)))
-                for e in extras:
-                    self.w("        ^ %s" % e)
-                written += 1
-            except Exception as e:
-                self.w("    <error reading %s: %s>" % (pt.name(), e))
-        if not written:
+            with self.reading("parameter %s/%s" % (self.rel(node), pt.name())):
+                self.dump_parm(node, pt)
+        if len(self.lines) == before:
             self.w("    (all parameters at default)")
+
+    def dump_parm(self, node, pt):
+        t = pt.parmTemplate()
+        if self.is_skippable_template(t):
+            return
+        # ramp point sub-parms are noise: the ramp line covers them
+        parent = pt[0].parentMultiParm()
+        if parent is not None and parent.parmTemplate().type() == hou.parmTemplateType.Ramp:
+            return
+        if pt.isAtDefault():
+            return
+
+        vals = [self.fmt_parm(p) for p in pt]
+        extras = []
+        # channel references to other parms
+        for p in pt:
+            rp = p.getReferencedParm()
+            if rp is not None and rp.path() != p.path():
+                extras.append("chref %s -> %s/%s" % (p.name(), self.rel(rp.node()), rp.name()))
+        # node paths in string parms
+        if t.type() == hou.parmTemplateType.String:
+            for v in vals:
+                vv = v.strip()
+                if vv and "\n" not in vv and len(vv) < 300 and vv[0] in "/." and "`" not in vv:
+                    target = node.node(vv)
+                    if target is not None:
+                        extras.append("node ref -> %s" % self.rel(target))
+        spare = " [spare]" if pt[0].isSpare() else ""
+
+        label = t.label()
+        name = pt.name()
+        if len(vals) == 1:
+            v = vals[0]
+            if "\n" in v or len(v) > MAX_STRING_INLINE:
+                self.w("    %s '%s'%s =" % (name, label, spare))
+                self.block(v)
+            else:
+                self.w("    %s '%s'%s = %s" % (name, label, spare, v))
+        else:
+            self.w("    %s '%s'%s = (%s)" % (name, label, spare, ", ".join(vals)))
+        for e in extras:
+            self.w("        ^ %s" % e)
 
     # ------------------------------------------------------------------ interface
     def dump_templates(self, templates, depth=1):
         ind = "  " * depth
         for t in templates:
-            try:
-                bits = ["%s%s '%s' <%s>" % (ind, t.name(), t.label(), t.type().name())]
-                if isinstance(t, hou.FolderParmTemplate):
-                    bits.append("folder=%s" % t.folderType().name())
-                else:
-                    try:
-                        if t.numComponents() > 1:
-                            bits.append("size=%d" % t.numComponents())
-                    except Exception:
-                        pass
-                    try:
-                        dv = t.defaultValue()
-                        if isinstance(dv, (tuple, list)):
-                            dv = tuple(self.fnum(x) for x in dv)
-                        bits.append("default=%s" % (dv,))
-                    except Exception:
-                        pass
-                    try:
-                        de = t.defaultExpression()
-                        if de and any(de):
-                            bits.append("defaultExpr=%s" % (de,))
-                    except Exception:
-                        pass
-                    try:
-                        mi = t.menuItems()
-                        if mi:
-                            ml = t.menuLabels()
-                            bits.append("menu=%s" % list(zip(mi, ml)))
-                    except Exception:
-                        pass
-                    try:
-                        if t.isHidden():
-                            bits.append("HIDDEN")
-                    except Exception:
-                        pass
-                self.w("  ".join(bits))
-                try:
-                    for ctype, cond in t.conditionals().items():
-                        self.w("%s    %s: %s" % (ind, ctype.name(), cond))
-                except Exception:
-                    pass
-                try:
-                    tags = t.tags()
-                    if tags:
-                        for k, v in sorted(tags.items()):
-                            if "\n" in v or len(v) > MAX_STRING_INLINE:
-                                self.w("%s    tag %s =" % (ind, k))
-                                self.block(v, ind + "      | ")
-                            else:
-                                self.w("%s    tag %s = %s" % (ind, k, v))
-                except Exception:
-                    pass
-                if isinstance(t, hou.FolderParmTemplate):
-                    self.dump_templates(t.parmTemplates(), depth + 1)
-            except Exception as e:
-                self.w("%s<template error %s>" % (ind, e))
+            with self.reading("interface of %s" % t.name(), ind):
+                self.dump_template(t, ind)
+            if isinstance(t, hou.FolderParmTemplate):
+                self.dump_templates(t.parmTemplates(), depth + 1)
+
+    def dump_template(self, t, ind):
+        bits = ["%s%s '%s' <%s>" % (ind, t.name(), t.label(), t.type().name())]
+        if isinstance(t, hou.FolderParmTemplate):
+            bits.append("folder=%s" % t.folderType().name())
+        else:
+            if t.numComponents() > 1:
+                bits.append("size=%d" % t.numComponents())
+            # Buttons, labels and separators have no default, and only some templates a menu.
+            if hasattr(t, "defaultValue"):
+                dv = t.defaultValue()
+                if isinstance(dv, (tuple, list)):
+                    dv = tuple(self.fnum(x) for x in dv)
+                bits.append("default=%s" % (dv,))
+            if hasattr(t, "defaultExpression"):
+                de = t.defaultExpression()
+                if de and any(de):
+                    bits.append("defaultExpr=%s" % (de,))
+            if hasattr(t, "menuItems") and t.menuItems():
+                bits.append("menu=%s" % list(zip(t.menuItems(), t.menuLabels())))
+            if t.isHidden():
+                bits.append("HIDDEN")
+        self.w("  ".join(bits))
+        for ctype, cond in t.conditionals().items():
+            self.w("%s    %s: %s" % (ind, ctype.name(), cond))
+        for k, v in sorted(t.tags().items()):
+            if "\n" in v or len(v) > MAX_STRING_INLINE:
+                self.w("%s    tag %s =" % (ind, k))
+                self.block(v, ind + "      | ")
+            else:
+                self.w("%s    tag %s = %s" % (ind, k, v))
 
     def dump_sections(self, definition):
-        try:
-            secs = definition.sections()
-        except Exception as e:
-            self.w("  <cannot read sections: %s>" % e)
-            return
+        secs = definition.sections()
         for name in sorted(secs):
             low = name.lower()
             if name.startswith(SKIP_SECTIONS_PREFIX) or low.endswith(SKIP_SECTIONS_EXT):
                 self.w("  -- section '%s' (skipped binary/irrelevant)" % name)
                 continue
-            try:
+            with self.reading("section '%s'" % name, "  "):
                 data = secs[name].contents()
-            except Exception as e:
-                self.w("  -- section '%s' <unreadable: %s>" % (name, e))
-                continue
-            if isinstance(data, bytes):
-                try:
-                    data = data.decode("utf-8")
-                except Exception:
+                if "\x00" in data:
                     self.w("  -- section '%s' (binary, skipped)" % name)
                     continue
-            if "\x00" in data:
-                self.w("  -- section '%s' (binary, skipped)" % name)
-                continue
-            self.w("  -- section '%s' (%d chars)" % (name, len(data)))
-            if len(data) > MAX_SECTION_CHARS:
-                data = data[:MAX_SECTION_CHARS] + "\n...<truncated>"
-            self.block(data, "      | ")
+                self.w("  -- section '%s' (%d chars)" % (name, len(data)))
+                if len(data) > MAX_SECTION_CHARS:
+                    data = data[:MAX_SECTION_CHARS] + "\n...<truncated>"
+                self.block(data, "      | ")
 
     def dump_definition(self, definition, with_interface, with_sections):
         self.w("  type        : %s" % definition.nodeTypeName())
         self.w("  category    : %s" % definition.nodeTypeCategory().name())
         self.w("  label       : %s" % definition.description())
         for attr in ("version", "libraryFilePath", "minNumInputs", "maxNumInputs", "maxNumOutputs"):
-            try:
-                self.w("  %-12s: %s" % (attr, getattr(definition, attr)()))
-            except Exception:
-                pass
+            self.w("  %-12s: %s" % (attr, getattr(definition, attr)()))
         if with_interface:
             self.w("")
             self.w("  PARAMETER INTERFACE:")
-            try:
+            with self.reading("parameter interface", "  "):
                 self.dump_templates(definition.parmTemplateGroup().entries(), 2)
-            except Exception as e:
-                self.w("  <cannot read interface: %s>" % e)
         if with_sections:
             self.w("")
             self.w("  HDA SECTIONS:")
-            self.dump_sections(definition)
+            with self.reading("sections", "  "):
+                self.dump_sections(definition)
 
     # ------------------------------------------------------------------ layout
     def ascii_layout(self, net):
         items = []
         for n in net.children():
-            try:
-                pos, size = n.position(), n.size()
-                cx, cy = pos[0] + size[0] * 0.5, pos[1] + size[1] * 0.5
-            except Exception:
-                continue
+            pos, size = n.position(), n.size()
+            cx, cy = pos[0] + size[0] * 0.5, pos[1] + size[1] * 0.5
             mark = ""
             fl = self.flags(n)
             if "DISPLAY" in fl:
@@ -398,24 +327,15 @@ class Dumper(object):
             label = n.name()[:ASCII_LABEL_LEN] + mark
             items.append((cx, cy, "[" + label + "]"))
         for d in net.networkDots():
-            try:
-                p = d.position()
-                items.append((p[0], p[1], "o"))
-            except Exception:
-                pass
-        try:
-            for ii in net.indirectInputs():
-                p = ii.position()
-                items.append((p[0], p[1], "<IN%d>" % (ii.number() + 1)))
-        except Exception:
-            pass
+            p = d.position()
+            items.append((p[0], p[1], "o"))
+        for ii in self.subnet_inputs(net):
+            p = ii.position()
+            items.append((p[0], p[1], "<IN%d>" % (ii.number() + 1)))
         for s in net.stickyNotes():
-            try:
-                p, sz = s.position(), s.size()
-                txt = (s.text().strip().splitlines() or [""])[0][:20]
-                items.append((p[0] + sz[0] * 0.5, p[1] + sz[1], '{note:"%s"}' % txt))
-            except Exception:
-                pass
+            p, sz = s.position(), s.size()
+            txt = (s.text().strip().splitlines() or [""])[0][:20]
+            items.append((p[0] + sz[0] * 0.5, p[1] + sz[1], '{note:"%s"}' % txt))
         if not items:
             return ["      (empty)"]
 
@@ -448,39 +368,27 @@ class Dumper(object):
         title = "NETWORK: %s   [%s]   (%d nodes)" % (
             self.rel(net), net.type().nameWithCategory(), len(children))
         self.header(title, "#")
-        try:
-            self.w("child category: %s" % net.childTypeCategory().name())
-        except Exception:
-            pass
+        self.w("child category: %s" % net.childTypeCategory().name())
 
         # layout
         self.w("")
         self.w("LAYOUT  (top of network editor at top; * = display flag, ~ = bypassed, o = dot)")
-        for ln in self.ascii_layout(net):
-            self.w(ln)
+        with self.reading("layout of %s" % self.rel(net)):
+            for ln in self.ascii_layout(net):
+                self.w(ln)
 
         # subnet inputs
-        try:
-            iis = net.indirectInputs()
-        except Exception:
-            iis = ()
+        iis = self.subnet_inputs(net)
         if iis:
             self.w("")
             self.w("SUBNET INPUTS (wires coming into this network from outside):")
+            sources = net.inputs()  # up to the last one connected
             for ii in iis:
-                try:
-                    outs = ["%s[%d]" % (c.outputNode().name(), c.inputIndex())
-                            for c in ii.outputConnections()]
-                except Exception:
-                    outs = [n.name() for n in ii.outputs()]
-                outer = ""
-                try:
-                    src = net.inputs()[ii.number()]
-                    if src is not None:
-                        outer = "  (outside: fed by %s)" % self.rel(src)
-                except Exception:
-                    pass
-                self.w("  input #%d -> %s%s" % (ii.number() + 1, ", ".join(outs) or "(unused)", outer))
+                with self.reading("subnet input #%d of %s" % (ii.number() + 1, self.rel(net)), "  "):
+                    outs = ["%s[%d]" % (self.item_desc(c.outputItem()), c.inputIndex()) for c in ii.outputConnections()]
+                    src = sources[ii.number()] if ii.number() < len(sources) else None
+                    outer = "  (outside: fed by %s)" % self.rel(src) if src is not None else ""
+                    self.w("  input #%d -> %s%s" % (ii.number() + 1, ", ".join(outs) or "(unused)", outer))
 
         # network boxes
         boxes = net.networkBoxes()
@@ -488,20 +396,15 @@ class Dumper(object):
             self.w("")
             self.w("NETWORK BOXES:")
             for b in boxes:
-                try:
+                with self.reading("box %s" % b.name(), "  "):
                     p, s = b.position(), b.size()
                     self.w("  box '%s' title='%s' pos=(%.2f,%.2f) size=(%.2f,%.2f)%s" % (
                         b.name(), b.comment(), p[0], p[1], s[0], s[1],
                         " MINIMIZED" if b.isMinimized() else ""))
                     self.w("      contains: %s" % ", ".join(n.name() for n in b.nodes()))
-                    try:
-                        inner = [x.name() for x in b.networkBoxes()]
-                        if inner:
-                            self.w("      nested boxes: %s" % ", ".join(inner))
-                    except Exception:
-                        pass
-                except Exception as e:
-                    self.w("  <box error %s>" % e)
+                    inner = [x.name() for x in b.networkBoxes()]
+                    if inner:
+                        self.w("      nested boxes: %s" % ", ".join(inner))
 
         # sticky notes
         notes = net.stickyNotes()
@@ -509,12 +412,10 @@ class Dumper(object):
             self.w("")
             self.w("STICKY NOTES:")
             for s in notes:
-                try:
+                with self.reading("note %s" % s.name(), "  "):
                     p = s.position()
                     self.w("  note '%s' pos=(%.2f,%.2f):" % (s.name(), p[0], p[1]))
                     self.block(s.text(), "      | ")
-                except Exception:
-                    pass
 
         # dots
         dots = net.networkDots()
@@ -522,43 +423,29 @@ class Dumper(object):
             self.w("")
             self.w("DOTS:")
             for d in dots:
-                try:
+                with self.reading("dot %s" % d.name(), "  "):
                     self.w("  %s fed by %s[%d]%s" % (
                         d.name(), self.item_desc(d.inputItem()), d.inputItemOutputIndex(),
                         " (pinned)" if d.isPinned() else ""))
-                except Exception:
-                    pass
 
         # wiring
         self.w("")
         self.w("WIRING  (source[output] -> destination[input 'label']):")
         any_wire = False
         for n in sorted(children, key=lambda x: (-x.position()[1], x.position()[0])):
-            try:
-                labels = n.inputLabels()
-            except Exception:
-                labels = ()
+            labels = n.inputLabels()
             for c in n.inputConnections():
-                try:
+                with self.reading("wire into %s" % self.rel(n), "  "):
                     src = c.inputItem()
                     idx = c.inputIndex()
                     lbl = labels[idx] if idx < len(labels) else ""
                     via = ""
-                    try:
-                        real = c.inputNode()
-                        if real is not None and not isinstance(src, hou.Node):
-                            via = "   (resolves to %s)" % real.name()
-                    except Exception:
-                        pass
-                    try:
-                        out_idx = c.outputIndex()
-                    except Exception:
-                        out_idx = 0
+                    real = c.inputNode()
+                    if real is not None and not isinstance(src, hou.Node):
+                        via = "   (resolves to %s)" % real.name()
                     self.w("  %s[%d] -> %s[%d '%s']%s" % (
-                        self.item_desc(src), out_idx, n.name(), idx, lbl, via))
+                        self.item_desc(src), c.outputIndex(), n.name(), idx, lbl, via))
                     any_wire = True
-                except Exception as e:
-                    self.w("  <wire error on %s: %s>" % (n.name(), e))
         if not any_wire:
             self.w("  (no wires)")
 
@@ -566,16 +453,15 @@ class Dumper(object):
         self.w("")
         self.w("NODES:")
         for n in sorted(children, key=lambda x: (-x.position()[1], x.position()[0])):
-            self.dump_node(n)
+            with self.reading("node %s" % self.rel(n)):
+                self.dump_node(n)
 
         # recurse
         if depth < MAX_DEPTH:
             for n in sorted(children, key=lambda x: (-x.position()[1], x.position()[0])):
-                try:
+                with self.reading("network %s" % self.rel(n)):
                     if n.children():
                         self.dump_network(n, depth + 1)
-                except Exception:
-                    pass
 
     def dump_node(self, n):
         t = n.type()
@@ -585,80 +471,44 @@ class Dumper(object):
         self.w("    type     : %s  ('%s')" % (t.nameWithCategory(), t.description()))
         d = t.definition()
         if d is not None:
-            try:
-                self.w("    HDA      : %s  lib=%s%s" % (
-                    d.version() or "-", d.libraryFilePath(),
-                    "  (was locked)" if n.path() in self.orig_locked else ""))
-            except Exception:
-                pass
+            self.w("    HDA      : %s  lib=%s%s" % (
+                d.version() or "-", d.libraryFilePath(),
+                "  (was locked)" if n.path() in self.orig_locked else ""))
             key = t.nameWithCategory()
             if key not in self.nested_defs and n != self.root:
                 self.nested_defs[key] = d
         fl = self.flags(n)
         if fl:
             self.w("    flags    : %s" % " ".join(fl))
-        try:
-            p, s = n.position(), n.size()
-            self.w("    position : (%.3f, %.3f)  size (%.2f, %.2f)" % (p[0], p[1], s[0], s[1]))
-        except Exception:
-            pass
-        try:
-            rgb = n.color().rgb()
-            self.w("    color    : (%.2f, %.2f, %.2f)" % rgb)
-        except Exception:
-            pass
-        try:
-            box = n.parentNetworkBox()
-            if box is not None:
-                self.w("    in box   : %s '%s'" % (box.name(), box.comment()))
-        except Exception:
-            pass
-        try:
-            if n.comment():
-                self.w("    comment  :")
-                self.block(n.comment(), "      | ")
-        except Exception:
-            pass
+        p, s = n.position(), n.size()
+        self.w("    position : (%.3f, %.3f)  size (%.2f, %.2f)" % (p[0], p[1], s[0], s[1]))
+        self.w("    color    : (%.2f, %.2f, %.2f)" % n.color().rgb())
+        box = n.parentNetworkBox()
+        if box is not None:
+            self.w("    in box   : %s '%s'" % (box.name(), box.comment()))
+        if n.comment():
+            self.w("    comment  :")
+            self.block(n.comment(), "      | ")
 
         # inputs/outputs
-        try:
-            labels = n.inputLabels()
-        except Exception:
-            labels = ()
-        ins = n.inputConnections()
-        if ins:
-            for c in ins:
-                idx = c.inputIndex()
-                lbl = labels[idx] if idx < len(labels) else ""
-                try:
-                    oi = c.outputIndex()
-                except Exception:
-                    oi = 0
-                self.w("    input %d '%s' <- %s[%d]" % (idx, lbl, self.item_desc(c.inputItem()), oi))
-        outs = n.outputConnections()
-        if outs:
-            for c in outs:
-                try:
-                    self.w("    output %d -> %s[%d]" % (c.outputIndex(), c.outputNode().name(), c.inputIndex()))
-                except Exception:
-                    pass
+        labels = n.inputLabels()
+        for c in n.inputConnections():
+            idx = c.inputIndex()
+            lbl = labels[idx] if idx < len(labels) else ""
+            self.w("    input %d '%s' <- %s[%d]" % (idx, lbl, self.item_desc(c.inputItem()), c.outputIndex()))
+        for c in n.outputConnections():
+            self.w("    output %d -> %s[%d]" % (c.outputIndex(), self.item_desc(c.outputItem()), c.inputIndex()))
 
         # cross-node relationships (parm/expression references)
-        for label, fn in (("references", "references"), ("dependents", "dependents")):
-            try:
-                rel = [x for x in getattr(n, fn)(False) if x.path() != n.path()]
+        for label, fn in (("references", n.references), ("dependents", n.dependents)):
+            with self.reading("%s of %s" % (label, self.rel(n))):
+                rel = [x for x in fn(False) if x.path() != n.path()]
                 if rel:
                     self.w("    %-9s: %s" % (label, ", ".join(sorted(self.rel(x) for x in rel))))
-            except Exception:
-                pass
 
-        try:
-            ud = n.userDataDict()
-            ud = {k: v for k, v in ud.items() if not k.startswith("___")}
-            if ud:
-                self.w("    userData : %s" % ud)
-        except Exception:
-            pass
+        ud = {k: v for k, v in n.userDataDict().items() if not k.startswith("___")}
+        if ud:
+            self.w("    userData : %s" % ud)
 
         self.w("    params (non-default):")
         self.dump_parms(n)
@@ -672,11 +522,8 @@ class Dumper(object):
             fl = self.flags(c)
             self.w("  " + "    " * depth + "%s  [%s]%s%s" % (
                 c.name(), t.nameWithCategory(), tag, ("  " + ",".join(fl)) if fl else ""))
-            try:
-                if c.children() and depth < MAX_DEPTH:
-                    self.tree(c, depth + 1, counts)
-            except Exception:
-                pass
+            if c.children() and depth < MAX_DEPTH:
+                self.tree(c, depth + 1, counts)
 
     # ------------------------------------------------------------------ main
     def run(self):
@@ -695,31 +542,36 @@ class Dumper(object):
             self.dump_definition(d, DUMP_ROOT_INTERFACE, DUMP_ROOT_HDA_SECTIONS)
 
         self.header("ROOT NODE")
-        self.dump_node(r)
+        with self.reading("node %s" % self.rel(r)):
+            self.dump_node(r)
 
         self.header("HIERARCHY TREE")
         counts = {}
-        self.tree(r, 0, counts)
+        with self.reading("hierarchy tree"):
+            self.tree(r, 0, counts)
 
         self.header("NODE TYPE USAGE")
         for k, v in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0])):
             self.w("  %4d  %s" % (v, k))
 
         if r.children():
-            self.dump_network(r, 0)
+            with self.reading("network %s" % self.rel(r)):
+                self.dump_network(r, 0)
 
         if self.nested_defs:
             self.header("NESTED HDA TYPES USED INSIDE")
             for key in sorted(self.nested_defs):
                 nd = self.nested_defs[key]
-                try:
-                    self.w("  %s  v%s  lib=%s" % (key, nd.version() or "-", nd.libraryFilePath()))
-                except Exception:
-                    self.w("  %s" % key)
+                self.w("  %s  v%s  lib=%s" % (key, nd.version() or "-", nd.libraryFilePath()))
             if DUMP_NESTED_HDA_SECTIONS:
                 for key in sorted(self.nested_defs):
                     self.header("NESTED HDA: %s" % key, "-")
                     self.dump_definition(self.nested_defs[key], True, True)
+
+        if self.not_read:
+            self.header("NOT READ (%d)" % len(self.not_read))
+            for what in self.not_read:
+                self.w("  %s" % what)
 
         self.w("")
         self.w("END OF DUMP")
@@ -730,33 +582,32 @@ class Dumper(object):
 def collect_locked(root):
     locked = set()
     for n in [root] + list(root.allSubChildren()):
-        try:
-            if n.type().definition() is not None and n.isLockedHDA():
-                locked.add(n.path())
-        except Exception:
-            pass
+        if n.type().definition() is not None and n.isLockedHDA():
+            locked.add(n.path())
     return locked
 
 
 def unlock_all(root):
     """Allow editing of contents on the root and every nested HDA (top-down, repeated
-    because unlocking a parent can expose more locked children)."""
-    unlocked = 0
+    because unlocking a parent can expose more locked children). Returns how many, and what would
+    not unlock."""
+    unlocked, refused = 0, {}
     for _ in range(10):
         changed = False
         nodes = [root] + list(root.allSubChildren())
         nodes.sort(key=lambda n: n.path().count("/"))
         for n in nodes:
+            if n.path() in refused or n.type().definition() is None or not n.isLockedHDA():
+                continue
             try:
-                if n.type().definition() is not None and n.isLockedHDA():
-                    n.allowEditingOfContents()
-                    unlocked += 1
-                    changed = True
-            except Exception:
-                pass
+                n.allowEditingOfContents()
+                unlocked += 1
+                changed = True
+            except hou.Error as e:
+                refused[n.path()] = " ".join(str(e).split())
         if not changed:
             break
-    return unlocked
+    return unlocked, ["%s: still locked: %s" % item for item in sorted(refused.items())]
 
 
 # ----------------------------------------------------------------------------- entry point
@@ -794,18 +645,16 @@ def main(node_path=None, out_path=None):
     try:
         if WORK_ON_COPY and temp_container is None:
             copy_node = hou.copyNodesTo([source], source.parent())[0]
-            try:
-                copy_node.setName(source.name() + "_NETDUMP", unique_name=True)
-            except Exception:
-                pass
+            copy_node.setName(source.name() + "_NETDUMP", unique_name=True)
             target = copy_node
 
         originally_locked = collect_locked(target)
         # map copy paths back so "(was locked)" still makes sense
-        n_unlocked = unlock_all(target) if UNLOCK_HDAS else 0
+        n_unlocked, still_locked = unlock_all(target) if UNLOCK_HDAS else (0, [])
 
         with hou.InterruptableOperation("Dumping network", open_interrupt_dialog=True):
-            text = Dumper(target, source, originally_locked).run()
+            dumper = Dumper(target, source, originally_locked, still_locked)
+            text = dumper.run()
 
         if not out_path:
             out_path = default_out_path(source)
@@ -827,21 +676,17 @@ def main(node_path=None, out_path=None):
 
         msg = "Dumped %s\n%d lines, %d HDAs unlocked\n-> %s" % (
             source.path(), text.count("\n") + 1, n_unlocked, out_path)
+        if dumper.not_read:
+            msg += "\n%d parts could not be read: see NOT READ at the end of the file" % len(dumper.not_read)
         print(msg)
         if ui:
             hou.ui.displayMessage(msg)
         return out_path
     finally:
         if copy_node is not None:
-            try:
-                copy_node.destroy()
-            except Exception:
-                pass
+            copy_node.destroy()
         if temp_container is not None:
-            try:
-                temp_container.destroy()
-            except Exception:
-                pass
+            temp_container.destroy()
 
 
 if __name__ in ("__main__", "__builtin__", "builtins"):

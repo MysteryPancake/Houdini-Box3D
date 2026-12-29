@@ -78,9 +78,8 @@ struct ThresholdHit
 void refreshNetworkBreaks( const Box3DBreakClock& clock, Box3DJointNetwork& net );
 // The primitives of a network's geometry that the Break Thresholds take this
 // step, in primitive order, from the readings on them (angle, distance, impact,
-// torque), as RBD Bullet Solver's break wrangle. `entries`: test only the
-// primitives of those joints that are not quiet (their readings were written
-// this step); null for every primitive.
+// torque). `entries`: test only the primitives of those joints that are not
+// quiet (their readings were written this step); null for every primitive.
 void findThresholdBreaks( const Box3DNetworkBreaks& breaks, const Box3DBreakClock& clock, const GU_Detail* gdp,
 						  const std::vector<Box3DJointEntry*>* entries, std::vector<ThresholdHit>& hits );
 

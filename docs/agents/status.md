@@ -16,7 +16,7 @@ What no script checks: Escape mid-step, the viewport, motion blur, how greyed-ou
 
 **Not yet run in Houdini**
 
-* Double precision ([bodies.md](bodies.md), "Double precision"): `far_world`, `far_world_joints` and `far_world_static`
+* Double precision ([double-precision.md](double-precision.md)): `far_world`, `far_world_joints` and `far_world_static`
   match the scene at the origin at x 1e6 and 5e6 (a box on a convex and a concave ground, joints of every type to a
   static piece or the world, Glue, a polygon Static Object collider still and moving). Not run far from the origin: Static Object
   colliders that are height fields, particles or a ground, nested packed pieces and the `pivot` rest path. RBD Packed

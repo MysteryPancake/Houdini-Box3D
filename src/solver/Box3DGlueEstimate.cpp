@@ -323,7 +323,7 @@ void Estimator::run( const SIM_Solver* solver )
 			const Side a = resolve( p.body, st.world.bodyUserData( p.body ), p.shape );
 			if ( a.node < 0 )
 				continue;
-			// A static or animated piece takes no estimate, as Bullet's affectors: only the step's real impulses.
+			// A static or animated piece takes no estimate: only the step's real impulses.
 			if ( st.world.type( st.glue.nodes[static_cast<size_t>( a.node )].body ) !=
 				 b3dop::BodySettings::Type::Dynamic )
 				continue;

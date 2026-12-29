@@ -29,12 +29,12 @@ The list the sync reads by name is `Box3DAttribNames.h` (user reference: [attrib
 material values are clamped to 0, non-finite ones ignored (`gravityscale` may be negative). `name` is read for joint
 anchors. Identity is `(object id, id)`: an object with no `id` gets one (see "Ids" in [solver-sync.md](solver-sync.md)).
 
-Written: `P`, `orient`, `v`, `w` and packed transforms (awake dynamic bodies; animated pieces get `v` / `w` only, and `box3d_wasanimated`; `box3d_sourcestate` on pieces that follow their source or are `deforming`, and `box3d_startrest` / `box3d_sourcerefused` on `deforming` ones, [body-features.md](body-features.md); `box3d_anchorscale` on some packed pieces, [joints.md](joints.md)), `awake` (if it exists), `restxform` /
+Written: `P`, `orient`, `v`, `w` and packed transforms (awake dynamic bodies; animated pieces get `v` / `w` only, and `box3d_wasanimated`; `box3d_sourcestate` on pieces that follow their source or are `deforming`, and `box3d_startrest` / `box3d_sourcerefused` on `deforming` ones, [source-following.md](source-following.md); `box3d_anchorscale` on some packed pieces, [joints.md](joints.md)), `awake` (if it exists), `restxform` /
 `pivot` / `orient` on new packed bodies without a rest ([bodies.md](bodies.md)), `bullet_autofit_valid`, `mass`
 (computemass), `age` / `dead` (aging), `compound_id` (Write Compound IDs: `queueCompoundIds`), `touchcount` / `touchids` / `touchbegan` / `touchended` (Add Touch
 Data: [touch-data.md](touch-data.md)), `force` / `torque`
 zeroed once applied; `dead` points lose their body, and are deleted with `reapdead` (on by default) or kept, frozen.
-Constraint networks get `broken`, feedback ([joint-networks.md](joint-networks.md)), live frames
+Constraint networks get `broken`, feedback ([joint-breaking.md](joint-breaking.md)), live frames
 ([joint-live-frames.md](joint-live-frames.md)) and sticky and pin lines ([sticky.md](sticky.md), [pins.md](pins.md),
 which also zeroes a pinned piece's `v` / `w`); whole objects their `Position` data ([whole-object.md](whole-object.md)).
 

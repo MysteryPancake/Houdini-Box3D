@@ -72,8 +72,7 @@ struct BreakRule
 		return usesGroup() && group.find( '@' ) != std::string::npos;
 	}
 
-	// At Frame comes up: `frame` within `window` of it (half a time step, as
-	// Bullet's 0.5 / Global Substeps).
+	// At Frame comes up: `frame` within `window` of it (half a time step).
 	bool atFrameHits( double frame, double window ) const
 	{
 		return useAtFrame && frame > atFrame - window && frame < atFrame + window;

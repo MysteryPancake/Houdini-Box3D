@@ -94,7 +94,6 @@ void centreOf( const Pose& pp, const Box3DCompoundMember& m, double out[3] )
 		out[i] = pp.p[i] + r[i];
 }
 
-// A body's centre of mass and velocity, as the rigid body pieceVelocity needs.
 bool bodyMotion( const b3dop::Box3DWorld& w, BodyHandle h, b3dop::MergedBody& mb, bool& awake )
 {
 	b3dop::BodyState s;

@@ -57,11 +57,7 @@ def test_nodes():
     for j in joints:
         node = create(dop, f"box3d_{j}conrel")
         label = hou.nodeType(cat, f"box3d_{j}conrel").description()
-        dataname = parm_value(node, ["dataname", "data_name", "DataName"])
-        if dataname is None:
-            names = ", ".join(sorted(pt.name() for pt in node.parmTuples() if "name" in pt.name().lower()))
-            raise SetupError(f"{node.path()}: no Data Name parameter found under the names tried; "
-                             f"parameters with 'name' in them: {names}")
+        dataname = parm_value(node, "dataname")
         if dataname != {"motionlock": "Motion Lock"}.get(j, j.capitalize()) or not label.startswith("Box3D "):
             wrong.append(f"{j}: label '{label}', Data Name '{dataname}'")
     results.append(Result("nodes", Result.FAIL if wrong else Result.PASS,
@@ -136,7 +132,7 @@ def welded_pair(name, held=True):
         dop = new_dopnet(name)
         net = create(dop, "constraintnetwork", "constraint_network")
         net.setInput(0, packed_object(dop, "pieces", path))
-        set_parm(net, ["soppath", "constraintsoppath", "geosoppath"], network_path)
+        set_parm(net, ["soppath"], network_path)
         if held:
             net.setInput(1, create(dop, "box3d_weldconrel", "joint"))
         finish(dop, box3d_solver(dop, net))
@@ -191,13 +187,12 @@ def test_new_objects():
     path_a, names_a = (packed_boxes if PORTED == "dop" else configured_boxes)("new_objects_A", [GROUND, start])
     a = packed_object(dop, "early", path_a)
     # RBD Packed Object replaces point v with its own initial velocity unless told to keep it.
-    keep_v = ["inheritvelocity", "usepointvelocity", "inheritvel"]
-    set_parm(a, keep_v, 1)
+    set_parm(a, ["inheritvelocity"], 1)
     late = {"size": (1, 1, 1), "center": (5, 3, 0), "attrs": {"v": (v0, 0, 0)}}
     path_b, names_b = packed_boxes("new_objects_B", [late])
     b = packed_object(dop, "late", path_b)
-    set_parm(b, keep_v, 1)
-    set_parm(b, ["createframe", "creationframe"], 20)
+    set_parm(b, ["inheritvelocity"], 1)
+    set_parm(b, ["createframe"], 20)
     finish(dop, box3d_solver(dop, merge(dop, [a, b])))
 
     seen_v = {}
@@ -243,7 +238,7 @@ def test_new_objects():
     check("object made at frame 1", track[1][0], track[2][0], 0.0, names_a[1])
     first = next((f for f in sorted(track) if track[f][1] is not None), None)
     if first is not None and first < 20:
-        parms = {n: parm_value(b, [n]) for n in ("createframe", "usesimframe") if b.parm(n) is not None}
+        parms = {n: parm_value(b, n) for n in ("createframe", "usesimframe") if b.parm(n) is not None}
         results.append(Result("new_objects", Result.FAIL,
                               f"the object meant to appear at frame 20 already exists from frame {first} "
                               f"(its parameters: {parms}); check how RBD Packed Object reads its creation frame"))
@@ -570,7 +565,7 @@ def test_rbd_defaults():
     # with Box3D Data giving it a known mass of density x volume and bounce 1 (A's 0.5 wins: the
     # bounce mixing default is Minimum). Momentum: mA*2 = mA*vA + mB*vB.
     probe = new_dopnet("probe")
-    density = parm_value(create(probe, "rbdobject", "probe"), ["density"], 1000.0)
+    density = parm_value(create(probe, "rbdobject", "probe"), "density")
     probe.destroy()
     expected_mass = density * 1.0
     _, _, _, _, va, vb = collide_whole_objects(

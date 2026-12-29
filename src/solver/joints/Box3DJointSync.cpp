@@ -850,9 +850,9 @@ private:
 	bool resolveEnds( Box3DJointEntry& e, GA_Offset p0, GA_Offset p1, AnchorBody& ab, AnchorBody& bb,
 					  b3dop::JointFrame& authA, b3dop::JointFrame& authB )
 	{
-		// An agent anchor on a transform with no body on or above it: no joint, as
-		// RBD Bullet Solver makes none. Warned unless every such end is an agent
-		// that left the ragdoll state, where it is expected.
+		// An agent anchor on a transform with no body on or above it: no joint.
+		// Warned unless every such end is an agent that left the ragdoll state,
+		// where it is expected.
 		bool expectedA = true, expectedB = true;
 		const bool noBodyA = myRd.anchorKind( p0 ) == AnchorKind::Agent &&
 							 myAnchors.agentWithoutBody( myRd.anchorName( p0 ), expectedA );
@@ -906,12 +906,12 @@ private:
 		AnchorLookup badAnchor = AnchorLookup::Ok;
 		authA = asStored( authoredAnchor( e, false, p0, ab, badAnchor ), myP64 );
 		authB = asStored( authoredAnchor( e, true, p1, bb, badAnchor ), myP64 );
-		// An agent anchor is in its transform at rest, as RBD Bullet Solver has
-		// it: at its local_P through the transform's matrix (the agent's units and
-		// any mirror in it; its P is not read), turned by its local_orient. On a
-		// mirrored transform the rotation is splitPackedMatrix's (z row negated),
-		// so local_orient is mirrored too: (-x, -y, z, w), the same turn seen
-		// through the flip. Without local_P: P; without local_orient: no turn.
+		// An agent anchor is in its transform at rest: at its local_P through the
+		// transform's matrix (the agent's units and any mirror in it; its P is not
+		// read), turned by its local_orient. On a mirrored transform the rotation
+		// is splitPackedMatrix's (z row negated), so local_orient is mirrored too:
+		// (-x, -y, z, w), the same turn seen through the flip. Without local_P: P;
+		// without local_orient: no turn.
 		const auto agentFrame = [&]( AnchorBody& body, GA_Offset pt, b3dop::JointFrame& auth ) {
 			const auto& rest = body.entry->sync->agentRest;
 			const auto it = rest.find( myRd.anchorName( pt ) );

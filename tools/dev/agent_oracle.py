@@ -1,6 +1,6 @@
 """Dumps what a solver does to the agents of SideFX's crowd ragdoll examples (PinnedRagdolls, PartialRagdolls), frame by
 frame: the per-transform arrays on the agent's point and the posed agent. The RBD Bullet Solver is the oracle for the
-agent ragdoll support (docs/agents/todo.md).
+agent ragdoll support (docs/agents/agent-ragdolls-bullet.md).
 
     hython tools/dev/agent_oracle.py [bullet|box3d] [PinnedRagdolls|PartialRagdolls] [frames...]
 

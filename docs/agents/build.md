@@ -24,7 +24,7 @@ How the project is built, tested and packaged. The digital assets' own notes are
     re-run when the plugin relinks or any `tools/assets/make_*.py` / `b3d_*.py` changes; a stamp file in the build folder
     records it (OUTPUT cannot hold the dso-relative path). Any problem in an asset
     (`b3d_hda.AssetError`, [assets.md](assets.md)) or help card fails the build (the plugin is already installed by
-    then), and one that is missing fails the package. Without hython a configure warning names the command to run by
+    then, and the asset's file from an earlier build stays), and one that is missing fails the package. Without hython a configure warning names the command to run by
     hand. The assets copy parameters from the plugin just built
     ([assets.md](assets.md)).
 * Warnings: `b3dop_warnings(target)` adds `-Wall -Wextra -Wshadow -Wconversion` (`/W4` on MSVC) to our targets, never to
@@ -51,7 +51,7 @@ How the project is built, tested and packaged. The digital assets' own notes are
   is bounded only by the DOP cache.
 * `BOX3DDOP_DOUBLE_PRECISION` (default ON) sets Box3D's `BOX3D_DOUBLE_PRECISION` (large world mode: world
   positions are double, everything else float). Positions cross the core's boundary as `double[3]` in both modes, so
-  OFF builds too (CI builds both). How the plugin keeps the precision: [bodies.md](bodies.md), "Double precision".
+  OFF builds too (CI builds both). How the plugin keeps the precision: [double-precision.md](double-precision.md).
 * Release or RelWithDebInfo only (`build.bat relwithdebinfo`, `./build.sh relwithdebinfo`); why not Debug, and
   stepping through the plugin in Visual Studio or gdb: [debugging.md](debugging.md).
 * Linux follows SideFX's HDK CMake route (`Box3DDOP.so`, no `lib` prefix, into `$HOME/houdiniX.Y/dso`).

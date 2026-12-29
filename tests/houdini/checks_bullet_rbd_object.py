@@ -283,7 +283,7 @@ def rbd_object_rest(tag, kind, sop_path, parms, frames=72, lift=None):
     dop = new_dopnet(f"{tag}_{kind}")
     obj = rbd_object(dop, "obj", sop_path)
     if lift is not None:
-        set_parm(obj, ["t", "position"], tuple(lift))
+        set_parm(obj, ["t"], tuple(lift))
     for parm, value in parms.items():
         set_parm(obj, [parm], value)
     ground = ground_object(dop, f"{tag}_{kind}_ground", bounce=0.0)

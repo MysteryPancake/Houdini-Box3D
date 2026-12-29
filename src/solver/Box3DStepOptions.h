@@ -7,7 +7,7 @@
 #include <string>
 
 // When this step's Break Thresholds are tested (Box3DJointThresholds.cpp): the global time and frame at the end of
-// the step, the step and half of it in frames (At Frame's window, as Bullet's 0.5 / Global Substeps).
+// the step, the step and half of it in frames (At Frame's window).
 struct Box3DBreakClock
 {
 	double time = 0.0, frame = 0.0, stepFrames = 0.0, window = 0.0;

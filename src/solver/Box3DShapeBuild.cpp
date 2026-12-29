@@ -593,7 +593,6 @@ uint64_t sourceIdentity( const GU_Detail* gdp, GA_Offset fragmentFirst, bool con
 
 } // namespace
 
-// The source's summary, if one was recorded for it (no geometry is read).
 std::shared_ptr<const SourceSummary> ShapeSources::summary( const GU_PrimPacked& prim, bool connected )
 {
 	const GU_PackedFragment* frag = asFragment( prim );
@@ -661,8 +660,6 @@ uint64_t packedShapeSignature( const GU_PrimPacked& prim, ShapeSources& sources,
 	return h;
 }
 
-// The primitive's pieces (by `name`, or connected sets), or null. Records the
-// summary.
 const PieceGroup* ShapeSources::innerPieces( const GU_PrimPacked& prim, bool connected )
 {
 	const GU_PackedFragment* frag = asFragment( prim );
@@ -966,8 +963,8 @@ bool pieceFromPoints( b3dop::Box3DWorld& world, uint64_t key, const Fill& fill, 
 			// bounds.
 			if ( !b3dop::fitShapeToPoints( b3dop::ShapeType::Box, pts.data(), n, out.spec ) )
 				return false;
-			// A flat piece (a Circle as polygons, a grid) gets some thickness, as
-			// the Bullet Solver's flat hull has.
+			// A flat piece (a Circle as polygons, a grid) gets some thickness: a
+			// hull needs volume.
 			float widest = 0.0f;
 			for ( const float half : out.spec.halfExtents )
 				widest = std::max( widest, half );

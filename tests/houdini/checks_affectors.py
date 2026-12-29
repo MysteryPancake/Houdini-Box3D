@@ -4,7 +4,7 @@ solver, and point affectors."""
 import hou
 from b3dtest import (box3d_packed_object, box3d_solver, box_sop, bullet_solver, close, create, display, finish, GROUND,
                      merge, new_dopnet, new_geo, node_messages, packed_boxes, packed_object, packed_positions,
-                     plain_points, rbd_object, Result, set_expression, set_menu_token, set_parm, SetupError, step)
+                     plain_points, rbd_object, Result, set_expression, set_menu_token, set_parm, step)
 
 
 def test_other_solver():
@@ -147,10 +147,7 @@ def particle_scene(kind, tag, points, gravity, life=100.0, box_y=3.0, wrangle=No
     pop.setInput(0, particles)
     source = create(dop, "popsource", "source")
     set_menu_token(source, ["emittype"], "allpoint")
-    try:
-        set_menu_token(source, ["usecontextgeo"], "none")
-    except SetupError:
-        pass
+    set_menu_token(source, ["usecontextgeo"], "none")
     set_parm(source, ["soppath"], points)
     set_parm(source, ["life"], life)
     set_parm(source, ["lifevar"], 0.0)

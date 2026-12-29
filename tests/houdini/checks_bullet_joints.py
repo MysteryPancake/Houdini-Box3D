@@ -146,7 +146,7 @@ def anchor_gap(kind, k, anchor_type, packing="assemble", rotates=((0, 0, 0), (0,
         joint = create(dop, "hardconrel", "joint0")
         net = create(dop, "constraintnetwork", "constraint_network")
         net.setInput(0, obj)
-        set_parm(net, ["soppath", "constraintsoppath", "geosoppath"], ids.path())
+        set_parm(net, ["soppath"], ids.path())
         net.setInput(1, joint)
         if kind == "box3d":
             last = box3d_solver(dop, net, gravity=(0, 0, 0))
@@ -219,7 +219,7 @@ def late_joint_run(kind, conrel, line_type, start, spin=(0.0, 0.0, 0.0), parms=N
         network = ids.path()
     net = create(dop, "constraintnetwork", "constraint_network")
     net.setInput(0, obj)
-    set_parm(net, ["soppath", "constraintsoppath", "geosoppath"], network)
+    set_parm(net, ["soppath"], network)
     net.setInput(1, joint)
     net.parm("activation").setExpression(f"$FF >= {start}", hou.exprLanguage.Hscript)
     if kind == "box3d":
@@ -293,7 +293,7 @@ def anchor_id_settle(kind, id_a, id_b, a_pos, b_pos, b_centre, frames=80):
             set_parm(joint, [parm], value)
         net = create(dop, "constraintnetwork", "constraint_network")
         net.setInput(0, packed_object(dop, "pieces", path))
-        set_parm(net, ["soppath", "constraintsoppath", "geosoppath"], ids.path())
+        set_parm(net, ["soppath"], ids.path())
         net.setInput(1, joint)
         if kind == "box3d":
             last = box3d_solver(dop, net, gravity=(0, 0, 0))
@@ -305,7 +305,7 @@ def anchor_id_settle(kind, id_a, id_b, a_pos, b_pos, b_centre, frames=80):
 
 
 def test_bullet_anchor_id_settle():
-    """Where a free box ends when its anchor has an `anchor_id`, against Bullet (INFO: it differs). A fixed box A and a free
+    """Where a free box ends when its anchor has an `anchor_id`, against Bullet, which differs. A fixed box A and a free
     box B joined by SideFX Hard (all, Rest Length 0, collisions off, no gravity). With plain P anchors both bring the anchors
     together: A's at its corner (-0.5, 3.5, -0.5) and B's at B's corner (1.5, 3.5, -0.5) leave B at (0, 4, 0), and an
     `anchor_id` 0 on A's end (B's P at its centre) leaves it at A's corner (-0.5, 3.5, -0.5): they agree. An `anchor_id` 0 on
@@ -313,20 +313,27 @@ def test_bullet_anchor_id_settle():
     for B at (1, 4, 0) and A's anchor (1, 4, 0), against the full (1.5, 4.5, 0.5) of Box3D (the anchor on B's corner at the
     other's anchor). Seen for ids 0 and 7, sizes 0.5 to 2 and a turned B. It fits Bullet moving the id anchor with the piece
     twice over (its point's rest position plus twice the piece's displacement): the box settles at (A's anchor + where it
-    started - the id point's offset from its centre) / 2, which Box3D's anchor following the piece does not do."""
+    started - the id point's offset from its centre) / 2, which Box3D's anchor following the piece does not do. PASS: with
+    a Rest Length of 0 the anchors meet, so Box3D's B is where that puts its centre in all four, and Bullet's too in the
+    first two (within 0.02: Box3D settles within 0.005). Bullet's place in the other two is only reported."""
     cases = (
         ("P anchors at the corners", dict(id_a=None, id_b=None, a_pos=(-0.5, 3.5, -0.5), b_pos=(1.5, 3.5, -0.5),
-                                          b_centre=(2, 4, 0))),
-        ("id 0 on A, B's P at its centre", dict(id_a=0, id_b=None, a_pos=(9, 9, 9), b_pos=(2, 4, 0), b_centre=(2, 4, 0))),
-        ("id 0 on B, B at (1, 4, 0)", dict(id_a=None, id_b=0, a_pos=(1, 4, 0), b_pos=(9, 9, 9), b_centre=(1, 4, 0))),
-        ("id 0 on B, B at (2, 4, 0)", dict(id_a=None, id_b=0, a_pos=(0, 4, 0), b_pos=(9, 9, 9), b_centre=(2, 4, 0))),
+                                          b_centre=(2, 4, 0)), (0, 4, 0), KINDS),
+        ("id 0 on A, B's P at its centre", dict(id_a=0, id_b=None, a_pos=(9, 9, 9), b_pos=(2, 4, 0), b_centre=(2, 4, 0)),
+         (-0.5, 3.5, -0.5), KINDS),
+        ("id 0 on B, B at (1, 4, 0)", dict(id_a=None, id_b=0, a_pos=(1, 4, 0), b_pos=(9, 9, 9), b_centre=(1, 4, 0)),
+         (1.5, 4.5, 0.5), ("box3d",)),
+        ("id 0 on B, B at (2, 4, 0)", dict(id_a=None, id_b=0, a_pos=(0, 4, 0), b_pos=(9, 9, 9), b_centre=(2, 4, 0)),
+         (0.5, 4.5, 0.5), ("box3d",)),
     )
-    rows = []
-    for label, kw in cases:
+    rows, ok = [], True
+    for label, kw, met, settles in cases:
         got = {kind: anchor_id_settle(kind, **kw) for kind in KINDS}
+        ok = ok and all(close(a, b, 0.02) for kind in settles for a, b in zip(got[kind], met))
         fmt = lambda p: "(%.2f, %.2f, %.2f)" % p  # noqa: E731
-        rows.append(f"{label}: Box3D {fmt(got['box3d'])}, Bullet {fmt(got['bullet'])}")
-    return [Result("bullet_anchor_id_settle", Result.INFO, "; ".join(rows))]
+        rows.append(f"{label}: Box3D {fmt(got['box3d'])}, Bullet {fmt(got['bullet'])}, "
+                    f"the anchors meet at {fmt(met)}")
+    return [Result("bullet_anchor_id_settle", Result.PASS if ok else Result.FAIL, "; ".join(rows))]
 
 
 def test_bullet_late_joint():
@@ -676,15 +683,17 @@ def test_bullet_spring_cap():
     any frequency, and a cap taken from our Substeps would be far softer than Bullet's at its default of 10). A 1 kg box
     hangs on a Spring with Strength k and a critical Damping: the sag is m g / k below the cap, and m g / cap above it
     (Substeps 1: cap 36, so a Strength of 1000 sags 0.27 m, not 0.0098; Substeps 4: cap 576, 0.017 m). Measured: Bullet
-    sags 0.26 and 0.017 there, Box3D 0.0098. INFO: the sag in each solver against Hooke's."""
-    rows = []
+    sags 0.26 and 0.017 there, Box3D 0.0098. PASS: Box3D sags Hooke's m g / k at every stiffness, within 2% (0.5% off at a Strength of 20, where the
+    box is still settling). Bullet's sag is only reported."""
+    rows, ok = [], True
     for substeps in (1, 4):
         for k in (20.0, 1000.0):
             c = 2.0 * math.sqrt(k)
             got = {kind: spring_sag_run(kind, k, c, substeps) for kind in KINDS}
+            ok = ok and close(got["box3d"], G / k, 0.02 * G / k)
             rows.append(f"Substeps {substeps}, Strength {k:g}, Damping {c:.1f}: sag Box3D {got['box3d']:.4f}, Bullet "
                         f"{got['bullet']:.4f} (Hooke's {G / k:.4f})")
-    return [Result("bullet_spring_cap", Result.INFO, "; ".join(rows))]
+    return [Result("bullet_spring_cap", Result.PASS if ok else Result.FAIL, "; ".join(rows))]
 
 
 def hard_pendulum_run(tag, kind, rest, anchor_a, anchor_b, hang_x):
@@ -705,7 +714,7 @@ def hard_pendulum_run(tag, kind, rest, anchor_a, anchor_b, hang_x):
         set_parm(hard, ["restlength"], rest)
         net = create(dop, "constraintnetwork", "constraint_network")
         net.setInput(0, obj)
-        set_parm(net, ["soppath", "constraintsoppath", "geosoppath"], lines)
+        set_parm(net, ["soppath"], lines)
         net.setInput(1, hard)
         finish(dop, solver_for(kind, dop, net))
 

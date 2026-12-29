@@ -832,10 +832,10 @@ public:
 	bool inertiaWorld( BodyHandle h, float out[6] ) const;
 	// The full side lengths, plus `pad`, of the box over the body's shapes in the
 	// frame the body is at rest in (`restRot`: x, y, z, w, taking body space into
-	// it; null: the body's axes), for the inertia of that box (Bullet's for a
-	// convex hull or a compound). False, `extents` untouched, for a body with one
-	// box (found as a hull of six perpendicular faces), sphere or capsule, whose
-	// own inertia is exact, for a mesh, and for no shape.
+	// it; null: the body's axes), for the inertia of that box. False, `extents`
+	// untouched, for a body with one box (found as a hull of six perpendicular
+	// faces), sphere or capsule, whose own inertia is exact, for a mesh, and for
+	// no shape.
 	bool boundsInertiaExtents( BodyHandle h, const float* restRot, float pad, float extents[3] ) const;
 
 	// Set every shape's density, times its own scale (ShapeOverrides::
@@ -1145,10 +1145,9 @@ public:
 	// false on a miss. 0 is not a key. Thread-safe.
 	static bool findFit( uint64_t key, ShapeSpec& out );
 	static void storeFit( uint64_t key, const ShapeSpec& spec );
-	// The centroid of the convex hull of the points (the centre of its volume,
-	// as Bullet's RBD Object takes its pivot), in the points' own space, and
-	// with `volume` its volume. False for fewer than 4 points, non-finite or
-	// flat input. Thread-safe, nothing cached.
+	// The centroid of the convex hull of the points (the centre of its volume),
+	// in the points' own space, and with `volume` its volume. False for fewer
+	// than 4 points, non-finite or flat input. Thread-safe, nothing cached.
 	static bool hullCentroid( const float* xyz, int count, double out[3], double* volume = nullptr );
 
 	// A rough size of this world in memory, in bytes: Box3D's bodies, shapes,

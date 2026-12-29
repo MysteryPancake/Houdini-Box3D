@@ -73,7 +73,7 @@ def _collider_scene(tag, geo, sop, boxes, by_obj_path=False, bounce=None, animat
     set_parm(static, ["soppath"], sop.path())
     if by_obj_path:  # the transform as the DOP object's Position: translation and rotation only
         set_parm(static, ["usetransform"], 0)
-        set_parm(static, ["objpath", "obj_path"], geo.path())
+        set_parm(static, ["objpath"], geo.path())
     else:  # Use Object Transform: the whole matrix, scale and shear included
         set_parm(static, ["usetransform"], 1)  # off by default
     parms = {} if bounce is None else {"bounce": bounce}

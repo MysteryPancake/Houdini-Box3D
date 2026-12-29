@@ -11,7 +11,7 @@
 // drawn as posed. Pieces are matched by their `name`.
 //
 // A piece that was `animated` from the object's first step takes the SOP's `v`
-// and `w` when it is made active, as in RBD Bullet Solver (writeLaunches).
+// and `w` when it is made active (writeLaunches).
 //
 // A `deforming` piece without `animated` (static or dynamic) takes its source
 // piece's geometry whenever that changes, keeping the motion it has made since
@@ -156,8 +156,7 @@ bool pointFollows( GA_Offset off, const GA_ROHandleI& active, const GA_ROHandleI
 		   ( animated.isValid() && animated.get( off ) != 0 && active.isValid() && active.get( off ) == 0 );
 }
 
-// A point that does not follow and is `deforming`. Any `animated` keeps a piece out of these, an active one too, as in
-// Bullet.
+// A point that does not follow and is `deforming`. Any `animated` keeps a piece out of these, an active one too.
 bool pointDeforms( GA_Offset off, const GA_ROHandleI& animated, const GA_ROHandleI& deforming )
 {
 	return deforming.isValid() && deforming.get( off ) != 0 && !( animated.isValid() && animated.get( off ) != 0 );
@@ -354,11 +353,11 @@ void writeMoves( GU_Detail* gdp, const std::vector<FollowerMove>& moves )
 	const GA_RWHandleV3D pos( gdp->getP() );
 	if ( !orient.isValid() || !pos.isValid() )
 		return;
-	// `scale` on the points, as RBD Bullet Solver writes it: the piece's scale
-	// against its rest, which Transform Pieces applies to the piece. Written when
-	// the source's own scale changed (the first time, it is added at 1 on every
-	// point), and over a `scale` the points already have that says otherwise: the
-	// packed object baked that one into the transform the source's replaces.
+	// `scale` on the points: the piece's scale against its rest, which Transform
+	// Pieces applies to the piece. Written when the source's own scale changed
+	// (the first time, it is added at 1 on every point), and over a `scale` the
+	// points already have that says otherwise: the packed object baked that one
+	// into the transform the source's replaces.
 	GA_RWHandleV3 scaleAttr( gdp, GA_ATTRIB_POINT, "scale" );
 	const auto scaleOf = []( const FollowerMove& mv ) {
 		const double* s = mv.piece->pose.scale;
@@ -380,9 +379,9 @@ void writeMoves( GU_Detail* gdp, const std::vector<FollowerMove>& moves )
 		scaleAttr =
 			GA_RWHandleV3( gdp->addFloatTuple( GA_ATTRIB_POINT, "scale", 3, ones, nullptr, nullptr, GA_STORE_REAL32 ) );
 	}
-	// `pscale` goes to 1 on a piece that follows, as Bullet writes it: the
-	// packed object baked it into the packed transform when it made the piece,
-	// and the source's transform (which has no `pscale`) replaces that now.
+	// `pscale` goes to 1 on a piece that follows: the packed object baked it
+	// into the packed transform when it made the piece, and the source's
+	// transform (which has no `pscale`) replaces that now.
 	const GA_RWHandleF pscale( gdp, GA_ATTRIB_POINT, "pscale" );
 	bool resetPscale = false;
 	if ( pscale.isValid() )
@@ -407,13 +406,13 @@ void writeMoves( GU_Detail* gdp, const std::vector<FollowerMove>& moves )
 			float since[4];
 			box3dAbsoluteToRest( f.rest, pose.rot, since );
 			b3dop::sanitizeQuat( since );
-			// The packed transform is the source's, as Bullet's: the absolute
-			// rotation (which `orient` since rest gives the body), so the piece is
-			// drawn as it is posed, and the source's row lengths, which the sync
-			// sizes the shapes by (a convex or concave piece is rebuilt when they
-			// change). On the first step they replace a `pscale` the packed object
-			// baked in; the row lengths are rewritten only when they differ, so
-			// float noise never rebuilds a shape.
+			// The packed transform is the source's: the absolute rotation (which
+			// `orient` since rest gives the body), so the piece is drawn as it is
+			// posed, and the source's row lengths, which the sync sizes the shapes
+			// by (a convex or concave piece is rebuilt when they change). On the
+			// first step they replace a `pscale` the packed object baked in; the
+			// row lengths are rewritten only when they differ, so float noise
+			// never rebuilds a shape.
 			const PackedInfo pk = getPackedInfo( gdp, f.off );
 			pos.set( f.off, box3dVec3D( pose.pos ) );
 			orient.set( f.off, UT_QuaternionF( since[0], since[1], since[2], since[3] ) );
@@ -501,13 +500,12 @@ struct Deformed
 	Box3DSourcePose before;
 };
 
-// Gives each of `deforms` its source piece's geometry in `src` (through `xf`), as RBD Bullet Solver does for
-// `deforming`: the packed geometry and pivot are the source's, `restxform` and `pivot` its transform and place now, and
-// the piece keeps the motion it has made since rest. `orient`, `pscale` and `scale` stay, applied to the new transform.
-// One that was following (kSourceFollowed) has made no motion: it is put where its source is. One that stopped
-// following earlier (kSourceReleased) stays where it is, its `orient` taken against the new rest. The pieces whose
-// name is not unique, or whose source is packed as another type, are left as they were and marked
-// kSourceRefusedName, and their numbers added to `shared` or `mismatched`.
+// Gives each of `deforms` its source piece's geometry in `src` (through `xf`): the packed geometry and pivot are the
+// source's, `restxform` and `pivot` its transform and place now, and the piece keeps the motion it has made since rest.
+// `orient`, `pscale` and `scale` stay, applied to the new transform. One that was following (kSourceFollowed) has made
+// no motion: it is put where its source is. One that stopped following earlier (kSourceReleased) stays where it is, its
+// `orient` taken against the new rest. The pieces whose name is not unique, or whose source is packed as another type,
+// are left as they were and marked kSourceRefusedName, and their numbers added to `shared` or `mismatched`.
 std::vector<Deformed> writeDeforms( GU_Detail* gdp, const GU_Detail* src, const UT_Matrix4D& xf,
 									const std::vector<FollowerMove>& deforms, std::vector<int>& shared,
 									std::vector<int>& mismatched )
@@ -782,9 +780,9 @@ void markReleased( GU_Detail* gdp, const std::vector<GA_Offset>& releases )
 	state.getAttribute()->bumpDataId();
 }
 
-// Gives each of `launches` the `v` and `w` its piece has in `sop` at global time `t`, each where the SOP has it, as
-// RBD Bullet Solver does: over what the point holds, a velocity set inside the solver too. Without one, the piece
-// keeps the velocity its animation gave it. Only the first time: the mark is cleared.
+// Gives each of `launches` the `v` and `w` its piece has in `sop` at global time `t`, each where the SOP has it:
+// over what the point holds, a velocity set inside the solver too. Without one, the piece keeps the velocity its
+// animation gave it. Only the first time: the mark is cleared.
 void writeLaunches( GU_Detail* gdp, const std::vector<GA_Offset>& launches, SOP_Node& sop, double t, bool useTransform )
 {
 	GA_RWHandleI mark( gdp, GA_ATTRIB_POINT, kWasAnimatedName );
@@ -1012,17 +1010,14 @@ void followSourceSops( Box3DSharedState& st, SIM_ObjectArray& objects, double no
 							 } );
 		}
 
-		// The points whose piece has a new pose. On the object's first step every
-		// piece is written, even one whose source is still, as Bullet's: its packed
-		// transform becomes the source's, replacing a `pscale` or `orient` the
+		// The points whose piece has a new pose. On the object's first step every piece is written, even one
+		// whose source is still: its packed transform becomes the source's, replacing a `pscale` or `orient` the
 		// packed object baked in when it made the piece. Its body is made in the sync after this, already at that
-		// pose, so nothing sweeps there. Only then: a state rebuilt later (a
-		// reloaded checkpoint) reads every piece for the first time too, and must
-		// not undo edits made since (a SOP Solver's). The creation time is the
-		// object's, kept through a reload.
-		// A piece that has just become `animated` is written too, wherever it is:
-		// it goes to its source's pose, as Bullet's. The mark on the points says
-		// which those are, so a reload writes none.
+		// pose, so nothing sweeps there. Only then: a state rebuilt later (a reloaded checkpoint) reads every
+		// piece for the first time too, and must not undo edits made since (a SOP Solver's). The creation time is
+		// the object's, kept through a reload. A piece that has just become `animated` is written too, wherever
+		// it is: it goes to its source's pose. The mark on the points says which those are, so a reload writes
+		// none.
 		const bool firstStep = now - dt <= static_cast<double>( obj.getCreationTime() ) + 0.5 * dt;
 		std::vector<FollowerMove> moves;
 		for ( const Box3DSourceFollower& f : cache.followers )

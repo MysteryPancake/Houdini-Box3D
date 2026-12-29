@@ -188,18 +188,18 @@ def specs():
 def build(help_dir):
     """Writes every card into help_dir/nodes/dop. Returns the paths written."""
     out_dir = os.path.join(help_dir, "nodes", "dop")
-    os.makedirs(out_dir, exist_ok=True)
-    written = []
+    cards = {}  # every card before the first is written, so a failure leaves the installed ones as they were
     for spec in specs():
         node_type = hou.nodeType(hou.dopNodeTypeCategory(), spec["name"])
         if node_type is None:
             raise RuntimeError(f"no DOP node {spec['name']} (is the plugin loaded?): no help card")
-        path = os.path.join(out_dir, spec["name"] + ".txt")
+        cards[os.path.join(out_dir, spec["name"] + ".txt")] = card(spec, node_type)
+    os.makedirs(out_dir, exist_ok=True)
+    for path, text in cards.items():
         with open(path, "w", encoding="utf-8", newline="\n") as f:
-            f.write(card(spec, node_type))
-        written.append(path)
-    print(f"Box3D DOP help cards: {len(written)} in {os.path.normpath(out_dir)}")
-    return written
+            f.write(text)
+    print(f"Box3D DOP help cards: {len(cards)} in {os.path.normpath(out_dir)}")
+    return list(cards)
 
 
 if __name__ == "__main__":

@@ -65,8 +65,6 @@ GA_Offset anchorPointOf( const GU_Detail& gdp, int id, bool vertex )
 namespace jointsync
 {
 
-// World position of point (or vertex) `id` of the object's geometry through its
-// geometry transform. False if the object has no geometry or no such point.
 bool pointAnchorWorld( const SIM_Object& obj, int id, bool vertex, double out[3] )
 {
 	const SIM_Geometry* geo = obj.getGeometry();
@@ -132,10 +130,6 @@ GA_Offset fragmentAnchorPoint( const GU_Detail& src, const GA_Range& prims, int 
 namespace jointsync
 {
 
-// World position of point (or vertex) `id` of a packed piece's own geometry (a
-// fragment's own primitives of the shared source), now: the packed point's
-// position plus the geometry point from the pivot through the piece's matrix.
-// `pointOff` is the piece's point in the object's geometry.
 AnchorLookup packedAnchorWorld( const SIM_Object& obj, int64_t pointOff, int id, bool vertex, double out[3] )
 {
 	const SIM_Geometry* geo = obj.getGeometry();
@@ -183,9 +177,6 @@ AnchorLookup packedAnchorWorld( const SIM_Object& obj, int64_t pointOff, int id,
 	return AnchorLookup::Ok;
 }
 
-// A saved local frame still describes its anchor: through the body's pose now
-// it lands on the anchor's P / orient (written together after the same step). A
-// renamed, moved or new anchor does not, and is made from P / orient instead.
 bool localFrameAgrees( const b3dop::Box3DWorld& world, b3dop::BodyHandle body, const b3dop::JointFrame& local,
 					   const b3dop::JointFrame& live )
 {
@@ -198,11 +189,11 @@ bool localFrameAgrees( const b3dop::Box3DWorld& world, b3dop::BodyHandle body, c
 	return !b3dop::quatsDiffer( w.rot, live.rot );
 }
 
-// An authored anchor (P at rest) on a scaled packed piece, as RBD Bullet Solver
-// has it: its offset from the piece's P is scaled by the piece's `pscale` times
-// `scale`, which the packed object baked into the piece and not into the
-// network. Unchanged where restToNow leaves a frame alone. Not for an
-// `anchor_id`, read from the scaled geometry itself.
+// An authored anchor (P at rest) on a scaled packed piece: its offset from the
+// piece's P is scaled by the piece's `pscale` times `scale`, which the packed
+// object baked into the piece and not into the network. Unchanged where
+// restToNow leaves a frame alone. Not for an `anchor_id`, read from the scaled
+// geometry itself.
 b3dop::JointFrame scaledToPiece( const AnchorBody& body, const b3dop::JointFrame& f )
 {
 	const Box3DBodyMirror* e = body.entry;
@@ -215,11 +206,6 @@ b3dop::JointFrame scaledToPiece( const AnchorBody& body, const b3dop::JointFrame
 	return out;
 }
 
-// An authored anchor frame (world space at rest) moved with its body since
-// rest, as Bullet maps anchors through restxform: so a joint made after its
-// pieces moved (a new primitive, a remake after an upstream edit) attaches
-// where the anchor sits on the piece now. Unchanged for the world, affectors,
-// whole objects and points without a rest; identity before anything moved.
 b3dop::JointFrame restToNow( const b3dop::Box3DWorld& world, const AnchorBody& body, const b3dop::JointFrame& f )
 {
 	const Box3DBodyMirror* e = body.entry;
@@ -242,9 +228,6 @@ b3dop::JointFrame restToNow( const b3dop::Box3DWorld& world, const AnchorBody& b
 	return out;
 }
 
-// The inverse of restToNow for a position: where the world position `p` of a
-// point on the piece now was at rest. Unchanged where restToNow leaves a frame
-// alone.
 void nowToRest( const b3dop::Box3DWorld& world, const AnchorBody& body, double p[3] )
 {
 	const Box3DBodyMirror* e = body.entry;
@@ -263,8 +246,6 @@ void nowToRest( const b3dop::Box3DWorld& world, const AnchorBody& body, double p
 		p[k] = offset[k] + e->restPos[k];
 }
 
-// A body's rotation at rest for the `angle` reading: its restxform's, else its
-// rotation now (when the joint is made), identity for the world.
 void restRotationOf( const b3dop::Box3DWorld& world, const AnchorBody& body, float out[4] )
 {
 	out[0] = out[1] = out[2] = 0.0f;

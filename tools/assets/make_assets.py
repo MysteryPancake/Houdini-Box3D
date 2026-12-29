@@ -9,8 +9,9 @@ One process, so Houdini starts and checks out its license once. The build runs t
 plugin or any script in tools/assets/ changes.
 
 Every asset is tried even when an earlier one fails. If any could not be built the script lists them and exits 1,
-which fails the build. The builders raise b3d_hda.AssetError for anything missing or wrong in an asset, and check a
-fresh instance of each before it counts as built.
+which fails the build. The builders raise b3d_hda.AssetError for anything missing or wrong in an asset. Each is built and
+checked (on a fresh instance) in a temporary folder and only then replaces the file in the otls folder, so one that fails
+leaves the file already there (b3d_hda.install_checked).
 """
 
 import os

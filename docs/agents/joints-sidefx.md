@@ -83,3 +83,11 @@ Glue, Hard, Spring, Bullet Soft and Cone Twist mapped onto Box3D joints. Joint n
   fixed when the joint is made; their inputs (rotations, separation, the hold flag, not the anchor positions) are in
   the joint signature. Our Weld's Hold Separation (`JointSettings::holdSeparation`, `hold_separation`, not a Box3D
   setting) gets Glue's hold offsets in `specFor`. Identity offsets (our other nodes) bypass the math.
+* **`condof` / `condir`** (point attributes of a network's anchors that RBD Bullet Solver reads) are ignored: every case is a
+  plain point joint here. `condof` is the number of DOFs the anchor constrains (3 a point, 2 a line, 1 a plane, 0
+  none), `condir` the line's direction or the plane's normal. In Bullet, on a Hard `position` line with a box hung off its
+  centre: `condof` 2 with `condir` y falls straight, with x slides along x and with z hangs; 1 with y slides in the
+  plane, with x falls; 0 falls. Only the second anchor's counts when the first is a point; with the attribute on one
+  point alone the other reads 0, so the joint is free. `all` with `condof` 2 on `condir` z frees the rotation about
+  z, and the `rotation` type holds nothing in either: not worked out. Probed by hand, no test. Box3D has no line or plane
+  joint (a prismatic one also locks the turn), so it needs a generic joint ([todo.md](todo.md)).

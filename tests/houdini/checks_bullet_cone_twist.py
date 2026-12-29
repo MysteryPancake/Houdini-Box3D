@@ -46,7 +46,7 @@ def test_bullet_cone_twist_goal_apart():
     """A piece spinning on a SideFX Cone Twist with the two anchors apart (the bottom of the fixed piece and the top of the
     hanging one) and Rest Length 0, so the joint has to bring the anchors together: the hanging piece not turned and then
     turned 45 degrees about z, spinning about y, distance and turn after 2 s in both solvers. The line's
-    `constraint_type` is `all`, collisions off. INFO only: each solver closes the 1.12 gap with a large jerk (by frame
+    `constraint_type` is `all`, collisions off. A report (INFO), not a check: each solver closes the 1.12 gap with a large jerk (by frame
     6 the piece has turned 47 degrees about z one way in Box3D and 117 the other way in Bullet) and they differ from the
     first frames, with Max Twist 0 or 180, so the two cannot be compared (INFO too when Bullet's piece fell freely)."""
     results = []

@@ -202,7 +202,8 @@ def test_unpacked_geometry():
 
 def test_unpacked_geometry_bullet():
     """RBD Bullet Solver with the same three inputs (polygons only, packed + polygons, loose points),
-    recorded: which messages it gives and which points move, for test unpacked_geometry to match."""
+    a report (INFO): which messages it gives and which points move. Test unpacked_geometry_match compares the two
+    solvers."""
     rows = []
     for kind in ("polygons", "mixed", "points"):
         y1, y25, good_y, msgs = _unpacked_run(f"bullet_{kind}", kind, bullet=True)
@@ -271,8 +272,7 @@ def _point_object_run(tag, bullet):
     set_parm(obj, ["soppath"], single_object_geo(f"pointobj_{tag}_geo", four_points_at_height))
     # Geometry Path is disabled (and ignored) while the Use / Override menu next to it is 0.
     set_parm(obj, ["usegeo"], 1)
-    set_parm(obj, ["geopath", "instancepath", "geometrypath", "instance"],
-             single_object_geo(f"pointobj_{tag}_box", lambda geo: create(geo, "box")))
+    set_parm(obj, ["geopath"], single_object_geo(f"pointobj_{tag}_box", lambda geo: create(geo, "box")))
     if bullet:
         solver_node = create(dop, "bulletrbdsolver", "bullet_solver")
         solver_node.setInput(0, obj)
@@ -305,20 +305,23 @@ def _point_object_run(tag, bullet):
 
 def test_point_object_bullet():
     """RBD Point Object on RBD Bullet Solver and on the Box3D Solver, same four points and
-    instance box, recorded side by side. Settles whether Bullet simulates an RBD Point Object's
-    points. INFO only. (status.md: RBD Point Object made no objects in a scripted setup, so a
-    result of 0 objects on both sides says nothing about either solver.)"""
-    rows = []
+    instance box. PASS: both make an object per point, and each object's lowest point starts at the box's
+    bottom (y 2.5) and falls freely, the same in both within 0.02 on frame 25 (measured 0.005 apart: the solvers'
+    substeps differ)."""
+    rows, got = [], {}
     for label, bullet in (("bullet", True), ("box3d", False)):
         try:
             y1, y25, n, names, msgs = _point_object_run(label, bullet)
         except SetupError as e:
             rows.append(f"{label}: not available ({e})")
             continue
+        got[label] = (y1, y25, n)
         fell = bool(y1) and bool(y25) and len(y1) == len(y25) and all(b < a - 0.5 for a, b in zip(y1, y25))
         rows.append(f"{label}: {n} DOP object(s) {names}, lowest y {y1} -> {y25}, fell {fell}, "
                     f"messages {msgs or 'none'}")
-    return [Result("point_object_bullet", Result.INFO, "; ".join(rows))]
+    ok = len(got) == 2 and all(n == 4 and y1 == [2.5] * 4 and len(y25) == 4 and max(y25) < 0.0 for y1, y25, n in got.values())
+    ok = ok and all(close(a, b, 0.02) for a, b in zip(got["bullet"][1], got["box3d"][1]))
+    return [Result("point_object_bullet", Result.PASS if ok else Result.FAIL, "; ".join(rows))]
 
 
 def shape_lines(static_georep):
@@ -959,7 +962,7 @@ def test_piece_shapes_glue():
             set_parm(glue, ["strength"], 1e9)
             net = create(dop, "constraintnetwork", "constraint_network")
             net.setInput(0, obj)
-            set_parm(net, ["soppath", "constraintsoppath", "geosoppath"], lines)
+            set_parm(net, ["soppath"], lines)
             net.setInput(1, glue)
             solver = box3d_solver(dop, merge(dop, [ground_object(dop, tag + "_ground"),
                                                    packed_object(dop, "ridge", ridge_path), net]))

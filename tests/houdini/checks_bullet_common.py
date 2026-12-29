@@ -78,7 +78,7 @@ def primitive_sop(tag, sop_type, menu_item, parms, pack):
     if pack:
         asm = create(geo, "assemble")
         asm.setInput(0, src)
-        set_parm(asm, ["pack_geo", "packgeo", "pack"], 1)
+        set_parm(asm, ["pack_geo"], 1)
         src = asm
     xf = create(geo, "xform")
     xf.setInput(0, src)

@@ -44,7 +44,7 @@ relationship's whole group each time, which cost 60 ms a step for 2000 RBD Objec
 counter-clockwise, so triangles are flipped. A rotation + positive per-axis scale
 (`decomposeScaledRigid`, Box3DAffectorMath.h) goes to the body pose and the mesh scale (`setMeshScale`), so an
 animated transform never rebuilds the mesh; shear or a mirror is baked into the vertices. Either way the body sits
-where the mesh's origin lands ([bodies.md](bodies.md), "Double precision"). Signature: P and
+where the mesh's origin lands ([double-precision.md](double-precision.md)). Signature: P and
 primitive-list data ids, counts, friction / bounce (test `collider_friction_edit`), and the matrix when baked.
 
 **Height fields** (`findHeightVolume`, `prepareHeightField`, `buildHeightFieldBody`). The float `GEO_PrimVolume`

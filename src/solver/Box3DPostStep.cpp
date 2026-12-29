@@ -368,10 +368,10 @@ void writePointAttrs( Box3DSharedState& st, SIM_ObjectArray& objects )
 }
 
 // Enable Aging: age += dt on every point; with a `life` attribute, dead = 1
-// once age exceeds it (as RBD Bullet Solver: a life of 0 or less dies on the
-// first step, no `life` attribute never dies). With Reap Dead Points and Reap
-// At Frame End, points that die are queued in st.deletions, so deleteDeadPoints
-// removes them in this same step; otherwise the next step's sync queues them.
+// once age exceeds it (a life of 0 or less dies on the first step, no `life`
+// attribute never dies). With Reap Dead Points and Reap At Frame End, points
+// that die are queued in st.deletions, so deleteDeadPoints removes them in this
+// same step; otherwise the next step's sync queues them.
 void ageObjects( Box3DSharedState& st, SIM_ObjectArray& objects, float dt )
 {
 	for ( int i = 0; i < objects.entries(); ++i )

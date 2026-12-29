@@ -310,7 +310,7 @@ void findThresholdBreaks( const Box3DNetworkBreaks& breaks, const Box3DBreakCloc
 	};
 
 	// Does a reading of the primitive pass entry r's threshold? `switched`: an
-	// earlier entry switched it, so its next settings count, as Bullet's takenext.
+	// earlier entry switched it, so its next settings count.
 	const auto passes = [&]( size_t r, GA_Offset prim, bool switched ) {
 		const b3dop::BreakRule& rule = breaks.rules[r];
 		const int64_t id = idH.isValid() ? idH.get( prim ) : static_cast<int64_t>( gdp->primitiveIndex( prim ) );
@@ -341,9 +341,9 @@ void findThresholdBreaks( const Box3DNetworkBreaks& breaks, const Box3DBreakCloc
 		return false;
 	};
 
-	// The entries in order, as Bullet's loop over them: a constraint one switches
-	// to its next_constraint_name, which later entries see (and can delete); a
-	// switch with no next name deletes it.
+	// The entries in order: a constraint one switches to its
+	// next_constraint_name, which later entries see (and can delete); a switch
+	// with no next name deletes it.
 	std::vector<char> switchedTakes; // the entries a switched constraint's new name is taken by
 	const auto test = [&]( GA_Offset prim ) {
 		const std::vector<char>* takes = entriesOf( prim );

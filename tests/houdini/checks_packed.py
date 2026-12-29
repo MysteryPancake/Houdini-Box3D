@@ -59,7 +59,7 @@ def test_offset_pivot():
     set_parm(xf, ["t"], (0, 2, 0))
     asm = create(geo, "assemble")
     asm.setInput(0, xf)
-    set_parm(asm, ["pack_geo", "packgeo", "pack"], 1)
+    set_parm(asm, ["pack_geo"], 1)
     wr = create(geo, "attribwrangle", "move_pivot")
     wr.setInput(0, asm)
     set_parm(wr, ["class"], 1)  # primitives
@@ -146,7 +146,7 @@ def test_packed_alembic():
         raise SetupError(f"the Alembic ROP did not write {path}")
     geo = new_geo("abc_piece")
     abc = create(geo, "alembic")
-    set_parm(abc, ["fileName", "filename"], path)
+    set_parm(abc, ["fileName"], path)
     out = named_and_placed(geo, abc, "abc")
     track = drop_one("alembic", out.path())
     lo, hi = track[72]
@@ -178,7 +178,7 @@ def test_odd_packed_contents():
             src = inner
         asm = create(geo, "assemble")
         asm.setInput(0, src)
-        set_parm(asm, ["pack_geo", "packgeo", "pack"], 1)
+        set_parm(asm, ["pack_geo"], 1)
         xf = create(geo, "xform")
         xf.setInput(0, asm)
         set_parm(xf, ["t"], (0, 2, 0))
@@ -204,7 +204,7 @@ def test_packed_tube_taper():
         set_parm(tube, ["height"], 1.0)
         asm = create(geo, "assemble")
         asm.setInput(0, tube)
-        set_parm(asm, ["pack_geo", "packgeo", "pack"], 1)
+        set_parm(asm, ["pack_geo"], 1)
         xf = create(geo, "xform")
         xf.setInput(0, asm)
         set_parm(xf, ["t"], (0, 2, 0))
@@ -228,14 +228,14 @@ def test_packed_tube_taper():
 
 def test_mirrored_piece():
     """A packed piece with a mirrored transform (scale -1 in x): does it land correctly, and is it
-    still mirrored once it moves? INFO: the write-back keeps the mirror, so the determinant should stay
-    negative."""
+    still mirrored once it moves? PASS: the write-back keeps the mirror and the size, so the determinant is -1 on both
+    frames (within 0.01), and the 1 m box rests on the ground, from y 0 to 1 (within 0.02)."""
     geo = new_geo("mirror_piece")
     box = create(geo, "box")
     set_parm(box, ["size"], (1, 1, 1))
     asm = create(geo, "assemble")
     asm.setInput(0, box)
-    set_parm(asm, ["pack_geo", "packgeo", "pack"], 1)
+    set_parm(asm, ["pack_geo"], 1)
     xf = create(geo, "xform")
     xf.setInput(0, asm)
     set_parm(xf, ["s"], (-1, 1, 1))
@@ -245,7 +245,8 @@ def test_mirrored_piece():
     track = step(net, 48, lambda sim, f: (packed_transform(sim, "pieces"), object_bbox(sim, "pieces")))
     d1, d48 = det3(track[1][0]), det3(track[48][0])
     lo, hi = track[48][1]
-    return [Result("mirrored_piece", Result.INFO,
+    ok = close(d1, -1.0, 0.01) and close(d48, -1.0, 0.01) and close(lo[1], 0.0, 0.02) and close(hi[1], 1.0, 0.02)
+    return [Result("mirrored_piece", Result.PASS if ok else Result.FAIL,
                    f"transform determinant {d1:+.2f} on frame 1, {d48:+.2f} on frame 48 (negative = mirrored); "
                    f"rests spanning y {lo[1]:.2f} to {hi[1]:.2f}")]
 
@@ -266,7 +267,7 @@ def test_mirrored_midsim():
     set_parm(wedge, ["snippet"], "if (@P.x > 0 && @P.y > 0 && @P.z > 0) @P.x = 0;")
     asm = create(geo, "assemble")
     asm.setInput(0, wedge)
-    set_parm(asm, ["pack_geo", "packgeo", "pack"], 1)
+    set_parm(asm, ["pack_geo"], 1)
     xf = create(geo, "xform")
     xf.setInput(0, asm)
     set_parm(xf, ["t"], (0, 5, 0))
@@ -332,7 +333,7 @@ def test_source_edit_hull():
     set_parm(wedge, ["snippet"], first)
     asm = create(geo, "assemble")
     asm.setInput(0, wedge)
-    set_parm(asm, ["pack_geo", "packgeo", "pack"], 1)
+    set_parm(asm, ["pack_geo"], 1)
     xf = create(geo, "xform")
     xf.setInput(0, asm)
     set_parm(xf, ["t"], (0, 5, 0))

@@ -224,7 +224,7 @@ def test_glue_group_contacts():
         lines = [(names[a], pa, names[b], pb, "Glue") for a, pa, b, pb in bonds]
         net = create(dop, "constraintnetwork", "constraint_network")
         net.setInput(0, obj)
-        set_parm(net, ["soppath", "constraintsoppath", "geosoppath"], constraint_lines(tag + "_network", lines))
+        set_parm(net, ["soppath"], constraint_lines(tag + "_network", lines))
         net.setInput(1, glue)
         finish(dop, solver_for("box3d", dop, net))
     track = step(dop, 48, lambda sim, f: (packed_positions(sim, "pieces"), broken_count(sim)))
@@ -447,7 +447,7 @@ def glue_beam_run(strength, compound, ball, frames=36):
         lines = [(names[a], pa, names[b], pb, "Glue") for a, pa, b, pb in bonds]
         net = create(dop, "constraintnetwork", "constraint_network")
         net.setInput(0, obj)
-        set_parm(net, ["soppath", "constraintsoppath", "geosoppath"], constraint_lines(tag + "_network", lines))
+        set_parm(net, ["soppath"], constraint_lines(tag + "_network", lines))
         net.setInput(1, glue)
         solver = solver_for("box3d", dop, net)
         set_parm(solver, ["gluecompound"], 1 if compound else 0)
@@ -535,7 +535,7 @@ def glue_row_scene(tag, solver_kind, strength, n=2, height=3.0, drop=None, bounc
     net = create(dop, "constraintnetwork", "constraint_network")
     net.setInput(0, obj)
     network = constraint_lines(tag + "_network", [(names[a], pa, names[b], pb, "Glue") for a, pa, b, pb in bonds])
-    set_parm(net, ["soppath", "constraintsoppath", "geosoppath"], add_global_iterations(network))
+    set_parm(net, ["soppath"], add_global_iterations(network))
     net.setInput(1, glue)
     solver = solver_for(solver_kind, dop, net)
     for parm, value in solver_parms.items():
@@ -852,11 +852,10 @@ def sticky_networks_run(tag, sticky_network, use_internal, internal_on):
         lines = constraint_lines(f"{tag}_lines_{key}", [(names[a], (0, 0.5, z), names[b], (1, 0.5, z), "Glue")])
         net = create(dop, "constraintnetwork", f"network_{key}")
         net.setInput(0, last)
-        set_parm(net, ["soppath", "constraintsoppath", "geosoppath"], lines)
+        set_parm(net, ["soppath"], lines)
         net.setInput(1, glue)
         if internal_on == "both" or (internal_on == "a" and key == "a"):
-            set_parm(net, ["attachinternal", "internalconstraints", "useinternal", "attachtoobject",
-                           "attachinternalconstraints"], 1)
+            set_parm(net, ["attachinternalconstraints"], 1)
         last = net
     solver = box3d_solver(dop, last)
     set_parm(solver, ["stickynetwork"], sticky_network)

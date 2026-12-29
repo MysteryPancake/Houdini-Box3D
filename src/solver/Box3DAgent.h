@@ -36,8 +36,7 @@ void syncAgentBodies( Box3DSharedState& st, Box3DObjectSync& os, int objectId, c
 					  const std::vector<Box3DPointSlot>& slots, const PointAttrs& a, const b3dop::BodySettings& node,
 					  SyncCounts& c );
 // After the step: the agents' per-transform arrays from their bodies
-// (pivot_agent, trans_agent, orient_agent, v_agent, w_agent, mass_agent), as
-// Bullet writes them.
+// (pivot_agent, trans_agent, orient_agent, v_agent, w_agent, mass_agent).
 void writeAgentArrays( Box3DSharedState& st, SIM_ObjectArray& objects );
 
 } // namespace box3dsolver

@@ -129,12 +129,12 @@ def set_expression(node, names, expr):
     set_parm(node, names, 0)  # raises with the parameter list
 
 
-def parm_value(node, names, default=None):
-    for n in names:
-        p = node.parm(n)
-        if p is not None:
-            return p.eval()
-    return default
+def parm_value(node, name):
+    """The value of the parameter `name`; SetupError if the node has none."""
+    p = node.parm(name)
+    if p is None:
+        raise SetupError(f"{node.path()} ({node.type().name()}): no parameter named {name}")
+    return p.eval()
 
 
 def display(node):
@@ -275,7 +275,7 @@ def packed_boxes(name, pieces, unwritten=()):
         merge.setInput(i, xf)
     asm = create(geo, "assemble")
     asm.setInput(0, merge)
-    set_parm(asm, ["pack_geo", "packgeo", "pack"], 1)
+    set_parm(asm, ["pack_geo"], 1)
 
     # Assemble names pieces itself; match them to our pieces by nearest centre.
     points = [(pt.attribValue("name"), pt.position()) for pt in asm.geometry().points()]
@@ -407,7 +407,7 @@ def packed_object(dop, name, sop_path, keep_velocity=False, **parms):
     obj = create(dop, "rbdpackedobject", name)
     set_parm(obj, ["soppath"], sop_path)
     if keep_velocity:
-        set_parm(obj, ["inheritvelocity", "usepointvelocity", "inheritvel"], 1)
+        set_parm(obj, ["inheritvelocity"], 1)
     for parm, value in parms.items():
         set_parm(obj, [parm], value)
     return obj
@@ -472,9 +472,9 @@ def rbd_object(dop, name, sop_path, vel=None, angvel=None):
     obj = create(dop, "rbdobject", name)
     set_parm(obj, ["soppath"], sop_path)
     if vel is not None:
-        set_parm(obj, ["vel", "v", "velocity"], tuple(vel))
+        set_parm(obj, ["vel"], tuple(vel))
     if angvel is not None:
-        set_parm(obj, ["angvel", "w"], tuple(angvel))
+        set_parm(obj, ["angvel"], tuple(angvel))
     return obj
 
 

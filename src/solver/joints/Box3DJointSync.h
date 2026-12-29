@@ -75,8 +75,8 @@ void dropBrokenGlueBonds( Box3DSharedState& st );
 void refreshGlueGroups( Box3DSharedState& st );
 // Moving world anchors (Box3DJointEntry::anchorBody): before the steps, each
 // anchor body is given its target for the frame, so Box3D moves it there over
-// the frame's steps with the velocity that takes, as Bullet moves its anchor
-// body. A body whose joint is gone is destroyed.
+// the frame's steps with the velocity that takes. A body whose joint is gone is
+// destroyed.
 void driveWorldAnchors( Box3DSharedState& st );
 // Destroys the joint's moving world anchor body, if it has one (with it any
 // joint still on it), and takes the entry off the list.
@@ -85,11 +85,10 @@ void releaseWorldAnchor( Box3DSharedState& st, Box3DJointEntry& e );
 // moving world anchor's body relative to the world, as a world end's is.
 bool jointLocalFramesOf( const b3dop::Box3DWorld& world, const Box3DJointEntry& e, b3dop::JointFrame& a,
 						 b3dop::JointFrame& b );
-// The dynamic pieces of one glue group do not collide with each other, nor with
-// a compound of it, as in Bullet, where the group is one rigid body. Static and
-// kinematic pieces are left out and do not join groups. Once a frame, after
-// syncCompounds; does nothing while st.glue.topologyVersion holds and every compound
-// has its number. Box3DGlueFilter.cpp.
+// The dynamic pieces of one glue group do not collide with each other, nor with a
+// compound of it. Static and kinematic pieces are left out and do not join groups.
+// Once a frame, after syncCompounds; does nothing while st.glue.topologyVersion
+// holds and every compound has its number. Box3DGlueFilter.cpp.
 void applyGlueNoCollide( Box3DSharedState& st );
 // The live bonds as glueAdvance / glueComponents take them, in the order of
 // `glue.bonds`. `withParams` adds each bond's strength settings and impact;

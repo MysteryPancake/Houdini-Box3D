@@ -29,7 +29,7 @@ and rules: [CLAUDE.md](../../CLAUDE.md).
   Bullet's names (`enable_constraintbreaks`, the `breaks` multiparm, `constraint_names#`,
   `constraint_group#`, `constraint_mode#`, `constraint_usefromframe#`, `constraint_useatframe#`, and per key in `THRESHOLDS` `constraint_use<key>#`,
   `constraint_<key>threshold#`, `constraint_scale<key>#`, `constraint_use<key>var#`, `constraint_<key>attribupdate#`).
-  The C++ solver tests them after its step ([joint-networks.md](joint-networks.md)): on the `joints` bench scene
+  The C++ solver tests them after its step ([joint-breaking.md](joint-breaking.md)): on the `joints` bench scene
   (15,000 pairs) its Break Thresholds stage is about 0.15 ms a frame. `store_primid` (the
   primitive wrangle that writes `__primid`, the last SOP before the DOP network's constraints input) has
   `ENTRIES_VEX` appended (`add_break_entries`): its first primitive writes the entries as the kBreakEntries detail

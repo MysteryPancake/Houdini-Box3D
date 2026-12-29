@@ -50,7 +50,7 @@ def copied_pieces(b, tag, shape, points):
     copy = create(b.geo, "copytopoints", f"{tag}_copy")
     copy.setInput(0, shape)
     copy.setInput(1, points)
-    set_parm(copy, ["pack", "packgeo"], 0)
+    set_parm(copy, "pack", 0)
     set_parm(copy, "targetattribs", 1)
     set_parm(copy, "applyattribs1", "name")
     named = create(b.geo, "attribpromote", f"{tag}_piece_names")

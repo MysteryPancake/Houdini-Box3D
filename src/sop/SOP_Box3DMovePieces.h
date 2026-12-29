@@ -3,7 +3,7 @@
 // The node that makes the Box3D Solver SOP's Geometry output: it drops the
 // pieces the solver deleted and moves the others by their simulation points, as
 // the asset's remove_deleted and Transform Pieces do for the usual attributes
-// (docs/agents/solver-sop-io.md). With Constraint Network on it makes the
+// (docs/agents/solver-sop-outputs.md). With Constraint Network on it makes the
 // constraints output instead: nothing deleted, world anchors left in place.
 // Geometry it cannot move as they would comes from its fourth input (the asset's
 // Transform Pieces), which it cooks only then. Hidden: only the asset uses it.

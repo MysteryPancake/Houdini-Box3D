@@ -171,11 +171,11 @@ inline ShapeSpec makeShapeSpec( ShapeType type, float pscale, const float scale[
 
 // ---------------------------------------------------------------------------
 // Explicit primitives (Bullet Data with AutoFit off). Each is optional:
-//   bullet_primS   box HALF extents (Bullet Data documents Box Size as a
-//   half-size) bullet_radius  sphere / capsule radius bullet_length  capsule
-//   straight section along Y, caps not included bullet_primT   offset from the
-//   body origin bullet_primR   Euler degrees, order XYZ (the solver builds the
-//   quaternion)
+//   bullet_primS    box HALF extents (Bullet Data documents Box Size as a half-size)
+//   bullet_radius   sphere / capsule radius
+//   bullet_length   capsule straight section along Y, caps not included
+//   bullet_primT    offset from the body origin
+//   bullet_primR    Euler degrees, order XYZ (the solver builds the quaternion)
 // ---------------------------------------------------------------------------
 // The values are Box3D Data's parameter defaults: SIM_Box3DData counts a value as
 // set when it differs from them.
@@ -808,15 +808,15 @@ inline void symmetricEigen3( const double a[6], double values[3], double vectors
 	}
 }
 
-// A fitting frame (rows, right-handed) whose second axis is the points'
-// axis of symmetry, for a capsule or cylinder that runs along its piece (a
-// piece's `bullet_georep`; a body's AutoFit runs along the axis nearest Y
-// instead, as Bullet's does): of the principal axes of the points' spread, the
-// one whose variance differs most from the other two, which is the axis of a
-// round rod or disc, and the long side of a box; when none differs enough
-// (kSymmetryAxisGap), the one the points are round about. An
-// axis within 1e-6 of a body axis becomes it exactly. The first axis is the
-// body axis least along it, made perpendicular. False without points.
+// A fitting frame (rows, right-handed) whose second axis is the points' axis of
+// symmetry, for a capsule or cylinder that runs along its piece (a piece's
+// `bullet_georep`; a body's AutoFit runs along the axis nearest Y instead): of
+// the principal axes of the points' spread, the one whose variance differs most
+// from the other two, which is the axis of a round rod or disc, and the long
+// side of a box; when none differs enough (kSymmetryAxisGap), the one the
+// points are round about. An axis within 1e-6 of a body axis becomes it
+// exactly. The first axis is the body axis least along it, made perpendicular.
+// False without points.
 inline bool symmetryAxisFrame( const float* xyz, int count, float axes[3][3] )
 {
 	if ( !xyz || count <= 0 )

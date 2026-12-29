@@ -1,4 +1,4 @@
-"""Crowd agent ragdolls (docs/agents/todo.md, "Agent ragdolls"): SideFX's PinnedRagdolls and PartialRagdolls examples run
+"""Crowd agent ragdolls (docs/agents/agent-ragdolls-bullet.md): SideFX's PinnedRagdolls and PartialRagdolls examples run
 with the RBD Bullet Solver and with the Box3D Solver in its place, and the agents' bodies compared through the arrays
 the solver writes on each agent's point."""
 
@@ -214,12 +214,9 @@ def test_agent_rebuild():
     spread_agents(crowd)
     without_warm_starting(sim)
     folder = tempfile.mkdtemp(prefix="box3d_agent_")
-    set_parm(sim, ["explicitcache", "savecheckpoints"], 1)
-    set_parm(sim, ["explicitcachename", "checkpointname"], os.path.join(folder, "ckpt.$SF.sim").replace("\\", "/"))
-    try:
-        set_parm(sim, ["explicitcachensteps", "checkpointtrail"], 1)
-    except SetupError:
-        pass
+    set_parm(sim, ["explicitcache"], 1)
+    set_parm(sim, ["explicitcachename"], os.path.join(folder, "ckpt.$SF.sim").replace("\\", "/"))
+    set_parm(sim, ["explicitcachensteps"], 1)
     for f in range(1, 16):
         hou.setFrame(f)
         sim.simulation().objects()

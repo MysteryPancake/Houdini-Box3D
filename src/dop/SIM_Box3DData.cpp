@@ -26,7 +26,7 @@ const SIM_DopDescription* SIM_Box3DData::getDescription()
 	// asserts on negative values, so ranges have a hard minimum of 0 (larger
 	// values than the slider can be typed).
 	using R = Box3DParms::Range;
-	// Bullet-like defaults, shared with objects that have no Box3D Data.
+	// Shared with objects that have no Box3D Data.
 	static const b3dop::BodySettings kDefaults = b3dop::nodeBodyDefaults();
 	static Box3DParms p;
 	static const PRM_Template* templates =

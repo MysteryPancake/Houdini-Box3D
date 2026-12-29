@@ -376,7 +376,6 @@ void recordTouches( Box3DSharedState& st, SIM_ObjectArray& objects )
 			work.push_back( { m->objectId, m, GA_INVALID_OFFSET, state->now, false } );
 	}
 
-	// Write them, an object at a time.
 	forEachObjectRun( work, [&]( size_t begin, size_t end ) {
 		SIM_Object* obj = nullptr;
 		SIM_GeometryCopy* geo = box3dObjectGeometry( objects, work[begin].objectId, obj );

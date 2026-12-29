@@ -290,7 +290,7 @@ def first_frame_drop(tag, solver_kind, solve_first):
                                                         "attrs": {"active": 1}}])
     dop = new_dopnet(f"first_{tag}")
     obj = packed_object(dop, "pieces", path)
-    set_parm(obj, ["solvefirstframe", "solveoncreationframe", "solve_first_frame"], int(solve_first))
+    set_parm(obj, ["solvefirstframe"], int(solve_first))
     finish(dop, solver_for(solver_kind, dop, obj))
     ys = step(dop, 2, lambda sim, f: packed_positions(sim, "pieces")[names[0]][1])
     return ys[1], ys[2]
@@ -645,10 +645,10 @@ def baseline_scene(kind="dop", shapes=True):
     dop = new_dopnet(tag)
     obj = packed_object(dop, "pieces", path)
     hinge = create(dop, "box3d_revoluteconrel", "hinge")
-    data_name = parm_value(hinge, ["dataname", "data_name", "DataName"], "revolute")
+    data_name = parm_value(hinge, "dataname")
     net = create(dop, "constraintnetwork", "constraint_network")
     net.setInput(0, obj)
-    set_parm(net, ["soppath", "constraintsoppath", "geosoppath"], chain(data_name))
+    set_parm(net, ["soppath"], chain(data_name))
     net.setInput(1, hinge)
     solver = box3d_solver(dop, net)
     for parm, value in settings.items():

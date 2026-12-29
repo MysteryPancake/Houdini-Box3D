@@ -897,7 +897,6 @@ void syncAffectorBodies( Box3DSharedState& st, SIM_ObjectArray& objects, Box3DAf
 	const std::vector<const SIM_Object*> affectors = gatherAffectors( objects );
 	counts.total = static_cast<int>( affectors.size() );
 
-	// Build or update each one.
 	TriMesh mesh;
 	std::vector<float> baked, heights;
 	for ( const SIM_Object* obj : affectors )

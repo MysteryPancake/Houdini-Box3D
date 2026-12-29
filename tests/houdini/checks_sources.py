@@ -78,7 +78,7 @@ def test_edited_source():
     box = create(geo, "box")
     asm = create(geo, "assemble")
     asm.setInput(0, box)
-    set_parm(asm, ["pack_geo", "packgeo", "pack"], 1)
+    set_parm(asm, ["pack_geo"], 1)
     xf = create(geo, "xform")
     xf.setInput(0, asm)
     set_parm(xf, ["t"], (0, 3, 0))
@@ -219,7 +219,7 @@ def _pair_points(sample):
 
 
 def test_name_fusion_probe():
-    """INFO probe for matching Bullet: two packed points renamed to the same `name`. Bullet is said
+    """Two packed points renamed to the same `name`. Bullet is said
     to solve same-named packed primitives as one object; measured on 22.0.502 it does not (they land
     separately and keep their own mass and active), but both start with the first point's velocity.
     For Bullet and Box3D, reports: (1) a pair dropped one end first: whether the two points keep
@@ -227,12 +227,17 @@ def test_name_fusion_probe():
     land separately (2.0 apart); (2) different v on the two points (up 2 on the left one only):
     which velocity the pair ends up with, and whether it spins (both moving at the average with
     a spin = momentum combined); (3) different density: the mass written on each point; (4) one
-    point active 0, the other 1: whether the pair stays put, falls or splits."""
+    point active 0, the other 1: whether the pair stays put, falls or splits.
+
+    PASS for Box3D, whose points are separate bodies: (1) both lie on the ground at the end (y 0.5 within 0.02); (2) free
+    fall from each one's own v, so the left is 2 faster up on frame 12 as on frame 1 (within 0.01) and neither turns; (3)
+    each its own mass (within 0.1%); (4) the static one stays at 3 (within 0.001) and the other falls below 0 in the
+    second (free fall is 4.9). Bullet's line is a report (INFO)."""
     results = []
     box = {"size": (1, 1, 1)}
     for kind in ("bullet", "box3d"):
         label = "Bullet" if kind == "bullet" else "Box3D"
-        notes = []
+        notes, checks = [], []
 
         # (1) one end first
         pieces = [GROUND, dict(box, center=(-1, 3, 0)), dict(box, center=(1, 5.5, 0))]
@@ -244,6 +249,7 @@ def test_name_fusion_probe():
         pts = _pair_points(track[72])
         notes.append(f"dropped one end first: spacing on frames 1, 24, 48, 72 = {spans} (3.2 kept = one "
                      f"object; 2.0 = landed separately); at rest {[_fmt(p[1]) for p in pts]}")
+        checks.append(len(pts) == 2 and all(close(p[1][1], 0.5, 0.02) for p in pts))
 
         # (2) different velocities, high in the air (no contact in 12 frames)
         pieces = [dict(box, center=(-1, 20, 0), attrs={"v": (0.0, 2.0, 0.0)}),
@@ -257,6 +263,9 @@ def test_name_fusion_probe():
                      f"{(pts[0][1] - pts[1][1]).length():.2f} (start 2.00)" if len(pts) == 2 else
                      f"velocity case: {len(pts)} pair point(s) on frame 12")
 
+        checks.append(len(pts) == len(f1) == 2 and all(close(a[2][1] - b[2][1], 2.0, 0.01) for a, b in (f1, pts))
+                      and all(hou.Vector3(p[3]).length() < 0.001 for p in pts))
+
         # (3) different density
         pieces = [dict(box, center=(-1, 20, 0), attrs={"density": 1000.0}),
                   dict(box, center=(1, 20, 0), attrs={"density": 4000.0})]
@@ -264,6 +273,9 @@ def test_name_fusion_probe():
         pts = _pair_points(track[3])
         notes.append(f"density 1000 / 4000: mass on the points {[p[4] for p in pts]} (1000 / 4000 = each "
                      f"its own; 5000 on both = combined)")
+
+        checks.append(len(pts) == 2 and all(p[4] is not None and close(p[4], m, 0.001 * m)
+                                            for p, m in zip(pts, (1000.0, 4000.0))))
 
         # (4) one static, one active
         pieces = [dict(box, center=(-1, 3, 0), attrs={"active": 0}),
@@ -273,7 +285,10 @@ def test_name_fusion_probe():
         notes.append(f"left active 0, right active 1: y after 1 s {[round(p[1][1], 2) for p in pts]} (both 3 = "
                      f"static wins; both lower = active wins; 3 and lower = split)")
 
-        results.append(Result("name_fusion_probe", Result.INFO,
+        checks.append(len(pts) == 2 and close(pts[0][1][1], 3.0, 0.001) and pts[1][1][1] < 0.0)
+
+        status = Result.INFO if kind == "bullet" else Result.PASS if all(checks) else Result.FAIL
+        results.append(Result("name_fusion_probe", status,
                               f"{label}: " + "; ".join(notes) + (f"; messages {sorted(set(msgs))}" if msgs else "")))
     return results
 
@@ -298,7 +313,7 @@ def held_by_duplicate_name(order):
         node = create(dop, "box3d_weldconrel", "joint")
         net = create(dop, "constraintnetwork", "constraint_network")
         net.setInput(0, obj)
-        set_parm(net, ["soppath", "constraintsoppath", "geosoppath"], network)
+        set_parm(net, ["soppath"], network)
         net.setInput(1, node)
         finish(dop, box3d_solver(dop, net))
 
@@ -394,7 +409,7 @@ def deleted_points_run(births):
         copy = ss.createNode("copytopoints", "new_bodies")
         copy.setInput(0, box)
         copy.setInput(1, src)
-        set_parm(copy, ["pack", "packgeo"], 1)
+        set_parm(copy, ["pack"], 1)
         set_parm(copy, ["targetattribs"], 1)
         set_parm(copy, ["applyattribs1"], "name life age active")
         both = ss.createNode("merge", "with_new")

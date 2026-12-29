@@ -23,8 +23,8 @@ inline constexpr float kBox3DAirDensity = 1.225f;
 // for stability).
 inline constexpr float kWindMaxSpeed = 10.0f;
 
-// One point's values. The limits are off below 0, as in Bullet; the resists
-// already include `drag` (a factor on both).
+// One point's values. The limits are off below 0; the resists already include
+// `drag` (a factor on both).
 struct MotionParams
 {
 	float airResist = 0.0f;
@@ -68,7 +68,7 @@ struct MotionParams
 	}
 };
 
-// Bullet's: the exponent stays between linear and quadratic drag.
+// The exponent stays between linear and quadratic drag.
 inline float clampDragExp( float e )
 {
 	return std::isfinite( e ) ? std::min( std::max( e, 1.0f ), 2.0f ) : 2.0f;
@@ -115,8 +115,8 @@ inline void applyImplicitDrag( float dragExp, float resist, const float target[3
 
 // The clamps on a body's velocities (Bullet's clampSpeed): a speed under the
 // minimum is raised to it and one over the maximum cut to it, never turning a
-// rest into motion; the same for the spin. Both tests use the speed from
-// before either change, as Bullet's do. True if either changed.
+// rest into motion; the same for the spin. Both tests use the speed from before
+// either change. True if either changed.
 inline bool clampMotion( const MotionParams& m, float lin[3], float ang[3] )
 {
 	bool changed = false;

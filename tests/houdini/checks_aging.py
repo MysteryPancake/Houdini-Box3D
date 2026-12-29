@@ -1,7 +1,7 @@
 """Aging compared with the POP Solver: the same age, gone on the same frame, with reaping on and off."""
 
 from b3dtest import (close, create, finish, GROUND, new_dopnet, plain_points, point_attributes, Result, set_expression,
-                     set_menu_token, set_parm, SetupError, step)
+                     set_menu_token, set_parm, step)
 from checks_common import first_frame
 from checks_sop_common import plain_scene
 
@@ -33,17 +33,14 @@ def _aging_pop_compare(tag, reap, frame_end):
     set_parm(psolver, ["reapatend"], int(frame_end))
     source = create(pdop, "popsource", "source")
     set_menu_token(source, ["emittype"], "allpoint")
-    try:
-        set_menu_token(source, ["usecontextgeo"], "none")  # Use Parameter Values
-    except SetupError:
-        pass
+    set_menu_token(source, ["usecontextgeo"], "none")  # Use Parameter Values
     set_parm(source, ["soppath"], pts)
     set_parm(source, ["life"], 0.5)
     set_parm(source, ["lifevar"], 0.0)
     # Jitter Birth Time: None, so the particle is born at the frame (no random sub-frame age).
     set_menu_token(source, ["jitterbirthtime"], "none")
-    set_parm(source, ["constantactivate", "constantactivation"], 0)
-    set_expression(source, ["impulseactiveate", "impulseactivate", "impulseactivation"], "$SF == 1")
+    set_parm(source, ["constantactivate"], 0)
+    set_expression(source, ["impulseactiveate"], "$SF == 1")
     psolver.setInput(1, source)
     finish(pdop, psolver)
 

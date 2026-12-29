@@ -866,6 +866,13 @@ def build_network(sub, rows):
 
 
 def build(out_path):
+    """Builds and checks the asset, then puts it at `out_path` (left as it was if either fails)."""
+    b3d_hda.install_checked(out_path, make)
+    print(f"Box3D Constraint Properties asset: {os.path.normpath(out_path)}")
+
+
+def make(out_path):
+    """The asset in the new file `out_path`, checked."""
     hou.hipFile.clear(suppress_save_prompt=True)
     dopnet = hou.node("/obj").createNode("dopnet", "templates")
     common, per_type = collect(dopnet)
@@ -899,7 +906,6 @@ def build(out_path):
     definition.save(out_path)
 
     check(out_path)
-    print(f"Box3D Constraint Properties asset: {os.path.normpath(out_path)}")
 
 
 def check(out_path):

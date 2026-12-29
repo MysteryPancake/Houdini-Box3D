@@ -55,7 +55,7 @@ def hanging_pair(name, joints, line_attrs=None, conrels=None, gravity=None, solv
     [(node type, {parm: value})] wired into the network (merged if several). Returns (dop, piece
     names). data_parms: Box3D Data parameters for the pieces (Box3D solver only). network_edit:
     called with the network's SOP path, returns the path to use (to add SOPs after it).
-    net_parms: Constraint Network parameters ({candidate names tuple: value}).
+    net_parms: Constraint Network parameters ({name: value}).
     kind "sop": the Box3D side runs on the Solver SOP (sop_joints) and a SopNet stands for dop, the pieces set up by a
     Box3D Configure, which packed_parms go through too. data_parms and net_parms are DOP only. on_solver: sop_joints'.
     Bullet stays a DOP. world_anchor: there is one piece, and the line's first end is the world."""
@@ -90,7 +90,7 @@ def hanging_pair(name, joints, line_attrs=None, conrels=None, gravity=None, solv
             set_parm(node, [parm], value)
         nodes.append(node)
     if joints is None:
-        joints = parm_value(nodes[0], ["dataname", "data_name", "DataName"])
+        joints = parm_value(nodes[0], "dataname")
     ends = [""] + names if world_anchor else names
     line = (ends[0], pa, ends[1], pb, joints) + ((line_attrs,) if line_attrs else ())
     network_path = constraint_lines(name + "_network", [line])
@@ -98,9 +98,9 @@ def hanging_pair(name, joints, line_attrs=None, conrels=None, gravity=None, solv
         network_path = network_edit(network_path)
     net = create(dop, "constraintnetwork", "constraint_network")
     net.setInput(0, obj)
-    set_parm(net, ["soppath", "constraintsoppath", "geosoppath"], network_path)
-    for names_tuple, value in (net_parms or {}).items():
-        set_parm(net, list(names_tuple), value)
+    set_parm(net, ["soppath"], network_path)
+    for parm, value in (net_parms or {}).items():
+        set_parm(net, [parm], value)
     if len(nodes) == 1:
         net.setInput(1, nodes[0])
     elif nodes:
@@ -323,7 +323,7 @@ def test_anchor_id():
         obj = rbd_object(dop, "box", box_path)
         node = create(dop, "box3d_weldconrel", "joint0")
         network_path = constraint_lines(f"anchor_id_{label.split()[0]}_network",
-                                        [("", (0, 4, 0), "box", (50, 50, 50), parm_value(node, ["dataname", "data_name"]))])
+                                        [("", (0, 4, 0), "box", (50, 50, 50), parm_value(node, "dataname"))])
         net_geo = hou.node(network_path).parent()
         wr = create(net_geo, "attribwrangle", "anchor_ids")
         wr.setInput(0, hou.node(network_path))
@@ -335,7 +335,7 @@ def test_anchor_id():
         display(wr)
         net = create(dop, "constraintnetwork", "constraint_network")
         net.setInput(0, obj)
-        set_parm(net, ["soppath", "constraintsoppath", "geosoppath"], wr.path())
+        set_parm(net, ["soppath"], wr.path())
         net.setInput(1, node)
         finish(dop, box3d_solver(dop, net, gravity=(0, 0, 0)))
         point = box_geo.iterPoints()[0].position() if not vertex else \
@@ -528,8 +528,7 @@ def test_other_rbd_objects():
             # Each point instances this geometry (else its objects have none to collide with).
             # Geometry Path is ignored while the menu beside it (usegeo) is 0, Use Point Value.
             set_parm(obj, ["usegeo"], 1)
-            set_parm(obj, ["geopath", "instancepath", "geometrypath", "instance"],
-                     single_object_geo("point_instance_box", lambda geo: create(geo, "box")))
+            set_parm(obj, ["geopath"], single_object_geo("point_instance_box", lambda geo: create(geo, "box")))
         finish(dop, box3d_solver(dop, obj))
 
         def heights(sim, f):
@@ -1031,10 +1030,8 @@ def test_dead_with_network():
 
 def test_internal_constraints():
     """A Constraint Network with Attach Internal Constraints to Object on: the weld still holds."""
-    dop, names = hanging_pair(
-        "internal", "Weld", conrels=[("box3d_weldconrel", {})],
-        net_parms={("attachinternal", "internalconstraints", "useinternal", "attachtoobject",
-                    "attachinternalconstraints"): 1})
+    dop, names = hanging_pair("internal", "Weld", conrels=[("box3d_weldconrel", {})],
+                              net_parms={"attachinternalconstraints": 1})
     y = step(dop, 48, lambda sim, f: packed_positions(sim, "pieces"))[48][names[1]][1]
     return [Result("internal_constraints", Result.PASS if close(y, 2.0, 0.05) else Result.FAIL,
                    f"welded piece at y={y:.3f} (2.0 = held)")]

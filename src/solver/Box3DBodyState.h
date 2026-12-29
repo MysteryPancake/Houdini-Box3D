@@ -434,12 +434,12 @@ struct Box3DPointSlot
 	bool animated = false;	   // inactive and `animated`: a kinematic body
 	bool deformDriven = false; // `animated` only by kSourceDeformMoved
 	bool packed = false;	   // the point belongs to a packed primitive
-	// The point belongs to a primitive that is not packed (a polygon's point):
-	// no body, as RBD Bullet Solver (docs/agents/bodies.md, "Unpacked geometry").
+	// The point belongs to a primitive that is not packed (a polygon's point): no
+	// body (docs/agents/bodies.md, "Unpacked geometry").
 	bool unpackedPrim = false;
-	// The point is a crowd agent: no body of its own either, as RBD Bullet
-	// Solver makes none. A ragdoll (`active_agent` has elements) gets one per rig
-	// transform with a collision shape (syncAgentBodies).
+	// The point is a crowd agent: no body of its own either. A ragdoll
+	// (`active_agent` has elements) gets one per rig transform with a collision
+	// shape (syncAgentBodies).
 	bool agent = false;
 	bool agentRagdoll = false;
 	int64_t index = 0; // point number
@@ -501,7 +501,7 @@ struct Box3DPointWrite
 	float mass = 0.0f;	 // kMass: computed mass (computemass)
 	int compoundId = -1; // kCompound: the piece's `compound_id`
 	// kRest: a new packed body's `restxform` (its packed transform when it was
-	// made, row-major) and `pivot` (its P then), as Bullet initializes them.
+	// made, row-major) and `pivot` (its P then).
 	float restxform[16] = {};
 	double pivot[3] = {};
 };
@@ -673,34 +673,33 @@ struct Box3DObjectSync
 	// that scan or written since by the write-back (dataMark).
 	uint64_t wholeMarks = 0;
 	uint64_t positionMark = 0;
-	// "<agent name>/<rig transform name>" -> its body (an anchor's name, as
-	// Bullet's constraints name an agent's transform). Kept between scans: an
-	// agent's names are updated when a transform's body changes
-	// (Box3DAgentRest::names).
+	// "<agent name>/<rig transform name>" -> its body (an anchor's name). Kept
+	// between scans: an agent's names are updated when a transform's body
+	// changes (Box3DAgentRest::names).
 	std::unordered_map<std::string, Box3DBodyMirror*> agentByName;
 	// "<agent name>/<rig transform name>" -> that transform at rest, where a
 	// constraint's anchor on it is (kept between scans).
 	std::unordered_map<std::string, Box3DAgentAnchor> agentRest;
 	// Such names of transforms with no body on or above them (kept between
 	// scans), and the names of the object's agents that are not ragdolls: a
-	// constraint naming one makes no joint, as in Bullet (the second is rebuilt
-	// each scan). Of those agents, the ones that
-	// left the ragdoll state (their arrays still list bodies): their constraints
-	// are dropped without a warning, as is expected there.
+	// constraint naming one makes no joint (the second is rebuilt each scan). Of
+	// those agents, the ones that left the ragdoll state (their arrays still
+	// list bodies): their constraints are dropped without a warning, as is
+	// expected there.
 	std::unordered_set<std::string> agentWithoutBody;
 	std::unordered_set<std::string> agentsNotRagdoll;
 	std::unordered_set<std::string> agentsLeftRagdoll;
 	// Names of ragdoll agents that left the crowd on this scan (their point
 	// went): a constraint network that drops a constraint naming one notes it
-	// (Box3DJointNetwork::agentsGone) and drops the rest without a warning, as
-	// Bullet drops them (rebuilt each scan).
+	// (Box3DJointNetwork::agentsGone) and drops the rest without a warning
+	// (rebuilt each scan).
 	std::unordered_set<std::string> agentsGone;
 	// Per agent point (by its body id): its rig at rest. Kept between scans while
 	// the agent is a ragdoll.
 	std::unordered_map<int64_t, Box3DAgentRest> agentRestWorld;
-	// Pieces without an `id` get one made here (Bullet makes one too): the point number, in an attribute whose
-	// default is -1. A point of such an object still at -1, or repeating an id, is new and takes `nextAutoId`
-	// (resolveAutoIds). The writes wait for the end of the step (writeAutoIds), before points are deleted.
+	// Pieces without an `id` get one made here: the point number, in an attribute whose default is -1. A point
+	// of such an object still at -1, or repeating an id, is new and takes `nextAutoId` (resolveAutoIds). The
+	// writes wait for the end of the step (writeAutoIds), before points are deleted.
 	bool idsCreate = false;								 // the geometry has no `id` yet: make it from the point numbers
 	int64_t nextAutoId = 0;								 // never an id the object has used
 	std::vector<std::pair<GA_Offset, int64_t>> idWrites; // new ids for points of an object with its own
@@ -724,7 +723,7 @@ struct Box3DObjectSync
 	// The points with a drag or a speed limit (airresist ... speedmax).
 	Box3DSparsePoints<Box3DMotionEntry> motion;
 	// Some point has a non-zero airresist, spinresist, targetv or targetw: they
-	// are inputs for one step, zeroed after it (as Bullet's clearForces).
+	// are inputs for one step, zeroed after it.
 	bool motionInputs = false;
 	// Some point has accelmax or angaccelmax (refreshAccelLimits looks at it).
 	bool motionAccel = false;

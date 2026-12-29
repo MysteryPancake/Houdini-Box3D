@@ -15,16 +15,6 @@
 namespace box3dsolver
 {
 
-// Point attributes that replace a Box3D Data value the user changed, on an
-// object with a Box3D Data node. RBD Packed Object writes several of them onto
-// every point from its own parameters (mass, density, computemass, friction,
-// bounce in Houdini 22.0), so a Box3D Data value set for those does nothing;
-// this makes that visible. A value left at its default is not reported: then
-// the attribute is the only setting (the Box3D Packed Object writes the
-// settings that differ from the defaults as attributes, and its Box3D Data
-// keeps them all at the defaults). Reported once per object: on its first full
-// scan, and again only if the set changes. (`active` is left out: it only takes
-// over Body Type when 0.)
 void noteOverriddenData( const GU_Detail* gdp, Box3DObjectSync& os, Diagnostics& diagnostics,
 						 const b3dop::BodySettings& node )
 {
@@ -165,8 +155,6 @@ b3dop::PrimOverrides readPrimOverrides( const PointAttrs& a, GA_Offset off, cons
 
 } // namespace
 
-// A point's shapes from its current attributes and packed geometry. Only the
-// hull cache is touched, no body.
 ShapePlan planShapes( ScanContext& ctx, GA_Offset off, int64_t bodyId, const PackedInfo& pk, bool staticBody )
 {
 	const PointAttrs& a = ctx.a;
@@ -180,8 +168,7 @@ ShapePlan planShapes( ScanContext& ctx, GA_Offset off, int64_t bodyId, const Pac
 	if ( !named && !pk.prim && b3dop::isHullGeometryType( plan.type ) )
 		plan.type = b3dop::ShapeType::Box;
 
-	// `none`: a static, shapeless body (like Bullet, it still exists for
-	// constraints).
+	// `none`: a static, shapeless body (it still exists for constraints).
 	if ( plan.type == b3dop::ShapeType::None )
 	{
 		plan.sig = shapeSignature( plan.type, plan.shapes() );
@@ -191,7 +178,7 @@ ShapePlan planShapes( ScanContext& ctx, GA_Offset off, int64_t bodyId, const Pac
 	float ps, sc[3];
 	readPscaleScale( a, off, ps, sc );
 	const bool autofit = a.autofit.isValid() ? ( a.autofit.get( off ) != 0 ) : ctx.node.autoFit;
-	// The point's own bullet_groupconnected wins over Box3D Data's, either way, as Bullet's does.
+	// The point's own bullet_groupconnected wins over Box3D Data's, either way.
 	const bool hullPerConnected =
 		a.groupConnected.isValid() ? ( a.groupConnected.get( off ) != 0 ) : ctx.node.hullPerConnectedSet;
 	plan.plannedStatic = staticBody;

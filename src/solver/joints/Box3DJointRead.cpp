@@ -51,8 +51,6 @@ using namespace jointsync;
 namespace jointsync
 {
 
-// The Constraint Network data a relationship carries, or null for other
-// relationships.
 const SIM_ConstraintNetworkRelationship* networkData( const SIM_Relationship* rel )
 {
 	const SIM_Data* type = rel ? rel->getConstRelationshipTypeData() : nullptr;
@@ -110,13 +108,6 @@ b3dop::SideFXSettings readSideFXSettings( const SIM_Data& data, b3dop::SideFXTyp
 namespace jointsync
 {
 
-// The Box3D constraint relationships a network's `constraint_name` can refer
-// to, by data name. The Constraint Network DOP attaches the nodes wired into
-// its second input under the network's relationship; the relationship, its
-// Constraint Network data and the geometry are all searched (the first name
-// found wins), and for an internal network the geometry and the object.
-// SideFX's Glue / Hard / Spring / Bullet Soft / Cone Twist data count too
-// (mapped per primitive).
 std::unordered_map<std::string, Box3DJointKind> networkKinds( const SIM_Object& obj, const NetworkSource& src )
 {
 	std::vector<const SIM_Data*> roots;
@@ -559,11 +550,6 @@ std::vector<SettingReader> bindSettings( const GU_Detail* gdp )
 	return out;
 }
 
-// The primitive's attributes on top of its constraint data's settings, as the
-// Constraint Network DOP documents: a float attribute multiplies the setting
-// (angles too: it is a factor, not degrees), any other kind replaces it
-// (vectors and Euler angles in Houdini units). With `replaceFloats` (the node's
-// Attributes Replace Values) floats replace too, in Houdini units.
 void applyOverrides( const std::vector<SettingReader>& readers, b3dop::JointType type, GA_Offset prim,
 					 bool replaceFloats, b3dop::JointSettings& s )
 {
@@ -637,8 +623,6 @@ std::vector<SideFXReader> bindSideFX( const GU_Detail* gdp )
 	return out;
 }
 
-// The Constraint Network DOP's rule on SideFX data too: floats multiply, the
-// rest replace.
 void applySideFXOverrides( const std::vector<SideFXReader>& readers, b3dop::SideFXType type, GA_Offset prim,
 						   b3dop::SideFXSettings& s )
 {
@@ -690,8 +674,6 @@ void applySideFXOverrides( const std::vector<SideFXReader>& readers, b3dop::Side
 	}
 }
 
-// A body as the SideFX mapping needs it: Spring converts its stiffness from the
-// masses.
 b3dop::SideFXBody sideFXBody( const b3dop::Box3DWorld& world, b3dop::BodyHandle h )
 {
 	b3dop::SideFXBody body;
@@ -725,8 +707,6 @@ b3dop::SideFXBody sideFXBodyAbout( const b3dop::Box3DWorld& world, b3dop::BodyHa
 	return body;
 }
 
-// Two readings of a body are the same for the Spring conversion (the same mass
-// and inertia, to a part in ten thousand).
 bool sameSideFXBody( const b3dop::SideFXBody& a, const b3dop::SideFXBody& b )
 {
 	const auto close = []( float x, float y ) {
@@ -735,8 +715,6 @@ bool sameSideFXBody( const b3dop::SideFXBody& a, const b3dop::SideFXBody& b )
 	return a.dynamic == b.dynamic && close( a.mass, b.mass ) && close( a.inertia, b.inertia );
 }
 
-// What decides where a SideFX joint's frames sit (not the anchors' positions:
-// those are live).
 uint64_t sideFXFrameSignature( const b3dop::SideFXJoint& m )
 {
 	uint64_t h = b3dop::hashBytes( b3dop::kHashSeed, m.rotA, sizeof( m.rotA ) );
@@ -746,8 +724,6 @@ uint64_t sideFXFrameSignature( const b3dop::SideFXJoint& m )
 								  ( m.offsetOnB ? 8 : 0 ) );
 }
 
-// A joint frame from its anchor and offset, and back. Identity offsets (Box3D
-// nodes) pass the frame through untouched, bit for bit.
 b3dop::JointFrame jointFrameOf( const b3dop::JointFrame& anchor, const b3dop::JointFrame& adj )
 {
 	return b3dop::isIdentityOffset( adj ) ? anchor : b3dop::applyFrameOffset( anchor, adj );

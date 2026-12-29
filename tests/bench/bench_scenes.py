@@ -97,7 +97,7 @@ def copy_packed(geo, shape, points):
     copy = create(geo, "copytopoints")
     copy.setInput(0, shape)
     copy.setInput(1, points)
-    set_parm(copy, ["pack", "packgeo"], 1)
+    set_parm(copy, ["pack"], 1)
     set_parm(copy, ["targetattribs"], 1)
     set_parm(copy, ["applyattribs1"], "name active animated v w orient pscale life age id "
              "bullet_georep bullet_groupconnected rbdbullet_emit minstickycollisionimpulse maxstickycollisionobjects "
@@ -454,10 +454,7 @@ def scene_animated(kind, p):
     objs = merge(dop, [packed_object(dop, "movers", copy.path()),
                        packed_object(dop, "drops", drops_path)])
     mover = sop_solver(dop, move)
-    try:
-        set_parm(mover, ["group", "objects"], "movers")
-    except SetupError:
-        pass
+    set_parm(mover, ["group"], "movers")
     if kind == "box3d":
         physics = box3d_solver(dop, None)
         last = multisolver(dop, objs, [mover, physics])
@@ -648,13 +645,13 @@ def scene_joints(kind, p):
     # with 0.5 links apart in both solvers. 0 holds the anchors where they start.
     if conrel.parm("restlength") is not None:
         conrel.parm("restlength").set(float(p["restlength"]))
-    cname = parm_value(conrel, ["dataname", "data_name", "DataName"], "joint0")
+    cname = parm_value(conrel, "dataname")
     bodies, network = joint_scene_geo("joints", p["layout"], int(p["n"]), line_attrs, cname, int(p["dynamic"]),
                                        int(p["length"]))
     obj = packed_object(dop, "pieces", bodies)
     net = create(dop, "constraintnetwork", "constraint_network")
     net.setInput(0, obj)
-    set_parm(net, ["soppath", "constraintsoppath", "geosoppath"], network)
+    set_parm(net, ["soppath"], network)
     net.setInput(1, conrel)
     last, _ = make_solver(kind, dop, net, p)
     finish(dop, last)
@@ -701,7 +698,7 @@ def build_wall(kind, p):
     set_parm(net, ["class"], 0)
     skip_h = f"&& (a + 1) % {group} != 0" if group else ""
     skip_v = f"&& (b + 1) % {group} != 0" if group else ""
-    cname = "Glue" if sop else parm_value(glue, ["dataname", "data_name", "DataName"], "Glue")
+    cname = "Glue" if sop else parm_value(glue, "dataname")
     set_parm(net, ["snippet"], (
         'addpointattrib(0, "name", "");\naddprimattrib(0, "constraint_name", "");\n'
         "void link(int i; int j; vector pos) {\n"
@@ -740,7 +737,7 @@ def build_wall(kind, p):
     ground = packed_object(dop, "ground", ground_for("wall_ground", w, w))
     cnet = create(dop, "constraintnetwork", "constraint_network")
     cnet.setInput(0, merge(dop, [bricks, ground]))
-    set_parm(cnet, ["soppath", "constraintsoppath", "geosoppath"], net.path())
+    set_parm(cnet, ["soppath"], net.path())
     cnet.setInput(1, glue)
     last, _ = make_solver(kind, dop, cnet, p)
     finish(dop, last)
@@ -800,7 +797,7 @@ def scene_fracture(kind, p):
     set_parm(glue, ["snippet"], 's@constraint_name = "Glue";')
     asm = create(geo, "assemble", "pieces")
     asm.setInput(0, fracture, 0)
-    set_parm(asm, ["pack_geo", "packgeo", "pack"], 1)
+    set_parm(asm, ["pack_geo"], 1)
     display(asm)
     dop = new_dopnet("fracture")
     pieces = packed_object(dop, "pieces", asm.path())
@@ -809,7 +806,7 @@ def scene_fracture(kind, p):
     set_parm(conrel, ["strength"], float(p["strength"]))
     net = create(dop, "constraintnetwork", "constraint_network")
     net.setInput(0, merge(dop, [pieces, ground]))
-    set_parm(net, ["soppath", "constraintsoppath", "geosoppath"], glue.path())
+    set_parm(net, ["soppath"], glue.path())
     net.setInput(1, conrel)
     last, _ = make_solver(kind, dop, net, p)
     finish(dop, last)
@@ -889,7 +886,7 @@ def scene_sticky(kind, p):
     dop = new_dopnet("sticky")
     cnet = create(dop, "constraintnetwork", "constraint_network")
     cnet.setInput(0, merge(dop, [packed_object(dop, "pieces", pieces), packed_object(dop, "ground", ground)]))
-    set_parm(cnet, ["soppath", "constraintsoppath", "geosoppath"], net.path())
+    set_parm(cnet, ["soppath"], net.path())
     glue = create(dop, "glueconrel", "glue")
     set_parm(glue, ["strength"], 1e7)
     cnet.setInput(1, glue)
@@ -970,7 +967,7 @@ def scene_objects(kind, p):
     objs = create(dop, "rbdpointobject", "objects")
     set_parm(objs, ["soppath"], pts.path())
     set_parm(objs, ["usegeo"], 1)
-    set_parm(objs, ["geopath", "instancepath", "geometrypath", "instance"], box.path())
+    set_parm(objs, ["geopath"], box.path())
     ground = create(dop, "staticobject", "ground")
     set_parm(ground, ["soppath"], ground_grid("objects_ground", max(40.0, 2.0 * max(nx, nz) + 6.0)))
     last, _ = make_solver(kind, dop, merge(dop, [objs, ground]), p)
@@ -1071,17 +1068,14 @@ def scene_churn(kind, p):
         copy = ss.createNode("copytopoints", "new_bodies")
         copy.setInput(0, box)
         copy.setInput(1, src)
-        set_parm(copy, ["pack", "packgeo"], 1)
+        set_parm(copy, ["pack"], 1)
         set_parm(copy, ["targetattribs"], 1)
         set_parm(copy, ["applyattribs1"], "name active life age id")
         mrg = ss.createNode("merge", "with_new")
         mrg.setInput(0, out.input(0))
         mrg.setInput(1, copy)
         out.setInput(0, mrg)
-        try:
-            set_parm(ss, ["group", "objects"], "pieces")
-        except SetupError:
-            pass
+        set_parm(ss, ["group"], "pieces")
     solver = box3d_solver(dop, None if births else upstream)
     set_parm(solver, ["enableaging"], 1)
     set_parm(solver, ["reapdead"], 1)
@@ -1272,10 +1266,7 @@ def scene_particles(kind, p):
     pop.setInput(0, particles)
     source = create(dop, "popsource", "source")  # every point born once, on the first frame, living past the run
     set_menu_token(source, ["emittype"], "allpoint")
-    try:
-        set_menu_token(source, ["usecontextgeo"], "none")
-    except SetupError:
-        pass
+    set_menu_token(source, ["usecontextgeo"], "none")
     set_parm(source, ["soppath"], floor)
     set_parm(source, ["life"], 1.0e4)
     set_parm(source, ["lifevar"], 0.0)

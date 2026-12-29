@@ -480,18 +480,16 @@ void addWind( const b3dop::Box3DWorld& world, const float ambient[3], std::vecto
 	} );
 }
 
-// The drag of a body's point (airresist, spinresist, ...), as a force and a
-// torque of its own (`dragForce`, `dragTorque`). Bullet applies it implicitly
-// (a strong drag then cannot overshoot): the velocity the body would have after
-// the step under the other forces and gravity is slowed by the drag, and the
-// force that gives that change is the drag. `gravity`: the world's, and the
-// body's scale of it. The body's own linear and angular damping, which Box3D
-// applies in its integration, is not in the predicted velocity, so with damping
-// the end speed is a little lower than the drag solved for.
-// The drag of `m` on body `h` over `dt`, as the force and torque that give it
-// (`dragForce`, `dragTorque`), from its state `s` and the other forces on it
-// this step (`force`, `torque`, about its centre of mass): the velocity the
-// body would have after the step, with gravity, slowed by applyImplicitDrag.
+// The drag of `m` (airresist, spinresist, ...) on body `h` over `dt`, as a force
+// and torque of its own (`dragForce`, `dragTorque`), from its state `s` and the
+// other forces on it this step (`force`, `torque`, about its centre of mass).
+// Applied implicitly, as Bullet does, so a strong drag cannot overshoot: the
+// velocity the body would have after the step under those forces and gravity is
+// slowed by applyImplicitDrag, and the force that gives that change is the drag.
+// `gravity`: the world's, and the body's scale of it. The body's own linear and
+// angular damping, which Box3D applies in its integration, is not in the
+// predicted velocity, so with damping the end speed is a little lower than the
+// drag solved for.
 void dragOn( const b3dop::Box3DWorld& world, const float gravity[3], float dt, b3dop::BodyHandle h, float gravityScale,
 			 const b3dop::MotionParams& m, const b3dop::BodyState& s, const float force[3], const float torque[3],
 			 float dragForce[3], float dragTorque[3] )
@@ -747,7 +745,6 @@ void applyToObjectBodies( Box3DSharedState& st, const SIM_Solver* solver, const 
 	os.pointForcedAny =
 		std::any_of( os.bodies.begin(), os.bodies.end(), []( const Box3DBodyMirror* e ) { return e->pointForced; } );
 
-	// The Force DOPs.
 	stage( "Stepping Simulation}/{Applying Forces}/{Evaluating Forces" );
 	if ( !forces.empty() && !jobs.empty() )
 	{

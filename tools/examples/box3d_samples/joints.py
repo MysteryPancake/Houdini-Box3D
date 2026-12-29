@@ -340,7 +340,7 @@ if (@ptnum != npoints(0) - 1) i@group_other = 1;
     both = create(b.geo, "copytopoints", "deck_sides_joint_points")
     both.setInput(0, along)
     both.setInput(1, sides)
-    set_parm(both, ["pack", "packgeo"], 0)
+    set_parm(both, "pack", 0)
     return finish(s, b, about="""\
 A rope bridge of planks, each joined to the next by two ball joints, one at each side, has its ends held by the
 world. Springs keep the planks level with each other and the joints are very stiff, so the bridge barely sags.""",

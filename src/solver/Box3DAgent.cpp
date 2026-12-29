@@ -1,10 +1,9 @@
 // Box3DAgent.cpp
 //
-// Crowd agents as ragdolls: one body per rig transform that has a shape in the
-// agent's collision layer, as the RBD Bullet Solver makes them (docs/agents/
-// todo.md, "Agent ragdolls"). An agent point is a ragdoll when its
-// `active_agent` array has elements; the point itself gets no body (a ragdoll
-// agent is not a piece). Also writes the per-transform arrays and the agent's pose back
+// Crowd agents as ragdolls: one body per rig transform that has a shape in the agent's
+// collision layer (docs/agents/agent-ragdolls.md). An agent point is a ragdoll when its
+// `active_agent` array has elements; the point itself gets no body (a ragdoll agent is
+// not a piece). Also writes the per-transform arrays and the agent's pose back
 // (writeAgentArrays).
 #include "solver/Box3DAgent.h"
 
@@ -635,8 +634,8 @@ void syncAgentBodies( Box3DSharedState& st, Box3DObjectSync& os, int objectId, c
 		{
 			if ( static_cast<size_t>( t ) >= n || rest.world.size() != n )
 				continue;
-			// An `active_agent` 0 transform follows the animation: a kinematic body,
-			// as Bullet's, that the ragdoll's joints hang from.
+			// An `active_agent` 0 transform follows the animation: a kinematic body
+			// that the ragdoll's joints hang from.
 			const b3dop::BodySettings::Type want =
 				( t < flags.entries() && flags( t ) == 0 ) ? b3dop::BodySettings::Type::Kinematic : node.type;
 			const uint64_t key = b3dop::makeBodyKey( objectId, agentBodyId( s.bid, t ) );
@@ -826,10 +825,10 @@ UT_Matrix4D matrixOf( const std::array<double, 16>& a )
 // The agent's pose from its bodies' motion since they were made. A body's
 // transform moves rigidly with it: its origin to the body's centre plus its
 // rest offset turned by the rotation since, its axes turned by it. The root
-// body (the one with no body among its ancestors) gives the agent point's
-// P / orient, as the agent's own space follows it; every other body's transform
-// is placed in that space, and a transform without a body keeps its local
-// transform under its parent. Bullet does the same (checked against it).
+// body (the one with no body among its ancestors) gives the agent point's P /
+// orient, as the agent's own space follows it; every other body's transform is
+// placed in that space, and a transform without a body keeps its local
+// transform under its parent.
 //
 // It is done in three parts: `prepareAgentPose` reads what Houdini holds (on the
 // calling thread: it hardens the agent and builds its transforms),

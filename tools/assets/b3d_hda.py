@@ -6,6 +6,8 @@ Not a build script: imported by the builders (run with hython, so this folder is
 
 import os
 import re
+import shutil
+import tempfile
 
 import hou
 
@@ -78,16 +80,41 @@ def edit_dialog_script(definition, input_labels, output_labels, handles=()):
     section.setContents("\n".join(lines[:at] + extra + lines[at:]) + "\n")
 
 
+def uninstall(path):
+    """Drops the asset file `path` from this session if it is loaded, under whatever spelling of its path."""
+    def key(p):
+        return os.path.normcase(os.path.realpath(p))
+    for loaded in hou.hda.loadedFiles():
+        if key(loaded) == key(path):
+            hou.hda.uninstallFile(loaded)
+
+
+def install_checked(out_path, make):
+    """Replaces the asset file `out_path` only with one that passed its checks. `make(path)` builds the asset in the file
+    `path`, in a temporary folder, and checks it there; if it raises, `out_path` stays as it was."""
+    folder = tempfile.mkdtemp(prefix="box3d_asset_")
+    built = os.path.join(folder, os.path.basename(out_path))
+    incoming = out_path + ".new"  # not .hda: Houdini loads every .hda in the folder
+    try:
+        uninstall(out_path)  # or its definition could be the one that is checked
+        make(built)
+        for definition in hou.hda.definitionsInFile(built):
+            used = definition.nodeType().definition().libraryFilePath()
+            expect(os.path.realpath(used) == os.path.realpath(built),
+                   f"check: {definition.nodeTypeName()} was checked from {used}, not from the new file")
+        os.makedirs(os.path.dirname(os.path.abspath(out_path)), exist_ok=True)
+        shutil.copyfile(built, incoming)
+        os.replace(incoming, out_path)
+    finally:
+        hou.hipFile.clear(suppress_save_prompt=True)  # no instances left when their definition goes
+        uninstall(built)
+        if os.path.exists(incoming):
+            os.remove(incoming)
+        shutil.rmtree(folder, ignore_errors=True)
+
+
 def create_asset(sub, out_path, type_name, label, min_inputs, max_inputs):
-    """Makes the subnet `sub` the digital asset `type_name` in the file `out_path`, replacing that file (and
-    uninstalling it first when it is loaded). Returns the asset node."""
-    if os.path.exists(out_path):
-        try:
-            hou.hda.uninstallFile(out_path)
-        except hou.OperationFailed:
-            pass
-        os.remove(out_path)
-    os.makedirs(os.path.dirname(os.path.abspath(out_path)), exist_ok=True)
+    """Makes the subnet `sub` the digital asset `type_name` in the new file `out_path`. Returns the asset node."""
     return sub.createDigitalAsset(name=type_name, hda_file_name=out_path, description=label,
                                   min_num_inputs=min_inputs, max_num_inputs=max_inputs)
 

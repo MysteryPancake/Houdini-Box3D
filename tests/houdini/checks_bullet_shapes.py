@@ -201,15 +201,16 @@ def primr_rest(kind, prim_r, frames=120):
 
 
 PROBE_CASES = (
-    # label, half extents, bullet_primT, bullet_primR
-    ("box 0.5 0.25 0.5", (0.5, 0.25, 0.5), (0, 0, 0), (0, 0, 0)),
-    ("box 0.5 0.25 0.5, primT up 0.3", (0.5, 0.25, 0.5), (0, 0.3, 0), (0, 0, 0)),
-    ("box 0.5 0.25 0.5, primT x 0.3", (0.5, 0.25, 0.5), (0.3, 0, 0), (0, 0, 0)),
-    ("box 0.5 0.25 0.5, primT down 0.3", (0.5, 0.25, 0.5), (0, -0.3, 0), (0, 0, 0)),
-    ("box 0.6 0.1 0.3", (0.6, 0.1, 0.3), (0, 0, 0), (0, 0, 0)),
-    ("box 0.6 0.1 0.3, primR 0 0 90", (0.6, 0.1, 0.3), (0, 0, 0), (0, 0, 90)),
-    ("box 0.6 0.1 0.3, primR 0 70 50", (0.6, 0.1, 0.3), (0, 0, 0), (0, 70, 50)),
-    ("box 0.6 0.1 0.3, primT up 0.3, primR 0 0 90", (0.6, 0.1, 0.3), (0, 0.3, 0), (0, 0, 90)),
+    # label, half extents, bullet_primT, bullet_primR, the height the piece's point rests at: the shape's half height as it
+    # lies on the ground, less bullet_primT's y (the tilted box falls flat)
+    ("box 0.5 0.25 0.5", (0.5, 0.25, 0.5), (0, 0, 0), (0, 0, 0), 0.25),
+    ("box 0.5 0.25 0.5, primT up 0.3", (0.5, 0.25, 0.5), (0, 0.3, 0), (0, 0, 0), -0.05),
+    ("box 0.5 0.25 0.5, primT x 0.3", (0.5, 0.25, 0.5), (0.3, 0, 0), (0, 0, 0), 0.25),
+    ("box 0.5 0.25 0.5, primT down 0.3", (0.5, 0.25, 0.5), (0, -0.3, 0), (0, 0, 0), 0.55),
+    ("box 0.6 0.1 0.3", (0.6, 0.1, 0.3), (0, 0, 0), (0, 0, 0), 0.1),
+    ("box 0.6 0.1 0.3, primR 0 0 90", (0.6, 0.1, 0.3), (0, 0, 0), (0, 0, 90), 0.6),
+    ("box 0.6 0.1 0.3, primR 0 70 50", (0.6, 0.1, 0.3), (0, 0, 0), (0, 70, 50), 0.1),
+    ("box 0.6 0.1 0.3, primT up 0.3, primR 0 0 90", (0.6, 0.1, 0.3), (0, 0.3, 0), (0, 0, 90), 0.3),
 )
 
 
@@ -228,15 +229,18 @@ def probe_rest(kind, half, prim_t, prim_r, tag, frames=150):
 def test_bullet_shape_probe():
     """Where a dynamic hand-set box ends up relative to its piece's point, for different sizes,
     bullet_primT and bullet_primR, in Box3D and in Bullet: the piece's point after landing on the
-    ground. INFO: read the Bullet column for the rule (the shape's lowest point sits at y 0, so
-    the point's height says where the shape is relative to it) and compare with Box3D's."""
+    ground. PASS: Box3D's shape is on its piece with bullet_primT as an offset, so the point rests where PROBE_CASES
+    says, within 0.02 (measured within 0.001), and an upright drop stays at x 2 (within 0.05). Bullet's place is only
+    reported, as it differs: the shape's lowest point sits at y 0, so the point's height says where the shape is."""
     results = []
-    for i, (label, half, prim_t, prim_r) in enumerate(PROBE_CASES):
+    for i, (label, half, prim_t, prim_r, height) in enumerate(PROBE_CASES):
         got = {kind: probe_rest(kind, half, prim_t, prim_r, f"probe_{i}") for kind in KINDS}
         fmt = lambda p: "(" + ", ".join(f"{c:.3f}" for c in p) + ")"  # noqa: E731
         diff = tuple(b - a for a, b in zip(got["box3d"], got["bullet"]))
-        results.append(Result("bullet_shape_probe", Result.INFO,
-                              f"{label}: Box3D {fmt(got['box3d'])}, Bullet {fmt(got['bullet'])}, "
+        x, y, _ = got["box3d"]
+        ok = close(y, height, 0.02) and (prim_r == (0, 70, 50) or close(x, 2.0, 0.05))  # the tilted box tumbles along x
+        results.append(Result("bullet_shape_probe", Result.PASS if ok else Result.FAIL,
+                              f"{label}: Box3D {fmt(got['box3d'])} (expected y {height:g}), Bullet {fmt(got['bullet'])}, "
                               f"Bullet minus Box3D {fmt(diff)}"))
     return results
 
@@ -268,13 +272,14 @@ def test_bullet_shape_position():
     piece at (3, 1, 0) with a box of half extents 0.5 0.25 0.5: the top of the shape above the piece's
     centre (0.25 if it follows the piece). Then a dynamic piece with the same shape offset up 0.3
     (primT) dropped on the ground: where it rests (-0.05 if the offset is from the point; 0.25, the
-    half height, if the shape is centred on the body as Bullet's centre of mass would be). Both
-    INFO, not a comparison: Bullet puts a hand-set shape at the world origin and ignores primT's height, and
-    Box3D keeps the shape on the piece with the offset, by design (status.md)."""
+    half height, if the shape is centred on the body as Bullet's centre of mass would be). PASS: Box3D
+    keeps the shape on the piece with the offset, by design (status-areas.md): 0.25 and -0.05 within 0.02 (measured
+    0.260 and -0.050: the plate has not quite settled on the frame its fall stops). Bullet puts a hand-set shape at the
+    world origin and ignores primT's height, so its values are only reported."""
     results = []
     attrs = shape_attrs("box", (0.5, 0.25, 0.5), 0.5, 1.0, (0, 0, 0), (0, 0, 0))
     top = {kind: shape_top("shape_pos_static", kind, attrs, center=(3.0, 1.0, 0.0)) for kind in KINDS}
-    results.append(Result("bullet_shape_position", Result.INFO,
+    results.append(Result("bullet_shape_position", Result.PASS if close(top["box3d"], 0.25, 0.02) else Result.FAIL,
                           f"static piece at (3, 1, 0): top {top['box3d']:.3f} above its centre in Box3D, "
                           f"{top['bullet']:.3f} in Bullet (NaN: the plate never stopped; 0.25 = the shape is "
                           f"on the piece)"))
@@ -286,7 +291,7 @@ def test_bullet_shape_position():
         path, names = packed_boxes(f"shape_pos_dynamic_{kind}_pieces", pieces)
         dop = compared_scene(f"shape_pos_dynamic_{kind}", kind, path)
         rest[kind] = step(dop, 72, lambda sim, f: packed_positions(sim, "pieces")[names[1]][1])[72]
-    results.append(Result("bullet_shape_position", Result.INFO,
+    results.append(Result("bullet_shape_position", Result.PASS if close(rest["box3d"], -0.05, 0.02) else Result.FAIL,
                           f"dynamic piece with its box offset up 0.3: rests at y {rest['box3d']:.3f} in Box3D, "
                           f"{rest['bullet']:.3f} in Bullet (-0.05 = the offset is from the piece's centre)"))
     return results
@@ -323,11 +328,11 @@ MENU_SOPS = (
     ("box", {("size",): (1.0, 1.0, 1.0)}, 0.5),
     ("sphere", {("rad",): (0.5, 0.5, 0.5)}, 0.5),
     ("tube", {("rad",): (0.5, 0.5), ("height",): 1.0}, 0.5),
-    ("circle", {("rad", "radius"): (0.5, 0.5)}, 0.0),
+    ("circle", {("rad",): (0.5, 0.5)}, 0.0),
 )
 # Primitives made by SOPs without such a menu: label, SOP type, parameters, rest height (None: unknown)
 OTHER_SOPS = (
-    ("metaball", "metaball", {("rad", "radius"): (0.5, 0.5, 0.5)}, 0.5),
+    ("metaball", "metaball", {("rad",): (0.5, 0.5, 0.5)}, 0.5),
     ("volume", "volume", {}, None),
 )
 
@@ -382,8 +387,9 @@ def test_bullet_primitive_types():
     each dropped on the ground from y 2 as a packed piece (RBD Packed Object) and as a whole RBD
     Object. Reports the height each solver leaves the centre at (a correctly sized shape: 0.5 for
     the size 1 box and the radius 0.5 sphere, 0.5 for the height 1 tube, 0 for the flat circle),
-    whether it fell through the ground or vanished, and the first message each node gave. INFO: it
-    shows what Bullet does, not a pass mark."""
+    whether it fell through the ground or vanished, and the first message each node gave. PASS: the exact
+    primitives (Primitive Type Primitive: a box, a sphere, a tube) rest at their half size in Box3D, within 0.01. The
+    rest is a report (INFO) of what each solver makes of the other types, several of which are known to differ."""
     results = []
     for i, (label, sop_type, menu_item, parms, ideal) in enumerate(primitive_cases()):
         for packed in (True, False):
@@ -406,8 +412,10 @@ def test_bullet_primitive_types():
 
             yb, yt = got["box3d"][0], got["bullet"][0]
             same = yb is not None and yt is not None and abs(yb - yt) < 0.05
+            exact = menu_item == "Primitive" and ideal == 0.5
+            status = Result.INFO if not exact else Result.PASS if yb is not None and close(yb, ideal, 0.01) else Result.FAIL
             hint = "" if ideal is None else f", a correctly sized shape rests at {ideal:g}"
-            results.append(Result("bullet_primitive_types", Result.INFO,
+            results.append(Result("bullet_primitive_types", status,
                                   f"{label}, {route}: Box3D {show('box3d')}, Bullet {show('bullet')}"
                                   f"{hint}; {'the same' if same else 'differ'}"))
     return results
@@ -485,13 +493,16 @@ if (@Frame == 6) {{
 
 def test_bullet_mirror_flip():
     """A packed piece whose transform is flipped mid-simulation, first row (an x mirror) and third row, in Box3D and
-    in Bullet: the 3x3 each leaves on frame 10 (INFO). Box3D takes the rotation from `orient`, so an edit of the packed
-    transform alone keeps it and only the mirror's sign is kept, as the third row's flip."""
+    in Bullet: the 3x3 each leaves on frame 10. Box3D takes the rotation from `orient`, so an edit of the packed
+    transform alone keeps it and only the mirror's sign is kept, as the third row's flip. PASS: that matrix whichever row
+    was flipped, within 0.001 (nothing turns the piece, so only rounding differs). Bullet drops the mirror: reported."""
     results = []
     for row in ("first", "third"):
         got = {kind: mirror_flip_run(kind, row) for kind in KINDS}
         fmt = {kind: "[" + " ".join(f"{v:+.2f}" for r in m for v in r) + "]" if m else None for kind, m in got.items()}
-        results.append(Result("bullet_mirror_flip", Result.INFO,
+        ours = [v for r in got["box3d"] for v in r] if got["box3d"] else []
+        ok = len(ours) == 9 and all(close(a, b, 0.001) for a, b in zip(ours, (1, 0, 0, 0, 1, 0, 0, 0, -1)))
+        results.append(Result("bullet_mirror_flip", Result.PASS if ok else Result.FAIL,
                                f"{row} row flipped: Box3D {fmt['box3d']}, Bullet {fmt['bullet']}"))
     return results
 
@@ -619,7 +630,7 @@ def hull_piece_sop(label, scale=1.0):
         return packed_boxes(f"hull_spin_box_pieces_{tag}", [{"size": (scale, scale, scale), "center": (0, 1000, 0)}])[0]
     geo = new_geo(f"hull_spin_{tag}")
     src = create(geo, "platonic")
-    set_parm(src, ["solidtype", "type"], {"tetra": 0, "icosa": 4}[label])
+    set_parm(src, ["type"], {"tetra": 0, "icosa": 4}[label])
     size = create(geo, "xform")
     size.setInput(0, src)
     set_parm(size, ["scale"], scale)
@@ -629,7 +640,7 @@ def hull_piece_sop(label, scale=1.0):
     set_parm(nm, ["snippet"], 's@name = "piece";')
     asm = create(geo, "assemble")
     asm.setInput(0, nm)
-    set_parm(asm, ["pack_geo", "packgeo", "pack"], 1)
+    set_parm(asm, ["pack_geo"], 1)
     xf = create(geo, "xform")
     xf.setInput(0, asm)
     set_parm(xf, ["t"], (0.0, 1000.0, 0.0))
@@ -676,13 +687,15 @@ def test_bullet_primr_through():
     """Which bullet_primR makes Bullet's hand-set box fall through the ground (30 0 60 did in
     bullet_primr_order): the same 0.6 x 0.1 x 0.3 box dropped on the ground with the angles on their own,
     in pairs and in the failing mix. Reports the height each solver rests at and whether it fell through
-    (below -1). INFO: it narrows down what Bullet does, it is not a pass mark."""
-    rows = []
+    (below -1). PASS: Box3D's box ends flat on its large face at every angle, y 0.1 (its half thickness) within 0.02.
+    Bullet's heights are only reported: they narrow down what it does."""
+    rows, ok = [], True
     for prim_r in PRIMR_THROUGH_CASES:
         got = {kind: primr_rest(kind, prim_r)[0] for kind in KINDS}
+        ok = ok and close(got["box3d"], 0.1, 0.02)
         show = lambda y: "fell through" if y < -1.0 else f"y {y:.3f}"  # noqa: E731
         rows.append(f"primR {prim_r}: Box3D {show(got['box3d'])}, Bullet {show(got['bullet'])}")
-    return [Result("bullet_primr_through", Result.INFO, "; ".join(rows))]
+    return [Result("bullet_primr_through", Result.PASS if ok else Result.FAIL, "; ".join(rows))]
 
 
 PRIMT_PRIMR_CASES = (
@@ -729,7 +742,7 @@ def irregular_piece_sop(name, which):
             set_parm(src, ["snippet"], "if (@P.y > 0) @P.z = 0.25;\n@P = @P * qconvert(radians(set(20, 0, 0)));")
         asm = create(geo, "assemble")
         asm.setInput(0, src)
-        set_parm(asm, ["pack_geo", "packgeo", "pack"], 1)
+        set_parm(asm, ["pack_geo"], 1)
         xf = create(geo, "xform")
         xf.setInput(0, asm)
         set_parm(xf, ["t"], (0.0, 3.0, 0.0))
@@ -1043,7 +1056,7 @@ def com_bar_run(tag, kind, case):
         net.setInput(0, last)
         line = (("", (2, 0, 0), "bar", (2, 0, 0), "Hard", {"constraint_type": "position"}) if case == "pin"
                 else ("bar", (0, 0, 0), names[0], (0, 0, 0), "Glue"))
-        set_parm(net, ["soppath", "constraintsoppath", "geosoppath"], constraint_lines(tag + "_network", [line]))
+        set_parm(net, ["soppath"], constraint_lines(tag + "_network", [line]))
         net.setInput(1, kind_node)
         last = net
     gravity = case in ("pin", "glue")

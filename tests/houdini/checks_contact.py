@@ -215,7 +215,7 @@ def autofit_scene(name, solver_kind, georep, rotate_before_pack, size=AUTOFIT_SI
             last = xf
         asm = create(geo, "assemble", f"{tag}_pack")
         asm.setInput(0, last)
-        set_parm(asm, ["pack_geo", "packgeo", "pack"], 1)
+        set_parm(asm, ["pack_geo"], 1)
         last = asm
         if not before:
             # The box is centred on the origin, so rotating there turns the packed piece in place.

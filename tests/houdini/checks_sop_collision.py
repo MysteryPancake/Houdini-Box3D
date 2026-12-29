@@ -554,7 +554,8 @@ def test_unpacked_turning_collider():
     frame 3, and a box dropped at z = 1.5, which only the turned bar is under. Each solver packs the
     unpacked bar again every frame, so the turn is inside the packed geometry, not on its transform.
     Box3D with Collision Type Animated and Deforming, Bullet with Collision Type Animated (its default) and Deforming:
-    the box lands on the bar (y about 1.5) only where the solver follows the turn."""
+    the box lands on the bar only where the solver follows the turn. PASS: as in Bullet, Deforming follows it (the box's
+    bottom on the bar's top, y 1 within 0.02) and Animated does not (it falls past, below y 0)."""
     geo = new_geo("unpacked_turn_bar")
     bar = create(geo, "box", "bar")
     set_parm(bar, ["size"], (4.0, 1.0, 1.0))
@@ -578,11 +579,7 @@ def test_unpacked_turning_collider():
     got["Box3D, Collision Type Deforming"] = height(deforming)
     for label, kind in (("Bullet, Collision Type Animated", 1), ("Bullet, Collision Type Deforming", 2)):
         g = new_geo(f"unpacked_turn_bullet_{kind}")
-        try:
-            bullet = create(g, "rbdbulletsolver", "rbdbulletsolver")
-        except Exception:  # noqa: BLE001 - no Bullet solver: report it
-            got[label] = "no rbdbulletsolver"
-            continue
+        bullet = create(g, "rbdbulletsolver", "rbdbulletsolver")
         for i, path in ((0, pieces), (3, turn.path())):
             merge = create(g, "object_merge", f"input{i}")
             set_parm(merge, ["objpath1"], path)
@@ -594,7 +591,8 @@ def test_unpacked_turning_collider():
     def show(v):
         return f"{v:.2f}" if isinstance(v, float) else str(v)
 
-    return [Result("unpacked_turning_collider", Result.INFO,
+    ok = all(v is not None and (close(v, 1.0, 0.02) if "Deforming" in k else v < 0.0) for k, v in got.items())
+    return [Result("unpacked_turning_collider", Result.PASS if ok else Result.FAIL,
                    "box bottom after 2 s: " + "; ".join(f"{k}: {show(v)}" for k, v in got.items())
                    + " (about 1 = landed on the turned bar; far below 0 = the solver kept the bar along x)")]
 

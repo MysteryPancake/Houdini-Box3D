@@ -151,11 +151,11 @@ struct MergedBody
 	float ang[3] = { 0, 0, 0 };
 };
 
-// The body-level settings of the one body that carries the pieces (each with its mass): friction, bounce (as Bullet's
-// glue clusters), damping, gravity scale and the sleep and continuous collision thresholds are the mass-weighted means.
-// Sleep, fast object, fast rotation and fixed rotation are on if any piece has them, contact recycling is off if any
-// piece has it off. The rest are the first piece's. Pieces alike give exactly their own values. A negative threshold
-// means the default, and is averaged as that.
+// The body-level settings of the one body that carries the pieces (each with its mass): friction, bounce, damping,
+// gravity scale and the sleep and continuous collision thresholds are the mass-weighted means. Sleep, fast object, fast
+// rotation and fixed rotation are on if any piece has them, contact recycling is off if any piece has it off. The rest
+// are the first piece's. Pieces alike give exactly their own values. A negative threshold means the default, and is
+// averaged as that.
 inline BodyProps mergedBodyProps( const std::vector<std::pair<const BodyProps*, float>>& pieces )
 {
 	if ( pieces.empty() )

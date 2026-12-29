@@ -15,8 +15,8 @@ def test_solver_sop_quadrics():
         ("tube", "tube", "Primitive", {("rad1",): 0.5, ("rad2",): 0.5, ("height",): 1.0}, 0.5),
         ("ellipsoid", "sphere", "Primitive", {("rad",): (0.5, 0.25, 0.5)}, 0.25),
         ("sphere", "sphere", "Primitive", {("rad",): (0.5, 0.5, 0.5)}, 0.5),
-        ("metaball", "metaball", None, {("rad", "radius"): (0.5, 0.5, 0.5)}, 0.25),
-        ("circle", "circle", "Polygon", {("rad", "radius"): (0.5, 0.5), ("orient",): 2}, 0.02),
+        ("metaball", "metaball", None, {("rad",): (0.5, 0.5, 0.5)}, 0.25),
+        ("circle", "circle", "Polygon", {("rad",): (0.5, 0.5), ("orient",): 2}, 0.02),
     )
     ground, _ = packed_boxes("sop_quadric_ground", [GROUND])
     rows, ok = [], True
@@ -574,7 +574,7 @@ def test_solver_sop_proxy():
     merge_in = create(hires, "object_merge", "proxy_in")
     set_parm(merge_in, ["objpath1"], proxy)
     unpack.setInput(0, merge_in)
-    set_parm(unpack, ["transfer_attributes", "transferattributes"], "name")
+    set_parm(unpack, ["transfer_attributes"], "name")
     display(unpack)
     sop = solver_sop("sop_proxy", geometry=unpack.path(), proxy=proxy)
 
@@ -610,7 +610,7 @@ def test_solver_sop_transfer_to_proxy():
         set_parm(merge_in, ["objpath1"], proxy)
         unpack = create(hires, "unpack", "unpack")
         unpack.setInput(0, merge_in)
-        set_parm(unpack, ["transfer_attributes", "transferattributes"], "name")
+        set_parm(unpack, ["transfer_attributes"], "name")
         display(unpack)
         sop = solver_sop(f"sop_proxyattr_{tag}", geometry=unpack.path(), proxy=proxy)
         set_parm(sop, ["transferattributes"], "id")

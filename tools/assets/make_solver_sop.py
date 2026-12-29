@@ -299,6 +299,13 @@ TAB_LABELS = {"Solver": "Setup", "Pieces": "Properties"}
 
 
 def build(out_path, packed_hda=None):
+    """Builds and checks the asset, then puts it at `out_path` (left as it was if either fails)."""
+    b3d_hda.install_checked(out_path, lambda path: make(path, packed_hda))
+    print(f"Box3D Solver SOP asset: {os.path.normpath(out_path)}")
+
+
+def make(out_path, packed_hda):
+    """The asset in the new file `out_path`, checked."""
     sub = new_subnet(packed_hda)
     group, links, constraint_links = interface(sub, *build_network(sub))
     asset = b3d_hda.create_asset(sub, out_path, TYPE_NAME, LABEL, 1, 4)
@@ -314,14 +321,13 @@ def build(out_path, packed_hda=None):
     definition.save(out_path)
 
     check(out_path)
-    print(f"Box3D Solver SOP asset: {os.path.normpath(out_path)}")
 
 
 def new_subnet(packed_hda):
     """The empty subnet the asset is made from, in a new scene with the Box3D Packed Object asset installed."""
     hou.hipFile.clear(suppress_save_prompt=True)
     # After the clear, not before: clearing drops a file installed with installFile when an earlier build in the
-    # same session uninstalled it (make_packed_object's create_asset replaces the previous build's file that way),
+    # same session uninstalled it (b3d_hda.install_checked, which installs the Packed Object's file, does),
     # which leaves the type uncreatable in the network.
     if packed_hda:
         hou.hda.installFile(packed_hda, force_use_assets=True)

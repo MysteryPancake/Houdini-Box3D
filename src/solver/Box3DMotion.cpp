@@ -127,7 +127,7 @@ void readMotion( const GU_Detail* gdp, const WindDefaults& windDefault, float wo
 	// carries a one-step input.
 	const auto collect = [&]( GA_Offset off, std::vector<Box3DMotionEntry>& dest, bool& anyInput ) {
 		b3dop::MotionParams p;
-		// `drag` scales both resists, as Bullet's getDragParms: 1 without it.
+		// `drag` scales both resists: 1 without it.
 		const float scale = drag.isValid() ? num( drag.get( off ), 1.0f ) : 1.0f;
 		p.dragExp = b3dop::clampDragExp( dragexp.isValid() ? dragexp.get( off ) : 2.0f );
 		if ( airresist.isValid() )

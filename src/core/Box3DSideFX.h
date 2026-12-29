@@ -2,12 +2,11 @@
 //
 // SideFX's own constraint relationships (Glue, Hard, Spring, Bullet Soft, Cone
 // Twist), mapped onto Box3D joints. Approximate: Glue's impulses are the
-// wrapper's (Box3DGlue.h); Box3D has no CFM / ERP, no elliptical cones. The
-// Houdini side reads each data's options and the primitive overrides into
-// SideFXSettings (through sideFXParams(), so the names live in one place);
-// mapSideFX() picks the Box3D joint and its settings, and sideFXFrameOffsets()
-// says where its frames sit relative to the two anchors. Houdini-free, covered
-// by tests/core_sidefx.cpp.
+// wrapper's (Box3DGlue.h); Box3D has no CFM / ERP. The Houdini side reads each
+// data's options and the primitive overrides into SideFXSettings (through
+// sideFXParams(), so the names live in one place); mapSideFX() picks the Box3D
+// joint and its settings, and sideFXFrameOffsets() says where its frames sit
+// relative to the two anchors. Houdini-free, covered by tests/core_sidefx.cpp.
 #pragma once
 
 #include "Box3DJoints.h"

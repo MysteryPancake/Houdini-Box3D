@@ -327,12 +327,9 @@ def write_checkpoints(net, folder):
     if isinstance(net, SopNet):
         net.sop.allowEditingOfContents()
     dop = net.dopnet if isinstance(net, SopNet) else net
-    set_parm(dop, ["explicitcache", "savecheckpoints"], 1)
-    set_parm(dop, ["explicitcachename", "checkpointname"], os.path.join(folder, "ckpt.$SF.sim").replace("\\", "/"))
-    try:
-        set_parm(dop, ["explicitcachensteps", "checkpointtrail"], 1)
-    except SetupError:
-        pass  # optional: how often to write a checkpoint
+    set_parm(dop, ["explicitcache"], 1)
+    set_parm(dop, ["explicitcachename"], os.path.join(folder, "ckpt.$SF.sim").replace("\\", "/"))
+    set_parm(dop, ["explicitcachensteps"], 1)
 
 
 def reopen(net, folder):

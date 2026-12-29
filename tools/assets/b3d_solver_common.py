@@ -124,7 +124,7 @@ TRANSFER_ATTRIBUTES_DEFAULT = "age w"  # RBD Bullet Solver's default
 ATTRIBS_TO_COPY = "attribstocopy"  # Transform Pieces' Attributes to Copy list
 # Simulation points: Fetch Geometry of the pieces, not Create Points to Represent Objects (which does
 # give a point per piece for our objects, but keeps only P, v, w, orient, pivot, name and scale, and
-# costs more than the fetch: see solver-sop-io.md). The pieces are in SOP space, so nothing is
+# costs more than the fetch: see solver-sop-outputs.md). The pieces are in SOP space, so nothing is
 # transformed.
 POINTS_TOGGLES = {"pack": False,  # Pack Geometry Before Merging
                   "adddopobjectpath": False,

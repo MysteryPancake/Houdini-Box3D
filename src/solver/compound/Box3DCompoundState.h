@@ -82,10 +82,10 @@ struct Box3DCompound
 	// are written (refreshLivePoses).
 	b3dop::BodyPose livePose;
 	bool livePoseOk = false;
-	// Drag and speed limits (refreshCompoundMotion): its pieces' combined, as
-	// Bullet's glue cluster takes them, and whether there are any. pieceForce /
-	// pieceTorque: the forces its pieces put on it in this Box3D step (about its
-	// centre), which its drag works on (applyExternalForces).
+	// Drag and speed limits (refreshCompoundMotion): its pieces' combined, and
+	// whether there are any. pieceForce / pieceTorque: the forces its pieces put
+	// on it in this Box3D step (about its centre), which its drag works on
+	// (applyExternalForces).
 	b3dop::MotionParams motion;
 	bool hasMotion = false;
 	float pieceForce[3] = { 0, 0, 0 };

@@ -6,7 +6,7 @@ import itertools
 import hou
 from b3dtest import (append_sop, box3d_data, box3d_solver, close, create, display, finish, GROUND, merge, new_dopnet,
                      new_geo, object_bbox, packed_boxes, packed_object, packed_positions, Result, set_expression,
-                     set_menu_token, set_parm, SetupError, sop_solver_contents, step)
+                     set_menu_token, set_parm, sop_solver_contents, step)
 from checks_sop_common import edit_each_step, plain_scene, PORTED, set_solver, static_object_net
 
 
@@ -121,13 +121,9 @@ def test_animated_static():
                 # A Static Object follows the animated transform of its OBJ Path object (Use Object
                 # Transform only bakes the transform into the geometry once, per the SideFX docs).
                 set_parm(static, ["usetransform"], 0)
-                set_parm(static, ["objpath", "obj_path"], geo.path())
+                set_parm(static, ["objpath"], geo.path())
             if deforming:
-                try:
-                    set_parm(static, ["animategeo", "usedeforminggeo", "usedeforming"], 1)
-                except SetupError as e:
-                    results.append(Result("animated_static", Result.INFO, f"no Use Deforming Geometry toggle: {e}"))
-                    continue
+                set_parm(static, ["animategeo"], 1)
             finish(dop, box3d_solver(dop, merge(dop, [packed_object(dop, "box", path), static])))
             box_object, collider = "box", "collider"
 

@@ -380,7 +380,7 @@ def accel_joint_run(tag, kind, limit):
         hard = create(dop, "hardconrel", "hard")
         net = create(dop, "constraintnetwork", "constraint_network")
         net.setInput(0, obj)
-        set_parm(net, ["soppath", "constraintsoppath", "geosoppath"], lines)
+        set_parm(net, ["soppath"], lines)
         net.setInput(1, hard)
         finish(dop, solver_for(kind, dop, net))
     t = step(dop, 24, lambda sim, f: point_attributes(sim, "pieces", names[1], ["v"])["v"][1]
@@ -407,7 +407,7 @@ def accel_chunk_run(tag, kind, light, heavy):
         set_parm(glue, ["strength"], 1e12)
         net = create(dop, "constraintnetwork", "constraint_network")
         net.setInput(0, obj)
-        set_parm(net, ["soppath", "constraintsoppath", "geosoppath"], lines)
+        set_parm(net, ["soppath"], lines)
         net.setInput(1, glue)
         finish(dop, solver_for(kind, dop, net))
     t = step(dop, 10, lambda sim, f: point_attributes(sim, "pieces", names[0], ["v"])["v"][1]
@@ -499,7 +499,7 @@ def glued_motion_run(tag, kind, a, b, spin=None, frames=96):
     set_parm(glue, ["strength"], 1e12)
     net = create(dop, "constraintnetwork", "constraint_network")
     net.setInput(0, obj)
-    set_parm(net, ["soppath", "constraintsoppath", "geosoppath"],
+    set_parm(net, ["soppath"],
              constraint_lines(tag + "_network", [(names[0], (0, 1000, 0), names[1], (0, 1000, 0), "Glue")]))
     net.setInput(1, glue)
     vex = edits(names)
@@ -650,7 +650,7 @@ def corner_cube_run(kind, strength, frames=36):
         net = create(dop, "constraintnetwork", "constraint_network")
         net.setInput(0, obj)
         lines = [(names[a], pa, names[b], pb, "Glue") for a, pa, b, pb in bonds]
-        set_parm(net, ["soppath", "constraintsoppath", "geosoppath"], constraint_lines(tag + "_network", lines))
+        set_parm(net, ["soppath"], constraint_lines(tag + "_network", lines))
         net.setInput(1, glue)
         finish(dop, solver_for(kind, dop, net))
     broken = step(dop, frames, lambda sim, f: broken_count(sim) if f == frames else None)[frames]
@@ -742,7 +742,7 @@ def glued_slabs_run(tag, kind, compound, bottom, top, ground, lift=0.0, v0=0.0, 
         set_parm(glue, ["strength"], 1e12)
         net = create(dop, "constraintnetwork", "constraint_network")
         net.setInput(0, obj)
-        set_parm(net, ["soppath", "constraintsoppath", "geosoppath"],
+        set_parm(net, ["soppath"],
                  constraint_lines(tag + "_network", [(names[0], mid, names[1], mid, "Glue")]))
         net.setInput(1, glue)
         solver = solver_for(kind, dop, net)
@@ -819,7 +819,7 @@ def test_bullet_glue_materials():
             lines = constraint_lines(tag + "_network", [(names[0], mid, names[1], mid, "Glue")])
             net = create(dop, "constraintnetwork", "constraint_network")
             net.setInput(0, obj)
-            set_parm(net, ["soppath", "constraintsoppath", "geosoppath"], cut_from_frame_7(lines))
+            set_parm(net, ["soppath"], cut_from_frame_7(lines))
             net.setInput(1, glue)
             solver = solver_for(kind, dop, net)
             if kind == "box3d":

@@ -362,6 +362,13 @@ def add_display(sub, geo, data):
 
 
 def build(out_path):
+    """Builds and checks the asset, then puts it at `out_path` (left as it was if either fails)."""
+    b3d_hda.install_checked(out_path, make)
+    print(f"Box3D Packed Object asset: {os.path.normpath(out_path)}")
+
+
+def make(out_path):
+    """The asset in the new file `out_path`, checked."""
     hou.hipFile.clear(suppress_save_prompt=True)
     dopnet = hou.node("/obj").createNode("dopnet", "build")
     sub = dopnet.createNode("subnet", TYPE_NAME)
@@ -528,7 +535,6 @@ def build(out_path):
     definition.updateFromNode(asset)
     definition.save(out_path, asset)
     check(out_path, dopnet)
-    print(f"Box3D Packed Object asset: {os.path.normpath(out_path)}")
 
 
 def point_values(sop, names):

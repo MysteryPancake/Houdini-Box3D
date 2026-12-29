@@ -150,7 +150,7 @@ struct alignas( 64 ) Box3DJointEntry
 	b3dop::JointFrame adjA, adjB;
 	// Each body's rotation at rest (its restxform's, else its rotation when the
 	// joint was made; identity for the world), for the `angle` reading: the
-	// bodies' relative rotation since rest, as Bullet.
+	// bodies' relative rotation since rest.
 	float restRotA[4] = { 0, 0, 0, 1 };
 	float restRotB[4] = { 0, 0, 0, 1 };
 
