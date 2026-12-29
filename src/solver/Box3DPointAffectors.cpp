@@ -68,6 +68,7 @@ void syncPointSpheres( Box3DSharedState& st, Box3DAffectorBody& ab, const GU_Det
 		if ( !( radius >= kMinPointRadius ) || !std::isfinite( radius ) )
 			radius = kMinPointRadius;
 
+		using Motion = Box3DColliderMotion;
 		Box3DPointSphere& s = ab.spheres[key];
 		s.stamp = stamp;
 		if ( s.handle && std::fabs( s.radius - radius ) > 1e-4f * std::max( s.radius, radius ) )
@@ -91,8 +92,7 @@ void syncPointSpheres( Box3DSharedState& st, Box3DAffectorBody& ab, const GU_Det
 			s.handle = h;
 			s.radius = radius;
 			b3dop::copy3( s.pos, pos );
-			s.driven = false;
-			s.kinematic = false;
+			s.motion = Motion::Static;
 			++counts.spheres;
 			continue;
 		}
@@ -102,33 +102,39 @@ void syncPointSpheres( Box3DSharedState& st, Box3DAffectorBody& ab, const GU_Det
 		{
 			if ( st.options.stepDt > 0.0f )
 			{
-				if ( !s.kinematic )
+				bool kinematic = s.motion != Motion::Static;
+				if ( !kinematic )
 				{
 					st.world.setType( s.handle, b3dop::BodySettings::Type::Kinematic );
 					// Box3D refuses silently, so read the type back
-					s.kinematic = st.world.type( s.handle ) == b3dop::BodySettings::Type::Kinematic;
+					kinematic = st.world.type( s.handle ) == b3dop::BodySettings::Type::Kinematic;
 				}
-				if ( s.kinematic )
+				if ( kinematic )
 					st.world.setTargetTransform( s.handle, pos, rot, st.options.stepDt );
 				else
 					st.world.setTransform( s.handle, pos, rot );
+				s.motion = kinematic ? Motion::Driven : Motion::Static;
 			}
 			else
+			{
 				st.world.setTransform( s.handle, pos, rot );
+				if ( s.motion == Motion::Driven )
+					s.motion = Motion::Kinematic;
+			}
 			b3dop::copy3( s.pos, pos );
-			s.driven = s.kinematic && st.options.stepDt > 0.0f;
 			++counts.moved;
 		}
-		else if ( s.driven )
+		else if ( s.motion == Motion::Driven )
 		{
 			st.world.setVelocity( s.handle, zero, zero ); // it stopped
-			s.driven = false;
+			s.motion = Motion::Kinematic;
 		}
-		else if ( s.kinematic )
+		else if ( s.motion == Motion::Kinematic )
 		{
 			// Still for a whole step: static again.
 			st.world.setType( s.handle, b3dop::BodySettings::Type::Static );
-			s.kinematic = st.world.type( s.handle ) != b3dop::BodySettings::Type::Static;
+			if ( st.world.type( s.handle ) == b3dop::BodySettings::Type::Static )
+				s.motion = Motion::Static;
 		}
 	}
 

@@ -166,7 +166,7 @@ bool retypeBody( b3dop::Box3DWorld& world, Box3DBodyMirror& entry, b3dop::BodySe
 	entry.driven = false;
 	// The mass comes back from the shapes: centre back to the point.
 	if ( entry.dynamic() )
-		applyBodyMass( world, entry.handle, entry.props, entry.volume, entry.restRot );
+		applyBodyMass( world, entry.handle, entry.props, entry.shapes.volume, entry.restRot );
 	return true;
 }
 
@@ -220,7 +220,7 @@ int addCompounds( b3dop::Box3DWorld& world, b3dop::BodyHandle h, const b3dop::Bo
 // Returns the count.
 int addShapes( b3dop::Box3DWorld& world, b3dop::BodyHandle h, const b3dop::BodySettings& b, const BuiltShapes& shapes )
 {
-	if ( shapes.compound )
+	if ( shapes.form == b3dop::ShapeForm::BakedCompound )
 		return addCompounds( world, h, b, shapes );
 	int added = 0;
 	for ( const Piece& pc : shapes.pieces )
@@ -355,7 +355,7 @@ unsigned applyPropChanges( b3dop::Box3DWorld& world, Box3DBodyMirror& e, const b
 			   [&] { world.setMaterial( h, p.friction, p.restitution ); } );
 		if ( massChanged )
 		{
-			applyBodyMass( world, h, p, e.volume, e.restRot );
+			applyBodyMass( world, h, p, e.shapes.volume, e.restRot );
 			changed |= kPropsChanged | kMassChanged;
 		}
 		apply( p.filter != o.filter, [&] { world.setFilter( h, p.filter ); } );

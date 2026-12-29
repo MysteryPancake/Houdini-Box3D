@@ -1133,7 +1133,7 @@ template <class F> void forSourceStarts( Box3DSharedState& st, const F& f )
 		for ( Box3DBodyMirror* e : os->second.bodies )
 		{
 			// A driven body already has its target: one that existed before this step.
-			if ( !e->handle || !e->animated || e->driven || e->type != b3dop::BodySettings::Type::Kinematic )
+			if ( !e->handle || !e->animated() || e->driven || e->type != b3dop::BodySettings::Type::Kinematic )
 				continue;
 			// Box3D ignores a disabled body's target, and a sleeping one's slow target: moved back, it would stay
 			// there.

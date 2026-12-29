@@ -66,7 +66,7 @@ The core joint API: [joints.md](joints.md). Index and rules: [CLAUDE.md](../../C
   point's position plus the geometry point from the pivot through the piece's matrix, then `nowToRest`: authored
   anchors are at rest), as Bullet (`bullet_anchor_id`). A packed fragment's own points are those of its primitives in
   the shared source (points in source order, vertices in primitive order: `fragmentAnchorPoint`). `orient` still
-  applies. The position is kept in the entry (`pinA` / `pinB`, with the id it was taken for) at first sight, so the
+  applies. The position is kept in the entry (`pointA` / `pointB` in its `extra`, with the id it was taken for) at first sight, so the
   body moving is no edit. An id that is no point is `badAnchorId`: no joint. `-1` or a missing attribute: `P`. On the
   world and affectors the id is ignored. `anchor_type` agent names `<agent>/<rig transform>`: the body of a ragdoll agent's transform, else of the closest
   ancestor transform that has one, placed by its `local_P` / `local_orient` ([agent-ragdolls.md](agent-ragdolls.md));

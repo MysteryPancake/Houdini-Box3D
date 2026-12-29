@@ -803,22 +803,20 @@ private:
 		b3dop::JointFrame f = myRd.authored( pt );
 		const int id = myRd.anchorId( pt );
 		// A whole object's geometry points, or a packed piece's own geometry's.
-		const bool whole = body.entry && body.entry->wholeObject;
+		const bool whole = body.entry && body.entry->wholeObject();
 		const bool piece = body.entry && body.entry->packed && !whole;
 		if ( id < 0 || !body.handle || !body.object || !( whole || piece ) )
 		{
 			// No point to follow (the id is ignored on the world and affectors):
-			// forget a pin from an earlier id.
+			// forget the point of an earlier id.
 			if ( e.extra )
-				( second ? e.extra->pinIdB : e.extra->pinIdA ) = -1;
+				( second ? e.extra->pointB : e.extra->pointA ).id = -1;
 			return f;
 		}
 		Box3DJointExtra& x = e.ensureExtra();
-		b3dop::JointFrame& pin = second ? x.pinB : x.pinA;
-		int& pinId = second ? x.pinIdB : x.pinIdA;
-		bool& pinVertex = second ? x.pinVertexB : x.pinVertexA;
+		Box3DAnchorPoint& kept = second ? x.pointB : x.pointA;
 		const bool vertex = myRd.anchorKind( pt ) == AnchorKind::Vertex;
-		if ( pinId != id || pinVertex != vertex )
+		if ( kept.id != id || kept.vertex != vertex )
 		{
 			double w[3];
 			AnchorLookup found = AnchorLookup::Ok;
@@ -836,12 +834,12 @@ private:
 			if ( piece )
 				nowToRest( myWorld, body, w );
 			for ( int k = 0; k < 3; ++k )
-				pin.pos[k] = w[k];
-			pinId = id;
-			pinVertex = vertex;
+				kept.pos[k] = w[k];
+			kept.id = id;
+			kept.vertex = vertex;
 		}
 		for ( int k = 0; k < 3; ++k )
-			f.pos[k] = pin.pos[k];
+			f.pos[k] = kept.pos[k];
 		return f;
 	}
 
@@ -892,7 +890,8 @@ private:
 		// transform without a body is nothing here simulates.
 		const bool agentA = myRd.anchorKind( p0 ) == AnchorKind::Agent,
 				   agentB = myRd.anchorKind( p1 ) == AnchorKind::Agent;
-		if ( ( agentA && !( ab.entry && ab.entry->agentBody ) ) || ( agentB && !( bb.entry && bb.entry->agentBody ) ) )
+		if ( ( agentA && !( ab.entry && ab.entry->agentTransform() ) ) ||
+			 ( agentB && !( bb.entry && bb.entry->agentTransform() ) ) )
 		{
 			mySt.diagnostics.add( Warning::ConstraintAgentAnchor );
 			myNet.needsBodies = true;
@@ -962,9 +961,9 @@ private:
 		e.agentEndA = e.agentEndB = false;
 		if ( ab.byObjectName || bb.byObjectName )
 			myNet.needsBodies = true;
-		// No point to follow: forget a pin from an earlier anchor_id.
+		// No point to follow: forget the point of an earlier anchor_id.
 		if ( e.extra )
-			e.extra->pinIdA = e.extra->pinIdB = -1;
+			e.extra->pointA.id = e.extra->pointB.id = -1;
 	}
 
 	// What the entry keeps for its kind: a Glue's strength settings (and the

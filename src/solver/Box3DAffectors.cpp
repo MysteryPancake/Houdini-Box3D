@@ -518,25 +518,22 @@ void updateAffector( Box3DSharedState& st, Box3DAffectorBody& ab, const Affector
 		if ( ab.movable && st.options.stepDt > 0.0f )
 		{
 			// Reach the new pose within the step, so the body pushes what it touches.
-			if ( !ab.kinematic )
-			{
+			if ( ab.motion == Box3DColliderMotion::Static )
 				st.world.setType( ab.handle, b3dop::BodySettings::Type::Kinematic );
-				ab.kinematic = true;
-			}
 			st.world.setTargetTransform( ab.handle, pos, rot, st.options.stepDt );
-			ab.driven = true;
+			ab.motion = Box3DColliderMotion::Driven;
 		}
 		else
 			st.world.setTransform( ab.handle, pos, rot );
 		b3dop::copy3( ab.pos, pos );
 		b3dop::copy4( ab.rot, rot );
 	}
-	else if ( ab.driven )
+	else if ( ab.motion == Box3DColliderMotion::Driven )
 	{
 		// Stopped: clear the velocity the last target left.
 		const float zero[3] = { 0.0f, 0.0f, 0.0f };
 		st.world.setVelocity( ab.handle, zero, zero );
-		ab.driven = false;
+		ab.motion = Box3DColliderMotion::Kinematic;
 	}
 	if ( !sameScale )
 	{
@@ -761,7 +758,8 @@ void buildAffector( Box3DSharedState& st, Box3DAffectorBody& ab, int objectId, c
 	ab.meshSignature = in.meshSig;
 	ab.poseKnown = true;
 	ab.meshOrigin[0] = ab.meshOrigin[1] = ab.meshOrigin[2] = 0.0;
-	ab.movable = ab.kinematic = ab.driven = false;
+	ab.movable = false;
+	ab.motion = Box3DColliderMotion::Static;
 	ab.meshMoved = false;
 	ab.builtPoints.clear(); // (captureBuiltPoints keeps them again for a changing mesh)
 	const b3dop::BodySettings& body = in.body;

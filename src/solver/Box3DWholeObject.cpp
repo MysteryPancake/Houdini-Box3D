@@ -475,7 +475,7 @@ void wholeObjectPose( const SIM_Object& obj, const GU_Detail* gdp, const double 
 		key = b3dop::mixHash( key, static_cast<uint64_t>( shape ) * 2 + ( hullPerConnected ? 1 : 0 ) );
 		pivotKey = key ? key : 1;
 		double centre[3];
-		if ( entry && entry->pivotKey == pivotKey )
+		if ( entry && entry->wholeCache.pivotKey == pivotKey )
 			std::copy( entry->pivot, entry->pivot + 3, centre );
 		else
 			objectCentreOfMass( gdp, m, shape, hullPerConnected, centre );
@@ -524,22 +524,22 @@ Box3DBodyMirror* createWholeObjectBody( Box3DSharedState& st, uint64_t key, cons
 	const Box3DMirrorMap::Ref res = st.mirror.tryEmplace( key );
 	Box3DBodyMirror* entry = res.entry;
 	entry->props = s.p;
-	entry->volume = shapes.totalVolume;
-	entry->shapeSig = s.sig;
-	entry->shapeless = shapes.pieces.empty();
-	entry->meshShapes = shapes.mesh;
-	entry->compound = shapes.compound;
-	entry->wholeObject = true;
+	entry->shapes.volume = shapes.totalVolume;
+	entry->shapes.sig = s.sig;
+	entry->shapes.missing = shapes.pieces.empty();
+	entry->shapes.form = shapes.form;
+	entry->kind = Box3DBodyKind::WholeObject;
 	std::copy( s.pivot, s.pivot + 3, entry->pivot );
 
-	const b3dop::BodySettings::Type type = entry->shapeless ? b3dop::BodySettings::Type::Static : node.type;
+	const b3dop::BodySettings::Type type = entry->shapes.missing ? b3dop::BodySettings::Type::Static : node.type;
 	b3dop::BodySettings b = node;
 	b.type = type;
 	b.props = s.p;
 	b.props.density = boxDensity( s.p, shapes.totalVolume );
 	b.startAwake = node.startAwake;
 	entry->awake = b.startAwake;
-	const b3dop::BodyHandle h = createBodyWithShapes( s.world, b, s.cur, shapes, entry->shapeless, s.p, true, *entry );
+	const b3dop::BodyHandle h =
+		createBodyWithShapes( s.world, b, s.cur, shapes, entry->shapes.missing, s.p, true, *entry );
 	if ( !h )
 	{
 		st.mirror.erase( res.index );
@@ -571,7 +571,7 @@ void updateWholeObjectBody( Box3DBodyMirror& entry, const WholeObjectScan& s )
 	// Geometry, transform, pivot or shape settings changed: new shapes on the
 	// same body.
 	bool rebuilt = false;
-	if ( entry.shapeSig != s.sig || ( entry.compound && compoundSurfaceChanged( p, entry.props ) ) )
+	if ( entry.shapes.sig != s.sig || ( entry.shapes.bakedCompound() && compoundSurfaceChanged( p, entry.props ) ) )
 	{
 		// A mesh needs a static body: retype first when it becomes static. Leaving
 		// static, the shapes are rebuilt (as hulls) before the retype below.
@@ -587,13 +587,12 @@ void updateWholeObjectBody( Box3DBodyMirror& entry, const WholeObjectScan& s )
 		b.type = entry.type;
 		b.props = p;
 		b.props.density = boxDensity( p, shapes.totalVolume );
-		entry.shapeless = !addAllShapes( world, entry.handle, b, shapes );
+		entry.shapes.missing = !addAllShapes( world, entry.handle, b, shapes );
 		applyBodyMass( world, entry.handle, p, shapes.totalVolume, nullptr,
 					   false ); // even with none: clears Box3D's dirty mass
-		entry.volume = shapes.totalVolume;
-		entry.meshShapes = shapes.mesh;
-		entry.compound = shapes.compound;
-		entry.shapeSig = s.sig;
+		entry.shapes.volume = shapes.totalVolume;
+		entry.shapes.form = shapes.form;
+		entry.shapes.sig = s.sig;
 		std::copy( s.pivot, s.pivot + 3, entry.pivot );
 		world.wake( entry.handle );
 		if ( shapes.note )
@@ -604,7 +603,7 @@ void updateWholeObjectBody( Box3DBodyMirror& entry, const WholeObjectScan& s )
 	if ( applyPropChanges( world, entry, p, rebuilt ) )
 		++s.c.updated;
 
-	const b3dop::BodySettings::Type wantType = entry.shapeless ? b3dop::BodySettings::Type::Static : node.type;
+	const b3dop::BodySettings::Type wantType = entry.shapes.missing ? b3dop::BodySettings::Type::Static : node.type;
 	if ( retypeBody( world, entry, wantType ) )
 		++s.c.retyped;
 
@@ -723,8 +722,8 @@ void syncWholeObject( Box3DSharedState& st, const SIM_Object& obj, const SIM_Geo
 		for ( const double d : m )
 			boundsKey = b3dop::mixDouble( boundsKey, d );
 		boundsKey = boundsKey ? boundsKey : 1;
-		if ( entry && entry->boundsKey == boundsKey )
-			b3dop::copy3( p.boundsExtents, entry->boundsExtents );
+		if ( entry && entry->wholeCache.boundsKey == boundsKey )
+			b3dop::copy3( p.boundsExtents, entry->wholeCache.boundsExtents );
 		else
 			objectBoundsExtents( gdp, m, p.boundsExtents );
 	}
@@ -741,10 +740,10 @@ void syncWholeObject( Box3DSharedState& st, const SIM_Object& obj, const SIM_Geo
 			return;
 	}
 
-	entry->pivotKey = pivotKey;
-	entry->boundsKey = boundsKey;
+	entry->wholeCache.pivotKey = pivotKey;
+	entry->wholeCache.boundsKey = boundsKey;
 	if ( boundsKey )
-		b3dop::copy3( entry->boundsExtents, p.boundsExtents );
+		b3dop::copy3( entry->wholeCache.boundsExtents, p.boundsExtents );
 	entry->pointOff = -1;
 	entry->pointId = kWholeObjectId;
 	entry->pointIndex = -1;

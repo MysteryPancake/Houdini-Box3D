@@ -207,7 +207,7 @@ void refreshTouchStates( Box3DSharedState& st, const Ids& tracked )
 	for ( const int objectId : tracked )
 		for ( Box3DBodyMirror* m : st.objectSync[objectId].bodies )
 		{
-			if ( !m || m->pointOff < 0 || m->agentBody || !st.isLive( *m ) )
+			if ( !m || m->pointOff < 0 || m->agentTransform() || !st.isLive( *m ) )
 				continue;
 			if ( st.touch.states.try_emplace( pieceKey( *m ) ).second )
 				st.touch.fresh.push_back( pieceKey( *m ) );
@@ -311,7 +311,7 @@ void recordTouches( Box3DSharedState& st, SIM_ObjectArray& objects )
 		if ( !m || !st.isLive( *m ) )
 			continue;
 		b3dop::BodyHandle body = m->handle;
-		if ( m->inCompound )
+		if ( m->inCompound() )
 		{
 			const auto c = st.compound.placeOf.find( m->handle );
 			if ( c != st.compound.placeOf.end() )
@@ -335,7 +335,7 @@ void recordTouches( Box3DSharedState& st, SIM_ObjectArray& objects )
 		{
 			Box3DBodyMirror* m = static_cast<Box3DBodyMirror*>( userData );
 			// A glued piece's own body is disabled: it is read through its compound's body below.
-			if ( m->inCompound || !st.isLive( *m ) || !stateOf( *m ) || !inWork.insert( pieceKey( *m ) ).second )
+			if ( m->inCompound() || !st.isLive( *m ) || !stateOf( *m ) || !inWork.insert( pieceKey( *m ) ).second )
 				continue;
 			TouchItem item;
 			item.objectId = m->objectId;

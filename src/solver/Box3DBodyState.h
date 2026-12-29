@@ -38,6 +38,87 @@ struct Box3DBodyPose
 
 struct Box3DObjectSync;
 
+// What a body stands for, set when it is made.
+enum class Box3DBodyKind : uint8_t
+{
+	Piece, // a point of the object's geometry
+	// A whole DOP object as one body (RBD Object etc., syncWholeObject): no
+	// point; its pose lives in the object's Position data, about `pivot`.
+	WholeObject,
+	// One rig transform of a crowd agent ragdoll (Box3DAgent.cpp): no point of
+	// its own (pointOff is -1); the agent's point is `pointId` / 4096.
+	AgentTransform,
+};
+
+// What an inactive piece follows, as a kinematic body.
+enum class Box3DFollows : uint8_t
+{
+	Nothing,
+	Point, // its point (`animated`)
+	// Its source SOP, as a `deforming` piece the source moved (kSourceDeformMoved): its point is not marked
+	// kWasAnimatedName, so given `animated` it still counts as joining the followers.
+	Source,
+};
+
+// The shapes a body has, and what they were built from: read when a scan
+// compares them with the point.
+struct Box3DShapeRecord
+{
+	uint64_t sig = 0;							   // a rebuild giving the same signature is a no-op
+	float volume = 0.0f;						   // total shape volume
+	b3dop::ShapeType type = b3dop::ShapeType::Box; // as planned; an RBD Object's or an agent's is not kept
+	b3dop::ShapeForm form = b3dop::ShapeForm::Movable;
+	// `none`, or a rebuild left no shape: always static. Apart from `form`, which
+	// is still the plan's after a rebuild that failed.
+	bool missing = false;
+	bool forStatic = false;			 // the body type they were planned for (dependsOnStatic)
+	bool followScale = false;		 // convex / concave: rebuilt when the scale changes
+	double sizeKey[3] = { 1, 1, 1 }; // the scale they were built at
+
+	bool staticOnly() const
+	{
+		return form != b3dop::ShapeForm::Movable;
+	}
+	bool bakedCompound() const
+	{
+		return form == b3dop::ShapeForm::BakedCompound;
+	}
+	// Other shapes on a static body than on a moving one (a mesh or baked
+	// compound for hulls, a ground for a box): rebuilt when that changes.
+	bool dependsOnStatic() const
+	{
+		return type == b3dop::ShapeType::Concave || type == b3dop::ShapeType::Compound ||
+			   type == b3dop::ShapeType::Plane;
+	}
+};
+
+// A piece's part in a compound body (Box3DCompoundSync.cpp).
+struct Box3DGluedPiece
+{
+	enum class State : uint8_t
+	{
+		Free,
+		Parked, // its own body is disabled and the compound moves it
+		Edited, // parked, and another node changed the point's pose: the compound is dissolved before the next step
+	};
+	State state = State::Free;
+	bool idListed = false; // in Box3DCompoundState::idKeys
+	int idShown = -2;	   // the `compound_id` last queued for the point (-1 shown, -2 never queued)
+	// This step's velocity of the piece, from its compound (the write-back reads
+	// it in place of its own, parked body's).
+	float lin[3] = { 0, 0, 0 };
+	float ang[3] = { 0, 0, 0 };
+};
+
+// What a whole object's last scan worked out from its geometry, reused while the
+// key it was made for holds (0: not worked out).
+struct Box3DWholeObjectCache
+{
+	uint64_t pivotKey = 0;	// Box3DBodyMirror::pivot
+	uint64_t boundsKey = 0; // the bounding box sizes bounding-box inertia uses
+	float boundsExtents[3] = { 0, 0, 0 };
+};
+
 struct Box3DBodyMirror : Box3DBodyPose
 {
 	// Overwrites the pose part only (position, orientation, velocities), leaving
@@ -58,6 +139,8 @@ struct Box3DBodyMirror : Box3DBodyPose
 	// The body's handle and the type the solver last set.
 	b3dop::BodyHandle handle = 0;
 	b3dop::BodySettings::Type type = b3dop::BodySettings::Type::Dynamic;
+	Box3DBodyKind kind = Box3DBodyKind::Piece;
+	Box3DFollows follows = Box3DFollows::Nothing;
 	int objectId = 0;
 	uint64_t stamp = 0; // syncStamp of the last sync that saw it
 	// Where this frame's merged move event of the body is in
@@ -81,31 +164,19 @@ struct Box3DBodyMirror : Box3DBodyPose
 	// A point `force` / `torque` was applied to it in the last step that visited
 	// it (Box3DForces.cpp: the body is woken once when it ends).
 	bool pointForced = false;
+	bool driven = false; // given a target last step (velocity to clear)
 	bool packed = false;
+	// The point has a rest: restRot, restPos and anchorScale are its. An agent's
+	// bodies have restRot alone, and leave this false.
 	bool hasRest = false;
-	bool wholeObject = false; // see below
-	// One rig transform of a crowd agent ragdoll (Box3DAgent.cpp): no point of
-	// its own (pointOff is -1); the agent's point is `pointId` / 4096.
-	bool agentBody = false;
+	// Whether the packed primitive's 3x3 mirrors (its determinant is negative):
+	// composing a new one keeps it. The write-back never changes it, and every
+	// scan sets it again.
+	bool mirrored = false;
 	// The sync that made this agent body fresh (from the pose, not restored from
 	// the arrays): its joints wait a step, as Bullet's (0: none).
 	uint64_t agentFreshStamp = 0;
-	// Glued into a compound body (Box3DCompoundSync.cpp): this entry's own body
-	// is disabled and the compound moves it. glueEdited: another node changed
-	// the point's pose, so the compound is dissolved before the next step.
-	bool inCompound = false;
-	bool glueEdited = false;
-	// The `compound_id` last queued for the point (-1 shown, -2 never queued).
-	int compoundShown = -2;
-	bool compoundListed = false; // in Box3DCompoundState::idKeys
-	bool animated = false;		 // inactive + `animated`: kinematic, follows its point
-	bool driven = false;		 // given a target last step (velocity to clear)
-	// `animated` only as a source-moved `deforming` piece (kSourceDeformMoved): its point is not marked
-	// kWasAnimatedName, so given `animated` it still counts as joining the followers.
-	bool deformDriven = false;
-	bool shapeless = false;	 // `none`, or a rebuild left no shape: always static
-	bool meshShapes = false; // a mesh was built (static until rebuilt)
-	bool compound = false;	 // its shapes are baked compounds, whose surfaces are fixed: a change rebuilds them
+	Box3DGluedPiece glued;
 
 	// Packed: the rotation of the point's `restxform` (read when the body was
 	// made, or the rotation it was made with when the solver sets restxform), so
@@ -114,41 +185,18 @@ struct Box3DBodyMirror : Box3DBodyPose
 	// The point's packed primitive's 3x3 as the last sync read it (reused by the
 	// write-back), with the 3x3's per-row scale, which the write-back keeps.
 	double rowScale[3] = { 1, 1, 1 };
-	// Whether that 3x3 mirrors (its determinant is negative): composing a new one
-	// keeps it. The write-back never changes it, and every scan sets it again.
-	bool mirrored = false;
-	// This step's velocity of the piece, from its compound (the write-back reads
-	// it in place of its own, parked body's).
-	float glueLin[3] = { 0, 0, 0 };
-	float glueAng[3] = { 0, 0, 0 };
 
 	// ---- cold: what the body was built from, read when a scan compares ----
 
 	// The settings the body was built with or last given (attribute, else the
 	// Box3D Data value), so a scan calls only the setters for what differs.
 	b3dop::BodyProps props;
-	float volume = 0.0f;			 // total shape volume
-	uint64_t shapeSig = 0;			 // a rebuild giving the same signature is a no-op
-	bool autoScale = false;			 // convex / concave: rebuilt when the scale changes
-	double sizeKey[3] = { 1, 1, 1 }; // the scale the shapes were built at
-	// `concave` shapes depend on the body type: a static body gets a triangle
-	// mesh, any other hulls. plannedStatic is the type they were built for;
-	// meshShapes says a mesh was built (the body must then stay static until its
-	// shapes are rebuilt).
-	bool concave = false;
-	bool plane = false; // planned as `plane`: a ground box only while static
-	bool plannedStatic = false;
+	Box3DShapeRecord shapes;
 
-	// A whole DOP object as one body (RBD Object etc., see syncWholeObject): no
-	// point; its pose lives in the object's Position data, about `pivot` (object
-	// space). (`wholeObject` is above.)
+	// A whole object's or an agent transform's centre, which its pose is about
+	// (object space).
 	double pivot[3] = { 0, 0, 0 };
-	// What the pivot was computed from (0: it was not), so it is not recomputed
-	// while the geometry is unchanged.
-	uint64_t pivotKey = 0;
-	// The same for the bounding box sizes bounding-box inertia uses.
-	uint64_t boundsKey = 0;
-	float boundsExtents[3] = { 0, 0, 0 };
+	Box3DWholeObjectCache wholeCache;
 
 	// restPos: the body's origin at rest (the packed pivot through restxform).
 	double restPos[3] = { 0, 0, 0 };
@@ -161,6 +209,27 @@ struct Box3DBodyMirror : Box3DBodyPose
 	{
 		return type == b3dop::BodySettings::Type::Dynamic;
 	} // written back
+	bool wholeObject() const
+	{
+		return kind == Box3DBodyKind::WholeObject;
+	}
+	bool agentTransform() const
+	{
+		return kind == Box3DBodyKind::AgentTransform;
+	}
+	bool animated() const
+	{
+		return follows != Box3DFollows::Nothing;
+	}
+	bool inCompound() const
+	{
+		return glued.state != Box3DGluedPiece::State::Free;
+	}
+	// The point is still packed and has a rest to measure from.
+	bool packedRest() const
+	{
+		return packed && hasRest;
+	}
 };
 
 // The body mirror: entries in a slab of fixed-size chunks (entries never move,
@@ -417,6 +486,28 @@ struct Box3DRestCache
 	float rot[4] = { 0, 0, 0, 1 };
 };
 
+// What a point belongs to.
+enum class Box3DPointKind : uint8_t
+{
+	Loose,	// no primitive
+	Packed, // a packed primitive
+	// A primitive that is not packed (a polygon's point): no body
+	// (docs/agents/bodies.md, "Unpacked geometry").
+	UnpackedPrim,
+	Agent, // a crowd agent: no body
+	// A crowd agent whose `active_agent` has elements: no body of its own either,
+	// but one per rig transform with a collision shape (syncAgentBodies).
+	AgentRagdoll,
+};
+
+// What the parallel pass did for a point (stampQuietSlots).
+enum class Box3DSlotDone : uint8_t
+{
+	Nothing, // left to the apply pass
+	Settled, // nothing to apply, its entry is stamped: the apply pass only lists it
+	Driven,	 // the same for an animated body whose target it set (driveSlot): an edit, and the body is driven
+};
+
 // One point as syncObject() reads it. Kept between steps; `entry` caches the
 // mirror entry while the point's offset and key are unchanged (all slots are
 // dropped when an entry is erased).
@@ -431,17 +522,9 @@ struct Box3DPointSlot
 	bool ok = false;		  // readPointState succeeded (P is finite)
 	bool badVelocity = false; // v or w was not finite (read as zero)
 	bool active = true;
-	bool animated = false;	   // inactive and `animated`: a kinematic body
-	bool deformDriven = false; // `animated` only by kSourceDeformMoved
-	bool packed = false;	   // the point belongs to a packed primitive
-	// The point belongs to a primitive that is not packed (a polygon's point): no
-	// body (docs/agents/bodies.md, "Unpacked geometry").
-	bool unpackedPrim = false;
-	// The point is a crowd agent: no body of its own either. A ragdoll
-	// (`active_agent` has elements) gets one per rig transform with a collision
-	// shape (syncAgentBodies).
-	bool agent = false;
-	bool agentRagdoll = false;
+	Box3DFollows follows = Box3DFollows::Nothing;
+	Box3DPointKind kind = Box3DPointKind::Loose;
+	Box3DSlotDone done = Box3DSlotDone::Nothing;
 	int64_t index = 0; // point number
 	int64_t primOff = -1;
 	double m3[9] = { 1, 0, 0, 0, 1, 0, 0, 0, 1 };
@@ -458,12 +541,26 @@ struct Box3DPointSlot
 	// Index into this scan's settings read in the parallel pass
 	// (SlotPlans::props), -1: not read.
 	int32_t props = -1;
-	// The parallel pass found nothing to do for the point and has stamped its
-	// entry already (stampQuietSlots): the apply pass only lists it.
-	bool quiet = false;
-	// A quiet animated body whose target the parallel pass set (driveSlot): an
-	// edit, and the body is driven.
-	bool targetSet = false;
+
+	// An agent's primitive is a packed one too.
+	bool packed() const
+	{
+		return kind == Box3DPointKind::Packed || agent();
+	}
+	bool agent() const
+	{
+		return kind == Box3DPointKind::Agent || kind == Box3DPointKind::AgentRagdoll;
+	}
+	// Points that get no body of their own.
+	bool bodiless() const
+	{
+		return kind == Box3DPointKind::UnpackedPrim || agent();
+	}
+
+	bool animated() const
+	{
+		return follows != Box3DFollows::Nothing;
+	}
 };
 
 // One awake body's result on its way to the geometry. Its pose is the move
@@ -491,7 +588,7 @@ struct Box3DPointWrite
 		kRest = 4,
 		kCompound = 8,
 		kStill = 16,	   // `v` and `w` to zero
-		kWasAnimated = 32, // kWasAnimatedName to the entry's `animated` (0 for `deformDriven`)
+		kWasAnimated = 32, // kWasAnimatedName to 1 if the entry follows its point, else 0
 		kAnchorScale = 64  // kAnchorScaleName to the entry's `anchorScale`
 	};
 	GA_Offset off = GA_INVALID_OFFSET;
@@ -753,9 +850,14 @@ struct Box3DObjectSync
 	Box3DSyncFingerprint fp;
 };
 
-// A static collider made from an affector object (an object that is not solved
-// by us but affects our objects through a collision relationship, e.g. a Static
-// Object DOP). One body, one triangle mesh.
+// How a collider's body moves.
+enum class Box3DColliderMotion : uint8_t
+{
+	Static,
+	Kinematic, // retyped by its first move, still now
+	Driven,	   // kinematic and given a target last step (velocity to clear)
+};
+
 // One particle of a point affector (Box3DPointAffectors.cpp): a sphere at its
 // position, static while it is still and kinematic while it moves.
 struct Box3DPointSphere
@@ -764,10 +866,12 @@ struct Box3DPointSphere
 	uint64_t stamp = 0;			 // Box3DAffectorBody::sphereStamp that last saw the point
 	double pos[3] = { 0, 0, 0 }; // as last given to Box3D
 	float radius = 0.0f;
-	bool driven = false;	// given a target last step (velocity to clear)
-	bool kinematic = false; // retyped kinematic by its first move, until it has stayed put
+	Box3DColliderMotion motion = Box3DColliderMotion::Static; // static again once it has stayed put
 };
 
+// A static collider made from an affector object (an object that is not solved
+// by us but affects our objects through a collision relationship, e.g. a Static
+// Object DOP). One body, one triangle mesh.
 struct Box3DAffectorBody
 {
 	b3dop::BodyHandle handle = 0; // 0: the last build failed (not retried until the signature changes)
@@ -788,8 +892,7 @@ struct Box3DAffectorBody
 	// touches: retyped on its first move. Height fields and grounds are
 	// teleported.
 	bool movable = false;
-	bool kinematic = false;
-	bool driven = false; // given a target last step (velocity to clear)
+	Box3DColliderMotion motion = Box3DColliderMotion::Static;
 	// A mesh whose points changed once (a Deforming collider): its points as
 	// built, relative to meshOrigin in point order, and what a later change of P
 	// alone is checked against (followRigidMove). Empty for a mesh that never

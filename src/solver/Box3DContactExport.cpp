@@ -173,7 +173,7 @@ void exportContactPoints( Box3DSharedState& st, SIM_ObjectArray& objects )
 		// Only dynamic bodies are walked: every contact has one, so a static or
 		// kinematic collider's contacts are written on the pieces touching it.
 		const auto visit = [&]( const Box3DBodyMirror* e ) {
-			if ( e && e->handle && e->dynamic() && !e->inCompound && st.isLive( *e ) )
+			if ( e && e->handle && e->dynamic() && !e->inCompound() && st.isLive( *e ) )
 				gatherBody( st, e->handle, owner, scratch, points );
 		};
 		if ( sync->second.wholeObject )

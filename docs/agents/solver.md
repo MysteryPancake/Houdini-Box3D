@@ -88,7 +88,7 @@ lines share its vertices as points. The outlines are kept in body space (`Box3DS
 only moves the points of bodies whose pose changed and recolours those whose shade did (in parallel past
 `kMinParallelMovers` bodies). A step with no move event, no scanned object and the same `bodyVersion` as the last
 export (`shapeExport.fresh`) writes nothing. The geometry stores the signature of what it was built for (`kShapesSigName`
-detail attribute: handle, `shapeSig`, shape count, body type, scale of each); a different signature or a geometry from
+detail attribute: handle, `shapes.sig`, shape count, body type, scale of each); a different signature or a geometry from
 another timeline builds it again. `Cd` is white times the dimming; the SOP tints it. The Box3D Solver SOP's
 `GUIDE_GEO` imports it ([solver-sop.md](solver-sop.md)); turning the toggle off stops writing but leaves the last data
 in the cache. A static concave piece's mesh is drawn as its boundary and creased edges (`meshOutline` in

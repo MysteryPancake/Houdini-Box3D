@@ -35,7 +35,7 @@ struct MovedBodies
 // holds.
 bool animatedVelocityChanged( const b3dop::BodyMove& mv, const Box3DBodyMirror& entry )
 {
-	return entry.animated && !entry.wholeObject &&
+	return entry.animated() && !entry.wholeObject() &&
 		   !( std::equal( mv.lin, mv.lin + 3, entry.lin ) && std::equal( mv.ang, mv.ang + 3, entry.ang ) );
 }
 
@@ -70,13 +70,13 @@ MovedBodies collectMovedBodies( Box3DSharedState& st )
 			// Only bodies seen by this step's sync: dynamic ones, a ragdoll agent's
 			// whatever their type, and an animated piece whose velocity changed.
 			if ( !entry || !st.isLive( *entry ) ||
-				 ( !entry->agentBody && !entry->dynamic() && !animatedVelocityChanged( mv, *entry ) ) )
+				 ( !entry->agentTransform() && !entry->dynamic() && !animatedVelocityChanged( mv, *entry ) ) )
 				kind[mi] = kSkip;
-			else if ( entry->agentBody )
+			else if ( entry->agentTransform() )
 				kind[mi] = kAgent; // written as arrays
 			else if ( !entry->handle )
 				kind[mi] = kMissing;
-			else if ( entry->wholeObject )
+			else if ( entry->wholeObject() )
 				kind[mi] = kWhole; // written to the object's Position data
 			else
 				kind[mi] = kPoint;
@@ -126,8 +126,8 @@ MovedBodies collectMovedBodies( Box3DSharedState& st )
 			w = Box3DWriteItem();
 			// The velocities of the move event (a piece of a compound: its
 			// compound's, its own parked body has none).
-			const float* lin = entry->inCompound ? entry->glueLin : mv.lin;
-			const float* ang = entry->inCompound ? entry->glueAng : mv.ang;
+			const float* lin = entry->inCompound() ? entry->glued.lin : mv.lin;
+			const float* ang = entry->inCompound() ? entry->glued.ang : mv.ang;
 			std::copy( lin, lin + 3, w.lin );
 			std::copy( ang, ang + 3, w.ang );
 			w.entry = entry;
@@ -304,7 +304,7 @@ private:
 			// Packed with a rest: the rotation since rest; the packed transform
 			// below carries the absolute one.
 			float q[4] = { mv.rot[0], mv.rot[1], mv.rot[2], mv.rot[3] };
-			if ( w.entry->packed && w.entry->hasRest )
+			if ( w.entry->packedRest() )
 				box3dAbsoluteToRest( w.entry->restRot, mv.rot, q );
 			myQ.set( off, UT_QuaternionF( q[0], q[1], q[2], q[3] ) );
 		}

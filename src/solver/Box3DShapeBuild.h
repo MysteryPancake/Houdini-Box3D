@@ -289,8 +289,8 @@ struct BuiltShapes
 	// density times this, so a set mass gives every piece its share.
 	float totalVolume = 0.0f;
 	const char* note = nullptr; // set when something fell back
-	bool mesh = false;			// static-only pieces: one triangle mesh, a ground or a compound
-	bool compound = false; // the pieces (hulls and primitives) are the children of one baked compound; mesh is set too
+	// BakedCompound: the pieces (hulls and primitives) are the children of one baked compound.
+	b3dop::ShapeForm form = b3dop::ShapeForm::Movable;
 };
 
 // staticMesh: the body will be static, so `concave` becomes a triangle mesh of

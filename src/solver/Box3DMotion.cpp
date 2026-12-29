@@ -361,7 +361,7 @@ void applySpeedLimits( Box3DSharedState& st, std::vector<b3dop::BodyMove>& event
 	for ( b3dop::BodyMove& mv : events )
 	{
 		const Box3DBodyMirror* e = static_cast<const Box3DBodyMirror*>( mv.userData );
-		if ( !e || !e->sync || !e->sync->motionLimits || !e->dynamic() || e->wholeObject || e->inCompound ||
+		if ( !e || !e->sync || !e->sync->motionLimits || !e->dynamic() || e->wholeObject() || e->inCompound() ||
 			 mv.fellAsleep || e->pointOff < 0 )
 			continue;
 		const Box3DMotionEntry* m = e->sync->motion.find( e->pointOff );
@@ -412,7 +412,7 @@ void refreshAccelLimits( Box3DSharedState& st )
 			continue;
 		for ( const Box3DBodyMirror* e : os.bodies )
 		{
-			if ( !e->handle || !e->dynamic() || e->inCompound || e->pointOff < 0 )
+			if ( !e->handle || !e->dynamic() || e->inCompound() || e->pointOff < 0 )
 				continue;
 			const Box3DMotionEntry* m = os.motion.find( e->pointOff );
 			if ( m && m->params.hasAccelLimits() )

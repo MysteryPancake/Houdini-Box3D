@@ -22,7 +22,8 @@ relationship's whole group each time, which cost 60 ms a step for 2000 RBD Objec
   `nodeBodyDefaults()`. Bodies start static.
 * Moving: a mesh affector whose pose changes (`Box3DAffectorBody::movable`: a rigid transform, not a height field or
   ground) is retyped kinematic on its first move and driven by `setTargetTransform(pose, stepDt)` each change,
-  so it pushes what it touches, as Bullet does; the velocity is cleared on the first step without one (`driven`).
+  so it pushes what it touches, as Bullet does; the velocity is cleared on the first step without one
+  (`Box3DColliderMotion::Driven`).
   Height fields and grounds are teleported (`setTransform`). An inactive RBD Object (Create Active Object off)
   is one of these. Tests `bullet_inactive_push` (a box carried at 2
   and 10 m/s as Bullet does), `rbd_object_active`.

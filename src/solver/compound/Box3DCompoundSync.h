@@ -42,8 +42,8 @@ void restartHeldCompounds( Box3DSharedState& st );
 
 // After the step, before the write-back: every moved compound adds a move
 // event for each of its pieces (pose = the compound's pose * the piece's
-// offset), with the piece's velocity kept on its mirror entry (glueLin /
-// glueAng). The parked bodies are not set to where the pieces are: they are
+// offset), with the piece's velocity kept on its mirror entry (glued.lin /
+// glued.ang). The parked bodies are not set to where the pieces are: they are
 // lazy (Box3DWorld::setLazyPose) and put there when something reads one.
 void expandCompoundMoves( Box3DSharedState& st );
 // Reads each compound's body pose into `livePose`, where the joint write-back

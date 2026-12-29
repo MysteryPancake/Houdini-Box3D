@@ -48,7 +48,7 @@ per-attribute features: [body-features.md](body-features.md). Index and rules: [
   in a world made anew, `addBody`; a mesh, baked compound or plane stays static), so it carries what rests on it from
   its second move. A body made for a piece first read while moving (the object's first step, a rebuilt world) starts
   that step where the piece was, its pose as the target (`startSourceVelocities`, as a follower), so it carries from
-  the first; its point is not marked `box3d_wasanimated` (`deformDriven`), so `animated` given later
+  the first; its point is not marked `box3d_wasanimated` (`Box3DFollows::Source`), so `animated` given later
   still sends it to its source. One first read after the object's first step is also written if its rest is not where
   the source has it (`restIsStale`): `deforming` was set after the source had moved. A `name` that two points of the
   object or of the source have, or a source packed as another primitive type, is not taken: it is retried and

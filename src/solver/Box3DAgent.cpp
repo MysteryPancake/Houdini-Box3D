@@ -780,7 +780,7 @@ Box3DBodyMirror* AgentScan::createBody( Ragdoll& r, int t, b3dop::BodySettings::
 	const Box3DMirrorMap::Ref res = myState.mirror.tryEmplace( key );
 	Box3DBodyMirror* entry = res.entry;
 	entry->props = bodyProps;
-	entry->volume = plan.shapes.totalVolume;
+	entry->shapes.volume = plan.shapes.totalVolume;
 	b3dop::BodySettings b = myNode;
 	b.type = want;
 	b.props = bodyProps;
@@ -796,7 +796,7 @@ Box3DBodyMirror* AgentScan::createBody( Ragdoll& r, int t, b3dop::BodySettings::
 	entry->setPose( plan.pose );
 	entry->handle = h;
 	entry->type = want;
-	entry->agentBody = true;
+	entry->kind = Box3DBodyKind::AgentTransform;
 	entry->agentFreshStamp = r.restored ? 0 : myState.syncStamp;
 	b3dop::xformPoint( rest.world[ti].data(), rest.pivots[ti].data(), entry->pivot );
 	b3dop::copy4( entry->restRot, rest.frames[ti].rot.data() );
@@ -914,10 +914,10 @@ void syncAgentBodies( Box3DSharedState& st, Box3DObjectSync& os, int objectId, c
 	AgentScan scan( st, os, objectId, gdp, a, node, c );
 	for ( const Box3DPointSlot& s : slots )
 	{
-		if ( !s.agent )
+		if ( !s.agent() )
 			continue;
 		os.anyAgents = true;
-		if ( s.agentRagdoll )
+		if ( s.kind == Box3DPointKind::AgentRagdoll )
 			scan.syncRagdoll( s );
 		else
 			scan.noteNotRagdoll( s );
@@ -1238,7 +1238,7 @@ void writeAgentArrays( Box3DSharedState& st, SIM_ObjectArray& objects )
 				box3dAbsoluteToRest( e->restRot, e->rot, q );
 				for ( size_t k = 0; k < 4; ++k )
 					orient( static_cast<exint>( 4 * i + k ) ) = q[k];
-				mass( static_cast<exint>( i ) ) = effectiveMass( e->props, e->volume );
+				mass( static_cast<exint>( i ) ) = effectiveMass( e->props, e->shapes.volume );
 			}
 			const GA_Offset off = static_cast<GA_Offset>( r.pointOff );
 			pivotH.set( off, pivot );

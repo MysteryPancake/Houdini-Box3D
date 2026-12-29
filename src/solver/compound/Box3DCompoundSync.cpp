@@ -119,14 +119,15 @@ namespace
 bool eligible( const Box3DBodyMirror& e )
 {
 	const b3dop::BodyProps& p = e.props;
-	return e.handle && !e.wholeObject && e.dynamic() && !e.animated && !e.shapeless && !e.meshShapes && p.enabled;
+	return e.handle && !e.wholeObject() && e.dynamic() && !e.animated() && !e.shapes.missing &&
+		   !e.shapes.staticOnly() && p.enabled;
 }
 
 bool holds( const Box3DBodyMirror& e )
 {
 	using Type = b3dop::BodySettings::Type;
-	return e.handle && !e.wholeObject && !e.agentBody && e.props.enabled &&
-		   ( e.type == Type::Static || ( e.type == Type::Kinematic && e.animated ) );
+	return e.handle && !e.wholeObject() && !e.agentTransform() && e.props.enabled &&
+		   ( e.type == Type::Static || ( e.type == Type::Kinematic && e.animated() ) );
 }
 
 uint64_t keyOf( const Box3DBodyMirror& e )
@@ -197,7 +198,7 @@ void releasePiece( b3dop::Box3DWorld& w, const Box3DCompoundMember& m, const Pos
 	Box3DBodyMirror& e = *m.entry;
 	if ( e.props.enabled )
 		w.setEnabled( m.body, true );
-	if ( e.glueEdited )
+	if ( e.glued.state == Box3DGluedPiece::State::Edited )
 	{
 		w.setVelocity( m.body, e.lin, e.ang );
 	}
@@ -218,8 +219,7 @@ void releasePiece( b3dop::Box3DWorld& w, const Box3DCompoundMember& m, const Pos
 			w.sleep( m.body );
 		}
 	}
-	e.inCompound = false;
-	e.glueEdited = false;
+	e.glued.state = Box3DGluedPiece::State::Free;
 }
 
 // The component with the most pieces (the lowest number on a tie), -1 if there
@@ -355,7 +355,8 @@ bool resolveMembers( Box3DSharedState& st, Box3DCompound& c )
 			continue;
 		}
 		m.entry = e;
-		if ( e->glueEdited || !eligible( *e ) || e->shapeSig != m.shapeSig || !( e->props == m.props ) )
+		if ( e->glued.state == Box3DGluedPiece::State::Edited || !eligible( *e ) || e->shapes.sig != m.shapeSig ||
+			 !( e->props == m.props ) )
 			changed = true;
 	}
 	return changed;
@@ -499,7 +500,7 @@ bool readMergePiece( const b3dop::Box3DWorld& w, Box3DBodyMirror& e, const Pose&
 	std::copy( off, off + 3, m.inertiaOff );
 	m.mass = mass;
 	m.props = e.props;
-	m.shapeSig = e.shapeSig;
+	m.shapeSig = e.shapes.sig;
 
 	const double centre3[3] = { centre[0], centre[1], centre[2] };
 	double c3[3];
@@ -615,11 +616,10 @@ void parkPieces( Box3DSharedState& st, std::unique_ptr<Box3DCompound> c )
 		w.setEnabled( m.body, false );
 		// Parked where it is: from now on it is brought up to date only when read.
 		w.setLazyPose( m.body, true );
-		m.entry->inCompound = true;
-		m.entry->glueEdited = false;
-		if ( st.options.compoundIds && !m.entry->compoundListed )
+		m.entry->glued.state = Box3DGluedPiece::State::Parked;
+		if ( st.options.compoundIds && !m.entry->glued.idListed )
 		{
-			m.entry->compoundListed = true;
+			m.entry->glued.idListed = true;
 			st.compound.idKeys.push_back( m.key );
 		}
 		st.compound.placeOf[m.body] = { raw, static_cast<int>( i ) };
@@ -640,7 +640,7 @@ void queueCompoundIds( Box3DSharedState& st )
 		w.flags = Box3DPointWrite::kCompound;
 		w.compoundId = id;
 		st.pointWrites.push_back( w );
-		entry.compoundShown = id;
+		entry.glued.idShown = id;
 	};
 	for ( const std::unique_ptr<Box3DCompound>& c : st.compound.list )
 	{
@@ -651,11 +651,11 @@ void queueCompoundIds( Box3DSharedState& st )
 		const int id = static_cast<int>( lowest );
 		for ( const Box3DCompoundMember& m : c->members )
 		{
-			if ( !m.entry || m.entry->compoundShown == id )
+			if ( !m.entry || m.entry->glued.idShown == id )
 				continue;
-			if ( !m.entry->compoundListed )
+			if ( !m.entry->glued.idListed )
 			{
-				m.entry->compoundListed = true;
+				m.entry->glued.idListed = true;
 				st.compound.idKeys.push_back( m.key );
 			}
 			queue( *m.entry, id );
@@ -668,14 +668,14 @@ void queueCompoundIds( Box3DSharedState& st )
 		Box3DBodyMirror* entry = st.mirror.find( key );
 		if ( !entry )
 			continue;
-		if ( entry->inCompound )
+		if ( entry->inCompound() )
 		{
 			st.compound.idKeys[kept++] = key;
 			continue;
 		}
-		if ( entry->compoundShown != -1 )
+		if ( entry->glued.idShown != -1 )
 			queue( *entry, -1 );
-		entry->compoundListed = false;
+		entry->glued.idListed = false;
 	}
 	st.compound.idKeys.resize( kept );
 }

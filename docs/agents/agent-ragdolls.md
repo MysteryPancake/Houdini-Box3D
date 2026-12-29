@@ -11,7 +11,7 @@ rules: [CLAUDE.md](../../CLAUDE.md).
 * A point whose primitive is a `GU_Agent` (`isAgentPrim`, checked only when the geometry has agents:
   `hasAgentPrims`; `Box3DPointSlot::agent`, set in `readSlot`) gets no body of its own, like a point of an unpacked
   primitive, as Bullet makes none, and an object with one never skips its scan (`Box3DObjectSync::anyAgents`). It is a
-  ragdoll agent when its `active_agent` int array has elements (`isRagdollAgent`, `Box3DPointSlot::agentRagdoll`);
+  ragdoll agent when its `active_agent` int array has elements (`isRagdollAgent`, `Box3DPointKind::AgentRagdoll`);
   one that is not gets no bodies at all, and its name goes in `Box3DObjectSync::agentsNotRagdoll`.
 * `syncAgentBodies` runs after the apply pass of `syncObject`. For each ragdoll agent it takes the first collision layer's
   shape bindings (`GU_AgentLayer::ShapeBinding`, one body per transform that has one) and makes the body once: a hull of
@@ -37,7 +37,7 @@ rules: [CLAUDE.md](../../CLAUDE.md).
   object's maps. The transforms' world matrices, the shapes'
   geometry and the point's body properties are read only when a body is made or followed (a kinematic one), and the
   agents' records (`Box3DObjectSync::agents`) keep their storage from one scan to the next.
-* Bodies are mirror entries with `agentBody` set, no point (`pointOff` -1) and the id `kAgentIdBase + point id *
+* Bodies are mirror entries of kind `Box3DBodyKind::AgentTransform`, no point (`pointOff` -1) and the id `kAgentIdBase + point id *
   kAgentTransforms + transform` in the object's key space. Each scan stamps them, so they go when their agent does, and
   retypes a body when its `active_agent` element flips. A 0 is a transform that follows the animation: a kinematic
   body (`followAnimation`) driven each scan to where the agent's pose has its shape now

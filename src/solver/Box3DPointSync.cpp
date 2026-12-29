@@ -280,18 +280,14 @@ namespace
 // What the body was built from, into its mirror entry.
 void storePlan( Box3DBodyMirror& m, const ShapePlan& plan )
 {
-	m.shapeSig = plan.sig;
-	m.volume = plan.shapes().totalVolume;
-	// Shapes that depend on the body being static (mesh, plane) rebuild when it
-	// changes.
-	m.concave = plan.type == b3dop::ShapeType::Concave || plan.type == b3dop::ShapeType::Compound ||
-				plan.type == b3dop::ShapeType::Plane;
-	m.plane = plan.type == b3dop::ShapeType::Plane;
-	m.plannedStatic = plan.plannedStatic;
-	m.meshShapes = plan.shapes().mesh;
-	m.compound = plan.shapes().compound;
-	m.autoScale = plan.autoScale;
-	b3dop::copy3( m.sizeKey, plan.sizeKey );
+	Box3DShapeRecord& r = m.shapes;
+	r.sig = plan.sig;
+	r.volume = plan.shapes().totalVolume;
+	r.type = plan.type;
+	r.form = plan.shapes().form;
+	r.forStatic = plan.plannedStatic;
+	r.followScale = plan.autoScale;
+	b3dop::copy3( r.sizeKey, plan.sizeKey );
 }
 
 // A new packed body's rest (docs/agents/bodies.md, "Rest transform"): the
@@ -425,7 +421,7 @@ void computeRestInit( const ScanContext& ctx, const Box3DPointSlot& s, const Pac
 	r.hasRest = false;
 	r.writeRest = false;
 	r.repose = false;
-	if ( !s.packed || !pk.prim )
+	if ( !s.packed() || !pk.prim )
 		return;
 	const PointAttrs& a = ctx.a;
 	float since[4] = { 0.0f, 0.0f, 0.0f, 1.0f };
@@ -516,7 +512,7 @@ const char* const kPieceRepeatsBodyNote =
 // Create the body for slot `s` (settings `p`), its shapes and initial velocity.
 // `entry` becomes the body's user data and records what it was built from.
 // Returns 0 on failure.
-b3dop::BodyHandle addPointBody( ScanContext& ctx, const Box3DPointSlot& s, const ShapePlan& plan, bool animated,
+b3dop::BodyHandle addPointBody( ScanContext& ctx, const Box3DPointSlot& s, const ShapePlan& plan,
 								const b3dop::BodyProps& p, Box3DBodyMirror& entry, std::string& fallbackNote )
 {
 	b3dop::Box3DWorld& world = ctx.world;
@@ -526,19 +522,19 @@ b3dop::BodyHandle addPointBody( ScanContext& ctx, const Box3DPointSlot& s, const
 	else if ( pieceRepeatsBody( plan.shapes(), p ) )
 		fallbackNote = kPieceRepeatsBodyNote;
 	entry.props = p;
-	entry.shapeless = ( plan.type == b3dop::ShapeType::None );
-	entry.animated = animated;
+	entry.shapes.missing = ( plan.type == b3dop::ShapeType::None );
+	entry.follows = s.follows;
 	storePlan( entry, plan );
 
 	b3dop::BodySettings b = ctx.node;
-	b.type = wantedType( ctx.node, s.active, animated, entry.shapeless );
+	b.type = wantedType( ctx.node, s.active, s.animated(), entry.shapes.missing );
 	b.props = p;
 	b.props.density = boxDensity( p, plan.shapes().totalVolume );
 	b.startAwake = startAwakeFor( ctx.node, ctx.a, s.off );
 	entry.awake = b.startAwake;
 
 	// Animated bodies follow their point instead of starting with its velocity.
-	return createBodyWithShapes( world, b, st, plan.shapes(), entry.shapeless, p, !animated, entry );
+	return createBodyWithShapes( world, b, st, plan.shapes(), entry.shapes.missing, p, !s.animated(), entry );
 }
 
 // Rebuild a body's shapes from current attributes (deforming,
@@ -552,7 +548,7 @@ bool rebuildPointShapes( ScanContext& ctx, const Box3DPointSlot& s, const ShapeP
 	noShape = false;
 	if ( plan.shapes().note )
 		note = plan.shapes().note;
-	if ( !force && plan.sig == entry.shapeSig )
+	if ( !force && plan.sig == entry.shapes.sig )
 	{
 		storePlan( entry, plan ); // same shapes; refresh the size key
 		return false;
@@ -562,7 +558,7 @@ bool rebuildPointShapes( ScanContext& ctx, const Box3DPointSlot& s, const ShapeP
 	world.setMeshesChange( s.deforming ); // before the old shapes go: a new mesh can keep their tree
 	world.destroyShapes( h );
 	storePlan( entry, plan );
-	entry.shapeless = true;
+	entry.shapes.missing = true;
 	if ( plan.type != b3dop::ShapeType::None )
 	{
 		b3dop::BodySettings b = ctx.node;
@@ -570,7 +566,7 @@ bool rebuildPointShapes( ScanContext& ctx, const Box3DPointSlot& s, const ShapeP
 		b.props = p;
 		b.props.density = boxDensity( p, plan.shapes().totalVolume );
 		if ( addAllShapes( world, h, b, plan.shapes() ) )
-			entry.shapeless = false;
+			entry.shapes.missing = false;
 		else
 			noShape = true;
 	}
@@ -596,9 +592,9 @@ void queuePointWrite( Box3DSharedState& st, Box3DBodyMirror& m, unsigned flags, 
 // The point's packed primitive, as pass 1 read it, for the write-back.
 void storePacked( Box3DBodyMirror& m, const Box3DPointSlot& s )
 {
-	m.packed = s.packed;
+	m.packed = s.packed();
 	m.primOff = s.primOff;
-	if ( s.packed )
+	if ( s.packed() )
 	{
 		m.mirrored = b3dop::matrixDeterminant( s.m3 ) < 0.0;
 		std::copy( s.rowScale, s.rowScale + 3, m.rowScale );
@@ -617,8 +613,7 @@ bool hasVelocity( const Box3DBodyPose& pose )
 // animated target or an external edit of its pose. Adds to `writes` the point
 // attributes to write after the step.
 void updateExistingBody( ScanContext& ctx, Box3DSharedState& st, Box3DPointSlot& s, Box3DBodyMirror& entry,
-						 bool animated, bool checkProps, SlotPlans& plans, SyncCounts& c, unsigned& writes,
-						 bool& anyDriven )
+						 bool checkProps, SlotPlans& plans, SyncCounts& c, unsigned& writes, bool& anyDriven )
 {
 	b3dop::Box3DWorld& world = ctx.world;
 	const PointAttrs& a = ctx.a;
@@ -637,10 +632,11 @@ void updateExistingBody( ScanContext& ctx, Box3DSharedState& st, Box3DPointSlot&
 		b3dop::BodyProps p = s.props >= 0 ? plans.props[static_cast<size_t>( s.props )] : ctx.props( off );
 		bool shapesRebuilt = false;
 		// A baked compound holds its surfaces: a changed one makes it again.
-		const bool surfaceRebuild = !rebuild && entry.compound && compoundSurfaceChanged( p, entry.props );
+		const bool surfaceRebuild =
+			!rebuild && entry.shapes.bakedCompound() && compoundSurfaceChanged( p, entry.props );
 		// A `deforming` body that was moved, not driven: made again even with the same shapes, which wakes what
 		// touched it where it was.
-		const bool movedDeforming = s.deforming && !animated && placeDiffers( s.cur, entry );
+		const bool movedDeforming = s.deforming && !s.animated() && placeDiffers( s.cur, entry );
 		if ( rebuild || surfaceRebuild )
 		{
 			std::string note;
@@ -682,21 +678,20 @@ void updateExistingBody( ScanContext& ctx, Box3DSharedState& st, Box3DPointSlot&
 
 	// Did `active` / `animated` flip? A body with a mesh stays static (its
 	// shapes are rebuilt as hulls first, in pass 1's rebuild).
-	const b3dop::BodySettings::Type wantType = entry.meshShapes
-												   ? b3dop::BodySettings::Type::Static
-												   : wantedType( ctx.node, s.active, animated, entry.shapeless );
+	const b3dop::BodySettings::Type wantType =
+		entry.shapes.staticOnly() ? b3dop::BodySettings::Type::Static
+								  : wantedType( ctx.node, s.active, s.animated(), entry.shapes.missing );
 	const bool retyped = retypeBody( world, entry, wantType );
 	if ( retyped )
 		++c.retyped;
-	if ( animated != entry.animated || s.deformDriven != entry.deformDriven )
+	if ( s.follows != entry.follows )
 		writes |= Box3DPointWrite::kWasAnimated;
-	if ( animated && !entry.animated && entry.hasRest )
+	if ( s.animated() && !entry.animated() && entry.hasRest )
 		writes |= Box3DPointWrite::kAnchorScale; // before its input's size replaces it
-	entry.animated = animated;
-	entry.deformDriven = s.deformDriven;
+	entry.follows = s.follows;
 
 	const Box3DBodyPose& cur = s.cur;
-	if ( animated && entry.type == b3dop::BodySettings::Type::Kinematic )
+	if ( s.animated() && entry.type == b3dop::BodySettings::Type::Kinematic )
 	{
 		// Follow the point: a new pose becomes this step's target; when it stops,
 		// clear the velocity the target left. A body that was dynamic loses its own,
@@ -727,8 +722,8 @@ void updateExistingBody( ScanContext& ctx, Box3DSharedState& st, Box3DPointSlot&
 		entry.setPose( cur );
 		// A glued piece: its compound is dissolved before the step, the piece
 		// keeping this pose.
-		if ( entry.inCompound )
-			entry.glueEdited = true;
+		if ( entry.inCompound() )
+			entry.glued.state = Box3DGluedPiece::State::Edited;
 		++c.edited;
 	}
 }
@@ -866,6 +861,16 @@ void resolveAutoIds( const GU_Detail* gdp, const PointAttrs& a, Box3DObjectSync&
 	}
 }
 
+Box3DPointKind pointKind( const ScanContext& ctx, GA_Offset off, const PackedInfo& pk )
+{
+	if ( !pk.prim )
+		return ctx.anyPrims && GAisValid( ctx.gdp->pointVertex( off ) ) ? Box3DPointKind::UnpackedPrim
+																		: Box3DPointKind::Loose;
+	if ( !ctx.anyAgentPrims || !isAgentPrim( pk ) )
+		return Box3DPointKind::Packed;
+	return isRagdollAgent( pk, ctx.activeAgent, off ) ? Box3DPointKind::AgentRagdoll : Box3DPointKind::Agent;
+}
+
 // ---- step 2 (parallel): read the points
 // One point as the scan sees it: body id and key, state, packed primitive, and
 // whether it needs shapes built (a new body, or a rebuild: deforming,
@@ -885,14 +890,11 @@ void readSlot( const ScanContext& ctx, int objectId, Box3DPointSlot& s )
 		s.rest.known = false; // restxform changed: split again
 	s.ok = readPointState( ctx.gdp, a, s.off, pk, s.cur, &s.badVelocity, &s.rest );
 	s.active = !a.active.isValid() || a.active.get( s.off ) != 0;
-	s.animated = !s.active && a.animated.isValid() && a.animated.get( s.off ) != 0;
-	s.deformDriven = false;
-	s.staticBody = wantedType( ctx.node, s.active, s.animated, false ) == b3dop::BodySettings::Type::Static;
-	s.packed = pk.prim != nullptr;
-	s.unpackedPrim = !s.packed && ctx.anyPrims && GAisValid( ctx.gdp->pointVertex( s.off ) );
-	s.agent = s.packed && ctx.anyAgentPrims && isAgentPrim( pk );
-	s.agentRagdoll = s.agent && isRagdollAgent( pk, ctx.activeAgent, s.off );
-	if ( s.packed )
+	const bool animated = !s.active && a.animated.isValid() && a.animated.get( s.off ) != 0;
+	s.follows = animated ? Box3DFollows::Point : Box3DFollows::Nothing;
+	s.staticBody = wantedType( ctx.node, s.active, animated, false ) == b3dop::BodySettings::Type::Static;
+	s.kind = pointKind( ctx, s.off, pk );
+	if ( s.packed() )
 	{
 		s.primOff = static_cast<int64_t>( pk.primOff );
 		std::copy( pk.m3, pk.m3 + 9, s.m3 );
@@ -901,13 +903,12 @@ void readSlot( const ScanContext& ctx, int objectId, Box3DPointSlot& s )
 
 	s.plan = -1;
 	s.props = -1;
-	s.quiet = false;
-	s.targetSet = false;
+	s.done = Box3DSlotDone::Nothing;
 	s.deforming = a.deforming.isValid() && a.deforming.get( s.off ) != 0;
 	s.refitWanted = a.autofitValid.isValid() && a.autofitValid.get( s.off ) == 0;
 	s.rebuild = false;
 	s.dead = a.dead.isValid() && a.dead.get( s.off ) != 0;
-	if ( !s.ok || s.dead || s.unpackedPrim || s.agent )
+	if ( !s.ok || s.dead || s.bodiless() )
 		return;
 	if ( !s.entry )
 	{
@@ -917,28 +918,28 @@ void readSlot( const ScanContext& ctx, int objectId, Box3DPointSlot& s )
 	{
 		// A static `deforming` piece its source moves is kinematic (kSourceDeformMoved); a mesh or baked compound
 		// cannot be, and a plane stays static (as addBody's).
-		if ( s.deforming && !s.active && !s.animated && !e->meshShapes && !e->compound && !e->plane &&
-			 ctx.sourceState.isValid() && ctx.sourceState.get( s.off ) == kSourceDeformMoved )
+		if ( s.deforming && !s.active && !animated && !e->shapes.staticOnly() &&
+			 e->shapes.type != b3dop::ShapeType::Plane && ctx.sourceState.isValid() &&
+			 ctx.sourceState.get( s.off ) == kSourceDeformMoved )
 		{
-			s.animated = true;
-			s.deformDriven = true;
+			s.follows = Box3DFollows::Source;
 			s.staticBody = false;
 		}
 		s.rebuild = s.deforming || s.refitWanted;
 		// Concave changes shape with the body type (mesh when static, hulls
 		// otherwise).
-		if ( !s.rebuild && e->concave && e->plannedStatic != s.staticBody )
+		if ( !s.rebuild && e->shapes.dependsOnStatic() && e->shapes.forStatic != s.staticBody )
 			s.rebuild = true;
-		if ( !s.rebuild && e->autoScale )
+		if ( !s.rebuild && e->shapes.followScale )
 		{
 			float ps, sc[3];
 			double sk[3];
 			readPscaleScale( a, s.off, ps, sc );
-			s.rebuild = sizeKey( s.packed, s.m3, ps, sc, sk ) && !sameSizeKey( sk, e->sizeKey );
+			s.rebuild = sizeKey( s.packed(), s.m3, ps, sc, sk ) && !sameSizeKey( sk, e->shapes.sizeKey );
 		}
 		// A packed piece that turned mirrored (or back): the row lengths do not
 		// show it, but its hull is built mirrored to match.
-		if ( !s.rebuild && s.packed && e->packed && ( b3dop::matrixDeterminant( s.m3 ) < 0.0 ) != e->mirrored )
+		if ( !s.rebuild && s.packed() && e->packed && ( b3dop::matrixDeterminant( s.m3 ) < 0.0 ) != e->mirrored )
 			s.rebuild = true;
 	}
 }
@@ -971,7 +972,7 @@ std::vector<size_t> slotsNeedingPlans( const SlotList& snaps )
 		snaps.size(),
 		[&]( size_t i ) {
 			const Box3DPointSlot& s = snaps[i];
-			flag[i] = s.ok && !s.unpackedPrim && !s.agent && ( !s.entry ? !s.dead : s.rebuild );
+			flag[i] = s.ok && !s.bodiless() && ( !s.entry ? !s.dead : s.rebuild );
 		},
 		kMinParallelFlags, 1024 );
 	std::vector<size_t> want;
@@ -998,7 +999,7 @@ bool planSlots( ScanContext& ctx, SlotList& snaps, SlotPlans& plans, StepProgres
 			[&]( size_t j ) {
 				Box3DPointSlot& s = snaps[want[c0 + j]];
 				PackedInfo pk;
-				if ( s.packed )
+				if ( s.packed() )
 					pk = ctx.packedInfo( s.off );
 				plans.shapes[c0 + j] = planShapes( ctx, s.off, s.bid, pk, s.staticBody );
 				// Only a new body takes its rest from it.
@@ -1044,12 +1045,13 @@ bool settledSlot( const ScanContext& ctx, const Box3DPointSlot& s, const b3dop::
 	// owner writes here (only its stamp, point index, pose and packed data).
 	if ( !e || e->pointOff != static_cast<int64_t>( s.off ) || e->pointId != s.bid )
 		return false;
-	if ( !e->handle || !s.ok || s.dead || s.unpackedPrim || s.agent || s.badVelocity || s.rebuild || s.deforming ||
-		 s.refitWanted || e->wholeObject )
+	if ( !e->handle || !s.ok || s.dead || s.bodiless() || s.badVelocity || s.rebuild || s.deforming || s.refitWanted ||
+		 e->wholeObject() )
 		return false;
-	const b3dop::BodySettings::Type want =
-		e->meshShapes ? b3dop::BodySettings::Type::Static : wantedType( ctx.node, s.active, s.animated, e->shapeless );
-	if ( e->type != want || e->animated != s.animated || e->deformDriven != s.deformDriven )
+	const b3dop::BodySettings::Type want = e->shapes.staticOnly()
+											   ? b3dop::BodySettings::Type::Static
+											   : wantedType( ctx.node, s.active, s.animated(), e->shapes.missing );
+	if ( e->type != want || e->follows != s.follows )
 		return false;
 	if ( props )
 	{
@@ -1067,7 +1069,7 @@ bool quietSlot( const ScanContext& ctx, const Box3DPointSlot& s, const b3dop::Bo
 	if ( !settledSlot( ctx, s, props ) )
 		return false;
 	const Box3DBodyMirror& e = *s.entry;
-	if ( e.driven || ( s.animated && e.type == b3dop::BodySettings::Type::Kinematic ) )
+	if ( e.driven || ( s.animated() && e.type == b3dop::BodySettings::Type::Kinematic ) )
 		return false;
 	return !poseDiffers( s.cur, e );
 }
@@ -1079,7 +1081,7 @@ bool quietSlot( const ScanContext& ctx, const Box3DPointSlot& s, const b3dop::Bo
 // sets, so it stays with the apply pass. True if done.
 bool driveSlot( const ScanContext& ctx, Box3DPointSlot& s, const b3dop::BodyProps* props )
 {
-	if ( !s.animated || !settledSlot( ctx, s, props ) )
+	if ( !s.animated() || !settledSlot( ctx, s, props ) )
 		return false;
 	Box3DBodyMirror& e = *s.entry;
 	if ( e.type != b3dop::BodySettings::Type::Kinematic )
@@ -1090,13 +1092,15 @@ bool driveSlot( const ScanContext& ctx, Box3DPointSlot& s, const b3dop::BodyProp
 			return false;
 		e.setPose( s.cur );
 		e.driven = true;
-		s.targetSet = true;
+		s.done = Box3DSlotDone::Driven;
+		return true;
 	}
-	else if ( e.driven )
+	if ( e.driven )
 	{
 		ctx.world.clearVelocity( e.handle ); // the target stopped
 		e.driven = false;
 	}
+	s.done = Box3DSlotDone::Settled;
 	return true;
 }
 
@@ -1106,7 +1110,7 @@ void stampQuietSlots( ScanContext& ctx, Box3DObjectSync& os, int objectId, SlotL
 	size_t need = 0;
 	for ( Box3DPointSlot& s : snaps )
 	{
-		const bool wants = s.ok && !s.unpackedPrim && !s.agent && !s.dead && ( !s.entry || s.rebuild || checkProps );
+		const bool wants = s.ok && !s.bodiless() && !s.dead && ( !s.entry || s.rebuild || checkProps );
 		s.props = wants ? static_cast<int32_t>( need++ ) : -1;
 	}
 	plans.props.resize( need );
@@ -1122,7 +1126,9 @@ void stampQuietSlots( ScanContext& ctx, Box3DObjectSync& os, int objectId, SlotL
 			// With settings to compare they must have been read for this point.
 			if ( checkProps && !p && s.entry )
 				return;
-			if ( !quietSlot( ctx, s, p ) && !driveSlot( ctx, s, p ) )
+			if ( quietSlot( ctx, s, p ) )
+				s.done = Box3DSlotDone::Settled;
+			else if ( !driveSlot( ctx, s, p ) )
 				return;
 			Box3DBodyMirror& e = *s.entry;
 			// pointOff and pointId already are this point's (it owns the entry).
@@ -1131,7 +1137,6 @@ void stampQuietSlots( ScanContext& ctx, Box3DObjectSync& os, int objectId, SlotL
 			e.stamp = stamp;
 			e.sync = &os;
 			storePacked( e, s );
-			s.quiet = true;
 		},
 		ctx.anyPrims ? minParallelReadPacked() : minParallelReadPlain() );
 }
@@ -1317,23 +1322,21 @@ private:
 	}
 
 	// A point with no body yet: build it from its plan. False if that failed.
-	bool addBody( Box3DPointSlot& s, Box3DBodyMirror& entry, bool animated, unsigned& writes )
+	bool addBody( Box3DPointSlot& s, Box3DBodyMirror& entry, unsigned& writes )
 	{
 		const b3dop::BodyProps p = s.props >= 0 ? myPlans.props[static_cast<size_t>( s.props )] : myCtx.props( s.off );
 		std::string fallbackNote;
 		const ShapePlan plan = takePlan( myCtx, s, myPlans );
 		// As readSlot's for a body that exists: in a world made anew, a static `deforming` piece its source moved
 		// (kSourceDeformMoved) is kinematic from the start. Not a mesh, baked compound or plane, which stay static.
-		if ( s.deforming && !s.active && !animated && !plan.shapes().mesh && !plan.shapes().compound &&
+		if ( s.deforming && !s.active && !s.animated() && plan.shapes().form == b3dop::ShapeForm::Movable &&
 			 plan.type != b3dop::ShapeType::Plane && myCtx.sourceState.isValid() &&
 			 myCtx.sourceState.get( s.off ) == kSourceDeformMoved )
 		{
-			animated = s.animated = true;
-			s.deformDriven = true;
+			s.follows = Box3DFollows::Source;
 			s.staticBody = false;
 		}
-		entry.deformDriven = s.deformDriven;
-		const b3dop::BodyHandle handle = addPointBody( myCtx, s, plan, animated, p, entry, fallbackNote );
+		const b3dop::BodyHandle handle = addPointBody( myCtx, s, plan, p, entry, fallbackNote );
 		if ( !handle )
 		{
 			mySt.diagnostics.add( Warning::PointNoBody );
@@ -1342,11 +1345,11 @@ private:
 		if ( !fallbackNote.empty() )
 			mySt.diagnostics.addNamed( Warning::PointFallback, fallbackNote );
 		entry.setPose( s.cur );
-		entry.type = wantedType( myCtx.node, s.active, animated, entry.shapeless );
+		entry.type = wantedType( myCtx.node, s.active, s.animated(), entry.shapes.missing );
 		entry.handle = handle;
 		entry.driven = false;
 		const bool was = myCtx.wasAnimated.isValid() && myCtx.wasAnimated.get( s.off ) != 0;
-		if ( ( animated && !s.deformDriven ) != was )
+		if ( ( s.follows == Box3DFollows::Point ) != was )
 			writes |= Box3DPointWrite::kWasAnimated;
 		if ( p.computeMass )
 			writes |= Box3DPointWrite::kMass;
@@ -1367,7 +1370,7 @@ private:
 		}
 		else
 		{
-			const PackedInfo pk = s.packed ? myCtx.packedInfo( s.off ) : PackedInfo();
+			const PackedInfo pk = s.packed() ? myCtx.packedInfo( s.off ) : PackedInfo();
 			computeRestInit( myCtx, s, pk, local );
 		}
 		if ( r->repose )
@@ -1420,17 +1423,17 @@ private:
 
 		// A polygon's (or other unpacked primitive's) point: no body. Not stamped,
 		// so a body it had is removed. Counted by syncObject.
-		if ( s.unpackedPrim || s.agent )
+		if ( s.bodiless() )
 		{
 			s.entry = nullptr;
 			return;
 		}
 
-		if ( s.quiet )
+		if ( s.done != Box3DSlotDone::Nothing )
 		{ // stamped (and its target set) by stampQuietSlots
 			++mySt.stampedCount;
 			++stamped;
-			if ( s.targetSet )
+			if ( s.done == Box3DSlotDone::Driven )
 			{
 				++myC.edited;
 				anyDriven = true;
@@ -1479,7 +1482,7 @@ private:
 
 		RestInit restLocal;
 		const RestInit* restInit = ref.fresh ? &restFor( s, restLocal ) : nullptr;
-		if ( ref.fresh && !addBody( s, *entry, s.animated, writes ) )
+		if ( ref.fresh && !addBody( s, *entry, writes ) )
 		{
 			dropFresh( ref, s );
 			return;
@@ -1490,7 +1493,7 @@ private:
 
 		stampEntry( s, *entry );
 		if ( !ref.fresh )
-			updateExistingBody( myCtx, mySt, s, *entry, s.animated, myCheckProps, myPlans, myC, writes, anyDriven );
+			updateExistingBody( myCtx, mySt, s, *entry, myCheckProps, myPlans, myC, writes, anyDriven );
 		// A static piece's `v` / `w` are zeroed. Not those of a piece held static for
 		// want of a shape.
 		if ( s.staticBody && hasVelocity( *entry ) )
@@ -1498,7 +1501,7 @@ private:
 
 		if ( writes )
 		{
-			queuePointWrite( mySt, *entry, writes, effectiveMass( entry->props, entry->volume ) );
+			queuePointWrite( mySt, *entry, writes, effectiveMass( entry->props, entry->shapes.volume ) );
 			if ( writes & Box3DPointWrite::kRest )
 			{
 				Box3DPointWrite& w = mySt.pointWrites.back();
@@ -1626,8 +1629,8 @@ void syncObject( Box3DSharedState& st, const SIM_Object& obj, SyncCounts& c, Ste
 		bool anyPacked = false;
 		for ( const Box3DPointSlot& s : snaps )
 		{
-			unpacked += s.unpackedPrim ? 1 : 0;
-			anyPacked = anyPacked || s.packed;
+			unpacked += s.kind == Box3DPointKind::UnpackedPrim ? 1 : 0;
+			anyPacked = anyPacked || s.packed();
 		}
 		if ( unpacked > 0 && !anyPacked )
 		{

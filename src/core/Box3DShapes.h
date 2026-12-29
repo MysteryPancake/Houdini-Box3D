@@ -39,6 +39,14 @@ enum class ShapeType : int
 	Compound = 8,
 };
 
+// What a body's shapes let it be.
+enum class ShapeForm : uint8_t
+{
+	Movable,	   // hulls and primitives: any body type
+	StaticOnly,	   // a triangle mesh or a ground: the body stays static until they are rebuilt
+	BakedCompound, // static only too, all in one baked compound, whose surfaces are fixed: a change rebuilds it
+};
+
 // The types that take their hulls from the packed geometry's pieces.
 inline bool isHullGeometryType( ShapeType t )
 {

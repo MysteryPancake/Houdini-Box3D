@@ -36,7 +36,7 @@ its state in the object's `Position` data instead of point attributes.
     `computeinertialtensor` on and `computeinertialtensortype` at Use Bounding Box (index 1, or a token containing
     "box" / "bound"), the inertia is that of a solid box with the mass and the geometry's object-space bounding box
     (`BodyProps::boundsInertia`, applied in `applyBodyMass`; the extents are measured again only when the geometry or
-    its transform changes, `Box3DBodyMirror::boundsKey`); the scale still applies. `computeinertialtensor` off keeps
+    its transform changes, `Box3DWholeObjectCache::boundsKey`); the scale still applies. `computeinertialtensor` off keeps
     the computed inertia (the RBD Bullet Solver reads neither the toggle nor the type, so its inertia does not change
     with them; the solver's Bounding Box Inertia gives the shapes Bullet's box inertia,
     [body-features.md](body-features.md); `rbd_object_inertia_bullet`). The node has no tensor parameter. Glue options
@@ -47,7 +47,7 @@ its state in the object's `Position` data instead of point attributes.
     object-space points. Each falls back to the next, the last to the bounding box centre, because Houdini's solvers
     fill `p` in themselves and it is (0, 0, 0) until then (the body would otherwise spin about the world origin, away
     from the shape; `bullet_rbd_box_settle`, `bullet_rbd_pivot`). Recomputed only when the geometry or its transform
-    changes (`Box3DBodyMirror::pivotKey`). `computecom` off: `p`, read through
+    changes (`Box3DWholeObjectCache::pivotKey`). `computecom` off: `p`, read through
     `getPivot`.
   * `SolverParms` (`ActiveValue`, Create Active Object): off makes the body static (`rbdObjectSetup`), as `active = 0`
     does on a point. Read every step, so toggling retypes the body. In practice Houdini does not give the solver an
@@ -65,7 +65,7 @@ its state in the object's `Position` data instead of point attributes.
     Data's defaults. Houdini's RBD Object defaults match Box3D Data's (`nodeBodyDefaults`: density 1000 with Compute
     Mass, so a 1 m box is 1000 kg; friction 1; bounce 0.5; a convex hull). Body type is the node's, or static with
     Create Active Object off (no `animated`).
-* Mirror: one entry, key `makeBodyKey(objectId, kWholeObjectId = -1)`, `wholeObject = true`, `pivot`, no point
+* Mirror: one entry, key `makeBodyKey(objectId, kWholeObjectId = -1)`, `Box3DBodyKind::WholeObject`, `pivot`, no point
   (`pointOff` -1, `pointIndex` -1 in Impacts).
   `Box3DObjectSync::wholeObject` makes aging and point `force` / `torque` skip the object; Force DOPs still apply.
   Joint anchors name the object (Anchors: an object with one body).

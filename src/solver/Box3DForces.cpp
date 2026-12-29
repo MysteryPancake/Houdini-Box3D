@@ -618,7 +618,7 @@ bool applyPointForcesParallel( Box3DSharedState& st, const SIM_Solver* solver, B
 			if ( !pointForces.empty() && cursor.find( static_cast<GA_Offset>( e->pointOff ) ) )
 				continue;
 			e->pointForced = false;
-			if ( e->handle && e->dynamic() && !e->inCompound )
+			if ( e->handle && e->dynamic() && !e->inCompound() )
 				world.wake( e->handle );
 		}
 	}
@@ -636,7 +636,7 @@ bool applyPointForcesParallel( Box3DSharedState& st, const SIM_Solver* solver, B
 				pointForces.empty() ? nullptr : cursor.find( static_cast<GA_Offset>( e->pointOff ) );
 			if ( own && e->handle && e->dynamic() && e->props.enabled && world.isAwake( e->handle ) )
 			{
-				e->pointForced = !e->inCompound;
+				e->pointForced = !e->inCompound();
 				const float f[3] = { own->force.x(), own->force.y(), own->force.z() };
 				const float t[3] = { own->torque.x(), own->torque.y(), own->torque.z() };
 				if ( !b3dop::finite3( f ) || !b3dop::finite3( t ) )
@@ -671,11 +671,11 @@ bool buildForceJob( Box3DSharedState& st, const Box3DObjectSync& os, Box3DBodyMi
 	job.body = &e;
 	// A piece of a compound (Box3DCompoundSync.h) is parked: its state is read
 	// from the compound.
-	const bool piece = e.inCompound;
+	const bool piece = e.inCompound();
 	// Drag and wind: a compound's pieces are parked and the compound has no
 	// point: its combined drag and wind are applied to it
 	// (applyCompoundDrag, applyCompoundWind), not theirs.
-	if ( !piece && !os.motion.empty() && !e.wholeObject )
+	if ( !piece && !os.motion.empty() && !e.wholeObject() )
 	{
 		const Box3DMotionEntry* m = os.motion.find( e.pointOff );
 		if ( m && m->params.hasDrag() )
@@ -694,7 +694,7 @@ bool buildForceJob( Box3DSharedState& st, const Box3DObjectSync& os, Box3DBodyMi
 	if ( own )
 	{
 		addPointForce( *own, job.force, job.torque );
-		e.pointForced = !e.inCompound;
+		e.pointForced = !e.inCompound();
 	}
 	return true;
 }
@@ -715,7 +715,7 @@ void readForceJobs( Box3DSharedState& st, Box3DObjectSync& os, const std::vector
 		if ( e->pointForced && !own )
 		{
 			e->pointForced = false;
-			if ( e->handle && e->dynamic() && !e->inCompound )
+			if ( e->handle && e->dynamic() && !e->inCompound() )
 				st.world.wake( e->handle );
 		}
 		if ( !e->handle || !e->dynamic() || !e->props.enabled )
@@ -884,7 +884,7 @@ void applySharedJobs( Box3DSharedState& st, std::vector<ForceJob>& jobs, bool wa
 			++stats.nonFinite;
 		if ( p != Prep::Ready )
 			continue;
-		if ( job.body->inCompound )
+		if ( job.body->inCompound() )
 		{
 			anyPiece = true;
 			redirectToCompound( st, job );
@@ -915,8 +915,9 @@ void applySharedJobs( Box3DSharedState& st, std::vector<ForceJob>& jobs, bool wa
 void applyJobs( Box3DSharedState& st, std::vector<ForceJob>& jobs, bool wake, ForceStats& stats )
 {
 	const bool threaded = !wake && jobs.size() >= minParallelForces();
-	const bool shared = !st.motion.accelSlots.empty() ||
-						std::any_of( jobs.begin(), jobs.end(), []( const ForceJob& j ) { return j.body->inCompound; } );
+	const bool shared =
+		!st.motion.accelSlots.empty() ||
+		std::any_of( jobs.begin(), jobs.end(), []( const ForceJob& j ) { return j.body->inCompound(); } );
 	if ( shared )
 		applySharedJobs( st, jobs, wake, threaded, stats );
 	else

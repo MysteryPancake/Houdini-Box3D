@@ -43,8 +43,8 @@ holds the group (`holds`: a static or animated piece, below). Otherwise the whol
   (`destroyShapeRanges`, the fork's `b3DestroyShapes`), and the body takes the velocity of the rest,
   `v + w x (new centre - old centre)`, so the contacts of the pieces that stay survive. The pieces that left may form
   new compounds.
-* A compound is dissolved whole when a piece is removed, rebuilt, changed (`shapeSig`, `props`) or edited by another
-  node (`glueEdited`, set where the sync sees the edit), when its group gains a piece, or when less than half of it
+* A compound is dissolved whole when a piece is removed, rebuilt, changed (`shapes.sig`, `props`) or edited by another
+  node (`Box3DGluedPiece::State::Edited`, set where the sync sees the edit), when its group gains a piece, or when less than half of it
   stays together. Its pieces are enabled where it left them.
 * A contact is given to a piece by its shape: `shapeMembers` (`memberOfHit`: shape key -> member, sorted, made when
   first needed and again when the body's shape count changes or a key is missing; `shrink` clears it).
@@ -100,7 +100,7 @@ copies a joint that is not a bond onto the compound's body, its local frames mov
 ## Step and write-back
 
 * After the step `expandCompoundMoves` adds a move event per piece (compound pose * offset, velocity `pieceVelocity`
-  kept on the entry as `glueLin` / `glueAng`), so the write-back is the usual one.
+  kept on the entry as `glued.lin` / `glued.ang`), so the write-back is the usual one.
 * A bond inside a compound (`Box3DJointEntry::inCompound`, set by `markCompoundBonds`) writes force, torque, distance
   and angle as zero once and `impact` when it changed. Its anchors are kept in the compound's space
   (`compoundBondReady`), so its live frames never read the parked bodies
@@ -115,5 +115,5 @@ copies a joint that is not a bond onto the compound's body, its local frames mov
   `glue_compound_guide`).
 * `compound_id` (`queueCompoundIds`, with the solver's Write Compound IDs on): each member's point shows the lowest
   point id in its compound, queued as a point write before `writePointAttrs` (`Box3DPointWrite::kCompound`; the
-  attribute defaults to -1) and set back to -1 when the piece leaves (`compoundShown` on the entry, `compound.idKeys`
+  attribute defaults to -1) and set back to -1 when the piece leaves (`glued.idShown` on the entry, `compound.idKeys`
   the pieces showing one).

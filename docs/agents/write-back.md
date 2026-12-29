@@ -13,7 +13,7 @@ body's attributes and mirror, `writePacked` for its packed transform).
    and its velocities (a body falling asleep appears once more, with zero velocity). Live dynamic entries become
    items, and animated ones whose velocity differs from their mirror's (`velocityOnly`: `v` / `w` and the mirror's,
    never the pose, which their point holds). Items point at their move event rather than copying it; `awake` changes are noted. A compound's piece takes
-   its compound's velocity (`glueLin` / `glueAng`). Items are grouped per object.
+   its compound's velocity (`glued.lin` / `glued.ang`). Items are grouped per object.
 1. `box3dWritableGeometry`: a plain `SIM_Geometry` (RBD Packed Object) is replaced once by a `SIM_GeometryCopy`
    (`SIM_DATA_RETURN_EXISTING | SIM_DATA_ADOPT_EXISTING_ON_DELETE`).
 2. `ensureResultAttribs` creates `v`, `w`, `orient` (a new `orient` is set to identity).

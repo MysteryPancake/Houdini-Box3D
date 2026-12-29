@@ -31,8 +31,10 @@ authoritative. Snapshotting the world into the DOP cache is too slow, so don't.
 
 `Box3DBodyMirror` (per body): the last pose / velocity given to or read from Box3D (to detect edits by other nodes),
 `type` (`dynamic()` derives from it), `handle`, the point (`pointOff`, `pointId`, `pointIndex`, `objectId`), `stamp`,
-the packed primitive and its 3x3, and what the body was built from (`props`, `volume`, `shapeSig`, `shapeless`,
-`autoScale`, `sizeKey`, `animated`, `driven`, `sleeping`). Box3D's body user data points at the entry, so entries live
+the packed primitive and its 3x3, and what the body was built from (`props`, `shapes`). States that exclude each other
+are enums: `kind` (a piece, a whole object, an agent's transform), `follows` (nothing, its point, its source SOP);
+small structs group the rest: `glued` (`Box3DGluedPiece`: its part in a compound), `shapes` (`Box3DShapeRecord`: what
+its shapes were built from and whether they hold it static), `wholeCache` (whole objects only). Box3D's body user data points at the entry, so entries live
 in `Box3DMirrorMap`'s slab of fixed-size chunks (never moved; a `std::deque` would give each of these 500-byte entries
 its own heap block), found through a flat key table, and are erased only with their body. A fresh world's
 `reserveMirror` allocates the chunks on the TBB pool, which touches their pages there, and `collectSlots` does the

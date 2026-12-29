@@ -428,7 +428,7 @@ void zeroHeldPieces( Box3DSharedState& st, SIM_ObjectArray& objects )
 	std::vector<Box3DBodyMirror*> moving;
 	for ( Box3DBodyMirror* m : st.pins.held )
 	{
-		if ( m->inCompound || !m->dynamic() )
+		if ( m->inCompound() || !m->dynamic() )
 			continue;
 		bool any = false;
 		for ( int k = 0; k < 3; ++k )

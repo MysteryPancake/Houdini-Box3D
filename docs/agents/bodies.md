@@ -13,11 +13,11 @@ equal to what its body was built with.
   `checkProps` (prop markers changed, none recorded yet, or deforming bodies). Mass settings go through
   `applyBodyMass`, the same as a fresh build.
 * **Shape rebuild** (`rebuildPointShapes`): on `deforming` (every step), `bullet_autofit_valid == 0` (once), a
-  size-key change beyond 1e-4 relative for convex / concave (`autoScale`; packed row lengths or `pscale * scale`), or
+  size-key change beyond 1e-4 relative for convex / concave (`Box3DShapeRecord::followScale`; packed row lengths or `pscale * scale`), or
   a concave body changing between static and not, or a packed piece whose 3x3 turned mirrored or back
   (`mirrored_midsim`). `planShapes` gives a `shapeSignature`; equal means nothing is touched, otherwise shapes are
   replaced on the same body (handle, pose, velocity kept), the mass reapplied and the body woken. No usable shape
-  leaves it `shapeless`, hence static.
+  leaves it without one (`Box3DShapeRecord::missing`), hence static.
 * Editing `bullet_georep`, `bullet_groupconnected`, `bullet_prim*` or the node's shape settings alone does nothing (as
   in Bullet); they apply at creation or a rebuild. After a build with `bullet_autofit_valid = 0` the solver writes 1;
   fitted sizes are not written into `bullet_prim*`.
@@ -29,7 +29,7 @@ equal to what its body was built with.
 
 ## Building shapes (`addPointBody`, `planShapes`, `buildShapes`)
 
-* Unpacked geometry: a point on a primitive that is not packed (`Box3DPointSlot::unpackedPrim`, set in `readSlot`)
+* Unpacked geometry: a point on a primitive that is not packed (`Box3DPointKind::UnpackedPrim`, set in `readSlot`)
   gets no body, and a body it had is removed. An object with such points and no packed point is not simulated at all
   (a warning naming it, with RBD Bullet Solver's wording and severity: `Warning::UnsupportedObject`); with packed
   points too, a warning (`Warning::UnpackedPrimPoints`). Loose points (no vertex) stay bodies, a Box3D extension
@@ -50,10 +50,11 @@ equal to what its body was built with.
   2. Concave on a body that will be static (`Box3DPointSlot::staticBody`): one triangle mesh of the packed polygons
      (`staticMeshPiece`, `innerTriangles`), winding flipped from Houdini's, with a material slot per triangle and a
      mesh shape per filter ([piece-settings.md](piece-settings.md)); static RBD Objects too. The mirror keeps
-     `concave`, `plannedStatic` and `meshShapes`. Becoming static retypes before the rebuild; leaving static rebuilds as
+     the planned type and the body type it was for (`Box3DShapeRecord::dependsOnStatic`, `forStatic`), and what was
+     built (`form`). Becoming static retypes before the rebuild; leaving static rebuilds as
      hulls first, and a body with a mesh is never retyped away from static. No polygons: hulls.
   2b. `compound` (`ShapeType::Compound`) on a static body: the pieces of step 3 become the children of baked compounds
-     (`markCompound` sets `BuiltShapes::compound`, `addCompounds` makes one compound per distinct filter). A moving
+     (`markCompound` sets `BuiltShapes::form` to `BakedCompound`, `addCompounds` makes one compound per distinct filter). A moving
      `compound` is `concave`. Mesh children are in the core API only: the solver builds hulls and primitives.
   3. Convex / concave hulls: `pieceFromPoints` with a `packedHullKey`, `findHull` first, points only on a miss, else a
      fitted box with a note. Convex merges all pieces unless hull-per-connected; concave is one hull per piece, or per

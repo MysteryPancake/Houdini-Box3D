@@ -503,10 +503,10 @@ uint64_t shapesSignature( const b3dop::Box3DWorld& world, const std::vector<Plac
 						 {
 							 const Box3DBodyMirror& e = *placed[i].e;
 							 uint64_t h = b3dop::mixHash( 0x51ed270b1b4d3a5full, static_cast<uint64_t>( e.handle ) );
-							 h = b3dop::mixHash( h, e.shapeSig );
+							 h = b3dop::mixHash( h, e.shapes.sig );
 							 h = b3dop::mixHash( h, static_cast<uint64_t>( world.shapeCount( e.handle ) ) );
 							 h = b3dop::mixHash( h, e.dynamic() ? 1u : 0u );
-							 part[i] = b3dop::hashBytes( h, e.sizeKey, sizeof( e.sizeKey ) );
+							 part[i] = b3dop::hashBytes( h, e.shapes.sizeKey, sizeof( e.shapes.sizeKey ) );
 						 }
 					 },
 					 kMinParallelGuideChunks );

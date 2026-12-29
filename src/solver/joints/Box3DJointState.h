@@ -26,6 +26,16 @@
 #include <utility>
 #include <vector>
 
+// A point / vertex anchor (anchor_id) on a whole object or packed piece: where
+// that point was the first time its joint saw it, so the body moving is not an
+// edit.
+struct Box3DAnchorPoint
+{
+	double pos[3] = { 0, 0, 0 };
+	int id = -1;		 // the id it was taken for (-1: none)
+	bool vertex = false; // a vertex's id, not a point's
+};
+
 // The parts of a joint entry that few joints use (Box3DJointEntry::extra).
 struct Box3DJointExtra
 {
@@ -34,13 +44,7 @@ struct Box3DJointExtra
 	b3dop::JointFrame anchorTarget;
 	// SideFX Glue: the bond's options.
 	b3dop::GlueParams glueParams;
-	// A point / vertex anchor (anchor_id) on a whole object or packed piece:
-	// where that point was the first time this joint saw it, so the body moving
-	// is not an edit. pin*Id is the id it was taken for (-1: none), pin*Vertex
-	// whether a vertex.
-	b3dop::JointFrame pinA, pinB;
-	int pinIdA = -1, pinIdB = -1;
-	bool pinVertexA = false, pinVertexB = false;
+	Box3DAnchorPoint pointA, pointB;
 	// SideFX Spring: the masses its Hz and damping ratio were converted with.
 	b3dop::SideFXBody massA, massB;
 	// A joint that broke: its local frames at the break, so a next constraint can

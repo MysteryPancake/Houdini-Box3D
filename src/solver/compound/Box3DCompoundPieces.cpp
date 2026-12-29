@@ -57,8 +57,8 @@ void expandCompoundMoves( Box3DSharedState& st )
 			const Pose pp = placed( cp, m );
 			double com[3];
 			centreOf( pp, m, com );
-			b3dop::pieceVelocity( mb, com, m.entry->glueLin, m.entry->glueAng );
-			st.moves.push_back( moveAt( *m.entry, m.body, pp, ev.fellAsleep, m.entry->glueLin, m.entry->glueAng ) );
+			b3dop::pieceVelocity( mb, com, m.entry->glued.lin, m.entry->glued.ang );
+			st.moves.push_back( moveAt( *m.entry, m.body, pp, ev.fellAsleep, m.entry->glued.lin, m.entry->glued.ang ) );
 		}
 	}
 	// A static compound does not move: its pieces are written once, when it is made or moved, as asleep (no later
@@ -79,9 +79,10 @@ void expandCompoundMoves( Box3DSharedState& st )
 		{
 			if ( !m.entry )
 				continue;
-			std::fill( m.entry->glueLin, m.entry->glueLin + 3, 0.0f );
-			std::fill( m.entry->glueAng, m.entry->glueAng + 3, 0.0f );
-			st.moves.push_back( moveAt( *m.entry, m.body, placed( cp, m ), true, m.entry->glueLin, m.entry->glueAng ) );
+			std::fill( m.entry->glued.lin, m.entry->glued.lin + 3, 0.0f );
+			std::fill( m.entry->glued.ang, m.entry->glued.ang + 3, 0.0f );
+			st.moves.push_back(
+				moveAt( *m.entry, m.body, placed( cp, m ), true, m.entry->glued.lin, m.entry->glued.ang ) );
 		}
 	}
 	// The parked bodies are where the pieces were: whatever reads one first

@@ -187,7 +187,7 @@ bool ignored( const std::string& ignore, const char* name )
 UT_Vector3D restAnchor( const b3dop::Box3DWorld& world, const Box3DBodyMirror* piece, const double p[3] )
 {
 	double rest[3] = { p[0], p[1], p[2] };
-	if ( piece && piece->packed && piece->hasRest )
+	if ( piece && piece->packedRest() )
 	{
 		jointsync::AnchorBody body;
 		body.handle = piece->handle;
@@ -592,7 +592,7 @@ void addStickyHits( const Box3DSharedState& st, const std::vector<b3dop::Manifol
 		if ( p.otherUserData )
 		{
 			const Box3DBodyMirror* o = static_cast<const Box3DBodyMirror*>( p.otherUserData );
-			if ( !st.isLive( *o ) || o->agentBody )
+			if ( !st.isLive( *o ) || o->agentTransform() )
 				continue;
 			h.b = o;
 			h.keyB = pieceKeyOf( *o );
@@ -683,7 +683,8 @@ void findStickyHits( Box3DSharedState& st, std::vector<uint64_t>& slotKeys )
 					++span;
 				const Box3DObjectSync& os = *spans[span].os;
 				const Box3DBodyMirror* m = os.bodies[k - spans[span].first];
-				if ( !m || !m->handle || m->pointOff < 0 || m->inCompound || m->agentBody || !cst.isLive( *m ) )
+				if ( !m || !m->handle || m->pointOff < 0 || m->inCompound() || m->agentTransform() ||
+					 !cst.isLive( *m ) )
 					continue;
 				const Box3DStickyEntry* e = os.sticky.find( m->pointOff );
 				if ( !e || !cst.world.isAwake( m->handle ) )
@@ -700,7 +701,7 @@ void findStickyHits( Box3DSharedState& st, std::vector<uint64_t>& slotKeys )
 	const auto pieceOfShape = [&]( Compound& c, uint64_t shape ) -> const Box3DBodyMirror* {
 		const int k = compoundsync::memberOfHit( st, *c.compound, shape, c.remade );
 		const Box3DBodyMirror* m = k < 0 ? nullptr : c.compound->members[static_cast<size_t>( k )].entry;
-		return m && st.isLive( *m ) && !m->agentBody ? m : nullptr;
+		return m && st.isLive( *m ) && !m->agentTransform() ? m : nullptr;
 	};
 	const auto take = [&]( const StickyBlock& block ) {
 		for ( size_t i = 0; i < block.hits.size(); ++i )

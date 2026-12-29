@@ -220,7 +220,7 @@ void impactPlanRecords( Box3DSharedState& st, const std::vector<b3dop::ContactIm
 				const bool otherWants =
 					o && st.isLive( *o ) && o->sync->addImpact && !otherAwake &&
 					( !o->dynamic() ||
-					  ( o->inCompound && world.type( otherHandle ) != b3dop::BodySettings::Type::Dynamic ) );
+					  ( o->inCompound() && world.type( otherHandle ) != b3dop::BodySettings::Type::Dynamic ) );
 				if ( ( !selfWants && !otherWants ) || ( speedFilter && !world.hadHitEvent( selfHandle, otherHandle ) ) )
 					continue;
 				if ( selfWants )

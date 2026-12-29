@@ -83,7 +83,7 @@ uint64_t shapeSignature( b3dop::ShapeType type, const BuiltShapes& s )
 {
 	uint64_t h = b3dop::mixHash( 0x9e3779b97f4a7c15ull, static_cast<uint64_t>( static_cast<int>( type ) ) + 1 );
 	// The same hulls as one baked compound or as separate shapes (a body that stopped or started moving).
-	if ( s.compound )
+	if ( s.form == b3dop::ShapeForm::BakedCompound )
 		h = b3dop::mixHash( h, 0xc0d9ull );
 	for ( const Piece& pc : s.pieces )
 	{

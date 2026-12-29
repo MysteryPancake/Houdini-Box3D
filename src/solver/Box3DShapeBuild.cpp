@@ -1059,13 +1059,13 @@ namespace
 // or a ground among the pieces, `compound` stays a plain list of hulls.
 void markCompound( b3dop::ShapeType type, bool staticBody, BuiltShapes& out )
 {
-	if ( type != b3dop::ShapeType::Compound || !staticBody || out.mesh || out.pieces.empty() )
+	if ( type != b3dop::ShapeType::Compound || !staticBody || out.form != b3dop::ShapeForm::Movable ||
+		 out.pieces.empty() )
 		return;
 	for ( const Piece& pc : out.pieces )
 		if ( pc.mesh )
 			return;
-	out.compound = true;
-	out.mesh = true; // static only, as a mesh body is
+	out.form = b3dop::ShapeForm::BakedCompound;
 }
 
 BuiltShapes buildPointShapes( b3dop::Box3DWorld& world, ShapeSources& src, b3dop::ShapeType type, bool hullPerConnected,
@@ -1088,7 +1088,7 @@ BuiltShapes buildPointShapes( b3dop::Box3DWorld& world, ShapeSources& src, b3dop
 			Piece pc;
 			pc.spec = groundSpec( ground );
 			add( pc );
-			out.mesh = true; // static-only shapes
+			out.form = ShapeForm::StaticOnly;
 			return out;
 		}
 		out.note = "a plane needs a static piece; used a box";
@@ -1102,7 +1102,7 @@ BuiltShapes buildPointShapes( b3dop::Box3DWorld& world, ShapeSources& src, b3dop
 		if ( std::shared_ptr<MeshPiece> mesh = staticMeshPiece( src, pk ) )
 		{
 			addMeshPieces( std::move( *mesh ), out );
-			out.mesh = true;
+			out.form = b3dop::ShapeForm::StaticOnly;
 			return out;
 		}
 	}
@@ -1355,7 +1355,7 @@ BuiltShapes buildWholeShapes( b3dop::Box3DWorld& world, const GU_Detail* gdp, co
 				for ( size_t t = 0; t + 2 < mesh->tris.size(); t += 3 )
 					std::swap( mesh->tris[t + 1], mesh->tris[t + 2] );
 			addMeshPieces( std::move( *mesh ), out );
-			out.mesh = true;
+			out.form = b3dop::ShapeForm::StaticOnly;
 			return out;
 		}
 	}
