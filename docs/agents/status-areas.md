@@ -98,15 +98,16 @@ What is still to do: [todo.md](todo.md). Index and rules: [CLAUDE.md](../../CLAU
   matching Bullet (measured 2026-12-10):
   * A box dropped on a glued pair or row holds from 0.93 to 1.0 of Bullet's Strength. A pair at 2.4e4, just under
     Box3D's holding Strength, breaks a frame late at Substeps 2 and not at 4 (`glue_row_scene`, no test).
-  * `glue_fracture_vs_bullet` (2026-12-11), bonds broken against Bullet's at Strength 100 / 300 / 1000: 0.72 / 0.69 /
-    1.08 on welds, 0.80 / 0.76 / 1.00 as one body.
+  * `glue_fracture_vs_bullet` (2026-12-29), bonds broken against Bullet's at Strength 100 / 300 / 1000, by Substeps:
+    * 3 (what the test sets): 0.72 / 0.69 / 1.08 on welds, 0.80 / 0.76 / 1.00 as one body.
+    * 2 (the default): 0.93 / 1.20 / 1.64 on welds, 1.05 / 1.34 / 1.97 as one body, so strong glue breaks too easily.
   * `bullet_glue_corner`: 54 / 42 / 12 / 0 bonds broken against Bullet's 54 / 47 / 12 / 0.
   * `bullet_glue_materials`: bounce 0.63 against 0.69.
   * A toppled glued column as one body (`glue_compound_kinematic`, INFO) breaks all three bonds by frame 14, Bullet
     by frame 48 (two by 24). On welds the counts on frames 2, 24 and 48 match.
   * How much a heavy landing breaks follows how fast the solver stops the group, so Substeps in both (`bench.py
     breaking`, Glue as One Body, bonds broken at `sep` 0.085 / 0.0415, 2026-12-11): Box3D 4207 / 41683 at 3 Substeps
-    (its default) and 2247 / 23950 at 10; Bullet 7100 / 71497 at 3 and 3915 / 33118 at 10 (its default). At 3, Box3D's
+    and 2247 / 23950 at 10; Bullet 7100 / 71497 at 3 and 3915 / 33118 at 10 (its default). At 3, Box3D's
     group is still falling after the landing frame's steps and takes a third frame of hits.
   * Cost: the look-ahead (Updating Contacts, a second pair finding over every moving shape) is about 1 ms a frame in
     `wall:w=210,h=105,compound=1` and 5 to 7 ms in the falling `fracture:sep=0.0415,compound=1`.

@@ -11,7 +11,7 @@
 - Glued pieces that don't run as one body (Glue as One Body off, or a group with a Spring constraint, or a constraint with Collide Connected off to something outside the group) keep their own friction and bounce, and their bonds hold at a much lower Strength than in Bullet.
 - Pieces glued to a static or animated piece are held rigid and move with it until the bonds break, as with Bullet. A group glued to two animated pieces, or to an animated and a static one, can bend.
 - Active pieces in the same glued group do not collide with each other until their bonds break, as with Bullet.
-- Bullet's collision padding and solver settings (ERP, CFM, iterations) are ignored. Use Substeps and the contact settings instead. Substeps 1 at 24 fps gives soft contacts.
+- Bullet's collision padding and solver settings (ERP, CFM, iterations) are ignored. Use Substeps and the contact settings instead. Substeps 1 at 24 fps gives soft contacts. Use 3 or more for strong glue, which breaks more easily than in Bullet at the default of 2.
 - `bullet_want_deactivate`, `bullet_sleeping`, `bullet_ignore` and `min_activation_impulse` are not read. Use `enablesleep`, `awake` and `enabled` instead.
 - Points sharing a `name` are separate bodies, as with Bullet.
 - Sleeping a body also sleeps the bodies touching it.
